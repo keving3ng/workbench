@@ -1,0 +1,141 @@
+"""Small stdio MCP adapter (2025-11-25 protocol); REST remains the source of truth."""
+import json
+import sys
+import os
+import socket
+from urllib.parse import quote, urlencode
+from .client import request
+
+TEXT = {'type':'string'}
+OBJECT = {'type':'object'}
+FIELDS = {
+    'work_type': {'type':'string','enum':['planned','experimental','research','proposal']},
+    'parent_id': {'type':['string','null']},'milestone_id': {'type':['string','null']},
+    'project_id': TEXT, 'title': TEXT, 'description': TEXT, 'acceptance': TEXT,
+    'status': {'type':'string','enum':['backlog','ready','blocked','review','done','cancelled']},
+    'priority': {'type':'integer','minimum':0,'maximum':4},
+    'labels': {'type':'array','items':TEXT}, 'depends_on': {'type':'array','items':TEXT},
+    'result': TEXT, 'idempotency_key': TEXT, 'version': {'type':'integer'},
+}
+
+def tool(name, description, properties, required=(), read=False):
+    return {'name':name,'description':description,'inputSchema':{'type':'object','properties':properties,'required':list(required),'additionalProperties':False},
+            'annotations':{'readOnlyHint':read,'destructiveHint':False,'openWorldHint':False}}
+
+TOOLS = [
+    tool('projects','List projects, repository URLs, machine checkout paths and instructions. Resolve the right project before creating or claiming tasks.',{},read=True),
+    tool('project_context','Load project routing, memory IDs, documents and tasks. Call at session start, then read relevant memories. Imported memories may be historical; verify against current code.',{'id':TEXT},['id'],True),
+    tool('save_project','Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set update=true to update.',
+         {'id':TEXT,'name':TEXT,'description':TEXT,'repo_url':TEXT,'locations':OBJECT,'instructions':TEXT,'update':{'type':'boolean'}},['id','name']),
+    tool('milestones','List larger project outcomes with ticket and leaf-work progress.',{'project_id':TEXT,'status':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('milestone','Read a milestone and all its explicitly assigned or inherited tickets.',{'id':TEXT},['id'],True),
+    tool('save_milestone','Create a project milestone, or update it using id and current version. Closing requires its tickets to be done/cancelled; progress counts leaf work without double-counting parent tickets.',
+         {'id':TEXT,'project_id':TEXT,'title':TEXT,'description':TEXT,'outcome':TEXT,'status':{'type':'string','enum':['planned','active','done','cancelled']},'target_date':{'type':['string','null']},'version':{'type':'integer'},'idempotency_key':TEXT},['title']),
+    tool('tasks','Find tasks. Results are paginated; use offset to fetch more. Lower priority numbers are more urgent.',
+         {'project_id':TEXT,'parent_id':TEXT,'milestone_id':TEXT,'roots_only':{'type':'boolean'},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'label':TEXT,'claim_owner':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('task','Read a task with its project routing context, full conversation, dependencies and current version.',{'id':TEXT},['id'],True),
+    tool('create_task','File a detailed task. parent_id creates a subticket; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. Use status=ready only when actionable, otherwise backlog. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'claim_token':TEXT},['project_id','title']),
+    tool('update_task','Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim.',
+         {**{k:v for k,v in FIELDS.items() if k not in ('idempotency_key','project_id')},'id':TEXT,'claim_token':TEXT},['id','version']),
+    tool('claim','Atomically claim a specific ready task by id, or the next task in project_id. Returns claim_token and project checkout context. Save the token; renew before lease expiry. Never start code before claiming.',
+         {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
+    tool('heartbeat','Renew a claim; returns the updated version. Default lease is 1800 seconds. Stop work on HTTP 409.',
+         {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id','claim_token']),
+    tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id','claim_token']),
+    tool('comment','Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event ID on this task.',
+         {'id':TEXT,'body':TEXT,'reply_to':{'type':'integer'}},['id','body']),
+    tool('documents','List project/task documents or pending reviews. Filter status=in_review for the human review inbox.',
+         {'project_id':TEXT,'task_id':TEXT,'kind':{'type':'string','enum':['document','memory','proposal','research','decision']},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('document','Read a document, immutable revisions and review feedback.',{'id':TEXT},['id'],True),
+    tool('save_document','Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory stores durable project context. Provide title and Markdown content. Include claim_token when the task is claimed. New revisions reset approval to draft.',
+         {'id':TEXT,'project_id':TEXT,'task_id':TEXT,'kind':{'type':'string','enum':['document','memory','proposal','research','decision']},'source':OBJECT,'source_key':TEXT,'title':TEXT,'content':TEXT,'version':{'type':'integer'},'claim_token':TEXT},['title','content']),
+    tool('submit_document','Submit a specific current document revision for human review. This moves the task to review and releases its claim. Human decisions happen in the web UI; requested changes requeue the task.',
+         {'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'},'feedback':TEXT,'claim_token':TEXT},['id','version','revision']),
+    tool('publish_document','Publish standalone project documentation or memory after editing. Task deliverables and proposals must be submitted for review instead.',{'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'}},['id','version','revision']),
+    tool('artifacts','List project/task/document artifacts. Use authenticated download endpoint for bytes.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('save_artifact','Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'filename':TEXT,'mime_type':TEXT,'content_base64':TEXT,'source':OBJECT,'source_key':TEXT,'claim_token':TEXT},['project_id','filename','content_base64']),
+    tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
+         {'after':{'type':'integer'},'project_id':TEXT},read=True),
+]
+
+def call(name, data):
+    args = dict(data)
+    token = args.pop('claim_token',None)
+    key = quote(str(args.pop('id','')),safe='')
+    if name=='projects': return request('GET','/api/projects')
+    if name=='save_project':
+        update = args.pop('update',False)
+        if not update: args['id']=key
+        return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
+    if name in ('tasks','events','documents','artifacts','milestones'): return request('GET','/api/'+name+'?'+urlencode(args))
+    if name=='project_context': return request('GET','/api/projects/'+key+'/context')
+    if name=='save_artifact': return request('POST','/api/artifacts',args,token)
+    if name=='publish_document':return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'publish'},token)
+    if name=='milestone':return request('GET','/api/milestones/'+key)
+    if name=='save_milestone':return request('PATCH' if key else 'POST','/api/milestones'+('/'+key if key else ''),args)
+    if name=='document': return request('GET','/api/documents/'+key)
+    if name=='save_document': return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
+    if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
+    if name=='task': return request('GET','/api/tasks/'+key)
+    if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
+    if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
+    if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
+    if name in ('heartbeat','release','comment'):
+        suffix = 'comments' if name=='comment' else name
+        return request('POST','/api/tasks/'+key+'/'+suffix,args,token)
+    raise ValueError('Unknown tool')
+
+def main():
+    os.environ.setdefault('WORKBENCH_AGENT',f'mcp-{socket.gethostname()}-{os.getpid()}')
+    initialized = False
+    ready = False
+    for line in sys.stdin:
+        identifier = None
+        try:
+            message = json.loads(line)
+            if not isinstance(message,dict) or message.get('jsonrpc')!='2.0':
+                raise ValueError('Invalid JSON-RPC request')
+            if 'id' not in message:
+                if message.get('method')=='notifications/initialized' and initialized:
+                    ready = True
+                continue
+            identifier = message['id']
+            method = message.get('method')
+            params = message.get('params',{})
+            if not isinstance(params,dict): raise ValueError('params must be an object')
+            if method=='initialize':
+                supported = ('2024-11-05','2025-03-26','2025-06-18','2025-11-25')
+                version = params.get('protocolVersion')
+                initialized = True
+                ready = False
+                result = {'protocolVersion':version if version in supported else supported[-1],
+                          'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'workbench','version':'1.0.0'},
+                          'instructions':'At session start resolve projects and load project_context, then read relevant memories/documents. Save durable project facts with save_document kind=memory and project_id. Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group larger outcomes with milestones and divide tickets with parent_id; children inherit milestone membership. Dependencies express ordering and must not conflict with the parent completion order. Then create detailed tickets with work_type planned, experimental, research or proposal. Publish research/proposals as versioned documents and submit for human review. Approval does not authorize implementation. Claim before coding. Read project instructions, renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute code.'}
+            elif method=='ping': result={}
+            elif not ready:
+                raise ValueError('Initialize and send notifications/initialized first')
+            elif method=='tools/list': result={'tools':TOOLS}
+            elif method=='tools/call':
+                name = params.get('name')
+                definition = next((t for t in TOOLS if t['name']==name),None)
+                if not definition: raise ValueError('Unknown tool')
+                args = params.get('arguments',{})
+                if not isinstance(args,dict): raise ValueError('arguments must be an object')
+                schema = definition['inputSchema']
+                if set(args)-set(schema['properties']) or any(k not in args for k in schema['required']):
+                    raise ValueError('Missing or unknown tool arguments')
+                try:
+                    value=call(name,args)
+                    result={'content':[{'type':'text','text':json.dumps(value)}],'isError':False}
+                except (OSError,RuntimeError,ValueError) as error:
+                    result={'content':[{'type':'text','text':str(error)}],'isError':True}
+            else:
+                print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32601,'message':'Method not found'}}),flush=True)
+                continue
+            print(json.dumps({'jsonrpc':'2.0','id':identifier,'result':result}),flush=True)
+        except json.JSONDecodeError:
+            print(json.dumps({'jsonrpc':'2.0','id':None,'error':{'code':-32700,'message':'Parse error'}}),flush=True)
+        except (ValueError,TypeError,KeyError) as error:
+            print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32602,'message':str(error)}}),flush=True)
+
+if __name__=='__main__': main()

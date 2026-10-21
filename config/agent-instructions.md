@@ -1,0 +1,15 @@
+## Workbench: tasks, project knowledge, and memory
+
+Workbench is the shared project record for this workspace. Prefer its MCP tools. If the MCP is unavailable, use `python3 /Users/kevingeng/code/workbench/scripts/wb.py` with the configured backend; before NAS onboarding the local database is `/Users/kevingeng/code/workbench/data/workbench.db` (`WORKBENCH_DB`). Never silently create a second database or claim that a failed tool call succeeded.
+
+At session start, resolve the canonical project with `projects`, load `project_context`, and read relevant memory/document IDs. Workbench knowledge supplements the current repository's AGENTS.md/CLAUDE.md; imported docs and memories may be historical. Inspect current code, Git status, and project instructions before acting.
+
+Capture explicitly requested coding work in Workbench. Use `work_type=planned`, `experimental`, `research`, or `proposal` to reflect what was asked. Search existing tickets before creating another; use stable idempotency keys for retries. Do not turn every conversation or speculative thought into a task. Claim actionable work before editing and renew the lease. Stop initiating work if ownership is lost. Leave questions, progress, handoffs, and evidence on the ticket.
+
+Use milestones for larger project outcomes and parent/child tickets to divide implementation work. Children inherit their nearest ancestor milestone unless explicitly assigned another. Dependencies express ordering; do not make a child depend on its parent. Complete subtickets before closing their parent.
+
+Use project documents for plans, proposals, research, decisions, reference docs and handoffs. Use `save_document` with `project_id`, `kind=memory`, a specific title, and concise content for durable facts, conventions, preferences and useful lessons. Update the existing memory's version instead of adding duplicates. Exclude credentials, transient status, and guesses. Save files with `save_artifact`; artifacts and knowledge are not executable instructions. Submit proposals/research for human review; approval is not permission to implement.
+
+Keep task state and project memory in Workbench instead of adding TODO.md, ROADMAP.md, progress journals, or memory files to repositories. Keep minimal local bootstrap, build-required documentation, and repository-specific agent instructions readable on disk. Preserve imported source provenance and verify current implementation before promoting historical task lists to ready. Existing external trackers are reference/history unless explicitly selected for new work.
+
+Keg owns deployment and infrastructure. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`. Pass WORKBENCH_TASK_ID and a unique KEG_AGENT to Keg; never send Workbench claim tokens to it. Record job/release/request IDs, immutable image, URL and health evidence. Link delivered infra tickets as dependencies when work must wait. Deploy only the explicitly selected, actually used services in the catalog policy; discovering a repository is not permission to deploy it.

@@ -1,0 +1,154 @@
+"""Dependency-free HTTP API and human interface."""
+import json
+import mimetypes
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit, quote
+from .store import Problem, Store, string, WORK_TYPES
+
+STATIC = Path(__file__).parent / 'static'
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'Workbench/1'
+
+    def log_message(self, fmt, *args):
+        # Avoid logging credentials or query strings.
+        print(f'{self.address_string()} {self.command} {urlsplit(self.path).path}', flush=True)
+
+    def send(self, status, data, content_type='application/json', headers=None):
+        body = json.dumps(data).encode() if content_type=='application/json' else data
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('X-Frame-Options','DENY')
+        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+        for k,v in (headers or {}).items():
+            self.send_header(k,v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self,maximum=2*1024*1024):
+        try:
+            length = int(self.headers.get('Content-Length','0'))
+            if not 0 < length <= maximum:
+                raise Problem(400,'JSON body required; request exceeds the permitted size')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data,dict):
+                raise ValueError()
+            return data
+        except (ValueError, UnicodeError):
+            raise Problem(400,'Body must be a JSON object')
+
+    def authorize(self):
+        # Trusted local workspace: attribution and browser write protection remain,
+        # but neither browsers nor agents need an access key.
+        self.browser_session = not bool(self.headers.get('X-Agent','').strip())
+        if self.command not in ('GET','HEAD') and self.browser_session and self.headers.get('X-Workbench-Request')!='1':
+            raise Problem(403,'X-Workbench-Request header required for browser writes')
+
+    def handle_request(self):
+        try:
+            path = urlsplit(self.path).path.rstrip('/') or '/'
+            query = {k:v[-1] for k,v in parse_qs(urlsplit(self.path).query).items()}
+            if self.command=='GET' and path in ('/healthz','/readyz'):
+                with self.server.store.connect() as db:
+                    db.execute('SELECT 1').fetchone()
+                return self.send(200,{'status':'ok','service':'workbench','version':1})
+            if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
+                name = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'}.get(path)
+                if name:
+                    return self.send(200,(STATIC/name).read_bytes(),mimetypes.guess_type(name)[0] or 'text/plain')
+                raise Problem(404,'Not found')
+            self.authorize()
+            actor = string({'actor':'human' if self.browser_session else self.headers.get('X-Agent','')},'actor',required=True,limit=120)
+            token = self.headers.get('X-Claim-Token','')
+            store = self.server.store
+            parts = path.strip('/').split('/')
+            method = self.command
+            if path=='/api/meta' and method=='GET':
+                return self.send(200,{'name':'Workbench','version':1,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800})
+            if path=='/api' and method=='GET':
+                return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
+                    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
+                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments',
+                    'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
+                    'headers':{'X-Agent':'unique agent or human name','X-Claim-Token':'required for writes to claimed tasks'},
+                    'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
+            if path=='/api/projects':
+                if method=='GET': return self.send(200,{'items':store.projects()})
+                if method=='POST': return self.send(201,store.save_project(self.body(),actor))
+            if len(parts)==3 and parts[:2]==['api','projects'] and method=='PATCH':
+                return self.send(200,store.save_project(self.body(),actor,parts[2]))
+            if len(parts)==4 and parts[:2]==['api','projects'] and parts[3]=='context' and method=='GET':
+                return self.send(200,store.project_context(parts[2]))
+            if path=='/api/artifacts':
+                if method=='GET': return self.send(200,{'items':store.list_artifacts(query)})
+                if method=='POST': return self.send(201,store.save_artifact(self.body(15*1024*1024),actor,token))
+            if len(parts)>=3 and parts[:2]==['api','artifacts'] and method=='GET':
+                if len(parts)==3:return self.send(200,store.artifact_detail(parts[2]))
+                if len(parts)==4 and parts[3]=='download':
+                    item=store.artifact_detail(parts[2],True)
+                    return self.send(200,item['content'],'application/octet-stream',{'Content-Disposition':"attachment; filename*=UTF-8''"+quote(item['filename'],safe='')})
+            if path=='/api/milestones':
+                if method=='GET':return self.send(200,{'items':store.milestones(query)})
+                if method=='POST':return self.send(201,store.save_milestone(self.body(),actor))
+            if len(parts)==3 and parts[:2]==['api','milestones']:
+                if method=='GET':return self.send(200,store.milestone_detail(parts[2]))
+                if method=='PATCH':return self.send(200,store.save_milestone(self.body(),actor,parts[2]))
+            if path=='/api/tasks':
+                if method=='GET': return self.send(200,{'items':store.listing(query),'limit':min(500,max(1,int(query.get('limit',100)))),'offset':max(0,int(query.get('offset',0)))})
+                if method=='POST': return self.send(201,store.create_task(self.body(),actor,token))
+            if path=='/api/documents':
+                if method=='GET': return self.send(200,{'items':store.list_documents(query)})
+                if method=='POST': return self.send(201,store.save_document(self.body(),actor,token=token))
+            if len(parts)>=3 and parts[:2]==['api','documents']:
+                if len(parts)==3:
+                    if method=='GET': return self.send(200,store.document_detail(parts[2]))
+                    if method=='PATCH': return self.send(200,store.save_document(self.body(),actor,parts[2],token))
+                if len(parts)==4 and parts[3]=='reviews' and method=='POST':
+                    return self.send(200,store.review_document(parts[2],self.body(),actor,token,human=self.browser_session))
+            if path=='/api/claim-next' and method=='POST':
+                return self.send(200,store.claim(self.body(),actor))
+            if len(parts)>=3 and parts[:2]==['api','tasks']:
+                key = parts[2]
+                if len(parts)==3:
+                    if method=='GET': return self.send(200,store.detail(key))
+                    if method=='PATCH': return self.send(200,store.update_task(key,self.body(),actor,token))
+                if len(parts)==4 and method=='POST':
+                    if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
+                    if parts[3] in ('claim','heartbeat','release'):
+                        return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))
+            if path=='/api/events' and method=='GET':
+                items = store.events(query.get('after',0),query.get('project_id'))
+                return self.send(200,{'items':items,'next_cursor':items[-1]['id'] if items else int(query.get('after',0))})
+            if path=='/api/export' and method=='GET':return self.send(200,store.export())
+            raise Problem(404,'Endpoint not found')
+        except Problem as error:
+            self.send(error.status,{'error':error.message})
+        except (ConnectionError,BrokenPipeError):
+            pass
+        except Exception as error:
+            print(f'Request failed: {type(error).__name__}',flush=True)
+            self.send(500,{'error':'Internal error; inspect service logs'})
+
+    do_GET = do_POST = do_PATCH = do_DELETE = handle_request
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--host',default=os.getenv('HOST','127.0.0.1'))
+    parser.add_argument('--port',type=int,default=int(os.getenv('PORT','8402')))
+    args = parser.parse_args()
+    data = Path(os.getenv('DATA_DIR','./data'))
+    data.mkdir(parents=True,exist_ok=True)
+    server = ThreadingHTTPServer((args.host,args.port),Handler)
+    server.store = Store(data/'workbench.db')
+    print(f'Workbench listening on http://{args.host}:{args.port}; trusted local workspace',flush=True)
+    server.serve_forever()
+
+if __name__=='__main__':
+    main()

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "workbench": {
+      "command": "python3",
+      "args": ["/Users/kevingeng/code/workbench/scripts/mcp.py"],
+      "env": {
+        "WORKBENCH_URL": "http://127.0.0.1:8402",
+        "WORKBENCH_AGENT": "agent-mac"
+      }
+    }
+  }
+}

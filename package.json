@@ -1,0 +1,10 @@
+{
+  "name": "workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal agent task coordination; Python standard library runtime",
+  "scripts": {
+    "dev": "python3 -m workbench",
+    "test": "python3 -m unittest discover -s tests -v"
+  }
+}

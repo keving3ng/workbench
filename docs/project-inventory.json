@@ -1,0 +1,685 @@
+{
+  "root": "/Users/kevingeng/code",
+  "projects": [
+    {
+      "key": "space",
+      "name": "claudespace",
+      "relative_path": "claudespace",
+      "path": "/Users/kevingeng/code/claudespace",
+      "repo_url": "git@github.com:keving3ng/claudespace.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        "Dockerfile",
+        "docker-compose.yml",
+        "projects/bot-dashboard/requirements.txt",
+        "projects/discord-bridge/requirements.txt"
+      ],
+      "instructions": [
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "description": "claudespace: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Existing agent project, but current usage is unconfirmed and absent from the current service manifest; no migration queued."
+      }
+    },
+    {
+      "key": "jem",
+      "name": "jem",
+      "relative_path": "jem",
+      "path": "/Users/kevingeng/code/jem",
+      "repo_url": "git@github.com:vivisualdiary/jem.git",
+      "strategy": "external-host",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        "package.json",
+        "wrangler.jsonc"
+      ],
+      "instructions": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "description": "jem: external host; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Current creative site uses Cloudflare; no NAS migration requested."
+      }
+    },
+    {
+      "key": "infra",
+      "name": "jonas-config",
+      "relative_path": "jonas-config",
+      "path": "/Users/kevingeng/code/jonas-config",
+      "repo_url": "git@github.com:keving3ng/jonas-config.git",
+      "strategy": "infrastructure",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/deploy-service.yml",
+        ".github/workflows/deploy.yml",
+        "mcp/jonas-ssh/package.json",
+        "services/bg-remover/Dockerfile",
+        "services/bg-remover/frontend/package.json",
+        "services/bg-remover/server/requirements.txt",
+        "services/caddy/Dockerfile",
+        "services/hello-jonas/Dockerfile",
+        "services/hermes/compose.yaml",
+        "services/keg-config/Dockerfile",
+        "services/keg-config/compose.yaml",
+        "templates/service-with-db/docker-compose.yml",
+        "templates/single-service/docker-compose.yml"
+      ],
+      "instructions": [
+        "CLAUDE.md"
+      ],
+      "description": "jonas-config: infrastructure; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "Current Keg and NAS infrastructure; retain existing infrastructure ownership."
+      },
+      "migration_task": {
+        "id": "INFRA-1",
+        "status": "ready",
+        "title": "Adopt Keg for infrastructure-managed service migrations \u00b7 jonas-config"
+      }
+    },
+    {
+      "key": "discord",
+      "name": "keg-discord",
+      "relative_path": "keg-discord",
+      "path": "/Users/kevingeng/code/keg-discord",
+      "repo_url": "git@github.com:keving3ng/keg-discord.git",
+      "strategy": "non-service",
+      "phase": "prototype-or-unconfirmed",
+      "evidence": [
+        ".github/workflows/publish.yml",
+        "package.json"
+      ],
+      "instructions": [],
+      "description": "Discord webhook and bot client for keg services",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Shared client library; no independently deployed service."
+      }
+    },
+    {
+      "key": "watch",
+      "name": "keg-watch",
+      "relative_path": "keg-watch",
+      "path": "/Users/kevingeng/code/keg-watch",
+      "repo_url": "git@github.com:keving3ng/keg-watch.git",
+      "strategy": "device-and-web",
+      "phase": "current",
+      "evidence": [
+        "designer/package.json"
+      ],
+      "instructions": [],
+      "description": "keg-watch: device and web; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Watch faces and local designer; device and local workflows do not require a NAS service."
+      }
+    },
+    {
+      "key": "agentconfig",
+      "name": "kegclaude",
+      "relative_path": "kegclaude",
+      "path": "/Users/kevingeng/code/kegclaude",
+      "repo_url": "https://github.com/keving3ng/kegclaude.git",
+      "strategy": "non-service",
+      "phase": "prototype-or-unconfirmed",
+      "evidence": [],
+      "instructions": [
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "description": "kegclaude: non service; prototype or unconfirmed.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Agent configuration and workspace routing; no server runtime."
+      }
+    },
+    {
+      "key": "site",
+      "name": "kgeng.dev",
+      "relative_path": "kgeng.dev",
+      "path": "/Users/kevingeng/code/kgeng.dev",
+      "repo_url": "git@github.com:keving3ng/kgeng.dev.git",
+      "strategy": "external-host",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/claude-code-review.yml",
+        ".github/workflows/claude.yml",
+        "package.json",
+        "wrangler.toml"
+      ],
+      "instructions": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "description": "kgeng.dev: external host; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Current personal site uses Cloudflare; no NAS migration requested."
+      }
+    },
+    {
+      "key": "kwant",
+      "name": "kwant",
+      "relative_path": "kwant",
+      "path": "/Users/kevingeng/code/kwant",
+      "repo_url": "git@github.com:keving3ng/kwant.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/deploy.yml",
+        "Dockerfile",
+        "backend/pyproject.toml",
+        "frontend/package.json"
+      ],
+      "instructions": [],
+      "description": "kwant: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "App registered in the current Jonas service manifest."
+      },
+      "migration_task": {
+        "id": "KWANT-1",
+        "status": "ready",
+        "title": "Migrate deployment workflow to Keg \u00b7 kwant"
+      }
+    },
+    {
+      "key": "map",
+      "name": "matchamap",
+      "relative_path": "matchamap",
+      "path": "/Users/kevingeng/code/matchamap",
+      "repo_url": "git@github.com:keving3ng/matchamap.git",
+      "strategy": "external-host",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/claude.yml",
+        "backend/package.json",
+        "backend/wrangler.toml",
+        "frontend/package.json",
+        "package.json",
+        "shared/package.json"
+      ],
+      "instructions": [
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "description": "MatchaMap frontend - React + Vite / MatchaMap - Curated guide to matcha cafes in Toronto / Shared types and utilities for MatchaMap frontend and backend",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Canonical matcha app uses Cloudflare Workers/storage; no NAS migration requested."
+      }
+    },
+    {
+      "key": "pour",
+      "name": "overpour",
+      "relative_path": "overpour",
+      "path": "/Users/kevingeng/code/overpour",
+      "repo_url": "git@github.com:keving3ng/overpour.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        "Dockerfile",
+        "compose.yaml",
+        "keg.json",
+        "package.json"
+      ],
+      "instructions": [
+        "README.md"
+      ],
+      "description": "overpour: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "Current Keg-owned NAS app; verify completed migration rather than repeat deployment."
+      },
+      "migration_task": {
+        "id": "POUR-1",
+        "status": "ready",
+        "title": "Verify and complete the Keg deployment migration \u00b7 overpour"
+      }
+    },
+    {
+      "key": "partiful",
+      "name": "partiful-api",
+      "relative_path": "partiful-api",
+      "path": "/Users/kevingeng/code/partiful-api",
+      "repo_url": "git@github.com:keving3ng/partiful-api.git",
+      "strategy": "non-service",
+      "phase": "prototype-or-unconfirmed",
+      "evidence": [
+        ".github/workflows/auto-merge.yml",
+        ".github/workflows/ci.yml",
+        ".github/workflows/claude.yml",
+        "package.json"
+      ],
+      "instructions": [
+        "CLAUDE.md"
+      ],
+      "description": "Reverse-engineered Partiful REST + Firestore client",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Library used by VBall Tracker; deployed through its consumer."
+      }
+    },
+    {
+      "key": "stuj",
+      "name": "stuj",
+      "relative_path": "stuj",
+      "path": "/Users/kevingeng/code/stuj",
+      "repo_url": "git@github.com:keving3ng/stuj.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/deploy.yml",
+        "Dockerfile"
+      ],
+      "instructions": [
+        "CLAUDE.md"
+      ],
+      "description": "stuj: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Existing agent project, but current usage is unconfirmed and absent from the current service manifest; no migration queued."
+      }
+    },
+    {
+      "key": "tv",
+      "name": "tv-but-better",
+      "relative_path": "tv-but-better",
+      "path": "/Users/kevingeng/code/tv-but-better",
+      "repo_url": "",
+      "strategy": "non-service",
+      "phase": "current",
+      "evidence": [],
+      "instructions": [
+        "AGENTS.md",
+        "README.md"
+      ],
+      "description": "tv-but-better: non service; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": false,
+        "reason": "Current local TV control/research workspace; no server runtime."
+      }
+    },
+    {
+      "key": "vball",
+      "name": "vball-tracker",
+      "relative_path": "vball-tracker",
+      "path": "/Users/kevingeng/code/vball-tracker",
+      "repo_url": "git@github.com:keving3ng/vball-tracker.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/claude.yml",
+        ".github/workflows/deploy.yml",
+        "Dockerfile",
+        "docker-compose.yml",
+        "package.json"
+      ],
+      "instructions": [
+        "CLAUDE.md"
+      ],
+      "description": "vball-tracker: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "App registered in the current Jonas service manifest."
+      },
+      "migration_task": {
+        "id": "VBALL-1",
+        "status": "ready",
+        "title": "Migrate deployment workflow to Keg \u00b7 vball-tracker"
+      }
+    },
+    {
+      "key": "vivi",
+      "name": "vivisualizer",
+      "relative_path": "vivisualizer",
+      "path": "/Users/kevingeng/code/vivisualizer",
+      "repo_url": "git@github.com:keving3ng/vivisualizer.git",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        ".github/workflows/check.yml",
+        "Dockerfile",
+        "compose.yaml",
+        "package.json"
+      ],
+      "instructions": [
+        "CLAUDE.md"
+      ],
+      "description": "vivisualizer: container; current.",
+      "related_checkouts": [
+        "/Users/kevingeng/code/vivisualizer-qa-collection",
+        "/Users/kevingeng/code/vivisualizer-qa-ui-20260413"
+      ],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "App registered in the current Jonas service manifest."
+      },
+      "migration_task": {
+        "id": "VIVI-1",
+        "status": "ready",
+        "title": "Migrate deployment workflow to Keg \u00b7 vivisualizer"
+      }
+    },
+    {
+      "key": "vivoot",
+      "name": "vivoot",
+      "relative_path": "vivoot",
+      "path": "/Users/kevingeng/code/vivoot",
+      "repo_url": "",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        "Dockerfile",
+        "compose.yaml",
+        "package.json"
+      ],
+      "instructions": [
+        "README.md"
+      ],
+      "description": "vivoot: container; current.",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "Current quiz app with documented NAS deployment and service manifest entry."
+      },
+      "migration_task": {
+        "id": "VIVOOT-1",
+        "status": "ready",
+        "title": "Migrate deployment workflow to Keg \u00b7 vivoot"
+      }
+    },
+    {
+      "key": "bench",
+      "name": "workbench",
+      "relative_path": "workbench",
+      "path": "/Users/kevingeng/code/workbench",
+      "repo_url": "",
+      "strategy": "container",
+      "phase": "current",
+      "evidence": [
+        "Dockerfile",
+        "keg.json",
+        "package.json"
+      ],
+      "instructions": [
+        "AGENTS.md",
+        "README.md"
+      ],
+      "description": "Personal agent task coordination; Python standard library runtime",
+      "related_checkouts": [],
+      "catalog_policy": {
+        "migration": true,
+        "reason": "Current task coordinator being built in this session."
+      },
+      "migration_task": {
+        "id": "BENCH-1",
+        "status": "ready",
+        "title": "Migrate deployment workflow to Keg \u00b7 workbench"
+      }
+    }
+  ],
+  "aliases": [
+    {
+      "path": "vivisualizer-qa-collection",
+      "canonical": "vivisualizer",
+      "reason": "linked Git worktree"
+    },
+    {
+      "path": "vivisualizer-qa-ui-20260413",
+      "canonical": "vivisualizer",
+      "reason": "linked Git worktree"
+    }
+  ],
+  "excluded_roots": [
+    {
+      "path": "_workspaces",
+      "reason": "No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories."
+    },
+    {
+      "path": "asklen",
+      "reason": "No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories."
+    },
+    {
+      "path": "askprofbruce",
+      "reason": "No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories."
+    },
+    {
+      "path": "sesame",
+      "reason": "No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories."
+    }
+  ],
+  "excluded_projects": [
+    {
+      "path": "askbots/askbots-frontend",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/catfish",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/haddock",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/marlin",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/raven",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/salmon",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/sturgeon",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/asklen/trout",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/concrete",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/granite",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/marble",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/slate",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/steel",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/askprofbruce/timber",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/qbot-askbruce",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "askbots/qbot-asklen",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "bigsplitter",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/albatross",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/dodo",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/falcon",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/heron",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/kestrel",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/merlin",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/nuthatch",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/parrot",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/peacock",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/pelican",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/robin",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/sparrow",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "brokeraide/swift",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "cookbook",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "dsa",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "experiments/nextjs-dashboard",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "faire",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "gds",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "homepage",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "matchamap2",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "pine/interview",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "pine/practice",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "prac/frontend",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "prac/stripe-practice",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "privybot/wildcat",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "projects",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "stripe-onsite/request-replay",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "stripe-onsite/typescriptify",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "stripe-onsite/welcome",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "stripe-techscreen-repo",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "tools/condo-hunter",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "varnish",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "welcome",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    },
+    {
+      "path": "wiki",
+      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
+    }
+  ],
+  "discovered_at": "2026-10-21T17:27:40.361068+00:00"
+}

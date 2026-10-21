@@ -1,0 +1,81 @@
+# Work types and document review
+
+Workbench distinguishes what you asked for from how far along it is.
+
+| `work_type` | Intended outcome | Typical deliverable |
+| --- | --- | --- |
+| `planned` | Implement a defined change | Code change, result/evidence; optional design document |
+| `experimental` | Try a bounded approach and learn whether it works | Findings, evidence, limitations, next-step recommendation |
+| `research` | Investigate a question or compare options | Research document with evidence, sources, and conclusions |
+| `proposal` | Recommend a plan for you to review later | Proposal with alternatives, tradeoffs, recommendation, and open decisions |
+
+The task's existing status remains independent. A proposal can be ready to write, in progress, or awaiting review. Existing tasks migrate to `planned`. Both task lists and claim-next support a `work_type` filter.
+
+## Website workflow
+
+1. Set the work type when creating or editing a task.
+2. Use **Write document** in the task, or **New document** in Documents & reviews. A document belongs to a project and may link a task. Use a project memory or general document when there is no ticket. See [project knowledge](project-knowledge.md).
+3. Write Markdown and save a draft. The reader formats headings, paragraphs, lists, tables, quotes, links, and code blocks. Raw HTML displays as text.
+4. **Submit for review** moves the task to review and releases the agent's claim. The document appears under **Documents & reviews → Awaiting review**.
+5. Read it and choose **Approve**, **Request changes**, or **Reject**. Change requests and rejection require feedback. Requesting changes sets the task to ready for an agent to claim and revise.
+6. A revision selector lets you read earlier versions with the decisions and feedback that applied to each one. Decisions cannot be applied to a historical revision.
+
+Saving edited content always creates a new immutable revision and resets the document to draft. If its task was in review, the task returns to ready. Existing approved content remains in the history, but its approval does not carry forward to the new content. Concurrent editors and reviewers must supply the latest document version and revision; stale writes or decisions receive HTTP 409.
+
+Approval records a decision about the document. It does not start implementation or silently complete the task. The reader offers **Complete this task** after approval; completion is allowed only after all documents on that task have final decisions (`approved` or `rejected`). Create a separate planned task if you want the proposal implemented. A rejected document remains readable with the rejection rationale; you can revise it, or cancel the task from its task editor.
+
+Agents may draft, revise, and submit documents. Review decisions use the browser workflow (no `X-Agent` header, with `X-Workbench-Request: 1`). This is a human workflow convention in the trusted local workspace. Agents must not impersonate browser requests to approve their own work.
+
+## Agent API
+
+Create a task with an explicit work type:
+
+```json
+{
+  "project_id": "map",
+  "title": "Propose an offline cache strategy",
+  "work_type": "proposal",
+  "status": "ready",
+  "description": "Compare options and recommend an approach for later review.",
+  "acceptance": "A reviewable document with alternatives, tradeoffs, and a recommendation."
+}
+```
+
+Claim it normally before beginning work. Create a document through `POST /api/documents` or MCP `save_document`:
+
+```json
+{
+  "task_id": "MAP-1",
+  "title": "Offline cache proposal",
+  "content": "# Recommendation\n\n...\n\n## Alternatives\n\n...\n\n## Evidence and open questions\n\n..."
+}
+```
+
+Supply the task's claim token through `X-Claim-Token`, CLI `WORKBENCH_CLAIM_TOKEN`, or MCP `claim_token` while claimed. Expired claim holders cannot write document content or submit it. Document changes increment the parent task's version as well as the document's version; reread the task before later task edits.
+
+The response includes a document ID such as `DOC-8A6EF123ABCD`, `version`, `revision`, and `status`. Submit it through `POST /api/documents/{id}/reviews`:
+
+```json
+{
+  "version": 1,
+  "revision": 1,
+  "action": "submit",
+  "feedback": "Ready for your review."
+}
+```
+
+Or use MCP `submit_document` with `id`, `version`, `revision`, optional `feedback`, and your `claim_token`. Submission releases ownership of the task, so stop the old heartbeat loop. Submit other finished draft documents separately; the task remains in review.
+
+To revise, read `GET /api/documents/{id}` (MCP `document`) for the content, immutable `revisions`, and `reviews`. Claim the requeued task first, then `PATCH /api/documents/{id}` with the current `version`, a `title`, and updated `content`. Changes create a new content revision; review actions increment `version` without changing `revision`.
+
+The review endpoint also accepts `approve`, `request_changes`, and `reject` with the current `version` and `revision`. Those actions require a browser session and the browser write header. They are deliberately absent from the agent MCP tools. Change requests and rejection require nonempty `feedback`.
+
+A reviewer must wait for active work to be submitted before deciding; a decision never steals an agent's live claim. Requeue an expired in-progress task from the task editor if needed. Terminal tasks must be reopened before editing or reviewing their documents.
+
+## Discovery, events, and storage
+
+- `GET /api/meta` reports work types and document states.
+- `GET /api/documents` supports `project_id`, `task_id`, `work_type`, `status`, `q`, `limit`, and `offset`. Lists contain metadata; detail responses include content and history.
+- Full task reads and claim responses include document summaries. Agents can discover review feedback from the task context without guessing a document ID.
+- Document creation, revision, submission, and review emit events on the parent ticket and the existing cursor-based activity stream. Review events identify the document and revision and include the feedback.
+- Documents, revisions, reviews and artifact bytes live in SQLite, appear in schema version 3 exports, and are included in existing online backups. There is no attachment storage or external document provider.

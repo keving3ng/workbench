@@ -1,0 +1,108 @@
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from workbench.store import Store,Problem
+from workbench.client import request
+
+ROOT=Path(__file__).resolve().parents[1]
+def script(name):
+    spec=importlib.util.spec_from_file_location(name,ROOT/'scripts'/f'{name}.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
+class Knowledge(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.path=self.root/'store.db';self.store=Store(self.path);self.store.save_project({'id':'app','name':'App'},'human')
+    def tearDown(self):self.temp.cleanup()
+
+    def test_standalone_memory_context_versions_and_export(self):
+        doc=self.store.save_document({'project_id':'app','kind':'memory','title':'Build convention','content':'Use the local toolchain.\n','source':{'path':'MEMORY.md'}},'agent')
+        self.assertIsNone(doc['task_id']);self.assertEqual(doc['status'],'published')
+        self.assertEqual(self.store.project_context('app')['memories'][0]['id'],doc['id'])
+        edited=self.store.save_document({'version':doc['version'],'title':doc['title'],'content':'Use the pinned toolchain.\n'},'agent',doc['id'])
+        self.assertEqual(edited['revisions'][1]['content'],'Use the local toolchain.\n')
+        with self.assertRaises(Problem):self.store.save_document({'version':1,'content':'Stale','title':'Build'},'other',doc['id'])
+        self.assertEqual(self.store.list_documents({'project_id':'app','kind':'memory','q':'pinned'})[0]['id'],doc['id'])
+        self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
+
+    def test_standalone_proposal_review_has_no_fake_task(self):
+        doc=self.store.save_document({'project_id':'app','kind':'proposal','title':'Plan','content':'Compare options'},'agent')
+        with self.assertRaises(Problem):self.store.review_document(doc['id'],{'action':'publish','version':1,'revision':1},'agent')
+        submitted=self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'agent')
+        approved=self.store.review_document(doc['id'],{'action':'approve','version':submitted['version'],'revision':1},'human',human=True)
+        self.assertEqual(approved['status'],'approved');self.assertEqual(self.store.listing({}),[])
+
+    def test_artifact_bytes_scope_idempotency_and_backup(self):
+        raw=b'\x00\x01binary report\xff';payload={'project_id':'app','filename':'report.bin','content_base64':base64.b64encode(raw).decode(),'source_key':'report-1'}
+        artifact=self.store.save_artifact(payload,'agent')
+        self.assertEqual(self.store.save_artifact(payload,'agent')['id'],artifact['id'])
+        self.assertEqual(self.store.artifact_detail(artifact['id'],True)['content'],raw)
+        self.assertNotIn('content',self.store.list_artifacts({})[0])
+        self.assertEqual(base64.b64decode(self.store.export()['artifacts'][0]['content_base64']),raw)
+        self.store.backup(self.root/'backup.db');self.assertEqual(Store(self.root/'backup.db').artifact_detail(artifact['id'],True)['sha256'],hashlib.sha256(raw).hexdigest())
+        with self.assertRaises(Problem):self.store.save_artifact({**payload,'filename':'../escape'},'agent')
+        with self.assertRaises(Problem):self.store.save_artifact({**payload,'content_base64':'invalid!'},'agent')
+
+    def test_local_adapter_provides_same_agent_operations(self):
+        with patch.dict(os.environ,{'WORKBENCH_DB':str(self.path),'WORKBENCH_AGENT':'local-worker'}):
+            doc=request('POST','/api/documents',{'project_id':'app','kind':'memory','title':'Context','content':'Remember this'})
+            self.assertEqual(request('GET','/api/projects/app/context')['memories'][0]['id'],doc['id'])
+            self.assertEqual(request('GET','/api/documents/'+doc['id'])['content'],'Remember this')
+
+    def test_v2_documents_reviews_and_sources_migrate_without_broken_refs(self):
+        task=self.store.create_task({'project_id':'app','title':'Plan'},'human');doc=self.store.save_document({'task_id':task['id'],'title':'Old doc','content':'Old bytes'},'writer')
+        self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'writer')
+        with sqlite3.connect(self.path) as db:
+            db.execute('PRAGMA foreign_keys=OFF')
+            db.executescript('''CREATE TABLE old_docs(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES tasks(id),title TEXT,content TEXT,status TEXT,revision INTEGER,version INTEGER,created_by TEXT,created_at REAL,updated_at REAL);
+                INSERT INTO old_docs SELECT id,task_id,title,content,status,revision,version,created_by,created_at,updated_at FROM documents;
+                DROP TABLE documents; ALTER TABLE old_docs RENAME TO documents;
+                ALTER TABLE document_revisions DROP COLUMN source; PRAGMA user_version=2;''')
+        store=Store(self.path);new=store.document_detail(doc['id'])
+        self.assertEqual(new['project_id'],'app');self.assertEqual(new['reviews'][0]['action'],'submit');self.assertEqual(new['content'],'Old bytes')
+        with store.connect() as db:self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
+
+    def test_installer_preserves_settings_and_is_idempotent(self):
+        module=script('configure_codex');home=self.root/'codex';home.mkdir();router=self.root/'router.md';router.write_text('# Existing router\n')
+        (home/'config.toml').write_text('model = "existing-model"\n[mcp_servers.other]\ncommand = "other"\n')
+        (home/'AGENTS.md').write_text('Keep my instructions.\n')
+        argv=['configure_codex','--apply','--codex-home',str(home),'--router',str(router)]
+        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        snapshot=(home/'config.toml').read_text();self.assertIn('existing-model',snapshot);self.assertIn('mcp_servers.other',snapshot)
+        self.assertIn('Keep my instructions.',(home/'AGENTS.md').read_text())
+        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        self.assertEqual((home/'config.toml').read_text(),snapshot)
+        self.assertEqual((home/'AGENTS.md').read_text().count(module.START),1)
+
+    def test_onboarding_freeze_blocks_divergent_writes_and_preserves_data(self):
+        module=script('prepare_onboarding');out=self.root/'handoff'
+        self.store.save_document({'project_id':'app','kind':'memory','title':'Context','content':'Preserve this'},'writer')
+        with patch('sys.argv',['prepare','--database',str(self.path),'--output',str(out)]),redirect_stdout(io.StringIO()):module.main()
+        with self.assertRaises(Problem):self.store.create_task({'project_id':'app','title':'Divergent local work'},'agent')
+        self.assertEqual(len(Store(self.path).list_documents({})),1)
+        manifest=json.loads((out/'manifest.json').read_text())
+        self.assertEqual(hashlib.sha256((out/'workbench.db').read_bytes()).hexdigest(),manifest['sha256'])
+        self.assertEqual(manifest['counts']['memories'],1)
+        restored=Store(out/'workbench.db')
+        self.assertEqual(restored.save_project({'id':'app','name':'Restored app'},'worker')['name'],'Restored app')
+
+    def test_import_retries_and_cutover_hash_conflicts(self):
+        module=script('import_knowledge');root=self.root/'app';root.mkdir();(root/'TODO.md').write_text('# TODO\n- [ ] Do the next thing\n- [x] Prior work\n')
+        (root/'README.md').write_text('# App\n');inventory=self.root/'inventory.json';inventory.write_text(json.dumps({'projects':[{'key':'app','name':'App','path':str(root)}]}));report=self.root/'report.json'
+        argv=['import_knowledge','--apply','--database',str(self.path),'--inventory',str(inventory),'--report',str(report)]
+        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        self.assertEqual(len(self.store.list_documents({})),2);self.assertEqual(len(self.store.listing({})),2)
+        self.assertEqual({t['status'] for t in self.store.listing({})},{'backlog','done'})
+        cutover=script('cutover_sources');(root/'TODO.md').write_text('New local edit')
+        with patch('sys.argv',['cutover','--apply','--url','https://workbench.example','--manifest',str(report)]),self.assertRaises(SystemExit):cutover.main()
+        self.assertEqual((root/'TODO.md').read_text(),'New local edit')
+
+if __name__=='__main__':unittest.main()

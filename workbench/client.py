@@ -1,0 +1,58 @@
+"""Portable JSON CLI: python3 -m workbench.client METHOD /api/path [JSON or @file]."""
+import argparse
+import http.client
+import ipaddress
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
+
+def open_api(req):
+    connect_ip=os.getenv('WORKBENCH_CONNECT_IP')
+    if not connect_ip:return urlopen(req,timeout=30)
+    ipaddress.ip_address(connect_ip)
+    if not req.full_url.startswith('https://'):raise ValueError('WORKBENCH_CONNECT_IP requires HTTPS')
+    class Connection(http.client.HTTPSConnection):
+        def __init__(self,*args,**kwargs):
+            super().__init__(*args,**kwargs)
+            self._create_connection=lambda address,timeout,source_address=None:socket.create_connection((connect_ip,address[1]),timeout,source_address)
+    class Handler(HTTPSHandler):
+        def https_open(self,request):return self.do_open(Connection,request,context=self._context)
+    return build_opener(ProxyHandler({}),Handler()).open(req,timeout=30)
+
+def request(method,path,data=None,claim_token=None):
+    url = os.getenv('WORKBENCH_URL','http://127.0.0.1:8402').rstrip('/')
+    if not path.startswith('/api/') or '\n' in path or '\r' in path:
+        raise ValueError('Path must start with /api/')
+    if os.getenv('WORKBENCH_DB'):
+        from .local import dispatch
+        return dispatch(Path(os.environ['WORKBENCH_DB']).expanduser(),method,path,data,os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename),claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN',''))
+    headers = {'X-Agent':os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename),'Content-Type':'application/json'}
+    claim_token = claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN','')
+    if claim_token:
+        headers['X-Claim-Token'] = claim_token
+    req = Request(url+path,data=json.dumps(data).encode() if data is not None else None,headers=headers,method=method)
+    try:
+        with open_api(req) as response:
+            return json.load(response)
+    except HTTPError as error:
+        raise RuntimeError(f'HTTP {error.code}: {error.read().decode()}') from None
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('method',choices=['GET','POST','PATCH','DELETE'])
+    parser.add_argument('path')
+    parser.add_argument('json',nargs='?')
+    args = parser.parse_args()
+    try:
+        raw = Path(args.json[1:]).read_text() if args.json and args.json.startswith('@') else args.json
+        result = request(args.method,args.path,json.loads(raw) if raw else None)
+        print(json.dumps(result,indent=2))
+    except (OSError,ValueError,RuntimeError,URLError) as error:
+        print(str(error),file=sys.stderr)
+        sys.exit(1)
+
+if __name__=='__main__': main()

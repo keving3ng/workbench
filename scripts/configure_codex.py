@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Install a shared Workbench instruction block and Codex MCP; default previews.
+
+Run outside the restricted Workbench-only session to edit ~/.codex and kegclaude.
+Existing settings and instructions are preserved and backed up.
+"""
+import argparse
+import json
+import re
+import shutil
+import sys
+import tomllib
+from datetime import datetime,timezone
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+START='<!-- workbench:managed:start -->'
+END='<!-- workbench:managed:end -->'
+
+def instructions(text):
+    return '\n'+START+'\n'+text.strip()+'\n'+END+'\n'
+
+def replace_block(original,block):
+    if START in original:
+        if END not in original:raise ValueError('Unterminated managed instruction block')
+        return original[:original.index(START)].rstrip()+'\n'+block+original[original.index(END)+len(END):]
+    return original.rstrip()+'\n'+block
+
+def config(original,database,url,token_file,connect_ip=None):
+    tomllib.loads(original)
+    output=[];skip=False
+    for line in original.splitlines(keepends=True):
+        match=re.match(r'^\s*\[([^\]]+)\]\s*(?:#.*)?$',line)
+        if match:skip=match[1]=='mcp_servers.workbench' or match[1].startswith('mcp_servers.workbench.')
+        if not skip:output.append(line)
+    env={'WORKBENCH_URL':url} if url else {'WORKBENCH_DB':str(database)}
+    if url and connect_ip:
+        import ipaddress
+        ipaddress.ip_address(connect_ip)
+        env['WORKBENCH_CONNECT_IP']=connect_ip
+    block='\n[mcp_servers.workbench]\ncommand = '+json.dumps(sys.executable)+'\nargs = ['+json.dumps(str(ROOT/'scripts/mcp.py'))+']\nenv = { '+', '.join(k+' = '+json.dumps(v) for k,v in env.items())+' }\n'
+    result=''.join(output).rstrip()+'\n'+block
+    parsed=tomllib.loads(result);assert parsed['mcp_servers']['workbench']['env']==env
+    return result
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--codex-home',type=Path,default=Path.home()/'.codex')
+    parser.add_argument('--router',type=Path,default=Path.home()/'code/kegclaude/workspace-router.md')
+    parser.add_argument('--url',help='Switch to the authoritative NAS URL instead of local database mode')
+    parser.add_argument('--token-file',type=Path,default=ROOT/'data/access-key')
+    parser.add_argument('--connect-ip',help='Optional private IP override; TLS still verifies the URL hostname')
+    args=parser.parse_args();text=(ROOT/'config/agent-instructions.md').read_text()
+    targets={args.codex_home/'AGENTS.md':lambda old:replace_block(old,instructions(text)),
+             args.codex_home/'config.toml':lambda old:config(old,ROOT/'data/workbench.db',args.url,args.token_file,args.connect_ip),
+             args.router:lambda old:replace_block(old,instructions(text))}
+    planned=[]
+    for path,transform in targets.items():
+        old=path.read_text() if path.exists() else ''
+        new=transform(old)
+        if new!=old:planned.append((path,new))
+    for path,new in planned:print(('Update' if args.apply else 'Would update')+': '+str(path))
+    if args.apply:
+        stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+        for path,new in planned:
+            path.parent.mkdir(parents=True,exist_ok=True)
+            if path.exists():shutil.copy2(path,path.with_name(path.name+'.before-workbench-'+stamp))
+            # Resolve symlinks so shared instructions keep their existing link topology.
+            target=path.resolve() if path.is_symlink() else path
+            temporary=target.with_name(target.name+'.workbench-tmp')
+            temporary.write_text(new)
+            if target.exists():shutil.copymode(target,temporary)
+            else:temporary.chmod(0o600 if target.name=='config.toml' else 0o644)
+            temporary.replace(target)
+        print('Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; this does not start a server or deploy anything.')
+    else:print('Preview only. Use --apply to install. No settings or shared instructions were changed.')
+
+if __name__=='__main__':main()

@@ -1,0 +1,77 @@
+"""Bounded binary artifacts stored and backed up with the SQLite database."""
+import base64
+import binascii
+import hashlib
+import json
+import secrets
+import time
+from pathlib import PurePath
+
+MAX_ARTIFACT=10*1024*1024
+
+class Artifacts:
+    def artifact(self,db,key,content=False):
+        from .store import require
+        fields='*' if content else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
+        row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
+        require(row is not None,'Artifact not found',404)
+        value=dict(row);value['source']=json.loads(value['source']);value.pop('source_key',None)
+        return value
+
+    def list_artifacts(self,filters):
+        from .store import Problem
+        sql='SELECT id FROM artifacts WHERE 1=1';args=[]
+        for name in ('project_id','task_id','document_id'):
+            if filters.get(name):sql+=f' AND {name}=?';args.append(filters[name])
+        if filters.get('q'):sql+=' AND filename LIKE ?';args.append('%'+filters['q']+'%')
+        try:limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
+        except (ValueError,TypeError):raise Problem(400,'limit and offset must be integers')
+        with self.connect() as db:
+            return [self.artifact(db,r[0]) for r in db.execute(sql+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',args+[limit,offset])]
+
+    def save_artifact(self,data,actor,token=''):
+        from .store import require,string
+        filename=string(data,'filename',required=True,limit=240)
+        require(filename==PurePath(filename).name and filename not in ('.','..') and not any(ord(c)<32 for c in filename) and '\\' not in filename,'Use a simple artifact filename')
+        encoded=string(data,'content_base64',required=True,limit=14*1024*1024)
+        try:content=base64.b64decode(encoded,validate=True)
+        except (ValueError,binascii.Error):require(False,'content_base64 must be valid base64')
+        require(0<len(content)<=MAX_ARTIFACT,'Artifacts must be 1 byte to 10 MiB')
+        source=data.get('source',{})
+        require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
+        source_key=string(data,'source_key',limit=500) or None
+        with self.transaction() as db:
+            project=string(data,'project_id',required=True);self.project(db,project)
+            task_id=string(data,'task_id') or None
+            doc_id=string(data,'document_id') or None
+            if task_id:
+                task=self.task(db,task_id);task_id=task['id']
+                require(task['project_id']==project,'Task must belong to the artifact project')
+                self.guard_claim(db,task_id,actor,token,required=task['status']=='in_progress' or bool(token))
+            if doc_id:
+                doc=self.document(db,doc_id);doc_id=doc['id'];require(doc['project_id']==project,'Document must belong to the artifact project')
+                if doc['task_id']:
+                    require(not task_id or task_id==doc['task_id'],'Task and document scope disagree')
+                    task=self.task(db,doc['task_id']);task_id=task['id']
+                    self.guard_claim(db,task_id,actor,token,required=task['status']=='in_progress' or bool(token))
+            digest=hashlib.sha256(content).hexdigest()
+            if source_key:
+                old=db.execute('SELECT id,sha256,project_id FROM artifacts WHERE source_key=?',(source_key,)).fetchone()
+                if old:
+                    require(old['project_id']==project and old['sha256']==digest,'Artifact source key reused with different content',409)
+                    return self.artifact(db,old['id'])
+            key='ART-'+secrets.token_hex(6).upper();mime=string(data,'mime_type',default='application/octet-stream',limit=150)
+            db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,project,task_id,doc_id,filename,mime,digest,len(content),content,json.dumps(source),source_key,actor,time.time()))
+            self.event(db,task_id,project,'artifact_created',actor,json.dumps({'artifact_id':key,'filename':filename,'sha256':digest}))
+            return self.artifact(db,key)
+
+    def artifact_detail(self,key,content=False):
+        with self.connect() as db:return self.artifact(db,key,content)
+
+    def project_context(self,key):
+        with self.connect() as db:
+            project=self.project(db,key)
+            memories=[dict(r) for r in db.execute("SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",(key,))]
+            return {'project':project,'milestones':self.milestones({'project_id':key}),'memories':memories,'documents':self.list_documents({'project_id':key,'limit':30}),
+                    'tasks':self.listing({'project_id':key,'limit':30}),
+                    'usage':'Read relevant memory/document IDs before work. Imported memory is historical context; verify it against current code and live Keg configuration.'}
