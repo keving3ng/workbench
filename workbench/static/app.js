@@ -93,7 +93,16 @@ function taskRow(task){
   const priority=el('span',(task.priority<2?'▴ ':'≡ ')+priorities[task.priority],'priority '+priorities[task.priority].toLowerCase());priority.title=priorityHelp[task.priority];
   const assigned=task.claim_owner,expired=assigned&&!task.claim_active&&task.status==='in_progress',owner=el('span',undefined,'owner');owner.append(el('span',assigned?assigned.slice(0,2).toUpperCase():'·','avatar'),document.createTextNode(assigned?assigned+(expired?' · lease expired':''):'Unassigned'));owner.title=assigned||'Unassigned';
   const completed=tab==='done',known=task.completed_at!==null&&task.completed_at!==undefined,stamp=el('span',completed?(known?date(task.completed_at):'Unknown'):date(task.updated_at),'updated');stamp.title=completed?(known?'Completed '+time(task.completed_at):'Completion date unknown; last updated ('+time(task.updated_at)+')'):'Updated '+time(task.updated_at);if(completed&&!known)stamp.append(el('small','Updated '+date(task.updated_at),'completion-fallback'));
-  row.append(main,priority,owner,stamp);if(!review)row.onclick=()=>openTask(task.id);return row;
+  row.append(main,priority,owner,stamp);if(!review)row.onclick=()=>openTask(task.id);
+  if(!task.delivery_receipt)return row;
+  const wrapper=el('div',undefined,'task-row-with-delivery');wrapper.append(row,deliveryPopover(task));return wrapper;
+}
+function deliveryPopover(task){
+  const receipt=task.delivery_receipt,details=el('details',undefined,'delivery-list-popover'),summary=el('summary','Delivery · '+receipt.health_status,'delivery-badge '+receipt.health_status);details.append(summary);
+  const content=el('div',undefined,'delivery-list-content');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Release',receipt.release_id],['Health',receipt.health_status]].filter(([,v])=>v).forEach(([label,value])=>content.append(el('div',label+': '+value)));
+  const project=task.project||projects.find(item=>item.id===task.project_id),repo=project?.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(receipt.commit_sha);link.target='_blank';link.rel='noreferrer';content.append(link);}
+  if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';content.append(link);}
+  details.append(content);return details;
 }
 function projectTimestamp(project){if(project.updated_at===null||project.updated_at===undefined||project.updated_at==='')return null;const value=Number(project.updated_at);return Number.isFinite(value)&&value>0?value:null;}
 function projectAgeSeconds(project){const timestamp=projectTimestamp(project);return timestamp===null?Infinity:Math.max(0,Date.now()/1000-timestamp);}
@@ -229,6 +238,13 @@ function renderDetail(){
   if(task.status==='done')root.append(section('Completed',task.completed_at?time(task.completed_at):'Completion date unknown (legacy ticket)'));
   root.append(taskHierarchy(task));
   root.append(section('Description',task.description),section('Acceptance criteria',task.acceptance));
+  if(task.delivery_receipt){
+    const receipt=task.delivery_receipt,box=el('details',undefined,'detail-section delivery-receipt');box.open=true;box.append(el('summary','Delivery & Release · '+receipt.health_status));
+    const lines=el('dl',undefined,'delivery-receipt-grid');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Worktree',receipt.worktree],['Keg job',receipt.keg_job_id],['Release',receipt.release_id],['Health',receipt.health_status],['Summary',receipt.summary],['Evidence',receipt.evidence]].filter(([,v])=>v).forEach(([label,value])=>lines.append(el('dt',label),el('dd',value)));
+    const commit=receipt.commit_sha,repo=task.project.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(commit);link.target='_blank';link.rel='noreferrer';lines.append(el('dt',''),el('dd').appendChild(link).parentElement);}
+    if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';lines.append(el('dt','Live URL'),el('dd').appendChild(link).parentElement);}
+    box.append(lines);root.append(box);
+  }
   root.append(agentExecution(task));
   if(task.depends_on.length){const box=section('Dependencies','');const content=$('.prose',box);content.replaceChildren();task.depends_on.forEach(id=>{const button=el('button',id+(task.blocked_by.includes(id)?' · unfinished':' · done'),'secondary');button.onclick=()=>openTask(id);content.append(button,document.createTextNode(' '));});root.append(box);}
   if(task.result){const result=section('Result & evidence','');result.id='task-result';$('.prose',result).replaceChildren(markdown(task.result));root.append(result);}

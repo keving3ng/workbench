@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','GET /api/audit?before=0&project_id=...&event_type=dispatch',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
@@ -131,6 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,store.review_task(key,self.body(),actor,human=self.browser_session))
                 if len(parts)==4 and method=='POST':
                     if parts[3]=='dispatches':return self.send(201,store.record_dispatch(key,self.body(),actor))
+                    if parts[3]=='delivery':return self.send(201,store.record_delivery(key,self.body(),actor,token,self.browser_session))
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
                     if parts[3] in ('claim','heartbeat','release'):
                         return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))

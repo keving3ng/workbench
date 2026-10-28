@@ -80,7 +80,9 @@ TOOLS = [
     tool('save_artifact','Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'filename':TEXT,'mime_type':TEXT,'content_base64':TEXT,'source':OBJECT,'source_key':TEXT,'claim_token':TEXT},['project_id','filename','content_base64']),
     tool('record_dispatch','Record an agent dispatch performed by an external coordinator. Workbench does not launch agents. Pass public machine/coordinator labels, actual model, phase and medium effort; never include credentials.',
          {'id':TEXT,'machine':TEXT,'coordinator':TEXT,'model':TEXT,'phase':{'type':'string','enum':['planning','implementation']},'effort':{'type':'string','enum':['medium']}},['id','machine','coordinator','model','effort']),
-    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review']}},read=True),
+    tool('record_delivery','Attach structured commit, release and health evidence to a task. Requires the active claim token; a human browser session may also record a receipt.',
+         {'id':TEXT,'claim_token':TEXT,'commit_sha':TEXT,'branch':TEXT,'worktree':TEXT,'keg_job_id':TEXT,'release_id':TEXT,'live_url':TEXT,'health_status':{'type':'string','enum':['healthy','unhealthy','unknown']},'summary':TEXT,'evidence':TEXT},['id','commit_sha','branch','health_status']),
+    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery']}},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]
@@ -111,6 +113,7 @@ def call(name, data):
     if name=='save_document': return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
     if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
     if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
+    if name=='record_delivery':return request('POST','/api/tasks/'+key+'/delivery',args,token)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)

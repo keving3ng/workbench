@@ -285,6 +285,8 @@ class Store(Documents, Artifacts, Planning):
         item['depends_on'] = [r[0] for r in db.execute('SELECT depends_on FROM dependencies WHERE task_id=? ORDER BY depends_on', (item['id'],))]
         item['blocked_by'] = [r[0] for r in db.execute("SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? AND t.status!='done'", (item['id'],))]
         item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > time.time())
+        receipt=db.execute("SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1",(item['id'],)).fetchone()
+        item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
         return self.hierarchy(db,item)
 
     def projects(self):
@@ -622,6 +624,33 @@ class Store(Documents, Artifacts, Planning):
             event=self.event(db,task['id'],task['project_id'],'dispatch',actor,json.dumps(metadata))
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
+    def record_delivery(self,key,data,actor,token='',human=False):
+        """Attach a structured, auditable release receipt to a task."""
+        allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence'}
+        require(isinstance(data,dict) and not set(data).difference(allowed),'Unknown delivery receipt fields')
+        receipt={}
+        for field in ('commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence'):
+            value=data.get(field)
+            if field in ('commit_sha','branch','health_status'):
+                receipt[field]=string(data,field,required=True,limit=500)
+            elif field=='live_url' and value:
+                receipt[field]=string(data,field,limit=2000)
+                require(receipt[field].startswith(('https://','http://')),'live_url must be an absolute HTTP(S) URL')
+            elif value is None:
+                receipt[field]=None
+            else:
+                receipt[field]=string(data,field,limit=5000 if field in ('summary','evidence') else 2000) or None
+        require(receipt['health_status'] in ('healthy','unhealthy','unknown'),'health_status must be healthy, unhealthy or unknown')
+        with self.transaction() as db:
+            task=self.task(db,key)
+            if not human:
+                claim=db.execute('SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(task['id'],)).fetchone()
+                active=claim['claim_until'] and claim['claim_until']>time.time()
+                require(active and claim['claim_owner']==actor and secrets.compare_digest((claim['claim_token'] or '').encode(),(token or '').encode()),
+                        'Active claim and its token required to record delivery',409)
+            event=self.event(db,task['id'],task['project_id'],'task_delivered',actor,json.dumps(receipt,sort_keys=True))
+            return {'id':event,'task_id':task['id'],'project_id':task['project_id'],'kind':'task_delivered','actor':actor,'metadata':receipt,'created_at':time.time()}
+
     def audit(self,query):
         event_type=query.get('event_type','')
         filters={
@@ -633,6 +662,7 @@ class Store(Documents, Artifacts, Planning):
             'status': "e.kind IN ('updated','review_decided')",
             'completed': "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR (e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))",
             'review': "e.kind IN ('review_decided','document_approve','document_reject','document_request_changes')",
+            'delivery': "e.kind='task_delivered'",
         }
         require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
         try:
@@ -644,7 +674,7 @@ class Store(Documents, Artifacts, Planning):
         with self.connect() as db:
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','release','created','review_decided','document_approve','document_reject','document_request_changes') OR
+                AND (e.kind IN ('dispatch','claim','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
@@ -654,7 +684,7 @@ class Store(Documents, Artifacts, Planning):
                 except (ValueError,TypeError):metadata={}
                 if not isinstance(metadata,dict):metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')
