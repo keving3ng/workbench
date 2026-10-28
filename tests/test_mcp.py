@@ -34,6 +34,15 @@ class MCP(unittest.TestCase):
             mcp.call('update_task',{'id':'APP-1','version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}})
             request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}},None)
 
+    def test_interrupted_and_checkpoint_tools_map_to_api(self):
+        with patch('workbench.mcp.request',return_value={}) as request:
+            mcp.call('interrupted_tasks',{'project_id':'app','limit':25})
+            request.assert_called_with('GET','/api/tasks/interrupted?project_id=app&limit=25')
+            mcp.call('checkpoint',{'id':'APP-1','claim_token':'private','step':'Resume here'})
+            request.assert_called_with('POST','/api/tasks/APP-1/checkpoint',{'step':'Resume here'},'private')
+        names={t['name']:t for t in mcp.TOOLS}
+        self.assertTrue(names['interrupted_tasks']['annotations']['readOnlyHint'])
+
     def test_complexity_in_mcp_tools(self):
         create_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'create_task')
         self.assertEqual(create_schema['properties']['complexity']['minimum'], 1)

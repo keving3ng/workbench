@@ -136,7 +136,9 @@ API clients send `X-Agent: <actor>` for attribution. No access key is required. 
 | POST | `/api/claim-next` | Claim next eligible ticket in `project_id` |
 | POST | `/api/tasks/{id}/claim` | Claim a chosen ticket |
 | POST | `/api/tasks/{id}/heartbeat` | Renew ownership |
+| POST | `/api/tasks/{id}/checkpoint` | Save a fenced recovery checkpoint without renewing the lease |
 | POST | `/api/tasks/{id}/release` | Return work to ready |
+| GET | `/api/tasks/interrupted` | Find expired or stalled in-progress claims |
 | POST | `/api/tasks/{id}/comments` | Discuss and reply |
 | GET | `/api/events?after={id}` | Consume activity by cursor |
 | GET, POST | `/api/documents` | List/filter documents or create a task document |
@@ -145,6 +147,18 @@ API clients send `X-Agent: <actor>` for attribution. No access key is required. 
 | GET | `/api/export` | Consistent JSON snapshot without credentials |
 
 All timestamps are Unix seconds in UTC. IDs, versions, dependency IDs, structured event metadata, and claim ownership are explicit JSON fields. A successful idempotent create returns the existing ticket with the same creation response status. API errors return `{"error":"message"}` with an appropriate HTTP status.
+
+### Recover interrupted work
+
+`GET /api/tasks/interrupted` lists in-progress tasks with expired leases, plus P0/P1 tasks with no recorded activity for more than five minutes. Results sort by priority and last activity and include the last checkpoint. For an expired claim, or a stalled P0/P1 claim, `POST /api/tasks/{id}/claim` can take ownership with a required `reason`; the new claim rotates the token and task version and records `claim_recovered` with both owners and the rationale. Normal claim fencing rejects updates from the previous token. P2/P3 claims cannot be preempted while their lease remains active.
+
+An active worker can post a checkpoint using its claim token:
+
+```json
+{"worktree_path":"/path/to/worktree","git_branch":"task/feature","last_commit_sha":"abc123","progress_summary":"Store logic is complete","step":"Wire HTTP and MCP routes"}
+```
+
+Checkpoint writes increment the task version and count as activity, but do not extend `claim_until`; continue using heartbeat for lease renewal. The returned task and a successor's claim response include the checkpoint.
 
 MCP implementation references: [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 

@@ -95,7 +95,7 @@ class Store(Documents, Artifacts, Planning):
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
-                require(self.schema_version in (3,4,5,6,7,8,9),'Frozen database needs a controlled migration',503)
+                require(self.schema_version in (3,4,5,6,7,8,9,10),'Frozen database needs a controlled migration',503)
                 return
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -229,8 +229,10 @@ class Store(Documents, Artifacts, Planning):
                 db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
                     WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT BETWEEN 1 AND 10)
                     BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
-            db.execute('PRAGMA user_version=9')
-            self.schema_version=9
+            if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+                db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
+            db.execute('PRAGMA user_version=10')
+            self.schema_version=10
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
     def connect(self):
@@ -282,6 +284,7 @@ class Store(Documents, Artifacts, Planning):
         item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
         item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
         item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
+        item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
         item['depends_on'] = [r[0] for r in db.execute('SELECT depends_on FROM dependencies WHERE task_id=? ORDER BY depends_on', (item['id'],))]
         item['blocked_by'] = [r[0] for r in db.execute("SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? AND t.status!='done'", (item['id'],))]
         item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > time.time())
@@ -560,11 +563,13 @@ class Store(Documents, Artifacts, Planning):
                 require(action=='claim', 'Task ID required')
                 project = string(data,'project_id',required=True)
                 self.project(db,project)
-                row = db.execute('''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND (status='ready' OR (status='in_progress' AND claim_until<=?))
-                    AND (claim_until IS NULL OR claim_until<=?)
+                stale_after=now-300
+                row = db.execute('''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
+                    ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
+                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),t.updated_at))<?))))
                     AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
                     AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status!='done')
-                    ORDER BY priority,created_at,id LIMIT 1''',(project,work_type,work_type,now,now)).fetchone()
+                    ORDER BY priority,created_at,id LIMIT 1''',(project,work_type,work_type,now,now,stale_after)).fetchone()
                 require(row is not None,'No ready tasks available',404)
                 key = row[0]
             task = self.task(db,key)
@@ -573,20 +578,74 @@ class Store(Documents, Artifacts, Planning):
                 self.guard_claim(db,key,actor,token,True)
             else:
                 require(not any(child['status'] not in TERMINAL for child in self.descendants(db,key)),'Work on unfinished subtickets before claiming their parent',409)
-                require(task['status'] in ('ready','in_progress') and not task['claim_active'] and not task['blocked_by'], 'Task is claimed, not ready, or has unfinished dependencies',409)
+                require(task['status'] in ('ready','in_progress') and not task['blocked_by'], 'Task is not ready or has unfinished dependencies',409)
+                recovering=task['status']=='in_progress'
+                if recovering:
+                    lease_expired=not task['claim_until'] or task['claim_until']<=now
+                    activity=db.execute("SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment','checkpoint','updated','claim','claim_recovered')",
+                                        (task['updated_at'],task['updated_at'],key)).fetchone()[0]
+                    stalled=task['priority']<=1 and activity<now-300
+                    require(lease_expired or stalled,'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',409)
+                    reason=string(data,'reason',required=True,limit=2000)
+                else:
+                    require(not task['claim_active'],'Task already has an active claim',409)
+                    reason=''
             if action=='release':
                 db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(now,key))
             else:
                 token = token if action=='heartbeat' else secrets.token_urlsafe(32)
                 db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(actor,token,now+ttl,now,key))
             if action != 'heartbeat':
-                self.event(db,key,task['project_id'],action,actor,string(data,'reason') or action)
+                if action=='claim' and task['status']=='in_progress':
+                    self.event(db,key,task['project_id'],'claim',actor,'recovered')
+                    self.event(db,key,task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
+                else:
+                    self.event(db,key,task['project_id'],action,actor,string(data,'reason') or action)
             result = self.task(db,key)
             if action != 'release':
                 result['claim_token'] = token
             result['documents'] = self.document_summaries(db,key)
             result['project'] = self.project(db,task['project_id'])
             return result
+
+    def checkpoint(self,key,data,actor,token):
+        fields=('worktree_path','git_branch','last_commit_sha','progress_summary','step')
+        require(isinstance(data,dict) and not set(data).difference(fields),'Unknown checkpoint fields')
+        checkpoint={name:string(data,name,default='',limit=4000 if name in ('progress_summary','step') else 1000) for name in fields}
+        require(any(checkpoint.values()),'At least one checkpoint field is required')
+        with self.transaction() as db:
+            task=self.task(db,key); key=task['id']
+            self.guard_claim(db,key,actor,token,required=True)
+            checkpoint={name:value for name,value in checkpoint.items() if value}
+            now=time.time()
+            db.execute('UPDATE tasks SET recovery_checkpoint=?,version=version+1,updated_at=? WHERE id=?',(json.dumps(checkpoint),now,key))
+            self.event(db,key,task['project_id'],'checkpoint',actor,json.dumps(checkpoint))
+            return self.task(db,key)
+
+    def interrupted_tasks(self,filters=None):
+        filters=filters or {}
+        try:
+            limit=max(1,min(500,int(filters.get('limit',100))))
+            offset=max(0,int(filters.get('offset',0)))
+        except (TypeError,ValueError):
+            raise Problem(400,'limit and offset must be integers')
+        project=filters.get('project_id') or None
+        with self.connect() as db:
+            now=time.time(); stale_after=now-300
+            rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),updated_at)) AS last_activity
+                FROM tasks WHERE status='in_progress'
+                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),updated_at))<?))
+                AND (? IS NULL OR project_id=?)
+                ORDER BY priority,last_activity,id LIMIT ? OFFSET ?''',
+                (now,stale_after,project,project,limit,offset)).fetchall()
+            items=[]
+            for row in rows:
+                item=self.task(db,row['id'])
+                item['last_activity_at']=row['last_activity']
+                item['stalled_for_seconds']=max(0,int(now-row['last_activity']))
+                item['interruption_reason']='lease_expired' if not item['claim_until'] or item['claim_until']<=now else 'priority_stalled'
+                items.append(item)
+            return {'items':items,'limit':limit,'offset':offset}
 
     def detail(self,key):
         with self.connect() as db:
@@ -656,7 +715,7 @@ class Store(Documents, Artifacts, Planning):
         filters={
             '': '1',
             'dispatch': "e.kind='dispatch'",
-            'claim': "e.kind='claim'",
+            'claim': "e.kind IN ('claim','claim_recovered')",
             'release': "e.kind='release'",
             'created': "e.kind='created'",
             'status': "e.kind IN ('updated','review_decided')",
@@ -674,7 +733,7 @@ class Store(Documents, Artifacts, Planning):
         with self.connect() as db:
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered') OR
+                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
@@ -684,7 +743,7 @@ class Store(Documents, Artifacts, Planning):
                 except (ValueError,TypeError):metadata={}
                 if not isinstance(metadata,dict):metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')

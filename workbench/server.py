@@ -73,8 +73,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
-                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','GET /api/audit?before=0&project_id=...&event_type=dispatch',
+                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,store.review_document(parts[2],self.body(),actor,token,human=self.browser_session))
             if path=='/api/claim-next' and method=='POST':
                 return self.send(200,store.claim(self.body(),actor))
+            if path=='/api/tasks/interrupted' and method=='GET':
+                return self.send(200,store.interrupted_tasks(query))
             if len(parts)>=3 and parts[:2]==['api','tasks']:
                 key = parts[2]
                 if len(parts)==3:
@@ -132,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts)==4 and method=='POST':
                     if parts[3]=='dispatches':return self.send(201,store.record_dispatch(key,self.body(),actor))
                     if parts[3]=='delivery':return self.send(201,store.record_delivery(key,self.body(),actor,token,self.browser_session))
+                    if parts[3]=='checkpoint':return self.send(200,store.checkpoint(key,self.body(),actor,token))
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
                     if parts[3] in ('claim','heartbeat','release'):
                         return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))
