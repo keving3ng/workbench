@@ -22,7 +22,7 @@ MCP tools: `projects`, `save_project`, `tasks`, `task`, `create_task`, `update_t
 
 Copy or link this paragraph in the workspace's agent instructions after connecting the tool:
 
-> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. Use `backlog` if unresolved; use `ready` if another agent can start. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed, and `done` with a result when finished. File infrastructure requests in the Keg/jonas-config project; Keg owns deployment, networking, service discovery, ports, releases, and deployment status. Link a dependency when application work must wait. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`. Use the shared `scripts/keg` CLI and preserve job/release/request IDs as evidence.
+> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. Use `backlog` if unresolved; use `ready` if another agent can start. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` for release steps.
 
 ## File work
 
@@ -35,14 +35,28 @@ python3 scripts/wb.py POST /api/tasks '{
   "description": "Inspect the current PWA implementation first. Preserve local changes. Cache saved cafes and show a clear offline state.",
   "acceptance": "Previously saved cafes open offline. Unsaved data has a readable fallback. Record validation performed.",
   "status": "ready",
-  "priority": 3,
+  "priority": 2,
   "labels": ["offline"],
   "depends_on": [],
   "idempotency_key": "offline-cafes-request-001"
 }'
 ```
 
-CLI bodies may also be read from a JSON file using `@/absolute/path/body.json`. Priority: 0 urgent, 1 high, 2 medium, 3 normal, 4 low. Task IDs look like `MAP-1`; project keys are lowercase.
+CLI bodies may also be read from a JSON file using `@/absolute/path/body.json`. Priority uses four levels: **P0** (`0`) for exceptional critical/urgent work, **P1** (`1`) for high priority, **P2** (`2`, the default) for normal work, and **P3** (`3`) for low/deferred work. Most ordinary tickets belong at P1 or P2. Task IDs look like `MAP-1`; project keys are lowercase.
+
+Schema 5 migrates stored priorities once: old Urgent `0` → P0, High `1` → P1, Medium `2` and Normal `3` → P2, Low `4` → P3. Migration retains original task timestamps and claims, increments the version of changed tickets, and records `priority_migrated` audit events. Fetch the current ticket version after an upgrade. Frozen onboarding snapshots are not migrated.
+
+New API/MCP requests use canonical `priority` values `0`–`3`. An older caller that still produces the five-level scale can send `legacy_priority` (`0`–`4`) instead; it maps to `0,1,2,2,3` before validation and storage. Never send both fields. In particular, canonical `priority: 3` means P3; use `legacy_priority: 3` to preserve the former Normal meaning (P2). Values outside the canonical range are rejected rather than silently reinterpreted. Update existing integrations before switching their request format; historical event bodies retain their original values. A rollback to an older application requires restoring a pre-upgrade database backup because the numeric meaning changed.
+
+### Agent model recommendations
+
+Task create and update accept an optional `model_selection` object:
+
+```json
+{"complexity":"moderate","separate_plan":true,"planning_model":"gpt-6-astra","implementation_model":"gpt-6-sol","rationale":"Plan the API/UI contract first; implementation is bounded after that handoff."}
+```
+
+`complexity` is `bounded`, `moderate`, `complex`, or null. `separate_plan` is true, false, or null. Model IDs and rationale are optional text; the available model catalog is chosen by the coordinator at dispatch time. A false `separate_plan` requires `planning_model` to be unset. Omit `model_selection` in PATCH to preserve it; send null to clear it. Existing tickets return null. These fields record recommendations, while dispatch audit entries record which model actually ran. Reasoning effort on every dispatch remains `medium`.
 
 ## Group larger work
 
@@ -137,10 +151,75 @@ MCP implementation references: [stdio transport](https://modelcontextprotocol.io
 
 ## Keg contract v1
 
-Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` and the Keg service README before deployment work. From the project checkout, read `keg context` and `keg inspect`, then use the shared `keg deploy` command for supported, registered services. The CLI lives at `~/code/jonas-config/scripts/keg`; it reuses the existing machine SSH identity, or a trusted launcher can supply a service-scoped HTTP credential.
+Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` and the Keg service README before deployment work. From the project checkout, read `keg context` and `keg inspect`, then use the shared `keg deploy` command for supported, registered services. The CLI lives at `~/code/jonas-config/scripts/keg`; it reuses the existing machine SSH identity, or a trusted launcher can supply a service-scoped HTTP credential. Before preparing an image, confirm the build context contains only the ticket's completed changes. If unrelated dirty edits cannot be excluded without modifying user work, stop before upload and report the blocker.
 
 Set `WORKBENCH_TASK_ID` to the claimed task and `KEG_AGENT` to a unique worker label. Workbench claim tokens remain private to Workbench and are never sent to Keg. Renew the claim independently while polling Keg jobs. Record `job_id`, `release_id`, immutable `image`, `url`, and health evidence in the task result. Accepted Keg jobs may outlive a claim; after ownership loss stop initiating work and reconcile existing job IDs before retrying.
 
 A deployment requirements mismatch can return a durable Keg change request. Poll `keg request-status ID` until delivered, then the owning worker links its returned infra `task_id` in `depends_on`, records the request ID and handoff, and marks the originating task blocked using its own current version and claim token. After the dependency is completed, re-claim, reread Keg config and re-plan. Delivery is not approval; ticket completion is not a substitute for fresh configuration.
 
 Keg's administrator integration endpoint stores the Workbench URL; its legacy credential is unused by the key-free Workbench application. Keg delivers requests to the normal Workbench task API under `infra` with an idempotency key. Workbench does not call Keg automatically, start deployments, or store deployment credentials.
+
+## Dispatch audit log
+
+Open `/?view=audit` for the workspace audit log, or select **Audit log** in the
+workspace navigation. Project selection filters the log. Entries are newest
+first by event ID; **Load older entries** uses a stable `before` cursor and
+**Refresh log** starts a fresh page. Task and result links open task details.
+The result section renders Markdown links with the existing safe link rules.
+
+The external coordinator records each actual dispatch once with MCP
+`record_dispatch` or `POST /api/tasks/{id}/dispatches`:
+
+```json
+{"machine":"MBP","coordinator":"code-coordinator","model":"gpt-6.1-sol","phase":"implementation","effort":"medium"}
+```
+
+Use public display labels only. Never send claim tokens, credentials, raw host
+configuration or private prompt content in dispatch metadata. `X-Agent` records
+who reported the event; `machine` and `coordinator` explicitly describe the
+origin. Recording a dispatch does not claim a ticket or launch an agent. The
+worker must still claim it before coding. Supported dispatch reasoning effort
+is `medium`. Tool changes require reloading the MCP adapter after release.
+`phase` may be `planning` or `implementation`; older dispatch callers may omit it, and historical events then show an unknown phase.
+
+`GET /api/audit?limit=50&before={event_id}&project_id={project_key}` returns
+`items` and `next_before` (null on the last page). Dispatches, claims, releases,
+creations and status transitions appear in the log. Each entry has task/title,
+project, actor, timestamp and explicit metadata. Completion durations use the
+latest recorded claim before that completion, within its completion cycle;
+they are elapsed wall time rather than accumulated execution time. Missing
+historical starts produce an unavailable duration. Historical model/machine
+information is never inferred from agent names. The existing ascending
+`/api/events` stream and its `after` cursor are unchanged.
+
+
+## Structured blockers
+
+When setting a task to `blocked`, send `blocker` through create/update HTTP or MCP:
+
+```json
+{"blocker":{"cause":"access_environment","reason":"The preview cannot reach the service.","resolution":{"owner":"user","action":"Grant the preview agent access to the service.","url":"https://example.com/access"}}}
+```
+
+Causes: `dependency`, `external_system`, `access_environment`, `user_input`,
+`verification`, `missing_information`, `resource`, or `custom`. The custom reason
+is free text and can describe any blocker. Prefer a structured cause when it fits.
+Resolution owners: `agent`, `user`, `dependency_owner`, `external_party`, `shared`.
+Always give a specific `action`; for `shared`, also give a separate `user_action`
+so the human knows their part. For `user`, `user_action` may refine the overall
+action. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
+without embedded credentials. Existing `depends_on`/`blocked_by` links remain the
+source of truth for task prerequisites; a blocker reference does not add an edge.
+
+Set `blocker` to null to clear the recorded details. Details may be retained after
+a status change for context, but the prominent panel appears only while blocked.
+Legacy callers may omit the object; those tickets show “Block reason not recorded”
+instead of guessing a reason or claiming the user has no action. New browser
+forms guide authors to enter cause, resolution owner and action before saving a
+blocked ticket. This additive schema upgrade preserves existing rows and exports.
+
+### Task list ordering and completion dates
+
+`GET /api/tasks` accepts `sort_by=task|priority|agent|updated|completed` and `sort_direction=asc|desc`. Sorting is applied before `limit`/`offset`, with stable creation-time/ID ties; empty agents sort last. Status `active` excludes done/cancelled, and `all` includes every status. Without an explicit sort, `status=done` orders newest completion first; other lists keep queue order.
+
+`completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.

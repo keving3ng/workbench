@@ -373,10 +373,7 @@
         "CLAUDE.md"
       ],
       "description": "vivisualizer: container; current.",
-      "related_checkouts": [
-        "/Users/kevingeng/code/vivisualizer-qa-collection",
-        "/Users/kevingeng/code/vivisualizer-qa-ui-20260413"
-      ],
+      "related_checkouts": [],
       "catalog_policy": {
         "migration": true,
         "reason": "App registered in the current Jonas service manifest."
@@ -445,18 +442,7 @@
       }
     }
   ],
-  "aliases": [
-    {
-      "path": "vivisualizer-qa-collection",
-      "canonical": "vivisualizer",
-      "reason": "linked Git worktree"
-    },
-    {
-      "path": "vivisualizer-qa-ui-20260413",
-      "canonical": "vivisualizer",
-      "reason": "linked Git worktree"
-    }
-  ],
+  "aliases": [],
   "excluded_roots": [
     {
       "path": "_workspaces",
@@ -618,10 +604,6 @@
     },
     {
       "path": "homepage",
-      "reason": "Outside the curated set of current personal projects; no registration or deployment task."
-    },
-    {
-      "path": "matchamap2",
       "reason": "Outside the curated set of current personal projects; no registration or deployment task."
     },
     {

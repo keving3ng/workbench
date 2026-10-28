@@ -8,12 +8,30 @@ from .client import request
 
 TEXT = {'type':'string'}
 OBJECT = {'type':'object'}
+BLOCKER = {'type':['object','null'],'additionalProperties':False,'required':['cause','reason','resolution'],'properties':{
+    'cause':{'type':'string','enum':['dependency','external_system','access_environment','user_input','verification','missing_information','resource','custom']},
+    'reason':TEXT,'resolution':{'type':'object','additionalProperties':False,'required':['owner','action'],'properties':{
+        'owner':{'type':'string','enum':['agent','user','dependency_owner','external_party','shared']},
+        'action':TEXT,'user_action':TEXT,'task_id':TEXT,'url':TEXT}}}}
+MODEL_SELECTION = {'type':['object','null'],'additionalProperties':False,'properties':{
+    'complexity':{'type':['string','null'],'enum':['bounded','moderate','complex',None]},
+    'separate_plan':{'type':['boolean','null']},
+    'planning_model':{'type':['string','null']},
+    'implementation_model':{'type':['string','null']},
+    'rationale':{'type':['string','null']}}}
+CANCELLATION = {'type':['object','null'],'additionalProperties':False,'required':['resolution'],'properties':{
+    'resolution':{'type':'string','enum':['wont_do','cancelled','duplicate','superseded','requester_withdrew']},
+    'reason':TEXT}}
 FIELDS = {
+    'blocker':BLOCKER,
+    'model_selection':MODEL_SELECTION,
+    'cancellation':CANCELLATION,
     'work_type': {'type':'string','enum':['planned','experimental','research','proposal']},
     'parent_id': {'type':['string','null']},'milestone_id': {'type':['string','null']},
     'project_id': TEXT, 'title': TEXT, 'description': TEXT, 'acceptance': TEXT,
     'status': {'type':'string','enum':['backlog','ready','blocked','review','done','cancelled']},
-    'priority': {'type':'integer','minimum':0,'maximum':4},
+    'priority': {'type':'integer','minimum':0,'maximum':3,'description':'P0 critical, P1 high, P2 normal (default), P3 low/deferred.'},
+    'legacy_priority': {'type':'integer','minimum':0,'maximum':4,'description':'Transition only: old 0–4 scale maps to 0,1,2,2,3. Do not combine with priority.'},
     'labels': {'type':'array','items':TEXT}, 'depends_on': {'type':'array','items':TEXT},
     'result': TEXT, 'idempotency_key': TEXT, 'version': {'type':'integer'},
 }
@@ -24,14 +42,14 @@ def tool(name, description, properties, required=(), read=False):
 
 TOOLS = [
     tool('projects','List projects, repository URLs, machine checkout paths and instructions. Resolve the right project before creating or claiming tasks.',{},read=True),
-    tool('project_context','Load project routing, memory IDs, documents and tasks. Call at session start, then read relevant memories. Imported memories may be historical; verify against current code.',{'id':TEXT},['id'],True),
+    tool('project_context','Load selected project context sections. Omit sections for the full backward-compatible context response; use only needed sections to avoid loading unrelated documents, tasks or milestones.',{'id':TEXT,'sections':{'type':'array','items':{'type':'string','enum':['project','milestones','memories','documents','tasks']}}},['id'],True),
     tool('save_project','Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set update=true to update.',
          {'id':TEXT,'name':TEXT,'description':TEXT,'repo_url':TEXT,'locations':OBJECT,'instructions':TEXT,'update':{'type':'boolean'}},['id','name']),
     tool('milestones','List larger project outcomes with ticket and leaf-work progress.',{'project_id':TEXT,'status':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('milestone','Read a milestone and all its explicitly assigned or inherited tickets.',{'id':TEXT},['id'],True),
     tool('save_milestone','Create a project milestone, or update it using id and current version. Closing requires its tickets to be done/cancelled; progress counts leaf work without double-counting parent tickets.',
-         {'id':TEXT,'project_id':TEXT,'title':TEXT,'description':TEXT,'outcome':TEXT,'status':{'type':'string','enum':['planned','active','done','cancelled']},'target_date':{'type':['string','null']},'version':{'type':'integer'},'idempotency_key':TEXT},['title']),
-    tool('tasks','Find tasks. Results are paginated; use offset to fetch more. Lower priority numbers are more urgent.',
+         {'id':TEXT,'project_id':TEXT,'project_ids':{'type':'array','items':TEXT},'title':TEXT,'description':TEXT,'outcome':TEXT,'status':{'type':'string','enum':['planned','active','done','cancelled']},'target_date':{'type':['string','null']},'version':{'type':'integer'},'idempotency_key':TEXT},['title']),
+    tool('tasks','Find tasks. Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 normal/default, P3 low/deferred; lower numbers are more urgent.',
          {'project_id':TEXT,'parent_id':TEXT,'milestone_id':TEXT,'roots_only':{'type':'boolean'},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'label':TEXT,'claim_owner':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('task','Read a task with its project routing context, full conversation, dependencies and current version.',{'id':TEXT},['id'],True),
     tool('create_task','File a detailed task. parent_id creates a subticket; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. Use status=ready only when actionable, otherwise backlog. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'claim_token':TEXT},['project_id','title']),
@@ -54,6 +72,9 @@ TOOLS = [
     tool('publish_document','Publish standalone project documentation or memory after editing. Task deliverables and proposals must be submitted for review instead.',{'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'}},['id','version','revision']),
     tool('artifacts','List project/task/document artifacts. Use authenticated download endpoint for bytes.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('save_artifact','Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'filename':TEXT,'mime_type':TEXT,'content_base64':TEXT,'source':OBJECT,'source_key':TEXT,'claim_token':TEXT},['project_id','filename','content_base64']),
+    tool('record_dispatch','Record an agent dispatch performed by an external coordinator. Workbench does not launch agents. Pass public machine/coordinator labels, actual model, phase and medium effort; never include credentials.',
+         {'id':TEXT,'machine':TEXT,'coordinator':TEXT,'model':TEXT,'phase':{'type':'string','enum':['planning','implementation']},'effort':{'type':'string','enum':['medium']}},['id','machine','coordinator','model','effort']),
+    tool('audit','Read lifecycle audit entries newest first. Continue with next_before; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]
@@ -67,8 +88,10 @@ def call(name, data):
         update = args.pop('update',False)
         if not update: args['id']=key
         return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
-    if name in ('tasks','events','documents','artifacts','milestones'): return request('GET','/api/'+name+'?'+urlencode(args))
-    if name=='project_context': return request('GET','/api/projects/'+key+'/context')
+    if name in ('tasks','events','documents','artifacts','milestones','audit'): return request('GET','/api/'+name+'?'+urlencode(args))
+    if name=='project_context':
+        sections=args.get('sections')
+        return request('GET','/api/projects/'+key+'/context'+(('?'+urlencode({'sections':','.join(sections)})) if sections is not None else ''))
     if name=='save_artifact': return request('POST','/api/artifacts',args,token)
     if name=='publish_document':return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'publish'},token)
     if name=='milestone':return request('GET','/api/milestones/'+key)
@@ -76,6 +99,7 @@ def call(name, data):
     if name=='document': return request('GET','/api/documents/'+key)
     if name=='save_document': return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
     if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
+    if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)

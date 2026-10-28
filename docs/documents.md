@@ -7,7 +7,7 @@ Workbench distinguishes what you asked for from how far along it is.
 | `planned` | Implement a defined change | Code change, result/evidence; optional design document |
 | `experimental` | Try a bounded approach and learn whether it works | Findings, evidence, limitations, next-step recommendation |
 | `research` | Investigate a question or compare options | Research document with evidence, sources, and conclusions |
-| `proposal` | Recommend a plan for you to review later | Proposal with alternatives, tradeoffs, recommendation, and open decisions |
+| `proposal` | Recommend a plan for you to review later | A concise proposal that starts with an executive summary and the key decision, then gives supporting detail |
 
 The task's existing status remains independent. A proposal can be ready to write, in progress, or awaiting review. Existing tasks migrate to `planned`. Both task lists and claim-next support a `work_type` filter.
 
@@ -15,7 +15,7 @@ The task's existing status remains independent. A proposal can be ready to write
 
 1. Set the work type when creating or editing a task.
 2. Use **Write document** in the task, or **New document** in Documents & reviews. A document belongs to a project and may link a task. Use a project memory or general document when there is no ticket. See [project knowledge](project-knowledge.md).
-3. Write Markdown and save a draft. The reader formats headings, paragraphs, lists, tables, quotes, links, and code blocks. Raw HTML displays as text.
+3. Write Markdown and save a draft. For proposals, start with **Executive summary**, then **Key decision summary**, followed by supporting detail. Use concise, plain-language bullets wherever practical; keep paragraphs for context that needs a fuller explanation. The reader formats headings, paragraphs, lists, tables, quotes, links, and code blocks. Raw HTML displays as text.
 4. **Submit for review** moves the task to review and releases the agent's claim. The document appears under **Documents & reviews → Awaiting review**.
 5. Read it and choose **Approve**, **Request changes**, or **Reject**. Change requests and rejection require feedback. Requesting changes sets the task to ready for an agent to claim and revise.
 6. A revision selector lets you read earlier versions with the decisions and feedback that applied to each one. Decisions cannot be applied to a historical revision.
@@ -47,9 +47,11 @@ Claim it normally before beginning work. Create a document through `POST /api/do
 {
   "task_id": "MAP-1",
   "title": "Offline cache proposal",
-  "content": "# Recommendation\n\n...\n\n## Alternatives\n\n...\n\n## Evidence and open questions\n\n..."
+  "content": "# Executive summary\n- Recommended approach: ...\n- Main benefit: ...\n- Main risk: ...\n\n# Key decision summary\n- Decision needed: ...\n- Recommendation: ...\n- Key tradeoff: ...\n\n# Supporting detail\n## Context\n- ...\n\n## Alternatives\n- ...\n\n## Risks and open questions\n- ...\n\n## Proposed next steps\n- ..."
 }
 ```
+
+Keep the first two sections brief enough to scan quickly. Put evidence, alternatives, tradeoffs, risks, and implementation detail under **Supporting detail**. Preserve the meaning of earlier proposal content when revising it; the format guidance does not automatically rewrite existing documents.
 
 Supply the task's claim token through `X-Claim-Token`, CLI `WORKBENCH_CLAIM_TOKEN`, or MCP `claim_token` while claimed. Expired claim holders cannot write document content or submit it. Document changes increment the parent task's version as well as the document's version; reread the task before later task edits.
 
@@ -79,3 +81,8 @@ A reviewer must wait for active work to be submitted before deciding; a decision
 - Full task reads and claim responses include document summaries. Agents can discover review feedback from the task context without guessing a document ID.
 - Document creation, revision, submission, and review emit events on the parent ticket and the existing cursor-based activity stream. Review events identify the document and revision and include the feedback.
 - Documents, revisions, reviews and artifact bytes live in SQLite, appear in schema version 3 exports, and are included in existing online backups. There is no attachment storage or external document provider.
+# Unified human review queue
+
+Open **Review queue** to review task tickets and submitted document revisions in one place. Task and document decisions remain distinct: approving a task completes it, rejecting a task cancels it with a required reason, and requesting changes returns it to ready with recorded feedback. Document decisions apply to the submitted revision and keep their immutable review history; reject requires feedback. The queue groups submitted documents with a task awaiting review, blocks task decisions until those documents are resolved, and advances through pending items one at a time. Project/type filters and the selected item/progress are reflected in the URL.
+
+The review API is human-only for decisions: `GET /api/reviews?project_id=...`, `GET /api/review-count`, and `POST /api/tasks/{id}/review` with `action`, current `version`, and required `feedback` for reject/request changes. Document decisions use the current `revision` and `version` at `POST /api/documents/{id}/reviews`. Agents can submit documents but cannot approve, reject, or request changes.

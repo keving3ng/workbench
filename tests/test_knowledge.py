@@ -26,6 +26,10 @@ class Knowledge(unittest.TestCase):
         doc=self.store.save_document({'project_id':'app','kind':'memory','title':'Build convention','content':'Use the local toolchain.\n','source':{'path':'MEMORY.md'}},'agent')
         self.assertIsNone(doc['task_id']);self.assertEqual(doc['status'],'published')
         self.assertEqual(self.store.project_context('app')['memories'][0]['id'],doc['id'])
+        with patch.object(self.store,'milestones',side_effect=AssertionError('unrequested milestones loaded')), patch.object(self.store,'list_documents',side_effect=AssertionError('unrequested documents loaded')), patch.object(self.store,'listing',side_effect=AssertionError('unrequested tasks loaded')):
+            focused=self.store.project_context('app',['project','memories'])
+        self.assertEqual(set(focused),{'project','memories','usage'})
+        self.assertEqual(focused['memories'][0]['id'],doc['id'])
         edited=self.store.save_document({'version':doc['version'],'title':doc['title'],'content':'Use the pinned toolchain.\n'},'agent',doc['id'])
         self.assertEqual(edited['revisions'][1]['content'],'Use the local toolchain.\n')
         with self.assertRaises(Problem):self.store.save_document({'version':1,'content':'Stale','title':'Build'},'other',doc['id'])

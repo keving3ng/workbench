@@ -36,6 +36,33 @@ class Documents:
         except (ValueError,TypeError):raise Problem(400,'limit and offset must be integers')
         with self.connect() as db:return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
 
+    def review_queue(self,filters=None):
+        """Return every pending human review, grouping submitted documents with their task."""
+        filters=filters or {};project=filters.get('project_id')
+        with self.connect() as db:
+            projects={row['id']:row['name'] for row in db.execute('SELECT id,name FROM projects')}
+            task_ids=[row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",(project,project))]
+            items=[];by_task={}
+            for task_id in task_ids:
+                task=self.task(db,task_id)
+                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[]}
+                items.append(item);by_task[task_id]=item
+            docs=db.execute("""SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
+                FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id""",(project,project)).fetchall()
+            for row in docs:
+                document=dict(row)
+                if document['task_id'] in by_task:
+                    by_task[document['task_id']]['documents'].append(document)
+                    by_task[document['task_id']]['kind']='task+documents'
+                else:
+                    items.append({'key':document['id'],'kind':'document','project_id':document['project_id'],'project_name':projects.get(document['project_id'],document['project_id']),'task':None,'documents':[document]})
+            for item in items:
+                timestamps=[doc['updated_at'] for doc in item['documents']]
+                if item['task']:timestamps.append(item['task']['updated_at'])
+                item['updated_at']=max(timestamps,default=0)
+            items.sort(key=lambda item:(-item['updated_at'],item['key']))
+            return items
+
     def save_document(self,data,actor,key=None,token=''):
         from .store import require,string,TERMINAL
         with self.transaction() as db:

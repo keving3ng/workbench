@@ -31,6 +31,13 @@ class MCP(unittest.TestCase):
             request.assert_called_with('POST','/api/claim-next',{'project_id':'app'})
             mcp.call('update_task',{'id':'APP-1','version':2,'status':'review','claim_token':'private'})
             request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':2,'status':'review'},'private')
+            mcp.call('update_task',{'id':'APP-1','version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}})
+            request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}},None)
+
+    def test_project_context_can_request_only_needed_sections(self):
+        with patch('workbench.mcp.request',return_value={}) as request:
+            mcp.call('project_context',{'id':'app','sections':['project','memories']})
+            request.assert_called_with('GET','/api/projects/app/context?sections=project%2Cmemories')
 
     def test_document_tools_preserve_review_revision_and_claim_token(self):
         with patch('workbench.mcp.request',return_value={}) as request:

@@ -5,7 +5,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 ## Boundaries
 
 - Keg in `~/code/jonas-config` owns deployment configuration, discovery, ports, networking, releases, and deployment status. Do not add deployment tooling, Compose config, a service registry, or infrastructure execution to Workbench.
-- Keg contract: `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`. Use the shared Keg CLI/API for deployment; `keg.json` is the local build allowlist. Deployment is tracked separately from discovery/task capture. Keep application requirements current in `docs/keg-onboarding.md`.
+- Keg contract: `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`. Use the shared Keg CLI/API for deployment; `keg.json` is the local build allowlist. Deployment state remains owned by Keg, but runtime implementation tickets are not complete until the approved live release and health evidence are recorded. Keep application requirements current in `docs/keg-onboarding.md`.
 - Workbench stores project checkout context. It does not mount repositories, execute task text, launch agents, or hold repository/SSH credentials.
 - Infrastructure requests are ordinary tickets in the Keg project. Use cross-project dependencies when needed.
 

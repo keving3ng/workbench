@@ -51,13 +51,13 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertTrue(any(r['action']=='request_changes' and r['revision']==1 for r in approved['reviews']))
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review') # approval never silently starts implementation or completes work
-        self.store.update_task(task['id'],{'version':task['version'],'status':'done','result':'Proposal approved; implementation is a separate task.'},'human','')
+        self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
 
     def test_new_revision_invalidates_approval_and_done_requires_review(self):
         doc=self.create()
         with self.assertRaises(Problem):
             task=self.store.detail(self.task['id'])
-            self.store.update_task(task['id'],{'version':task['version'],'status':'done','result':'Skipped review'},'human','')
+            self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
         approved=self.decision(self.decision(doc,'submit'),'approve')
         revised=self.store.save_document({'version':approved['version'],'title':'Revised proposal','content':'Different recommendation'},'writer',doc['id'])
         self.assertEqual(revised['status'],'draft')
@@ -95,6 +95,6 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(migrated.detail(self.task['id'])['title'],self.task['title'])
         reopened=Store(self.path)
         self.assertEqual(reopened.detail(self.task['id'])['documents'],[])
-        with reopened.connect() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
+        with reopened.connect() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],8)
 
 if __name__=='__main__':unittest.main()

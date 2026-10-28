@@ -68,10 +68,22 @@ class Artifacts:
     def artifact_detail(self,key,content=False):
         with self.connect() as db:return self.artifact(db,key,content)
 
-    def project_context(self,key):
+    def project_context(self,key,sections=None):
+        allowed={'project','milestones','memories','documents','tasks'}
+        if sections is not None:
+            from .store import require
+            require(isinstance(sections,(list,tuple,set)) and all(s in allowed for s in sections),'sections must contain only: '+', '.join(sorted(allowed)))
+            sections=set(sections)
+        else:
+            sections=allowed
         with self.connect() as db:
-            project=self.project(db,key)
-            memories=[dict(r) for r in db.execute("SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",(key,))]
-            return {'project':project,'milestones':self.milestones({'project_id':key}),'memories':memories,'documents':self.list_documents({'project_id':key,'limit':30}),
-                    'tasks':self.listing({'project_id':key,'limit':30}),
-                    'usage':'Read relevant memory/document IDs before work. Imported memory is historical context; verify it against current code and live Keg configuration.'}
+            result={}
+            if 'project' in sections:result['project']=self.project(db,key)
+            else:self.project(db,key)  # validate project key even for a focused request
+            if 'milestones' in sections:result['milestones']=self.milestones({'project_id':key})
+            if 'memories' in sections:
+                result['memories']=[dict(r) for r in db.execute("SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",(key,))]
+            if 'documents' in sections:result['documents']=self.list_documents({'project_id':key,'limit':30})
+            if 'tasks' in sections:result['tasks']=self.listing({'project_id':key,'limit':30})
+            result['usage']='Read relevant memory/document IDs before work. Imported memory is historical context; verify against current code and live Keg configuration.'
+            return result

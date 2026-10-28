@@ -1,0 +1,61 @@
+'use strict';
+(function (root) {
+  const views = new Set(['tasks', 'milestones', 'documents', 'memories', 'artifacts', 'audit', 'reviews']);
+  const statuses = new Set(['active', 'all', 'attention', 'backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
+
+  function parse(urlLike) {
+    const url = new URL(urlLike, 'http://workbench.local');
+    const query = url.searchParams;
+    const requestedView = query.get('view');
+    let hash = url.hash.slice(1);
+    try { hash = decodeURIComponent(hash); } catch { /* Keep malformed external fragments inert. */ }
+    return {
+      view: views.has(requestedView) ? requestedView : 'tasks',
+      project: query.get('project') || '',
+      status: statuses.has(query.get('status')) ? (query.get('status') === 'attention' ? 'review' : query.get('status')) : 'active',
+      sort: ['name', 'updated'].includes(query.get('sort')) ? query.get('sort') : null,
+      taskSort: ['task','priority','agent','updated','completed'].includes(query.get('task_sort')) ? query.get('task_sort') : '',
+      taskDirection: ['asc','desc'].includes(query.get('task_order')) ? query.get('task_order') : '',
+      milestone: query.get('milestone') || '',
+      workType: query.get('work_type') || '',
+      query: query.get('q') || '',
+      documentStatus: ['in_review', 'draft', 'published', 'approved', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
+      documentRevision: /^[1-9]\d*$/.test(query.get('revision') || '') ? Number(query.get('revision')) : null,
+      ...(requestedView === 'reviews' ? {
+        reviewFilter: ['all', 'tasks', 'documents'].includes(query.get('review_filter')) ? query.get('review_filter') : 'all',
+        reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,
+        reviewKey: query.get('review_item') || ''
+      } : {}),
+      resource: hash
+    };
+  }
+
+  function build(state, pathname = '/') {
+    const query = new URLSearchParams();
+    if (state.view && state.view !== 'tasks') query.set('view', state.view);
+    if (state.project) query.set('project', state.project);
+    if (state.status && state.status !== 'active') query.set('status', state.status);
+    if (state.sort && state.sort !== 'updated') query.set('sort', state.sort);
+    if (state.taskSort) query.set('task_sort', state.taskSort);
+    if (state.taskSort && state.taskDirection) query.set('task_order', state.taskDirection);
+    if (state.milestone) query.set('milestone', state.milestone);
+    if (state.workType) query.set('work_type', state.workType);
+    if (state.query) query.set('q', state.query);
+    if (state.documentStatus && state.documentStatus !== 'in_review') query.set('document_status', state.documentStatus);
+    if (state.view === 'reviews' && state.reviewFilter && state.reviewFilter !== 'all') query.set('review_filter', state.reviewFilter);
+    if (state.view === 'reviews' && state.reviewIndex > 0) query.set('review_index', String(state.reviewIndex));
+    if (state.view === 'reviews' && state.reviewKey) query.set('review_item', state.reviewKey);
+    if (state.resource?.startsWith('DOC-') && state.documentRevision) query.set('revision', String(state.documentRevision));
+    const search = query.toString();
+    return `${pathname}${search ? `?${search}` : ''}${state.resource ? `#${encodeURIComponent(state.resource)}` : ''}`;
+  }
+
+  function commit(history, state, mode = 'push', pathname = '/') {
+    if (mode !== 'push' && mode !== 'replace') throw new TypeError('History mode must be push or replace.');
+    history[`${mode}State`]({ workbenchResource: Boolean(state.resource) }, '', build(state, pathname));
+  }
+
+  const api = { parse, build, commit };
+  root.WorkbenchNavigation = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window === 'undefined' ? globalThis : window);

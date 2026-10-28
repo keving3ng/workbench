@@ -44,6 +44,9 @@ class Coordination(unittest.TestCase):
         completed=self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'Implemented; reviewed diff'},'second',second['claim_token'])
         self.assertEqual(completed['status'],'done')
         self.assertFalse(completed['claim_active'])
+        self.assertEqual(completed['claim_owner'],'second')
+        self.assertIsNone(completed.get('claim_token'))
+        self.assertIsNone(completed.get('claim_until'))
 
     def test_dependency_blocks_pickup_and_prevents_cycles(self):
         first=self.task(status='backlog')
@@ -101,5 +104,144 @@ class Coordination(unittest.TestCase):
         self.store.backup(Path(self.directory.name)/'backup.db')
         restored=Store(Path(self.directory.name)/'backup.db')
         self.assertEqual(restored.detail(ticket['id'])['title'],ticket['title'])
+
+    def test_schema_5_priority_migration_and_p0_p3_validation(self):
+        import sqlite3
+        p0=self.task(title='Urgent',priority=0)
+        p1=self.task(title='High',priority=1)
+        p2=self.task(title='Medium',priority=2)
+        p3_legacy=self.task(title='Normal',priority=2)
+        p4_legacy=self.task(title='Low',priority=3)
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('DROP TRIGGER IF EXISTS task_priority_insert')
+            db.execute('DROP TRIGGER IF EXISTS task_priority_update')
+            db.execute('UPDATE tasks SET priority=3,version=2 WHERE id=?',(p3_legacy['id'],))
+            db.execute('UPDATE tasks SET priority=4,version=4 WHERE id=?',(p4_legacy['id'],))
+            db.execute('PRAGMA user_version=4')
+        migrated=Store(self.store.path)
+        self.assertEqual(migrated.detail(p0['id'])['priority'],0)
+        self.assertEqual(migrated.detail(p1['id'])['priority'],1)
+        self.assertEqual(migrated.detail(p2['id'])['priority'],2)
+        self.assertEqual(migrated.detail(p3_legacy['id'])['priority'],2)
+        self.assertEqual(migrated.detail(p3_legacy['id'])['version'],3)
+        self.assertEqual(migrated.detail(p4_legacy['id'])['priority'],3)
+        self.assertEqual(migrated.detail(p4_legacy['id'])['version'],5)
+        default_task=migrated.create_task({'project_id':'app','title':'Default P2'},'human')
+        self.assertEqual(default_task['priority'],2)
+        legacy_mapped=migrated.create_task({'project_id':'app','title':'Legacy 4','legacy_priority':4},'human')
+        self.assertEqual(legacy_mapped['priority'],3)
+        updated_legacy=migrated.update_task(legacy_mapped['id'],{'version':1,'legacy_priority':3},'human','')
+        self.assertEqual(updated_legacy['priority'],2)
+        with self.assertRaises(Problem):
+            migrated.create_task({'project_id':'app','title':'Invalid 4','priority':4},'human')
+        with self.assertRaises(Problem):
+            migrated.create_task({'project_id':'app','title':'Both','priority':2,'legacy_priority':3},'human')
+
+    def test_schema_6_completed_at_backfill_and_sorting(self):
+        import sqlite3
+        first=self.task(title='B Task',priority=2)
+        second=self.task(title='A Task',priority=1)
+        unknown=self.task(title='C Unknown Done',priority=0,status='done',result='Imported done')
+        first_done=self.store.update_task(first['id'],{'version':1,'status':'done','result':'Done first'},'human','')
+        second_done=self.store.update_task(second['id'],{'version':1,'status':'done','result':'Done second'},'human','')
+        self.assertIsNotNone(first_done['completed_at'])
+        self.assertIsNotNone(second_done['completed_at'])
+        # Edit after completion does not change completed_at
+        edited=self.store.update_task(first['id'],{'version':first_done['version'],'title':'B Task Edited'},'human','')
+        self.assertEqual(edited['completed_at'],first_done['completed_at'])
+        # Simulate schema 5 pre-completed_at state with audit events vs historical import without completion event
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('DROP INDEX IF EXISTS task_completion')
+            db.execute('ALTER TABLE tasks DROP COLUMN completed_at')
+            db.execute("DELETE FROM events WHERE task_id=?", (unknown['id'],))
+            db.execute('UPDATE tasks SET updated_at=100.0 WHERE id=?',(unknown['id'],))
+            db.execute('PRAGMA user_version=5')
+        migrated=Store(self.store.path)
+        self.assertIsNotNone(migrated.detail(first['id'])['completed_at'])
+        self.assertIsNotNone(migrated.detail(second['id'])['completed_at'])
+        self.assertIsNone(migrated.detail(unknown['id'])['completed_at'])
+        done_default=migrated.listing({'status':'done'})
+        self.assertEqual([t['id'] for t in done_default],[second['id'],first['id'],unknown['id']])
+        done_asc=migrated.listing({'status':'done','sort_by':'completed','sort_direction':'asc'})
+        self.assertEqual([t['id'] for t in done_asc],[unknown['id'],first['id'],second['id']])
+        by_title=migrated.listing({'status':'done','sort_by':'task','sort_direction':'asc'})
+        self.assertEqual([t['id'] for t in by_title],[second['id'],first['id'],unknown['id']])
+        by_priority_desc=migrated.listing({'status':'done','sort_by':'priority','sort_direction':'desc'})
+        self.assertEqual([t['id'] for t in by_priority_desc],[first['id'],second['id'],unknown['id']])
+
+    def test_schema_7_model_selection_validation_and_preservation(self):
+        ticket=self.task(model_selection={
+            'complexity':'complex',
+            'separate_plan':True,
+            'planning_model':'gpt-5.4',
+            'implementation_model':'claude-opus-4-7',
+            'rationale':'Cross-service migration'
+        })
+        self.assertEqual(ticket['model_selection'],{
+            'complexity':'complex',
+            'separate_plan':True,
+            'planning_model':'gpt-5.4',
+            'implementation_model':'claude-opus-4-7',
+            'rationale':'Cross-service migration'
+        })
+        # Unrelated update preserves model_selection
+        renamed=self.store.update_task(ticket['id'],{'version':1,'title':'Ship model selection'},'human','')
+        self.assertEqual(renamed['model_selection']['planning_model'],'gpt-5.4')
+        # Updating to separate_plan=False requires planning_model=None
+        with self.assertRaises(Problem):
+            self.store.update_task(ticket['id'],{'version':2,'model_selection':{
+                'complexity':'bounded',
+                'separate_plan':False,
+                'planning_model':'gpt-5.4',
+                'implementation_model':'gpt-5.4-mini'
+            }},'human','')
+        bounded=self.store.update_task(ticket['id'],{'version':2,'model_selection':{
+            'complexity':'bounded',
+            'separate_plan':False,
+            'planning_model':None,
+            'implementation_model':'gpt-5.4-mini',
+            'rationale':'Single file fix'
+        }},'human','')
+        self.assertFalse(bounded['model_selection']['separate_plan'])
+        self.assertIsNone(bounded['model_selection']['planning_model'])
+        self.assertEqual(bounded['model_selection']['implementation_model'],'gpt-5.4-mini')
+        cleared=self.store.update_task(ticket['id'],{'version':3,'model_selection':None},'human','')
+        self.assertIsNone(cleared['model_selection'])
+
+    def test_schema_8_cancellation_resolution_wont_do_and_legacy_compatibility(self):
+        import sqlite3
+        legacy=self.task(title='Legacy cancelled',status='cancelled')
+        self.assertIsNone(legacy['cancellation'])
+        wont_do=self.task(title='Unsupported API metric',status='cancelled',cancellation={
+            'resolution':'wont_do',
+            'reason':'Official API does not expose media_product_type for Instagram Login.'
+        })
+        self.assertEqual(wont_do['cancellation'],{
+            'resolution':'wont_do',
+            'reason':'Official API does not expose media_product_type for Instagram Login.'
+        })
+        # Simulate pre-schema-8 database without cancellation column
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
+            db.execute('PRAGMA user_version=7')
+        migrated=Store(self.store.path)
+        self.assertEqual(migrated.schema_version,8)
+        self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
+        # Backfill/update Won't do on an already-cancelled task and verify audit log
+        updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
+            'resolution':'wont_do',
+            'reason':'Intentionally not pursuing after docs review.'
+        }},'human','')
+        self.assertEqual(updated['cancellation']['resolution'],'wont_do')
+        audit_items=migrated.audit({'project_id':'app'})['items']
+        self.assertTrue(any(item['task_id']==legacy['id'] and item['metadata'].get('cancellation',{}).get('resolution')=='wont_do' for item in audit_items))
+        # Reopening clears cancellation automatically unless provided
+        reopened=migrated.update_task(legacy['id'],{'version':updated['version'],'status':'ready'},'human','')
+        self.assertIsNone(reopened['cancellation'])
+        # Reject cancellation on non-cancelled task or unknown resolution
+        with self.assertRaises(Problem):
+            migrated.create_task({'project_id':'app','title':'Active with cancel','status':'ready','cancellation':{'resolution':'wont_do'}},'human')
+        with self.assertRaises(Problem):
+            migrated.create_task({'project_id':'app','title':'Bad resolution','status':'cancelled','cancellation':{'resolution':'invalid'}},'human')
 
 if __name__=='__main__':unittest.main()

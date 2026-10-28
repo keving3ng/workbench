@@ -1,0 +1,67 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const navigation = require('../workbench/static/navigation.js');
+
+test('parses direct project, section, filter, and resource links', () => {
+  const state = navigation.parse('https://workbench.keglab.dev/?view=documents&project=vivi&document_status=changes_requested#DOC-7A%20B');
+  assert.deepEqual(state, {
+    view: 'documents', project: 'vivi', status: 'active', sort: null, taskSort: '', taskDirection: '', milestone: '', workType: '', query: '',
+    documentStatus: 'changes_requested', documentRevision: null, resource: 'DOC-7A B'
+  });
+});
+
+test('round trips task-list state and keeps deep links encoded', () => {
+  const state = {
+    view: 'tasks', project: 'workbench', status: 'review', sort: 'name', taskSort: '', taskDirection: '', milestone: 'bench-M2', workType: 'proposal',
+    query: 'browser history', documentStatus: 'in_review', documentRevision: null, resource: 'BENCH-19'
+  };
+  const url = navigation.build(state, '/');
+  assert.equal(url, '/?project=workbench&status=review&sort=name&milestone=bench-M2&work_type=proposal&q=browser+history#BENCH-19');
+  assert.deepEqual(navigation.parse(url), state);
+});
+
+test('restores a selected document revision from a copied URL', () => {
+  const state = navigation.parse('/?view=documents&revision=3#DOC-ABC123');
+  assert.equal(state.documentRevision, 3);
+  assert.equal(navigation.build(state), '/?view=documents&revision=3#DOC-ABC123');
+});
+
+test('review queue preserves kind filter, project, position, and selected item', () => {
+  const state = { view: 'reviews', project: 'app', reviewFilter: 'documents', reviewIndex: 2, reviewKey: 'TASK-3', resource: '' };
+  const url = navigation.build(state);
+  assert.equal(url, '/?view=reviews&project=app&review_filter=documents&review_index=2&review_item=TASK-3');
+  assert.deepEqual(navigation.parse(url), {
+    view: 'reviews', project: 'app', status: 'active', sort: null, taskSort: '', taskDirection: '', milestone: '', workType: '', query: '',
+    documentStatus: 'in_review', documentRevision: null, reviewFilter: 'documents', reviewIndex: 2, reviewKey: 'TASK-3', resource: ''
+  });
+});
+
+test('keeps existing audit and milestone fragment links compatible', () => {
+  assert.equal(navigation.parse('/?view=audit#BENCH-19').view, 'audit');
+  assert.equal(navigation.parse('/#BENCH-M12').resource, 'BENCH-M12');
+  assert.equal(navigation.parse('/?view=unknown&status=unknown#%E0%A4%A').view, 'tasks');
+});
+
+test('maps legacy combined attention links to the review filter', () => {
+  assert.equal(navigation.parse('/?status=attention').status, 'review');
+  assert.equal(navigation.parse('/?status=blocked').status, 'blocked');
+  assert.notEqual(navigation.build({ view: 'tasks', status: 'blocked' }), navigation.build({ view: 'tasks', status: 'review' }));
+});
+
+test('uses push entries for navigation and replace entries for in-place refinements', () => {
+  const calls = [];
+  const history = {
+    pushState: (...args) => calls.push(['push', ...args]),
+    replaceState: (...args) => calls.push(['replace', ...args])
+  };
+  const state = { view: 'tasks', status: 'review', resource: 'BENCH-19' };
+  navigation.commit(history, state, 'push', '/');
+  navigation.commit(history, { ...state, resource: '' }, 'replace', '/');
+  assert.equal(calls[0][0], 'push');
+  assert.equal(calls[0][3], '/?status=review#BENCH-19');
+  assert.equal(calls[0][1].workbenchResource, true);
+  assert.equal(calls[1][0], 'replace');
+  assert.equal(calls[1][3], '/?status=review');
+  assert.equal(calls[1][1].workbenchResource, false);
+});

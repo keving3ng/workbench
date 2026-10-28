@@ -25,7 +25,7 @@ ACTIVE = {'keg-watch','overpour','vivisualizer','vball-tracker','kgeng.dev','jon
 NON_SERVICE = {'keg-discord','partiful-api','kegclaude','wiki','gds','tv-but-better','dsa',
                'pine/interview','pine/practice','prac/stripe-practice','stripe-onsite/request-replay',
                'stripe-onsite/typescriptify','faire','cookbook','welcome','stripe-onsite/welcome'}
-ARCHIVED = {'homepage','matchamap2','welcome','stripe-onsite/welcome'}
+ARCHIVED = {'homepage','welcome','stripe-onsite/welcome'}
 CONTRACT = '/Users/kevingeng/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md'
 
 
@@ -178,6 +178,6 @@ If Keg queues an infrastructure request, poll keg request-status until it return
 4. A completed cutover records Keg job_id, release_id, immutable image, URL and health evidence. Otherwise the task records the explicit applicability/no-cutover decision or remains blocked on a documented dependency. Never report a proposed migration as deployed.
 5. Handoff explains what changed, what remains, and validation performed; secrets and private data stay out of Workbench and build contexts.'''
     return {'project_id':project['key'],'title':title,'work_type':'planned','description':description,
-            'acceptance':acceptance,'status':'ready' if rel in ACTIVE else 'backlog','priority':2 if rel=='workbench' else 3,
+            'acceptance':acceptance,'status':'ready' if rel in ACTIVE else 'backlog','priority':2,
             'labels':['keg','deployment-migration','discovered',project['strategy'],project['phase']],
             'idempotency_key':'keg-contract-v1-migration:'+rel}

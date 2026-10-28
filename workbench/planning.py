@@ -70,7 +70,7 @@ class Planning:
             require(parent not in {r['id'] for r in self.descendants(db,key)},'Parent relationship would create a cycle',409)
         if data['milestone_id']:
             milestone=self.milestone(db,data['milestone_id'])
-            require(milestone['project_id']==project,'Milestone and ticket must belong to the same project')
+            require(project in milestone.get('project_ids',[milestone['project_id']]),'Milestone and ticket must belong to the same project scope')
             require(milestone['status'] not in TERMINAL,'Reopen the milestone before assigning tickets',409)
         elif parent:
             inherited=self.task(db,parent)['effective_milestone_id']
@@ -82,7 +82,12 @@ class Planning:
         row=db.execute('SELECT * FROM milestones WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Milestone not found',404)
         item=dict(row);item.pop('idempotency_key',None)
-        all_tasks=[dict(r) for r in db.execute('SELECT id,parent_id,milestone_id,title,status FROM tasks WHERE project_id=?',(item['project_id'],))]
+        projects=[dict(r) for r in db.execute('SELECT p.id,p.name FROM milestone_projects mp JOIN projects p ON p.id=mp.project_id WHERE mp.milestone_id=? ORDER BY p.name,p.id',(item['id'],))]
+        if not projects:
+            projects=[dict(r) for r in db.execute('SELECT id,name FROM projects WHERE id=?',(item['project_id'],))]
+        item['project_ids']=[p['id'] for p in projects];item['projects']=projects;item['project_name']=next((p['name'] for p in projects if p['id']==item['project_id']),projects[0]['name'] if projects else item['project_id'])
+        project_ids=item['project_ids'] or [item['project_id']]
+        all_tasks=[dict(r) for r in db.execute('SELECT id,parent_id,milestone_id,title,status,project_id FROM tasks WHERE project_id IN ('+','.join('?' for _ in project_ids)+')',project_ids)]
         lookup={r['id']:r for r in all_tasks}
         def belongs(task):
             while task:
@@ -98,8 +103,9 @@ class Planning:
         if self.schema_version<4:return []
         from .store import Problem
         sql='SELECT id FROM milestones WHERE 1=1';args=[]
-        for name in ('project_id','status'):
-            if filters.get(name):sql+=f' AND {name}=?';args.append(filters[name])
+        if filters.get('project_id'):
+            sql+=' AND id IN (SELECT milestone_id FROM milestone_projects WHERE project_id=?)';args.append(filters['project_id'])
+        if filters.get('status'):sql+=' AND status=?';args.append(filters['status'])
         if filters.get('q'):sql+=' AND (title LIKE ? OR description LIKE ?)';args.extend(['%'+filters['q']+'%']*2)
         try:limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
         except (ValueError,TypeError):raise Problem(400,'limit and offset must be integers')
@@ -124,6 +130,10 @@ class Planning:
                     return self.milestone(db,existing['id'])
             if old:require(type(data.get('version')) is int and data['version']==old['version'],'Milestone changed; send its current version',409)
             values={**dict(title='',description='',outcome='',status='planned',target_date=None),**(old or {}),**data}
+            project_ids=data.get('project_ids',old.get('project_ids') if old else None) or [project]
+            require(isinstance(project_ids,list) and all(isinstance(p,str) for p in project_ids),'project_ids must be a list of project IDs')
+            project_ids=list(dict.fromkeys([project,*[p.strip().lower() for p in project_ids if p.strip()]]))
+            for project_id in project_ids:self.project(db,project_id)
             require(values['status'] in MILESTONE_STATES,'Invalid milestone status')
             require(values['target_date'] is None or isinstance(values['target_date'],str),'target_date must be YYYY-MM-DD or null')
             target=values['target_date'] or None
@@ -134,6 +144,8 @@ class Planning:
             if old and values['status'] in TERMINAL:
                 require(not any(t['status'] not in TERMINAL for t in self.milestone(db,old['id'],True)['tasks']),
                         'Finish or cancel the milestone tickets before closing it',409)
+            assigned_projects={r[0] for r in db.execute('SELECT DISTINCT project_id FROM tasks WHERE milestone_id=?',(old['id'],))} if old else set()
+            require(assigned_projects.issubset(set(project_ids)),'Cannot remove a project that still has tickets assigned to this milestone',409)
             now=time.time();title=string(values,'title',required=True,limit=300);description=string(values,'description');outcome=string(values,'outcome')
             if old:
                 key=old['id'];db.execute('UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,version=version+1,updated_at=? WHERE id=?',(title,description,outcome,values['status'],target,now,key))
@@ -141,5 +153,7 @@ class Planning:
                 number=db.execute('SELECT coalesce(max(number),0)+1 FROM milestones WHERE project_id=?',(project,)).fetchone()[0]
                 key=f'{project.upper()}-M{number}'
                 db.execute('INSERT INTO milestones VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,project,number,title,description,outcome,values['status'],target,1,actor,now,now,idem))
+            db.execute('DELETE FROM milestone_projects WHERE milestone_id=?',(key,))
+            db.executemany('INSERT INTO milestone_projects(milestone_id,project_id) VALUES(?,?)',[(key,p) for p in project_ids])
             self.event(db,None,project,'milestone_updated' if old else 'milestone_created',actor,json.dumps({'milestone_id':key,'title':title,'status':values['status']}))
             return self.milestone(db,key)

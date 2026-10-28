@@ -7,7 +7,7 @@ def dispatch(database,method,path,data,actor,token=''):
     try:
         if url.path=='/api/projects':
             return {'items':store.projects()} if method=='GET' else store.save_project(body,actor)
-        if len(parts)==4 and parts[:2]==['api','projects'] and parts[3]=='context' and method=='GET':return store.project_context(parts[2])
+        if len(parts)==4 and parts[:2]==['api','projects'] and parts[3]=='context' and method=='GET':return store.project_context(parts[2],query.get('sections').split(',') if query.get('sections') is not None else None)
         if len(parts)==3 and parts[:2]==['api','projects'] and method=='PATCH':return store.save_project(body,actor,parts[2])
         if url.path=='/api/milestones':return {'items':store.milestones(query)} if method=='GET' else store.save_milestone(body,actor)
         if len(parts)==3 and parts[:2]==['api','milestones']:
@@ -17,6 +17,7 @@ def dispatch(database,method,path,data,actor,token=''):
         if len(parts)>=3 and parts[:2]==['api','tasks']:
             key=parts[2]
             if len(parts)==3:return store.detail(key) if method=='GET' else store.update_task(key,body,actor,token)
+            if method=='POST' and parts[3]=='dispatches':return store.record_dispatch(key,body,actor)
             if method=='POST' and parts[3]=='comments':return store.comment(key,body,actor)
             if method=='POST' and parts[3] in ('claim','heartbeat','release'):return store.claim(body,actor,key,token,parts[3])
         if url.path=='/api/documents':return {'items':store.list_documents(query)} if method=='GET' else store.save_document(body,actor,token=token)
@@ -25,6 +26,7 @@ def dispatch(database,method,path,data,actor,token=''):
             if method=='POST' and parts[3]=='reviews':return store.review_document(parts[2],body,actor,token,human=False)
         if url.path=='/api/artifacts':return {'items':store.list_artifacts(query)} if method=='GET' else store.save_artifact(body,actor,token)
         if len(parts)==3 and parts[:2]==['api','artifacts'] and method=='GET':return store.artifact_detail(parts[2])
+        if url.path=='/api/audit' and method=='GET':return store.audit(query)
         if url.path=='/api/events' and method=='GET':
             items=store.events(query.get('after',0),query.get('project_id'));return {'items':items,'next_cursor':items[-1]['id'] if items else int(query.get('after',0))}
         if url.path=='/api/export' and method=='GET':return store.export()

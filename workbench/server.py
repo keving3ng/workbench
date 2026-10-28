@@ -5,7 +5,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
-from .store import Problem, Store, string, WORK_TYPES
+from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('SELECT 1').fetchone()
                 return self.send(200,{'status':'ok','service':'workbench','version':1})
             if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
-                name = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'}.get(path)
+                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/style.css':'style.css'}.get(path)
                 if name:
                     return self.send(200,(STATIC/name).read_bytes(),mimetypes.guess_type(name)[0] or 'text/plain')
                 raise Problem(404,'Not found')
@@ -69,12 +69,14 @@ class Handler(BaseHTTPRequestHandler):
             parts = path.strip('/').split('/')
             method = self.command
             if path=='/api/meta' and method=='GET':
-                return self.send(200,{'name':'Workbench','version':1,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800})
+                return self.send(200,{'name':'Workbench','version':1,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800})
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','GET /api/audit?before=0&project_id=...',
+                    'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
+                    'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
                     'headers':{'X-Agent':'unique agent or human name','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
@@ -84,7 +86,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts)==3 and parts[:2]==['api','projects'] and method=='PATCH':
                 return self.send(200,store.save_project(self.body(),actor,parts[2]))
             if len(parts)==4 and parts[:2]==['api','projects'] and parts[3]=='context' and method=='GET':
-                return self.send(200,store.project_context(parts[2]))
+                sections=query.get('sections')
+                return self.send(200,store.project_context(parts[2],sections.split(',') if sections is not None else None))
             if path=='/api/artifacts':
                 if method=='GET': return self.send(200,{'items':store.list_artifacts(query)})
                 if method=='POST': return self.send(201,store.save_artifact(self.body(15*1024*1024),actor,token))
@@ -96,6 +99,12 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/milestones':
                 if method=='GET':return self.send(200,{'items':store.milestones(query)})
                 if method=='POST':return self.send(201,store.save_milestone(self.body(),actor))
+            if path=='/api/review-count' and method=='GET':
+                return self.send(200,{'count':store.review_count()})
+            if path=='/api/reviews' and method=='GET':
+                return self.send(200,{'items':store.review_queue(query)})
+            if path=='/api/task-counts' and method=='GET':
+                return self.send(200,{'counts':store.status_counts(query)})
             if len(parts)==3 and parts[:2]==['api','milestones']:
                 if method=='GET':return self.send(200,store.milestone_detail(parts[2]))
                 if method=='PATCH':return self.send(200,store.save_milestone(self.body(),actor,parts[2]))
@@ -118,10 +127,14 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts)==3:
                     if method=='GET': return self.send(200,store.detail(key))
                     if method=='PATCH': return self.send(200,store.update_task(key,self.body(),actor,token))
+                if len(parts)==4 and parts[3]=='review' and method=='POST':
+                    return self.send(200,store.review_task(key,self.body(),actor,human=self.browser_session))
                 if len(parts)==4 and method=='POST':
+                    if parts[3]=='dispatches':return self.send(201,store.record_dispatch(key,self.body(),actor))
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
                     if parts[3] in ('claim','heartbeat','release'):
                         return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))
+            if path=='/api/audit' and method=='GET':return self.send(200,store.audit(query))
             if path=='/api/events' and method=='GET':
                 items = store.events(query.get('after',0),query.get('project_id'))
                 return self.send(200,{'items':items,'next_cursor':items[-1]['id'] if items else int(query.get('after',0))})
