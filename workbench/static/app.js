@@ -125,8 +125,8 @@ function render(){
   const title=$('#page-title');title.replaceChildren(document.createTextNode(view==='reviews'?'Review queue':project?.name||(view==='milestones'?'Milestones':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'All tasks')),el('span','.','title-dot'));
   $('#page-eyebrow').textContent=view==='reviews'?'HUMAN REVIEW':project?'PROJECT WORKSPACE':'ALL TASKS';
   $('#page-description').textContent=view==='reviews'?'Review one item at a time. Decisions are recorded immediately and the next item is ready.':project?.description||'Tasks across all projects.';
-  $('#all-projects').classList.toggle('active',!selected);
-  $('#all-count').textContent=selected?'':Object.entries(taskCounts).filter(([state])=>!['done','cancelled'].includes(state)).reduce((sum,[,count])=>sum+count,0);
+  $('#all-projects')?.classList.toggle('active',!selected);
+  const allCount=$('#all-count');if(allCount)allCount.textContent=selected?'':Object.entries(taskCounts).filter(([state])=>!['done','cancelled'].includes(state)).reduce((sum,[,count])=>sum+count,0);
   const nav=$('#projects');nav.replaceChildren();
   const orderedProjects=[...projects].sort((a,b)=>projectSort==='name'
     ? a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id)
@@ -338,7 +338,7 @@ function readCancellation(form,data){
 }
 function editProject(project){const form=$('#project-form');form.reset();form.dataset.id=project.id;$('h2',form).textContent='Edit project';for(const name of ['name','id','description','repo_url','instructions'])form.elements[name].value=project[name];form.elements.id.disabled=true;const [machine,path]=Object.entries(project.locations)[0]||['mac',''];form.elements.machine.value=machine;form.elements.path.value=path;form.dataset.locations=JSON.stringify(project.locations);$('.primary',form).textContent='Save project ↗';$('#project-dialog').showModal();}
 $('#project-sort').onchange=()=>{projectSort=$('#project-sort').value;localStorage.setItem('workbench-project-sort',projectSort);writeRoute('push');render();};
-$('#all-projects').onclick=()=>{selected=null;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};
+const allProjectsBtn=$('#all-projects');if(allProjectsBtn)allProjectsBtn.onclick=()=>{selected=null;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};
 $('#review-badge').addEventListener('click',event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=null;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey='';navigateView('reviews');});
 $('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
 $('#add-project').onclick=()=>{const form=$('#project-form');form.reset();delete form.dataset.id;delete form.dataset.locations;form.elements.id.disabled=false;$('h2',form).textContent='Add project';$('.primary',form).textContent='Add project ↗';$('#project-dialog').showModal();};
