@@ -91,7 +91,9 @@ TOOLS = [
          {'id':TEXT,'machine':TEXT,'coordinator':TEXT,'model':TEXT,'phase':{'type':'string','enum':['planning','implementation']},'effort':{'type':'string','enum':['medium']}},['id','machine','coordinator','model','effort']),
     tool('record_delivery','Attach structured commit, release and health evidence to a task. Requires the active claim token; a human browser session may also record a receipt.',
          {'id':TEXT,'claim_token':TEXT,'commit_sha':TEXT,'branch':TEXT,'worktree':TEXT,'keg_job_id':TEXT,'release_id':TEXT,'live_url':TEXT,'health_status':{'type':'string','enum':['healthy','unhealthy','unknown']},'summary':TEXT,'evidence':TEXT},['id','commit_sha','branch','health_status']),
-    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery']}},read=True),
+    tool('record_slate','Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
+         {'task_ids':{'type':'array','items':{'type':'string'}},'total_complexity':{'type':'integer'},'time_budget_hours':{'type':'number'},'rationale':TEXT,'project_id':TEXT},['task_ids','total_complexity']),
+    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery','slate']}},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]
@@ -129,6 +131,7 @@ def call(name, data):
     if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
     if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
     if name=='record_delivery':return request('POST','/api/tasks/'+key+'/delivery',args,token)
+    if name=='record_slate':return request('POST','/api/slates',args)
     if name=='checkpoint':return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)

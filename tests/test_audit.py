@@ -96,4 +96,53 @@ class Audit(unittest.TestCase):
             mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
             self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
         schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
-        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery'})
+        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate'})
+
+    def test_record_slate_and_audit_filtering(self):
+        t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')
+        slate = self.store.record_slate({
+            'task_ids': [self.task['id'], t2['id']],
+            'total_complexity': 7,
+            'time_budget_hours': 3.0,
+            'rationale': 'Planned primary and secondary features for 3-hour period'
+        }, 'worker-1')
+        self.assertEqual(slate['kind'], 'slate')
+        self.assertEqual(slate['actor'], 'worker-1')
+        self.assertEqual(slate['metadata']['task_ids'], [self.task['id'], t2['id']])
+        self.assertEqual(slate['metadata']['total_complexity'], 7)
+        self.assertEqual(slate['metadata']['time_budget_hours'], 3.0)
+
+        audit = self.store.audit({'event_type':'slate'})
+        self.assertEqual(len(audit['items']), 1)
+        item = audit['items'][0]
+        self.assertEqual(item['kind'], 'slate')
+        self.assertEqual(item['metadata']['task_ids'], [self.task['id'], t2['id']])
+        self.assertEqual(item['metadata']['total_complexity'], 7)
+        self.assertEqual(item['metadata']['time_budget_hours'], 3.0)
+        self.assertEqual(item['metadata']['rationale'], 'Planned primary and secondary features for 3-hour period')
+
+        client = test_http.HTTP(); client.server = type('Server', (), {'store': self.store})()
+        status, _, res = client.call('POST', '/api/slates', {
+            'task_ids': [self.task['id']],
+            'total_complexity': 3
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual(res['kind'], 'slate')
+
+        with patch('workbench.mcp.request', return_value={}) as request:
+            mcp.call('record_slate', {
+                'task_ids': [self.task['id']],
+                'total_complexity': 3,
+                'time_budget_hours': 3.0,
+                'rationale': 'Test slate'
+            })
+            self.assertEqual(request.call_args.args[1], '/api/slates')
+
+        with self.assertRaises(Problem):
+            self.store.record_slate({'task_ids': []}, 'worker-1')
+        with self.assertRaises(Problem):
+            self.store.record_slate({'task_ids': ['NONEXISTENT-99'], 'total_complexity': 3}, 'worker-1')
+        with self.assertRaises(Problem):
+            self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': -1}, 'worker-1')
+        with self.assertRaises(Problem):
+            self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': 3, 'time_budget_hours': -1}, 'worker-1')

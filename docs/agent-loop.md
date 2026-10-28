@@ -68,6 +68,7 @@ coordinator skill. It does not grant permission to expand the requested scope.
 - Slate assembly: Assemble a slate of ~10 points of work for the window. Undershooting 10 points is acceptable if remaining candidate tasks do not fit cleanly.
 - Capacity packing: When close to the cap (e.g. sitting at 9 points), the coordinator or agent may pull in a lower-priority task (a P2 or P3 ticket with complexity 1) to fill out the remaining capacity.
 - Cap ceiling & P0 limit override: The planned slate must not exceed 10 points unless one or more P0 tickets are present in the slate. P0 tickets can override the complexity limit at the agent's discretion.
+- Slate announcement in audit log: When the implementer agent decides on its slate of work for the window, it must announce and log it in the Workbench audit log using the `record_slate` MCP tool (or `POST /api/slates`). The announcement records the planned `task_ids`, `total_complexity` points, `time_budget_hours` (default: 3), and optional `rationale`. These announcements appear in the audit log and can be filtered on the audit log page by activity type `slate`.
 
 ## Delivery and the next scan
 

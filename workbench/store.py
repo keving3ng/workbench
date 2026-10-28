@@ -803,6 +803,59 @@ class Store(Documents, Artifacts, Planning):
             event=self.event(db,task['id'],task['project_id'],'task_delivered',actor,json.dumps(receipt,sort_keys=True))
             return {'id':event,'task_id':task['id'],'project_id':task['project_id'],'kind':'task_delivered','actor':actor,'metadata':receipt,'created_at':time.time()}
 
+    def record_slate(self, data, actor):
+        """Announce an implementer or coordinator work slate for a working period."""
+        require(isinstance(data, dict), 'Slate payload must be a JSON object')
+        task_ids = data.get('task_ids')
+        require(isinstance(task_ids, list) and task_ids, 'task_ids must be a non-empty list of task IDs')
+        require(len(task_ids) <= 50, 'task_ids list cannot exceed 50 tasks')
+        for tid in task_ids:
+            require(isinstance(tid, str) and tid.strip(), 'Each task_id must be a non-empty string')
+        clean_task_ids = [tid.strip().upper() for tid in task_ids]
+
+        total_complexity = data.get('total_complexity')
+        require(isinstance(total_complexity, int) and total_complexity >= 0, 'total_complexity must be a non-negative integer')
+
+        time_budget = data.get('time_budget_hours', 3.0)
+        require(isinstance(time_budget, (int, float)) and time_budget > 0, 'time_budget_hours must be a positive number')
+        time_budget = round(float(time_budget), 2)
+
+        rationale = string(data, 'rationale', required=False, limit=2000) if 'rationale' in data and data['rationale'] is not None else None
+        project_id = string(data, 'project_id', required=False, limit=32) if 'project_id' in data and data['project_id'] is not None else None
+
+        with self.transaction() as db:
+            resolved_projects = set()
+            for tid in clean_task_ids:
+                row = db.execute('SELECT project_id FROM tasks WHERE id=?', (tid,)).fetchone()
+                require(row is not None, f'Task not found: {tid}', 404)
+                resolved_projects.add(row['project_id'])
+
+            if not project_id:
+                if len(resolved_projects) == 1:
+                    project_id = next(iter(resolved_projects))
+                else:
+                    project_id = None
+            elif project_id:
+                require(db.execute('SELECT 1 FROM projects WHERE id=?', (project_id,)).fetchone() is not None, f'Project not found: {project_id}', 404)
+
+            payload = {
+                'task_ids': clean_task_ids,
+                'total_complexity': total_complexity,
+                'time_budget_hours': time_budget,
+                'rationale': rationale,
+            }
+            primary_task_id = clean_task_ids[0] if clean_task_ids else None
+            event_id = self.event(db, primary_task_id, project_id, 'slate', actor, json.dumps(payload, sort_keys=True))
+            return {
+                'id': event_id,
+                'kind': 'slate',
+                'actor': actor,
+                'task_id': primary_task_id,
+                'project_id': project_id,
+                'metadata': payload,
+                'created_at': time.time()
+            }
+
     def audit(self,query):
         event_type=query.get('event_type','')
         filters={
@@ -815,6 +868,7 @@ class Store(Documents, Artifacts, Planning):
             'completed': "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR (e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))",
             'review': "e.kind IN ('review_decided','document_approve','document_reject','document_request_changes')",
             'delivery': "e.kind='task_delivered'",
+            'slate': "e.kind='slate'",
         }
         require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
         try:
@@ -824,9 +878,9 @@ class Store(Documents, Artifacts, Planning):
         except (TypeError,ValueError):
             raise Problem(400,'before and limit must be integers')
         with self.connect() as db:
-            rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e JOIN tasks t ON t.id=e.task_id
+            rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered') OR
+                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
@@ -836,7 +890,7 @@ class Store(Documents, Artifacts, Planning):
                 except (ValueError,TypeError):metadata={}
                 if not isinstance(metadata,dict):metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')

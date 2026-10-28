@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','GET /api/audit?before=0&project_id=...&event_type=dispatch',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
@@ -140,6 +140,7 @@ class Handler(BaseHTTPRequestHandler):
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
                     if parts[3] in ('claim','heartbeat','release'):
                         return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))
+            if path=='/api/slates' and method=='POST':return self.send(201,store.record_slate(self.body(),actor))
             if path=='/api/audit' and method=='GET':return self.send(200,store.audit(query))
             if path=='/api/events' and method=='GET':
                 items = store.events(query.get('after',0),query.get('project_id'))

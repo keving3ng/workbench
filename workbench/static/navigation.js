@@ -21,7 +21,7 @@
       query: query.get('q') || '',
       documentStatus: ['in_review', 'draft', 'published', 'approved', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
       documentRevision: /^[1-9]\d*$/.test(query.get('revision') || '') ? Number(query.get('revision')) : null,
-      ...(requestedView === 'audit' ? { auditType: ['dispatch','claim','release','created','status','completed','review'].includes(query.get('audit_type')) ? query.get('audit_type') : '' } : {}),
+      ...(requestedView === 'audit' ? { auditType: ['dispatch','claim','release','created','status','completed','review','delivery','slate'].includes(query.get('audit_type')) ? query.get('audit_type') : '' } : {}),
       ...(requestedView === 'reviews' ? {
         reviewFilter: ['all', 'tasks', 'documents'].includes(query.get('review_filter')) ? query.get('review_filter') : 'all',
         reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,

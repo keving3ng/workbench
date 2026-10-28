@@ -11,7 +11,7 @@ const documentStates={published:'Published',draft:'Draft',in_review:'Awaiting re
 let auditItems=[],auditBefore=null,loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
 let auditType=initialRoute.auditType||'';
-const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions']];
+const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions'],['delivery','Deliveries'],['slate','Slate announcements']];
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 const milestoneNames={planned:'Planned',active:'Active',done:'Done',cancelled:'Cancelled'};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null;
@@ -597,12 +597,31 @@ function renderAudit(){
     const item=el('li',undefined,'audit-entry'),meta=event.metadata,title=el('div',undefined,'audit-title');
     const link=el('a',event.task_id);link.href='/#'+encodeURIComponent(event.task_id);link.onclick=e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();openTask(event.task_id);}};
     if(event.kind==='dispatch')title.append(document.createTextNode(meta.machine+' · '+meta.coordinator+' dispatched '+meta.model+(meta.phase?' for '+meta.phase:'')+' on '),link);
+    else if(event.kind==='slate'){
+      const hours = meta.time_budget_hours ? `${meta.time_budget_hours}h` : '3h';
+      title.append(document.createTextNode(`${event.actor} announced a ${meta.total_complexity ?? '?'}-point slate (${hours}): `));
+      const taskIds = Array.isArray(meta.task_ids) ? meta.task_ids : (event.task_id ? [event.task_id] : []);
+      taskIds.forEach((tid, idx)=>{
+        if(idx > 0) title.append(document.createTextNode(', '));
+        const tlink = el('a', tid);
+        tlink.href = '/#' + encodeURIComponent(tid);
+        tlink.onclick = e => {
+          if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+            e.preventDefault();
+            openTask(tid);
+          }
+        };
+        title.append(tlink);
+      });
+    }
     else if(event.kind.startsWith('document_')){title.append(link);title.append(document.createTextNode(' · document '+(meta.document_id||'')+' '+({document_approve:'approved',document_reject:'rejected',document_request_changes:'changes requested'}[event.kind]||event.kind)));}
     else if(event.kind==='review_decided'){title.append(link);title.append(document.createTextNode(` ${meta.action==='approve'?'approved':meta.action==='reject'?'rejected':'requested changes for'} · moved to ${names[meta.to]||meta.to}`));}
+    else if(event.kind==='task_delivered'){title.append(link);title.append(document.createTextNode(` · delivered commit ${meta.commit_sha?.slice(0,7)||'commit'}${meta.live_url?' to '+meta.live_url:''}`));}
     else {const cancelOutcome=meta.status==='cancelled'&&meta.cancellation?.resolution?` (${cancellationResolutions[meta.cancellation.resolution]||meta.cancellation.resolution})`:'';title.append(link);title.append(document.createTextNode(event.kind==='claim'?' started':event.kind==='release'?' returned to ready':event.kind==='created'?' created':meta.status==='done'?(event.elapsed_seconds===null?' completed · duration unavailable':' completed in '+duration(event.elapsed_seconds)):' moved to '+(names[meta.status]||meta.status)+cancelOutcome));}
     const stamp=el('time',time(event.created_at));stamp.dateTime=new Date(event.created_at*1000).toISOString();
-    const detail=el('div',undefined,'audit-meta');detail.append(stamp,el('span',event.actor),el('span',event.project_id+' · #'+event.id));
-    item.append(title,el('div',event.task_title,'audit-task-title'),detail);
+    const detail=el('div',undefined,'audit-meta');detail.append(stamp,el('span',event.actor),el('span',(event.project_id||'all')+' · #'+event.id));
+    item.append(title,el('div',event.task_title||(event.kind==='slate'?'Work slate announcement':''),'audit-task-title'),detail);
+    if(event.kind==='slate'&&meta.rationale)item.append(el('p','Rationale: '+meta.rationale,'audit-note'));
     if(event.kind==='claim')item.append(el('p','Model and originating machine were not recorded for this start. See any separate dispatch entry.','audit-note'));
     if(meta.effort)item.append(el('p','Reasoning effort: '+meta.effort,'audit-note'));
     if(meta.cancellation?.reason)item.append(el('p',`${cancellationResolutions[meta.cancellation.resolution]||'Cancelled'}: ${meta.cancellation.reason}`,'audit-note'));
