@@ -64,10 +64,14 @@ TOOLS = [
     tool('create_task','File a detailed task. parent_id creates a subticket; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. Use status=ready only when actionable, otherwise backlog. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'source':OBJECT,'claim_token':TEXT},['project_id','title']),
     tool('update_task','Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim.',
          {**{k:v for k,v in FIELDS.items() if k not in ('idempotency_key','project_id')},'id':TEXT,'claim_token':TEXT},['id','version']),
-    tool('claim','Atomically claim a specific ready task by id, or the next task in project_id. Returns claim_token and project checkout context. Save the token; renew before lease expiry. Never start code before claiming.',
-         {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
+    tool('claim','Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns claim_token and project checkout context.',
+         {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400},'reason':TEXT}),
     tool('next_task','Atomically complete the current task (optional) and select/claim the next highest-priority ready task. Returns complete implementer context including claim token and project checkout paths.',
          {'complete_current':{'type':'object','properties':{'id':TEXT,'version':{'type':'integer'},'claim_token':TEXT,'result':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10}},'required':['id','version','claim_token','result'],'additionalProperties':False},'project_id':TEXT,'milestone_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
+    tool('interrupted_tasks','Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and include recovery checkpoint metadata.',
+         {'project_id':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('checkpoint','Save a structured recovery checkpoint on your active claim; this records activity but does not renew the lease.',
+         {'id':TEXT,'claim_token':TEXT,'worktree_path':TEXT,'git_branch':TEXT,'last_commit_sha':TEXT,'progress_summary':TEXT,'step':TEXT},['id','claim_token']),
     tool('heartbeat','Renew a claim; returns the updated version. Default lease is 1800 seconds. Stop work on HTTP 409.',
          {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id','claim_token']),
     tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id','claim_token']),
@@ -112,6 +116,7 @@ def call(name, data):
         if not update: args['id']=key
         return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
     if name in ('tasks','events','documents','artifacts','milestones','audit'): return request('GET','/api/'+name+'?'+urlencode(args))
+    if name=='interrupted_tasks': return request('GET','/api/tasks/interrupted?'+urlencode(args))
     if name=='project_context':
         sections=args.get('sections')
         return request('GET','/api/projects/'+key+'/context'+(('?'+urlencode({'sections':','.join(sections)})) if sections is not None else ''))
@@ -124,6 +129,7 @@ def call(name, data):
     if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
     if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
     if name=='record_delivery':return request('POST','/api/tasks/'+key+'/delivery',args,token)
+    if name=='checkpoint':return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)

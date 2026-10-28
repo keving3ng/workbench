@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -38,7 +39,7 @@ class Coordination(unittest.TestCase):
             db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(ticket['id'],))
         with self.assertRaises(Problem):
             self.store.update_task(ticket['id'],{'version':first['version'],'status':'done','result':'Finished'},'first',first['claim_token'])
-        second=self.store.claim({'project_id':'app'},'second')
+        second=self.store.claim({'project_id':'app','reason':'The previous lease expired; taking over.'},'second')
         with self.assertRaises(Problem):
             self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'Late finish'},'first',first['claim_token'])
         completed=self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'Implemented; reviewed diff'},'second',second['claim_token'])
@@ -87,6 +88,59 @@ class Coordination(unittest.TestCase):
         requeued=self.store.update_task(ticket['id'],{'version':claim['version'],'status':'ready'},'human','')
         self.assertEqual(requeued['status'],'ready')
         self.assertIsNone(requeued['claim_owner'])
+
+    def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self):
+        ticket=self.task(priority=1)
+        first=self.store.claim({},'first',ticket['id'])
+        with self.assertRaises(Problem):self.store.claim({},'second',ticket['id'])
+        with self.assertRaises(Problem):self.store.claim({'reason':'resume'},'second',ticket['id'])
+        with self.store.transaction() as db:
+            old=time.time()-301
+            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
+            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+        second=self.store.claim({'reason':'Successor picked up the stale P1 claim.'},'second',ticket['id'])
+        self.assertEqual(second['claim_owner'],'second')
+        self.assertNotEqual(first['claim_token'],second['claim_token'])
+        events=self.store.detail(ticket['id'])['events']
+        recovery=json.loads(next(e['body'] for e in events if e['kind']=='claim_recovered'))
+        self.assertEqual(recovery,{'old_owner':'first','new_owner':'second','reason':'Successor picked up the stale P1 claim.'})
+        audited=self.store.audit({'event_type':'claim'})['items']
+        self.assertTrue(any(e['kind']=='claim_recovered' and e['metadata']['old_owner']=='first' for e in audited))
+        with self.assertRaises(Problem):
+            self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'stale'},'first',first['claim_token'])
+
+    def test_expired_claim_recovery_and_checkpoint_are_returned(self):
+        ticket=self.task(priority=3)
+        first=self.store.claim({},'first',ticket['id'])
+        checkpoint=self.store.checkpoint(ticket['id'],{'worktree_path':'/tmp/task','git_branch':'fix/one','last_commit_sha':'abc123','step':'Ready to validate'},'first',first['claim_token'])
+        self.assertEqual(checkpoint['checkpoint']['step'],'Ready to validate')
+        with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(ticket['id'],))
+        interrupted=self.store.interrupted_tasks({'project_id':'app'})['items']
+        self.assertEqual(interrupted[0]['id'],ticket['id'])
+        second=self.store.claim({'reason':'Expired lease; continuing from checkpoint.'},'second',ticket['id'])
+        self.assertEqual(second['checkpoint']['worktree_path'],'/tmp/task')
+        self.assertEqual(second['checkpoint']['git_branch'],'fix/one')
+        self.assertEqual(second['checkpoint']['last_commit_sha'],'abc123')
+
+    def test_only_p0_p1_can_be_recovered_before_expiry(self):
+        ticket=self.task(priority=2)
+        self.store.claim({},'first',ticket['id'])
+        with self.store.transaction() as db:
+            old=time.time()-301
+            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
+            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+        with self.assertRaises(Problem):self.store.claim({'reason':'attempt early recovery'},'second',ticket['id'])
+
+    def test_claim_next_can_recover_stalled_priority_work_with_reason(self):
+        ticket=self.task(priority=0)
+        self.store.claim({},'first',ticket['id'])
+        with self.store.transaction() as db:
+            old=time.time()-301
+            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
+            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+        recovered=self.store.claim({'project_id':'app','reason':'Taking over the stalled critical task.'},'second')
+        self.assertEqual(recovered['id'],ticket['id'])
+        self.assertEqual(recovered['claim_owner'],'second')
 
     def test_infrastructure_request_can_block_an_application_ticket(self):
         self.store.save_project({'id':'infra','name':'Keg'},'human')
@@ -225,7 +279,7 @@ class Coordination(unittest.TestCase):
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
             db.execute('PRAGMA user_version=7')
         migrated=Store(self.store.path)
-        self.assertEqual(migrated.schema_version,9)
+        self.assertEqual(migrated.schema_version,10)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
         # Backfill/update Won't do on an already-cancelled task and verify audit log
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
@@ -283,7 +337,7 @@ class Coordination(unittest.TestCase):
             db.execute('ALTER TABLE tasks DROP COLUMN complexity')
             db.execute('PRAGMA user_version=8')
         migrated = Store(self.store.path)
-        self.assertEqual(migrated.schema_version, 9)
+        self.assertEqual(migrated.schema_version, 10)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
 
     def test_next_task_standalone_selection_and_context(self):

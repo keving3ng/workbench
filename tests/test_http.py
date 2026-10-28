@@ -2,6 +2,7 @@
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -161,7 +162,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual(approved['status'],'approved')
         export=self.call('GET','/api/export')[2]
-        self.assertEqual(export['schema_version'],9)
+        self.assertEqual(export['schema_version'],10)
         self.assertEqual(export['documents'][0]['reviews'][-1]['actor'],'human')
         self.assertEqual(export['documents'][0]['revisions'][0]['content'],doc['content'])
         detail=self.call('GET','/api/tasks/'+task['id'])[2]
@@ -254,5 +255,22 @@ class HTTP(unittest.TestCase):
         self.assertEqual(res3['completed_task']['id'],t1['id'])
         self.assertEqual(res3['completed_task']['status'],'done')
         self.assertIsNone(res3['next_task'])
+
+    def test_interrupted_endpoint_and_claim_checkpoint(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Recover work','status':'ready','priority':1})[2]
+        claim=self.call('POST','/api/tasks/'+task['id']+'/claim',{})[2]
+        status,_,checkpoint=self.call('POST','/api/tasks/'+task['id']+'/checkpoint',
+            {'worktree_path':'/tmp/bench','git_branch':'task/bench','last_commit_sha':'abc','progress_summary':'Implementing recovery'},
+            extra={'X-Claim-Token':claim['claim_token']})
+        self.assertEqual(status,200)
+        self.assertEqual(checkpoint['checkpoint']['last_commit_sha'],'abc')
+        with self.server.store.transaction() as db:
+            old=time.time()-301
+            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,task['id']))
+            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind IN ('claim','checkpoint')",(old,task['id']))
+        self.assertEqual(self.call('GET','/api/tasks/interrupted?project_id=app')[2]['items'][0]['id'],task['id'])
+        recovered=self.call('POST','/api/tasks/'+task['id']+'/claim',{'reason':'Resume saved checkpoint.'})[2]
+        self.assertEqual(recovered['checkpoint']['worktree_path'],'/tmp/bench')
 
 if __name__=='__main__':unittest.main()
