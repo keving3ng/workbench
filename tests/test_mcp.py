@@ -34,6 +34,21 @@ class MCP(unittest.TestCase):
             mcp.call('update_task',{'id':'APP-1','version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}})
             request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}},None)
 
+    def test_complexity_in_mcp_tools(self):
+        create_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'create_task')
+        self.assertEqual(create_schema['properties']['complexity']['minimum'], 1)
+        self.assertEqual(create_schema['properties']['complexity']['maximum'], 10)
+        tasks_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'tasks')
+        self.assertEqual(tasks_schema['properties']['complexity']['minimum'], 1)
+        self.assertEqual(tasks_schema['properties']['complexity']['maximum'], 10)
+
+        with patch('workbench.mcp.request', return_value={}) as request:
+            mcp.call('create_task', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6})
+            request.assert_called_with('POST', '/api/tasks', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6})
+
+            mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'complexity': 8, 'claim_token': 'private'})
+            request.assert_called_with('PATCH', '/api/tasks/APP-1', {'version': 2, 'complexity': 8}, 'private')
+
     def test_project_context_can_request_only_needed_sections(self):
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('project_context',{'id':'app','sections':['project','memories']})

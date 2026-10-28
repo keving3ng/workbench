@@ -225,7 +225,7 @@ class Coordination(unittest.TestCase):
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
             db.execute('PRAGMA user_version=7')
         migrated=Store(self.store.path)
-        self.assertEqual(migrated.schema_version,8)
+        self.assertEqual(migrated.schema_version,9)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
         # Backfill/update Won't do on an already-cancelled task and verify audit log
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
@@ -243,5 +243,47 @@ class Coordination(unittest.TestCase):
             migrated.create_task({'project_id':'app','title':'Active with cancel','status':'ready','cancellation':{'resolution':'wont_do'}},'human')
         with self.assertRaises(Problem):
             migrated.create_task({'project_id':'app','title':'Bad resolution','status':'cancelled','cancellation':{'resolution':'invalid'}},'human')
+
+    def test_schema_9_complexity_points_and_validation(self):
+        import sqlite3
+        task1 = self.task(title='Unrated task')
+        self.assertIsNone(task1['complexity'])
+
+        task2 = self.task(title='Rated task', complexity=7)
+        self.assertEqual(task2['complexity'], 7)
+
+        t_min = self.task(title='Min complexity', complexity=1)
+        self.assertEqual(t_min['complexity'], 1)
+        t_max = self.task(title='Max complexity', complexity=10)
+        self.assertEqual(t_max['complexity'], 10)
+
+        for bad in (0, 11, -1, 100, '5', True, False, 3.5):
+            with self.assertRaises(Problem):
+                self.store.create_task({'project_id':'app','title':'Bad complexity','complexity':bad},'human')
+
+        updated = self.store.update_task(task1['id'], {'version': task1['version'], 'complexity': 4}, 'human', '')
+        self.assertEqual(updated['complexity'], 4)
+
+        cleared = self.store.update_task(task1['id'], {'version': updated['version'], 'complexity': None}, 'human', '')
+        self.assertIsNone(cleared['complexity'])
+
+        results = [t['id'] for t in self.store.listing({'complexity': 7})]
+        self.assertIn(task2['id'], results)
+        self.assertNotIn(task1['id'], results)
+
+        with sqlite3.connect(self.store.path) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,created_by,created_at,updated_at,complexity) VALUES('APP-99','app',99,'t','d','a','ready',2,'[]','h',1,1,15)")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE tasks SET complexity=0 WHERE id=?", (task2['id'],))
+
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('DROP TRIGGER IF EXISTS task_complexity_insert')
+            db.execute('DROP TRIGGER IF EXISTS task_complexity_update')
+            db.execute('ALTER TABLE tasks DROP COLUMN complexity')
+            db.execute('PRAGMA user_version=8')
+        migrated = Store(self.store.path)
+        self.assertEqual(migrated.schema_version, 9)
+        self.assertIsNone(migrated.detail(task1['id'])['complexity'])
 
 if __name__=='__main__':unittest.main()

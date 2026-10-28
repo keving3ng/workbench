@@ -95,7 +95,7 @@ class Store(Documents, Artifacts, Planning):
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
-                require(self.schema_version in (3,4,5,6,7,8),'Frozen database needs a controlled migration',503)
+                require(self.schema_version in (3,4,5,6,7,8,9),'Frozen database needs a controlled migration',503)
                 return
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -111,7 +111,7 @@ class Store(Documents, Artifacts, Planning):
                     version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
                     created_at REAL NOT NULL, updated_at REAL NOT NULL,
                     claim_owner TEXT, claim_token TEXT, claim_until REAL,
-                    idempotency_key TEXT UNIQUE, UNIQUE(project_id,number));
+                    idempotency_key TEXT UNIQUE, complexity INTEGER, UNIQUE(project_id,number));
                 CREATE TABLE IF NOT EXISTS dependencies (
                     task_id TEXT REFERENCES tasks(id), depends_on TEXT REFERENCES tasks(id),
                     PRIMARY KEY(task_id, depends_on));
@@ -222,8 +222,15 @@ class Store(Documents, Artifacts, Planning):
                             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(event['created_at'],row['id']))
                             break
             db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
-            db.execute('PRAGMA user_version=8')
-            self.schema_version=8
+            if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+                db.execute('ALTER TABLE tasks ADD COLUMN complexity INTEGER')
+            for operation in ('INSERT','UPDATE OF complexity'):
+                name = 'task_complexity_insert' if operation == 'INSERT' else 'task_complexity_update'
+                db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
+                    WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT BETWEEN 1 AND 10)
+                    BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
+            db.execute('PRAGMA user_version=9')
+            self.schema_version=9
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
     def connect(self):
@@ -269,6 +276,7 @@ class Store(Documents, Artifacts, Planning):
         item.pop('idempotency_key')
         item.pop('claim_token')
         item.setdefault('completed_at',None)
+        item.setdefault('complexity',None)
         item['labels'] = json.loads(item['labels'])
         item['source'] = json.loads(item['source'])
         item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
@@ -314,6 +322,14 @@ class Store(Documents, Artifacts, Planning):
                 if filters.get(key):
                     sql += f' AND {key}=?'
                     args.append(filters[key])
+            if filters.get('complexity') is not None and filters['complexity'] != '':
+                try:
+                    c = int(filters['complexity'])
+                    require(1 <= c <= 10, 'complexity must be an integer from 1 to 10')
+                    sql += ' AND complexity=?'
+                    args.append(c)
+                except (ValueError, TypeError):
+                    raise Problem(400, 'complexity must be an integer from 1 to 10')
             if self.schema_version>=4 and str(filters.get('roots_only','')).lower() in ('1','true'):
                 sql+=' AND parent_id IS NULL'
             if filters.get('milestone_id'):
@@ -337,7 +353,7 @@ class Store(Documents, Artifacts, Planning):
             sort_by=filters.get('sort_by') or ('completed' if status=='done' else '')
             direction=filters.get('sort_direction') or ('desc' if sort_by in ('updated','completed') else 'asc')
             require(direction in ('asc','desc'),'sort_direction must be asc or desc')
-            sort_columns={'task':'title COLLATE NOCASE','priority':'priority','agent':"nullif(claim_owner,'') COLLATE NOCASE",'updated':'updated_at',
+            sort_columns={'task':'title COLLATE NOCASE','priority':'priority','complexity':'complexity','agent':"nullif(claim_owner,'') COLLATE NOCASE",'updated':'updated_at',
                           'completed':'coalesce(completed_at,updated_at)' if self.schema_version>=6 else 'updated_at'}
             require(not sort_by or sort_by in sort_columns,'Invalid task sort column')
             order='priority,created_at,id'
@@ -377,6 +393,10 @@ class Store(Documents, Artifacts, Planning):
         data['blocker'] = validate_blocker(data.get('blocker'))
         data['model_selection'] = model_selection(data.get('model_selection'))
         data['cancellation'] = cancellation(data.get('cancellation'))
+        complexity = data.get('complexity')
+        require(complexity is None or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
+                'complexity must be an integer from 1 to 10 or null')
+        data['complexity'] = complexity
         require(data['status'] in STATES, 'Invalid status')
         require(data['status'] == 'cancelled' or data['cancellation'] is None, 'cancellation only applies when status is cancelled')
         require(data['work_type'] in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
@@ -412,7 +432,7 @@ class Store(Documents, Artifacts, Planning):
                     require(self.task(db, old[0])['project_id'] == project, 'Idempotency key already used in a different project', 409)
                     return self.task(db, old[0])
             self.project(db, project)
-            values = {**dict(title='',description='',acceptance='',status='backlog',priority=2,labels=[],result='',work_type='planned',model_selection=None,cancellation=None), **data}
+            values = {**dict(title='',description='',acceptance='',status='backlog',priority=2,labels=[],result='',work_type='planned',model_selection=None,cancellation=None,complexity=None), **data}
             self.validate_task(values)
             source=data.get('source',{})
             require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
@@ -427,12 +447,13 @@ class Store(Documents, Artifacts, Planning):
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',(json.dumps(values['blocker']) if values['blocker'] else None,key))
             db.execute('UPDATE tasks SET model_selection=? WHERE id=?',(json.dumps(values['model_selection']) if values['model_selection'] is not None else None,key))
             db.execute('UPDATE tasks SET cancellation=? WHERE id=?',(json.dumps(values['cancellation']) if values['cancellation'] is not None else None,key))
+            db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if values['status']=='done' else None,key))
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
             require(values['status'] not in ('in_progress','review'), 'New tasks must be backlog, ready, blocked, done or cancelled')
-            self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
+            self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
             return self.task(db,key)
 
     def guard_claim(self, db, key, actor, token, required=False):
@@ -447,7 +468,7 @@ class Store(Documents, Artifacts, Planning):
             old = self.task(db,key)
             key = old['id']
             require(type(data.get('version')) is int and data['version'] == old['version'], 'Send the current version to prevent overwriting another edit', 409)
-            allowed = ('title','description','acceptance','status','priority','labels','result','work_type','parent_id','milestone_id','blocker','model_selection','cancellation')
+            allowed = ('title','description','acceptance','status','priority','labels','result','work_type','parent_id','milestone_id','blocker','model_selection','cancellation','complexity')
             values = {**old, **{k:v for k,v in data.items() if k in allowed}}
             if values['status'] != 'cancelled' and 'cancellation' not in data:
                 values['cancellation'] = None
@@ -483,6 +504,7 @@ class Store(Documents, Artifacts, Planning):
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',(json.dumps(values['blocker']) if values['blocker'] else None,key))
             db.execute('UPDATE tasks SET model_selection=? WHERE id=?',(json.dumps(values['model_selection']) if values['model_selection'] is not None else None,key))
             db.execute('UPDATE tasks SET cancellation=? WHERE id=?',(json.dumps(values['cancellation']) if values['cancellation'] is not None else None,key))
+            db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             if any(k in data for k in ('parent_id','depends_on')):

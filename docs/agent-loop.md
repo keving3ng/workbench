@@ -60,6 +60,15 @@ coordinator skill. It does not grant permission to expand the requested scope.
   from actual `record_dispatch` events. Planning and implementation are
   sequential, and each claim has at most one successful worker dispatch.
 
+## Capacity budgeting and slate planning (10 points / 3-hour window)
+
+- Plan work in blocks of configurable duration (default: 3 hours).
+- Goal: Target completing approximately 10 points of total complexity per 3-hour window.
+- Priority-first ordering: Always sort eligible ready tickets by priority first (`P0` > `P1` > `P2` > `P3`).
+- Slate assembly: Assemble a slate of ~10 points of work for the window. Undershooting 10 points is acceptable if remaining candidate tasks do not fit cleanly.
+- Capacity packing: When close to the cap (e.g. sitting at 9 points), the coordinator or agent may pull in a lower-priority task (a P2 or P3 ticket with complexity 1) to fill out the remaining capacity.
+- Cap ceiling & P0 limit override: The planned slate must not exceed 10 points unless one or more P0 tickets are present in the slate. P0 tickets can override the complexity limit at the agent's discretion.
+
 ## Delivery and the next scan
 
 - Commit and push each completed change to the project's canonical remote using
