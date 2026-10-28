@@ -2,6 +2,7 @@ FROM python:3.13-alpine
 LABEL org.opencontainers.image.vendor="keg"
 WORKDIR /app
 COPY workbench ./workbench
+COPY docs/agent-loop.md ./docs/agent-loop.md
 COPY scripts/backup.py ./scripts/backup.py
 RUN addgroup -g 1000 workbench && adduser -D -u 1000 -G workbench workbench && mkdir /data && chown workbench:workbench /data
 USER 1000:1000

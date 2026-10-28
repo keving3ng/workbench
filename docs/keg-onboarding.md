@@ -32,7 +32,7 @@ No startup ordering dependencies or database services are required. The service 
 
 ## Contract v1 and onboarding
 
-The root `keg.json` allowlists only `Dockerfile`, `workbench/`, and `scripts/backup.py`, and declares container port 8402, `/readyz`, and persistent storage. It excludes local data, the generated access key, and the discovery database. Keg assigns the host mapping and `workbench.keglab.dev`.
+The root `keg.json` allowlists only `Dockerfile`, `workbench/`, `docs/agent-loop.md`, and `scripts/backup.py`, and declares container port 8402, `/readyz`, and persistent storage. The guide is included so the packaged MCP adapter can read the same maintained instructions as a local adapter. The allowlist excludes local data, the generated access key, and the discovery database. Keg assigns the host mapping and `workbench.keglab.dev`.
 
 The initial populated snapshot has already been restored and verified. Keep the local staging database frozen and deploy subsequent application releases against the existing NAS volume.
 

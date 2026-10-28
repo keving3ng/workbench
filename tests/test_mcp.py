@@ -39,6 +39,34 @@ class MCP(unittest.TestCase):
             mcp.call('project_context',{'id':'app','sections':['project','memories']})
             request.assert_called_with('GET','/api/projects/app/context?sections=project%2Cmemories')
 
+    def test_agent_loop_is_discoverable_read_only_and_returns_repo_guidance(self):
+        with patch('workbench.mcp.request') as request:
+            replies=self.messages([
+                {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25'}},
+                {'jsonrpc':'2.0','method':'notifications/initialized'},
+                {'jsonrpc':'2.0','id':2,'method':'tools/list'},
+                {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'agent_loop','arguments':{}}},
+            ])
+        definition=next(t for t in replies[1]['result']['tools'] if t['name']=='agent_loop')
+        self.assertTrue(definition['annotations']['readOnlyHint'])
+        self.assertEqual(definition['inputSchema']['properties'],{})
+        self.assertFalse(replies[2]['result']['isError'])
+        text=replies[2]['result']['content'][0]['text']
+        self.assertEqual(text,mcp.AGENT_LOOP_PATH.read_text(encoding='utf-8'))
+        for expected in ('claim','heartbeat','structured blocker','medium','top 5%','live'):
+            self.assertIn(expected,text)
+        request.assert_not_called()
+
+    def test_agent_loop_reports_missing_or_oversized_guidance(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            path=Path(temp)/'agent-loop.md'
+            with patch.object(mcp,'AGENT_LOOP_PATH',path):
+                with self.assertRaises(FileNotFoundError): mcp.call('agent_loop',{})
+                path.write_bytes(b'x'*(mcp.AGENT_LOOP_MAX_BYTES+1))
+                with self.assertRaisesRegex(ValueError,'size limit'): mcp.call('agent_loop',{})
+
     def test_document_tools_preserve_review_revision_and_claim_token(self):
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('save_document',{'task_id':'APP-1','title':'Proposal','content':'Options','claim_token':'private'})

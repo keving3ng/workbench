@@ -16,7 +16,7 @@ python3 /Users/kevingeng/code/workbench/scripts/wb.py GET /api/projects
 
 No access key is required. Set `WORKBENCH_URL` and `WORKBENCH_AGENT` for agent attribution.
 
-MCP tools: `projects`, `save_project`, `tasks`, `task`, `create_task`, `update_task`, `claim`, `heartbeat`, `release`, `comment`, `events`, `documents`, `document`, `save_document`, and `submit_document`. CLI and HTTP expose the same operations.
+The read-only MCP tool `agent_loop` returns the repository-maintained [agent-ticket loop](agent-loop.md). Call it for the current workflow; it is local to the stdio adapter and does not issue an HTTP request. Other MCP tools expose Workbench project, task, claim, document, and audit operations over the API.
 
 ## Instructions for any agent
 

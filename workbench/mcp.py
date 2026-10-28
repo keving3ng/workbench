@@ -3,8 +3,12 @@ import json
 import sys
 import os
 import socket
+from pathlib import Path
 from urllib.parse import quote, urlencode
 from .client import request
+
+AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
+AGENT_LOOP_MAX_BYTES = 64 * 1024
 
 TEXT = {'type':'string'}
 OBJECT = {'type':'object'}
@@ -41,6 +45,7 @@ def tool(name, description, properties, required=(), read=False):
             'annotations':{'readOnlyHint':read,'destructiveHint':False,'openWorldHint':False}}
 
 TOOLS = [
+    tool('agent_loop','Read the repository-maintained Workbench agent-ticket loop and coordinator guidance.',{},read=True),
     tool('projects','List projects, repository URLs, machine checkout paths and instructions. Resolve the right project before creating or claiming tasks.',{},read=True),
     tool('project_context','Load selected project context sections. Omit sections for the full backward-compatible context response; use only needed sections to avoid loading unrelated documents, tasks or milestones.',{'id':TEXT,'sections':{'type':'array','items':{'type':'string','enum':['project','milestones','memories','documents','tasks']}}},['id'],True),
     tool('save_project','Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set update=true to update.',
@@ -83,6 +88,11 @@ def call(name, data):
     args = dict(data)
     token = args.pop('claim_token',None)
     key = quote(str(args.pop('id','')),safe='')
+    if name=='agent_loop':
+        with AGENT_LOOP_PATH.open('rb') as source:
+            content = source.read(AGENT_LOOP_MAX_BYTES + 1)
+        if len(content) > AGENT_LOOP_MAX_BYTES: raise ValueError('Agent loop guidance exceeds the size limit')
+        return content.decode('utf-8')
     if name=='projects': return request('GET','/api/projects')
     if name=='save_project':
         update = args.pop('update',False)
@@ -150,7 +160,7 @@ def main():
                     raise ValueError('Missing or unknown tool arguments')
                 try:
                     value=call(name,args)
-                    result={'content':[{'type':'text','text':json.dumps(value)}],'isError':False}
+                    result={'content':[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}],'isError':False}
                 except (OSError,RuntimeError,ValueError) as error:
                     result={'content':[{'type':'text','text':str(error)}],'isError':True}
             else:

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "service": "workbench",
-  "include": ["Dockerfile", "workbench", "scripts/backup.py"],
+  "include": ["Dockerfile", "workbench", "docs/agent-loop.md", "scripts/backup.py"],
   "requirements": {
     "container_port": 8402,
     "health_path": "/readyz",
