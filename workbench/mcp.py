@@ -74,7 +74,7 @@ TOOLS = [
     tool('save_artifact','Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'filename':TEXT,'mime_type':TEXT,'content_base64':TEXT,'source':OBJECT,'source_key':TEXT,'claim_token':TEXT},['project_id','filename','content_base64']),
     tool('record_dispatch','Record an agent dispatch performed by an external coordinator. Workbench does not launch agents. Pass public machine/coordinator labels, actual model, phase and medium effort; never include credentials.',
          {'id':TEXT,'machine':TEXT,'coordinator':TEXT,'model':TEXT,'phase':{'type':'string','enum':['planning','implementation']},'effort':{'type':'string','enum':['medium']}},['id','machine','coordinator','model','effort']),
-    tool('audit','Read lifecycle audit entries newest first. Continue with next_before; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT},read=True),
+    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review']}},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]

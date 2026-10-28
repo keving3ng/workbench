@@ -65,3 +65,13 @@ test('uses push entries for navigation and replace entries for in-place refineme
   assert.equal(calls[1][3], '/?status=review');
   assert.equal(calls[1][1].workbenchResource, false);
 });
+
+
+test('audit event filter survives reload/history URLs and rejects unknown values', () => {
+  const url=navigation.build({view:'audit',project:'bench',auditType:'completed',resource:''});
+  assert.equal(url,'/?view=audit&project=bench&audit_type=completed');
+  assert.equal(navigation.parse(url).auditType,'completed');
+  assert.equal(navigation.parse(url).project,'bench');
+  assert.equal(navigation.parse('/?view=audit&audit_type=invalid').auditType,'');
+  assert.equal(navigation.build({view:'audit',auditType:''}),'/?view=audit');
+});

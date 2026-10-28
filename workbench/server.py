@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','GET /api/audit?before=0&project_id=...',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],

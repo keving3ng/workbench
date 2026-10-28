@@ -56,3 +56,44 @@ class Audit(unittest.TestCase):
             self.assertEqual(request.call_args.args[1],'/api/tasks/'+self.task['id']+'/dispatches')
             mcp.call('audit',{'limit':50})
             self.assertEqual(request.call_args.args[1],'/api/audit?limit=50')
+
+    def test_event_type_filters_before_pagination_and_project_scope(self):
+        self.store.save_project({'id':'other','name':'Other'},'human')
+        other=self.store.create_task({'project_id':'other','title':'Other'},'human')
+        with self.store.transaction() as db:
+            for kind,body in [('dispatch',{}),('claim',{}),('updated',{'title':'not lifecycle'}),
+                              ('updated',{'status':'review'}),('updated',{'status':'done'}),
+                              ('release',{}),('review_decided',{'action':'approve','to':'done','feedback':'private review feedback'}),('document_approve',{}),
+                              ('document_reject',{}),('document_request_changes',{}),('comment',{})]:
+                self.store.event(db,self.task['id'],'app',kind,'worker',json.dumps(body))
+            self.store.event(db,other['id'],'other','updated','worker',json.dumps({'status':'done'}))
+        expected={'dispatch':1,'claim':1,'release':1,'created':1,'status':3,'completed':2,'review':4}
+        for event_type,count in expected.items():
+            with self.subTest(event_type=event_type):
+                items=self.store.audit({'event_type':event_type,'project_id':'app'})['items']
+                self.assertEqual(len(items),count)
+                self.assertTrue(all(item['project_id']=='app' for item in items))
+                self.assertNotIn('private review feedback',json.dumps(items))
+        first=self.store.audit({'event_type':'review','project_id':'app','limit':2})
+        with self.store.transaction() as db:
+            self.store.event(db,self.task['id'],'app','review_decided','human','{}')
+        second=self.store.audit({'event_type':'review','project_id':'app','limit':2,'before':first['next_before']})
+        ids=[item['id'] for item in first['items']+second['items']]
+        self.assertEqual(len(ids),4)
+        self.assertEqual(len(set(ids)),4)
+        self.assertEqual(ids,sorted(ids,reverse=True))
+        self.assertIsNone(second['next_before'])
+        for value in ('unknown',"dispatch' OR 1=1 --",None,[]):
+            with self.assertRaises(Problem):self.store.audit({'event_type':value})
+
+    def test_filtered_http_and_mcp_contract(self):
+        client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
+        items=client.call('GET','/api/audit?event_type=created&project_id=app&limit=1')[2]['items']
+        self.assertEqual([item['kind'] for item in items],['created'])
+        self.assertEqual(client.call('GET','/api/audit?event_type=dispatch')[2]['items'],[])
+        self.assertEqual(client.call('GET','/api/audit?event_type=unknown')[0],400)
+        with patch('workbench.mcp.request',return_value={}) as request:
+            mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
+            self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
+        schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
+        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review'})

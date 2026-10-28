@@ -182,7 +182,7 @@ worker must still claim it before coding. Supported dispatch reasoning effort
 is `medium`. Tool changes require reloading the MCP adapter after release.
 `phase` may be `planning` or `implementation`; older dispatch callers may omit it, and historical events then show an unknown phase.
 
-`GET /api/audit?limit=50&before={event_id}&project_id={project_key}` returns
+`GET /api/audit?limit=50&before={event_id}&project_id={project_key}&event_type={type}` returns
 `items` and `next_before` (null on the last page). Dispatches, claims, releases,
 creations and status transitions appear in the log. Each entry has task/title,
 project, actor, timestamp and explicit metadata. Completion durations use the
@@ -191,6 +191,16 @@ they are elapsed wall time rather than accumulated execution time. Missing
 historical starts produce an unavailable duration. Historical model/machine
 information is never inferred from agent names. The existing ascending
 `/api/events` stream and its `after` cursor are unchanged.
+
+Omit `event_type` for all lifecycle activity. Supported values are `dispatch`,
+`claim`, `release`, `created`, `status` (all task status/cancellation transitions),
+`completed` (transitions to done, including task approvals), and `review` (task and document decisions).
+Unknown values return 400. The MCP `audit` tool accepts the same optional field.
+Filtering and project scope apply before cursor pagination; continue with the same
+filters and `next_before` to avoid mixing result sets. The web selector resets
+pagination and persists its selection in the `audit_type` URL parameter, including
+refresh and browser history. Reload the MCP adapter after deployment to expose its
+new schema in existing agent sessions.
 
 
 ## Structured blockers

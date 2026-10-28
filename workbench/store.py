@@ -601,6 +601,18 @@ class Store(Documents, Artifacts, Planning):
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def audit(self,query):
+        event_type=query.get('event_type','')
+        filters={
+            '': '1',
+            'dispatch': "e.kind='dispatch'",
+            'claim': "e.kind='claim'",
+            'release': "e.kind='release'",
+            'created': "e.kind='created'",
+            'status': "e.kind IN ('updated','review_decided')",
+            'completed': "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR (e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))",
+            'review': "e.kind IN ('review_decided','document_approve','document_reject','document_request_changes')",
+        }
+        require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
         try:
             before=int(query.get('before',0))
             limit=min(100,max(1,int(query.get('limit',50))))
@@ -612,7 +624,7 @@ class Store(Documents, Artifacts, Planning):
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
                 AND (e.kind IN ('dispatch','claim','release','created','review_decided','document_approve','document_reject','document_request_changes') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
-                ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
+                AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
             for row in rows[:limit]:
                 item=dict(row)
@@ -620,7 +632,7 @@ class Store(Documents, Artifacts, Planning):
                 except (ValueError,TypeError):metadata={}
                 if not isinstance(metadata,dict):metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')

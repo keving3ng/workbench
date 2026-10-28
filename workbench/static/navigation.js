@@ -21,6 +21,7 @@
       query: query.get('q') || '',
       documentStatus: ['in_review', 'draft', 'published', 'approved', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
       documentRevision: /^[1-9]\d*$/.test(query.get('revision') || '') ? Number(query.get('revision')) : null,
+      ...(requestedView === 'audit' ? { auditType: ['dispatch','claim','release','created','status','completed','review'].includes(query.get('audit_type')) ? query.get('audit_type') : '' } : {}),
       ...(requestedView === 'reviews' ? {
         reviewFilter: ['all', 'tasks', 'documents'].includes(query.get('review_filter')) ? query.get('review_filter') : 'all',
         reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,
@@ -42,6 +43,7 @@
     if (state.workType) query.set('work_type', state.workType);
     if (state.query) query.set('q', state.query);
     if (state.documentStatus && state.documentStatus !== 'in_review') query.set('document_status', state.documentStatus);
+    if (state.view === 'audit' && state.auditType) query.set('audit_type', state.auditType);
     if (state.view === 'reviews' && state.reviewFilter && state.reviewFilter !== 'all') query.set('review_filter', state.reviewFilter);
     if (state.view === 'reviews' && state.reviewIndex > 0) query.set('review_index', String(state.reviewIndex));
     if (state.view === 'reviews' && state.reviewKey) query.set('review_item', state.reviewKey);
