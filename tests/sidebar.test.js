@@ -25,3 +25,27 @@ test('BENCH-43: app.js guards #all-projects and #all-count to avoid null errors'
   assert.doesNotMatch(js, /\$\('#all-count'\)\.textContent/);
   assert.doesNotMatch(js, /\$\('#all-projects'\)\.onclick\s*=/);
 });
+
+test('BENCH-44: replaces add-project button with sort icon button in PROJECTS heading', () => {
+  const html = fs.readFileSync('workbench/static/index.html', 'utf8');
+  assert.doesNotMatch(html, /id="add-project"/);
+  assert.doesNotMatch(html, /class="project-sort-label"/);
+  assert.doesNotMatch(html, /<select id="project-sort"/);
+
+  // Projects heading has right-aligned sort button
+  assert.match(html, /<div class="sidebar-heading"><span>PROJECTS<\/span><button id="project-sort"[^>]*>.*?<\/button><\/div>/);
+});
+
+test('BENCH-44: style.css cleans up obsolete project-sort-label rules and styles #project-sort', () => {
+  const css = fs.readFileSync('workbench/static/style.css', 'utf8');
+  assert.doesNotMatch(css, /\.project-sort-label/);
+  assert.match(css, /#project-sort/);
+});
+
+test('BENCH-44: app.js wires #project-sort click toggle and removes obsolete add-project handler', () => {
+  const js = fs.readFileSync('workbench/static/app.js', 'utf8');
+  assert.doesNotMatch(js, /\$\('#add-project'\)\.onclick/);
+  assert.doesNotMatch(js, /\$\('#project-sort'\)\.onchange/);
+  assert.match(js, /projectSortBtn\.onclick/);
+  assert.match(js, /updateProjectSortUI/);
+});
