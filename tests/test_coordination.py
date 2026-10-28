@@ -286,4 +286,126 @@ class Coordination(unittest.TestCase):
         self.assertEqual(migrated.schema_version, 9)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
 
+    def test_next_task_standalone_selection_and_context(self):
+        t_low = self.task(title='Low priority task', priority=2, acceptance='Low acceptance')
+        t_high = self.task(title='High priority task', priority=0, acceptance='High acceptance')
+        res = self.store.next_task({'project_id': 'app'}, 'agent-next')
+        self.assertIsNone(res['completed_task'])
+        self.assertIsNotNone(res['next_task'])
+        claimed = res['next_task']
+        self.assertEqual(claimed['id'], t_high['id'])
+        self.assertEqual(claimed['title'], 'High priority task')
+        self.assertEqual(claimed['acceptance'], 'High acceptance')
+        self.assertEqual(claimed['priority'], 0)
+        self.assertEqual(claimed['status'], 'in_progress')
+        self.assertIsNotNone(claimed['claim_token'])
+        self.assertIsNotNone(claimed['claim_until'])
+        self.assertEqual(claimed['project']['locations']['mac'], '/code/app')
+        self.assertIn('instructions', claimed['project'])
+
+    def test_next_task_complete_current_atomic_with_unblocking(self):
+        t1 = self.task(title='Prerequisite task')
+        t2 = self.task(title='Dependent task', depends_on=[t1['id']])
+        claim1 = self.store.claim({'project_id': 'app'}, 'agent-1')
+        self.assertEqual(claim1['id'], t1['id'])
+
+        res = self.store.next_task({
+            'complete_current': {
+                'id': t1['id'],
+                'version': claim1['version'],
+                'claim_token': claim1['claim_token'],
+                'result': 'Prerequisite done with verified evidence',
+                'complexity': 5
+            },
+            'project_id': 'app'
+        }, 'agent-1')
+
+        self.assertIsNotNone(res['completed_task'])
+        self.assertEqual(res['completed_task']['id'], t1['id'])
+        self.assertEqual(res['completed_task']['status'], 'done')
+        self.assertEqual(res['completed_task']['result'], 'Prerequisite done with verified evidence')
+        self.assertEqual(res['completed_task']['complexity'], 5)
+
+        self.assertIsNotNone(res['next_task'])
+        self.assertEqual(res['next_task']['id'], t2['id'])
+        self.assertEqual(res['next_task']['status'], 'in_progress')
+
+    def test_next_task_queue_exhaustion(self):
+        t1 = self.task(title='Only task')
+        claim1 = self.store.claim({'project_id': 'app'}, 'agent-solo')
+        res = self.store.next_task({
+            'complete_current': {
+                'id': t1['id'],
+                'version': claim1['version'],
+                'claim_token': claim1['claim_token'],
+                'result': 'Solo work finished'
+            },
+            'project_id': 'app'
+        }, 'agent-solo')
+
+        self.assertIsNotNone(res['completed_task'])
+        self.assertEqual(res['completed_task']['id'], t1['id'])
+        self.assertEqual(res['completed_task']['status'], 'done')
+        self.assertIsNone(res['next_task'])
+
+        # Standalone call when queue is exhausted
+        res_empty = self.store.next_task({'project_id': 'app'}, 'agent-solo')
+        self.assertIsNone(res_empty['completed_task'])
+        self.assertIsNone(res_empty['next_task'])
+
+    def test_next_task_concurrency_and_fencing(self):
+        t1 = self.task(title='Fenced task')
+        claim1 = self.store.claim({'project_id': 'app'}, 'agent-fence')
+
+        # Stale version on complete_current
+        with self.assertRaises(Problem) as ctx:
+            self.store.next_task({
+                'complete_current': {
+                    'id': t1['id'],
+                    'version': claim1['version'] + 99,
+                    'claim_token': claim1['claim_token'],
+                    'result': 'Finished'
+                }
+            }, 'agent-fence')
+        self.assertEqual(ctx.exception.status, 409)
+
+        # Wrong token on complete_current
+        with self.assertRaises(Problem) as ctx:
+            self.store.next_task({
+                'complete_current': {
+                    'id': t1['id'],
+                    'version': claim1['version'],
+                    'claim_token': 'wrong-token',
+                    'result': 'Finished'
+                }
+            }, 'agent-fence')
+        self.assertEqual(ctx.exception.status, 409)
+
+        # Attached draft document blocks completion
+        doc = self.store.save_document({'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft'}, 'agent-fence', token=claim1['claim_token'])
+        v_after_doc = self.store.detail(t1['id'])['version']
+        with self.assertRaises(Problem) as ctx:
+            self.store.next_task({
+                'complete_current': {
+                    'id': t1['id'],
+                    'version': v_after_doc,
+                    'claim_token': claim1['claim_token'],
+                    'result': 'Finished'
+                }
+            }, 'agent-fence')
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertIn('Finish document reviews', ctx.exception.message)
+
+        # Concurrency: multiple agents race to claim single ready task
+        t_single = self.task(title='Single ready task')
+        def race(idx):
+            return self.store.next_task({'project_id': 'app'}, f'worker-{idx}')
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(race, range(8)))
+        claimed_tasks = [o['next_task'] for o in outcomes if o['next_task'] is not None]
+        exhausted = [o for o in outcomes if o['next_task'] is None]
+        self.assertEqual(len(claimed_tasks), 1)
+        self.assertEqual(claimed_tasks[0]['id'], t_single['id'])
+        self.assertEqual(len(exhausted), 7)
+
 if __name__=='__main__':unittest.main()

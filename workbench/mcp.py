@@ -66,6 +66,8 @@ TOOLS = [
          {**{k:v for k,v in FIELDS.items() if k not in ('idempotency_key','project_id')},'id':TEXT,'claim_token':TEXT},['id','version']),
     tool('claim','Atomically claim a specific ready task by id, or the next task in project_id. Returns claim_token and project checkout context. Save the token; renew before lease expiry. Never start code before claiming.',
          {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
+    tool('next_task','Atomically complete the current task (optional) and select/claim the next highest-priority ready task. Returns complete implementer context including claim token and project checkout paths.',
+         {'complete_current':{'type':'object','properties':{'id':TEXT,'version':{'type':'integer'},'claim_token':TEXT,'result':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10}},'required':['id','version','claim_token','result'],'additionalProperties':False},'project_id':TEXT,'milestone_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
     tool('heartbeat','Renew a claim; returns the updated version. Default lease is 1800 seconds. Stop work on HTTP 409.',
          {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id','claim_token']),
     tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id','claim_token']),
@@ -126,6 +128,7 @@ def call(name, data):
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
     if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
+    if name=='next_task': return request('POST','/api/tasks/next',dict(data))
     if name in ('heartbeat','release','comment'):
         suffix = 'comments' if name=='comment' else name
         return request('POST','/api/tasks/'+key+'/'+suffix,args,token)

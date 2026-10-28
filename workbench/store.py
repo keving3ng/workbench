@@ -588,6 +588,100 @@ class Store(Documents, Artifacts, Planning):
             result['project'] = self.project(db,task['project_id'])
             return result
 
+    def next_task(self, data, actor):
+        complete_current = data.get('complete_current')
+        project_id = string(data, 'project_id') if data.get('project_id') else None
+        milestone_id = string(data, 'milestone_id').upper() if data.get('milestone_id') else None
+        work_type = data.get('work_type')
+        require(work_type is None or work_type in WORK_TYPES, 'Invalid work_type')
+        ttl = data.get('lease_seconds', 1800)
+        require(type(ttl) is int and 60 <= ttl <= 86400, 'lease_seconds must be 60–86400')
+
+        with self.transaction() as db:
+            now = time.time()
+            completed_task = None
+            if complete_current is not None:
+                require(isinstance(complete_current, dict), 'complete_current must be an object')
+                current_id = string(complete_current, 'id', required=True)
+                version = complete_current.get('version')
+                require(type(version) is int, 'version must be an integer')
+                token = string(complete_current, 'claim_token', required=True)
+                result = string(complete_current, 'result', required=True)
+                require(bool(result.strip()), 'Completing a task requires result (summary and evidence)')
+
+                old = self.task(db, current_id)
+                key = old['id']
+                require(version == old['version'], 'Send the current version to prevent overwriting another edit', 409)
+                self.guard_claim(db, key, actor, token, required=True)
+                require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
+                require(not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
+                        'Finish or cancel all subtickets before closing the parent', 409)
+                require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
+                require(not db.execute("SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')", (key,)).fetchone(),
+                        'Finish document reviews before completing this task', 409)
+
+                complexity = complete_current.get('complexity')
+                if complexity is not None:
+                    require(type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10,
+                            'complexity must be an integer from 1 to 10 or null')
+                    db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
+
+                db.execute('''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
+                           (result, now, now, key))
+                changes = {'status': 'done', 'result': result}
+                if complexity is not None:
+                    changes['complexity'] = complexity
+                self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
+                completed_task = self.task(db, key)
+
+            if project_id:
+                self.project(db, project_id)
+            if milestone_id:
+                self.milestone(db, milestone_id)
+
+            sql = '''SELECT t.id FROM tasks t
+                WHERE (status='ready' OR (status='in_progress' AND claim_until<=?))
+                  AND (claim_until IS NULL OR claim_until<=?)
+                  AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
+                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status!='done')'''
+            args = [now, now]
+
+            if project_id:
+                sql += ' AND t.project_id=?'
+                args.append(project_id)
+            if milestone_id:
+                sql += ''' AND t.id IN (WITH RECURSIVE scope(id,milestone_id) AS (
+                    SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
+                    SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
+                    SELECT id FROM scope WHERE milestone_id=?)'''
+                args.append(milestone_id)
+            if work_type:
+                sql += ' AND t.work_type=?'
+                args.append(work_type)
+
+            sql += ' ORDER BY priority, created_at, id LIMIT 1'
+            row = db.execute(sql, args).fetchone()
+
+            next_task_result = None
+            if row is not None:
+                next_id = row[0]
+                token = secrets.token_urlsafe(32)
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",
+                           (actor, token, now + ttl, now, next_id))
+                task = self.task(db, next_id)
+                self.event(db, next_id, task['project_id'], 'claim', actor, 'claim')
+                task['claim_token'] = token
+                task['claim_until'] = now + ttl
+                task['lease_seconds'] = ttl
+                task['documents'] = self.document_summaries(db, next_id)
+                task['project'] = self.project(db, task['project_id'])
+                next_task_result = task
+
+            return {
+                'completed_task': completed_task,
+                'next_task': next_task_result
+            }
+
     def detail(self,key):
         with self.connect() as db:
             task = self.task(db,key)

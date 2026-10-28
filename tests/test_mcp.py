@@ -90,6 +90,31 @@ class MCP(unittest.TestCase):
             request.assert_called_with('POST','/api/documents/DOC-ABC/reviews',{'version':2,'revision':1,'action':'submit'},'private')
         self.assertFalse(any(t['name'] in ('approve_document','reject_document') for t in mcp.TOOLS))
 
+    def test_next_task_tool_definition_and_dispatch(self):
+        next_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'next_task')
+        self.assertIn('complete_current', next_schema['properties'])
+        self.assertIn('project_id', next_schema['properties'])
+        self.assertIn('milestone_id', next_schema['properties'])
+        self.assertIn('lease_seconds', next_schema['properties'])
+
+        with patch('workbench.mcp.request', return_value={'completed_task': None, 'next_task': None}) as request:
+            mcp.call('next_task', {'project_id': 'app'})
+            request.assert_called_with('POST', '/api/tasks/next', {'project_id': 'app'})
+
+            payload = {
+                'complete_current': {
+                    'id': 'APP-1',
+                    'version': 2,
+                    'claim_token': 'secret-token',
+                    'result': 'Implemented and tested',
+                    'complexity': 3
+                },
+                'project_id': 'app',
+                'lease_seconds': 3600
+            }
+            mcp.call('next_task', payload)
+            request.assert_called_with('POST', '/api/tasks/next', payload)
+
     def test_uninitialized_calls_are_rejected(self):
         reply=self.messages([{'jsonrpc':'2.0','id':1,'method':'tools/list'}])[0]
         self.assertIn('error',reply)

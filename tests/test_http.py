@@ -205,4 +205,54 @@ class HTTP(unittest.TestCase):
         self.assertEqual(cancelled['status'],'cancelled')
         self.assertEqual(cancelled['cancellation'],{'resolution':'wont_do','reason':'Unsupported by upstream API'})
 
+    def test_next_task_endpoint(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App','locations':{'local':'/code/app'},'instructions':'Follow instructions'})
+        t1 = self.call('POST','/api/tasks',{'project_id':'app','title':'First task','status':'ready','priority':1})[2]
+        t2 = self.call('POST','/api/tasks',{'project_id':'app','title':'Second task','status':'ready','priority':0})[2]
+
+        # Standalone claim next -> picks higher priority t2 (priority 0)
+        status,_,res = self.call('POST','/api/tasks/next',{'project_id':'app'})
+        self.assertEqual(status,200)
+        self.assertIsNone(res['completed_task'])
+        self.assertIsNotNone(res['next_task'])
+        self.assertEqual(res['next_task']['id'],t2['id'])
+        self.assertEqual(res['next_task']['priority'],0)
+        self.assertEqual(res['next_task']['project']['locations'],{'local':'/code/app'})
+        self.assertEqual(res['next_task']['project']['instructions'],'Follow instructions')
+        t2_token = res['next_task']['claim_token']
+        t2_ver = res['next_task']['version']
+
+        # Atomic complete t2 + claim t1
+        status,_,res2 = self.call('POST','/api/tasks/next',{
+            'complete_current':{
+                'id':t2['id'],
+                'version':t2_ver,
+                'claim_token':t2_token,
+                'result':'T2 finished cleanly'
+            },
+            'project_id':'app'
+        })
+        self.assertEqual(status,200)
+        self.assertEqual(res2['completed_task']['id'],t2['id'])
+        self.assertEqual(res2['completed_task']['status'],'done')
+        self.assertEqual(res2['next_task']['id'],t1['id'])
+        self.assertEqual(res2['next_task']['status'],'in_progress')
+
+        # Complete t1 with queue exhausted
+        t1_token = res2['next_task']['claim_token']
+        t1_ver = res2['next_task']['version']
+        status,_,res3 = self.call('POST','/api/tasks/next',{
+            'complete_current':{
+                'id':t1['id'],
+                'version':t1_ver,
+                'claim_token':t1_token,
+                'result':'T1 finished cleanly'
+            },
+            'project_id':'app'
+        })
+        self.assertEqual(status,200)
+        self.assertEqual(res3['completed_task']['id'],t1['id'])
+        self.assertEqual(res3['completed_task']['status'],'done')
+        self.assertIsNone(res3['next_task'])
+
 if __name__=='__main__':unittest.main()

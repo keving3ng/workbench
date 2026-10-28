@@ -73,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
-                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/{id}/claim',
+                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim',
                     'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,store.review_document(parts[2],self.body(),actor,token,human=self.browser_session))
             if path=='/api/claim-next' and method=='POST':
                 return self.send(200,store.claim(self.body(),actor))
+            if path=='/api/tasks/next' and method=='POST':
+                return self.send(200,store.next_task(self.body(),actor))
             if len(parts)>=3 and parts[:2]==['api','tasks']:
                 key = parts[2]
                 if len(parts)==3:
