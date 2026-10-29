@@ -153,9 +153,10 @@ function render(){
   $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
   $('#stats').hidden=view!=='tasks';$('.table-head').hidden=view!=='tasks';$('#review-controls').hidden=view!=='reviews';$('#milestone-task-filter').hidden=view!=='tasks';
   $('#breadcrumb-project').textContent=project?.name||'All projects';
-  const title=$('#page-title');title.replaceChildren(document.createTextNode(view==='reviews'?'Review queue':project?.name||(view==='milestones'?'Milestones':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'All tasks')),el('span','.','title-dot'));
-  $('#page-eyebrow').textContent=view==='reviews'?'HUMAN REVIEW':project?'PROJECT WORKSPACE':'ALL TASKS';
-  $('#page-description').textContent=view==='reviews'?'Review one item at a time. Decisions are recorded immediately and the next item is ready.':project?.description||'Tasks across all projects.';
+  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
+  $('#page-title')?.replaceChildren(document.createTextNode(titleText),el('span','.','title-dot'));
+  $('#page-eyebrow')?.remove();
+  $('#page-description')?.remove();
   $('#all-projects')?.classList.toggle('active',!selected);
   const allCount=$('#all-count');if(allCount)allCount.textContent=selected?'':Object.entries(taskCounts).filter(([state])=>!['done','cancelled'].includes(state)).reduce((sum,[,count])=>sum+count,0);
   const nav=$('#projects');nav.replaceChildren();
@@ -188,7 +189,7 @@ function render(){
     if(project.instructions){const section=el('section',undefined,'project-instructions');section.append(el('h2','Agent instructions'),el('p',project.instructions));details.append(section);}
     context.append(details);
   }
-  if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-eyebrow').textContent='AUDIT LOG';$('#page-title').textContent='Audit log';$('#page-description').textContent=selected?'Agent coordination and task outcomes for '+project.name+'.':'Agent coordination and task outcomes across all projects.';renderAudit();return;}
+  if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));renderAudit();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='milestones'){renderMilestoneList();return;}
   if(view==='documents'){renderDocumentList();return;}
