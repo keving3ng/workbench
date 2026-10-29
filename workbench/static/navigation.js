@@ -13,7 +13,7 @@
       view: views.has(requestedView) ? requestedView : 'tasks',
       project: query.get('project') || '',
       status: statuses.has(query.get('status')) ? (query.get('status') === 'attention' ? 'review' : query.get('status')) : 'active',
-      sort: ['name', 'updated'].includes(query.get('sort')) ? query.get('sort') : null,
+      sort: ['name', 'updated', 'name_desc', 'active', 'created'].includes(query.get('sort')) ? query.get('sort') : null,
       taskSort: ['task','priority','agent','updated','completed'].includes(query.get('task_sort')) ? query.get('task_sort') : '',
       taskDirection: ['asc','desc'].includes(query.get('task_order')) ? query.get('task_order') : '',
       milestone: query.get('milestone') || '',

@@ -49,3 +49,22 @@ test('BENCH-44: app.js wires #project-sort click toggle and removes obsolete add
   assert.match(js, /projectSortBtn\.onclick/);
   assert.match(js, /updateProjectSortUI/);
 });
+
+test('BENCH-45: app.js defines extended project sort modes and cycling logic', () => {
+  const js = fs.readFileSync('workbench/static/app.js', 'utf8');
+  // Contains modes: updated, name, name_desc, active, created
+  assert.match(js, /key:'updated'/);
+  assert.match(js, /key:'name'/);
+  assert.match(js, /key:'name_desc'/);
+  assert.match(js, /key:'active'/);
+  assert.match(js, /key:'created'/);
+
+  // Sorting algorithms handle the modes
+  assert.match(js, /projectSort==='name_desc'/);
+  assert.match(js, /projectSort==='active'/);
+  assert.match(js, /projectSort==='created'/);
+
+  // Age label or active count rendered based on sort
+  assert.match(js, /active_tasks\?\?0/);
+  assert.match(js, /projectCreatedTimestamp/);
+});

@@ -75,3 +75,16 @@ test('audit event filter survives reload/history URLs and rejects unknown values
   assert.equal(navigation.parse('/?view=audit&audit_type=invalid').auditType,'');
   assert.equal(navigation.build({view:'audit',auditType:''}),'/?view=audit');
 });
+
+test('BENCH-45: project sort options parse and build correctly', () => {
+  for (const sortMode of ['name', 'name_desc', 'active', 'created']) {
+    const url = navigation.build({ view: 'tasks', sort: sortMode });
+    assert.equal(url, `/?sort=${sortMode}`);
+    assert.equal(navigation.parse(url).sort, sortMode);
+  }
+  // 'updated' is the default and omitted from URL query
+  assert.equal(navigation.build({ view: 'tasks', sort: 'updated' }), '/');
+  assert.equal(navigation.parse('/?sort=updated').sort, 'updated');
+  // invalid sort param is discarded
+  assert.equal(navigation.parse('/?sort=unknown').sort, null);
+});

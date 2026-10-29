@@ -269,6 +269,8 @@ class Store(Documents, Artifacts, Planning):
         require(row is not None, 'Project not found', 404)
         item = dict(row)
         item['locations'] = json.loads(item['locations'])
+        active_count = db.execute("SELECT count(*) FROM tasks WHERE project_id=? AND status NOT IN ('done','cancelled')", (key,)).fetchone()[0]
+        item['active_tasks'] = active_count
         return item
 
     def task(self, db, key):
