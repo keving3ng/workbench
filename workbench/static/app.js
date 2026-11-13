@@ -11,10 +11,10 @@ const documentStates={published:'Published',draft:'Draft',in_review:'Awaiting re
 let auditItems=[],auditBefore=null,loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
 let auditType=initialRoute.auditType||'';
-const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions'],['delivery','Deliveries'],['slate','Slate announcements']];
+const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions'],['delivery','Deliveries'],['slate','Slate announcements'],['schedule','Scheduled runs']];
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 const milestoneNames={planned:'Planned',active:'Active',done:'Done',cancelled:'Cancelled'};
-let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null;
+let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all';
 const priorities=['P0','P1','P2','P3'];
 const priorityHelp=['Exceptional critical or urgent work','High priority','Normal priority (default)','Low priority or deferred'];
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, replyTo=null, refreshTimer;
@@ -72,8 +72,9 @@ async function load(reset=false){
   milestones=[];for(let offset=0;;offset+=500){const batch=(await api('/milestones?'+new URLSearchParams({limit:'500',offset:String(offset)}))).items;milestones.push(...batch);if(batch.length<500)break;}
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
+  if(view==='schedules'){const schedQuery=new URLSearchParams({limit:'500'});if(selected)schedQuery.set('project_id',selected);if(search)schedQuery.set('q',search);schedules=(await api('/schedules?'+schedQuery)).items;}
   if(sequence!==loadSequence)return;
-  more=view==='tasks'?t.more:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
+  more=view==='tasks'?t.more:view==='schedules'?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
 function changeTaskTab(next){tab=next;taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
@@ -229,12 +230,12 @@ function render(){
   const project=projects.find(p=>p.id===selected);
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');
   $('#new-task').hidden=view==='audit'||view==='reviews';$('.kind-filter').hidden=view==='audit'||view==='reviews';$('.toolbar').hidden=view==='audit'||view==='reviews';$('.list-footer').hidden=view==='audit'||view==='reviews';
-  $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');
+  $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');$('#schedules-view')?.classList.toggle('active',view==='schedules');
   $('#milestone-task-filter').hidden=view!=='tasks';updateFilterDropdownUI();$('#documents-view').classList.toggle('active',view==='documents'&&!docKind);$('#memories-view').classList.toggle('active',view==='documents'&&docKind==='memory');$('#artifacts-view').classList.toggle('active',view==='artifacts');
-  $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
+  $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='schedules'?'+ New schedule':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
   $('#stats').hidden=view!=='tasks';$('#tabs').hidden=view==='tasks';$('.table-head').hidden=view!=='tasks';$('#review-controls').hidden=view!=='reviews';$('#milestone-task-filter').hidden=view!=='tasks';
   $('#breadcrumb-project').textContent=project?.name||'All projects';
-  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
+  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
   $('#page-title')?.replaceChildren(document.createTextNode(titleText),el('span','.','title-dot'));
   $('#page-eyebrow')?.remove();
   $('#page-description')?.remove();
@@ -272,6 +273,7 @@ function render(){
   if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));renderAudit();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='milestones'){renderMilestoneList();return;}
+  if(view==='schedules'){renderScheduleList();return;}
   if(view==='documents'){renderDocumentList();return;}
   if(view==='artifacts'){renderArtifactList();return;}
   const stats=$('#stats');stats.replaceChildren();
@@ -468,7 +470,7 @@ if(projectSortBtn){
 const allProjectsBtn=$('#all-projects');if(allProjectsBtn)allProjectsBtn.onclick=()=>{selected=null;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};
 $('#review-badge').addEventListener('click',event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=null;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey='';navigateView('reviews');});
 const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.onclick=()=>{const project=projects.find(p=>p.id===selected);if(project)editProject(project);};
-$('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
+$('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='schedules'){editSchedule();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
 document.querySelectorAll('.close-dialog').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.project_id=form.elements.project_id.value;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.labels=split(data.labels);data.depends_on=split(data.depends_on);readBlocker(form,data);try{const task=await api('/tasks','POST',data);$('#create-dialog').close();await load(true);await openTask(task.id);toast('Task created.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.locations={...JSON.parse(form.dataset.locations||'{}'),[data.machine]:data.path};delete data.machine;delete data.path;const id=form.dataset.id;try{const project=await api(id?'/projects/'+id:'/projects',id?'PATCH':'POST',data);selected=project.id;resource='';writeRoute('push');$('#project-dialog').close();await load(true);toast('Project saved.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
@@ -707,6 +709,167 @@ $('#milestone-form').onsubmit=async event=>{
   try{const m=await api('/milestones'+(id?'/'+id:''),id?'PATCH':'POST',body);$('#milestone-editor').close();await load();await openMilestone(m.id);}catch(error){toast(error.message);}finally{button.disabled=false;}
 };
 $('#milestones-view').onclick=()=>navigateView('milestones');
+$('#schedules-view')?.addEventListener('click',()=>navigateView('schedules'));
+function formatScheduleNextRun(sched){
+  if(!sched.enabled||!sched.next_run_at)return 'Paused';
+  const diff=sched.next_run_at-(Date.now()/1000);
+  if(diff<=0)return `Due now · ${time(sched.next_run_at)}`;
+  if(diff<3600)return `in ${Math.max(1,Math.ceil(diff/60))}m · ${time(sched.next_run_at)}`;
+  if(diff<86400)return `in ${Math.floor(diff/3600)}h ${Math.floor((diff%3600)/60)}m · ${time(sched.next_run_at)}`;
+  return `in ${Math.floor(diff/86400)}d ${Math.floor((diff%86400)/3600)}h · ${time(sched.next_run_at)}`;
+}
+function renderScheduleList(){
+  const tabs=$('#tabs');tabs.replaceChildren();
+  [['all','All schedules'],['enabled','Active'],['paused','Paused']].forEach(([key,name])=>{
+    const button=el('button',name,'tab'+(scheduleTab===key?' active':''));
+    button.type='button';
+    button.onclick=()=>{scheduleTab=key;renderScheduleList();};
+    tabs.append(button);
+  });
+  const list=$('#task-list');list.replaceChildren();
+  const filtered=schedules.filter(s=>(!selected||s.project_id===selected)&&(!workType||s.work_type===workType)&&(scheduleTab==='all'||s.status===scheduleTab)&&(!search||[s.title,s.description,s.id,s.recurrence_label].some(text=>(text||'').toLowerCase().includes(search.toLowerCase()))));
+  filtered.forEach(sched=>{
+    const card=el('article',undefined,'schedule-row '+(sched.enabled?'enabled':'paused'));
+    card.setAttribute('aria-label',`${sched.id}: ${sched.title} (${sched.enabled?'Active':'Paused'})`);
+    const main=el('div',undefined,'schedule-main');
+    const top=el('div',undefined,'schedule-heading');
+    top.append(
+      el('span',sched.id,'ticket-key'),
+      el('span',sched.enabled?'Active':'Paused','schedule-status '+(sched.enabled?'enabled':'paused')),
+      el('span',sched.project_name||sched.project_id,'schedule-project'),
+      el('span',workTypes[sched.work_type||'planned'],'work-type-badge '+(sched.work_type||'planned')),
+      el('span',(sched.priority<2?'▴ ':'≡ ')+priorities[sched.priority],'priority '+priorities[sched.priority].toLowerCase())
+    );
+    if(sched.complexity!==null&&sched.complexity!==undefined)top.append(el('span',`[C: ${sched.complexity}]`,'complexity-badge'));
+    const title=el('h2',sched.title,'schedule-title');
+    main.append(top,title);
+    if(sched.description)main.append(el('p',sched.description,'schedule-description muted'));
+    const runInfo=el('div',undefined,'schedule-run-info');
+    const ruleText=sched.recurrence_label||sched.recurrence?.label||(sched.recurrence?.kind==='daily'?`Daily at ${sched.recurrence.time}`:sched.recurrence?.kind==='interval'?`Every ${sched.recurrence.hours||1}h`:`Cron (${sched.recurrence?.cron||''})`);
+    runInfo.append(el('span','⟳ '+ruleText,'schedule-recurrence'),el('span','Next run: '+formatScheduleNextRun(sched),'schedule-next-run'));
+    const lastWrap=el('span',undefined,'schedule-last-run');
+    if(sched.last_task_id){
+      lastWrap.append(document.createTextNode('Last run: '));
+      const taskLink=el('button',sched.last_task_id+(sched.last_task?.status?` (${names[sched.last_task.status]||sched.last_task.status})`:''),'schedule-task-link');
+      taskLink.type='button';
+      taskLink.onclick=()=>openTask(sched.last_task_id);
+      lastWrap.append(taskLink);
+      if(sched.last_run_at)lastWrap.append(document.createTextNode(' · '+date(sched.last_run_at)));
+    }else{
+      lastWrap.textContent='Last run: Never triggered';
+    }
+    runInfo.append(lastWrap);
+    main.append(runInfo);
+    const actions=el('div',undefined,'schedule-actions');
+    const toggleBtn=el('button',sched.enabled?'Pause':'Resume','secondary schedule-toggle-btn');
+    toggleBtn.type='button';
+    toggleBtn.onclick=async()=>{
+      toggleBtn.disabled=true;
+      try{
+        await api('/schedules/'+encodeURIComponent(sched.id),'PATCH',{version:sched.version,enabled:!sched.enabled});
+        await load();
+        toast(sched.enabled?'Schedule paused.':'Schedule resumed.');
+      }catch(error){
+        toggleBtn.disabled=false;
+        toast(error.message);
+      }
+    };
+    const triggerBtn=el('button','Trigger now','secondary schedule-trigger-btn');
+    triggerBtn.type='button';
+    triggerBtn.onclick=async()=>{
+      triggerBtn.disabled=true;
+      try{
+        const res=await api('/schedules/'+encodeURIComponent(sched.id)+'/trigger','POST',{});
+        await load();
+        toast(`Triggered task ${res.task?.id||''}.`.trim());
+      }catch(error){
+        toast(error.message);
+      }finally{
+        triggerBtn.disabled=false;
+      }
+    };
+    const editBtn=el('button','Edit','secondary schedule-edit-btn');
+    editBtn.type='button';
+    editBtn.onclick=()=>editSchedule(sched);
+    actions.append(toggleBtn,triggerBtn,editBtn);
+    card.append(main,actions);
+    list.append(card);
+  });
+  if(!filtered.length){
+    list.append(empty(search?'No matching schedules':'Automate recurring work','Create a schedule template to spawn ready tasks automatically on an interval, daily time, or cron rule.'));
+  }
+  $('#load-more').hidden=true;
+  $('#list-summary').textContent=`${filtered.length} schedules shown`;
+}
+function syncScheduleRecurrenceFields(){
+  const kind=$('#schedule-recurrence-kind')?.value||'daily';
+  const dailyField=$('#schedule-daily-field'),intervalField=$('#schedule-interval-field'),cronField=$('#schedule-cron-field');
+  if(dailyField)dailyField.hidden=kind!=='daily';
+  if(intervalField)intervalField.hidden=kind!=='interval';
+  if(cronField)cronField.hidden=kind!=='cron';
+}
+$('#schedule-recurrence-kind')?.addEventListener('change',syncScheduleRecurrenceFields);
+function editSchedule(sched=null){
+  if(!projects.length){toast('Add a project first.');return;}
+  const form=$('#schedule-form');if(!form)return;
+  form.reset();
+  const projectSelect=form.elements.project_id;
+  projectSelect.replaceChildren();
+  projects.forEach(p=>{const option=el('option',p.name);option.value=p.id;projectSelect.append(option);});
+  projectSelect.value=sched?.project_id||selected||projects[0].id;
+  projectSelect.disabled=Boolean(sched);
+  form.dataset.id=sched?.id||'';
+  form.dataset.version=sched?.version||'';
+  form.elements.work_type.value=sched?.work_type||workType||'planned';
+  form.elements.priority.value=String(sched?.priority||2);
+  form.elements.title.value=sched?.title||'';
+  form.elements.description.value=sched?.description||'';
+  form.elements.acceptance.value=sched?.acceptance||'';
+  form.elements.status.value=sched?(sched.enabled?'enabled':'paused'):'enabled';
+  form.elements.complexity.value=sched?.complexity??'';
+  form.elements.labels.value=(sched?.labels||[]).join(', ');
+  const rec=sched?.recurrence||{kind:'daily',time:'02:00'};
+  const kind=rec.kind||'daily';
+  form.elements.recurrence_kind.value=kind;
+  form.elements.daily_time.value=rec.time||'02:00';
+  form.elements.interval_hours.value=rec.hours||(rec.minutes?Math.max(1,Math.round(rec.minutes/60)):24);
+  form.elements.cron.value=rec.cron||rec.expression||'0 2 * * *';
+  syncScheduleRecurrenceFields();
+  $('#schedule-editor-title').textContent=sched?'Edit '+sched.id:'New schedule';
+  $('#schedule-editor').showModal();
+}
+$('#schedule-form')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.target,button=$('.primary',form),raw=Object.fromEntries(new FormData(form));
+  const kind=raw.recurrence_kind||'daily';
+  const recurrence=kind==='daily'?{kind:'daily',time:(raw.daily_time||'02:00').trim()}:kind==='interval'?{kind:'interval',hours:Number(raw.interval_hours||24)}:{kind:'cron',cron:(raw.cron||'').trim()};
+  const body={
+    project_id:form.elements.project_id.value,
+    work_type:raw.work_type||'planned',
+    priority:Number(raw.priority||2),
+    title:(raw.title||'').trim(),
+    description:raw.description||'',
+    acceptance:raw.acceptance||'',
+    recurrence,
+    status:raw.status||'enabled',
+    enabled:(raw.status||'enabled')==='enabled',
+    complexity:(raw.complexity||'').trim()===''?null:Number(raw.complexity),
+    labels:split(raw.labels||'')
+  };
+  const id=form.dataset.id;
+  if(id){body.version=Number(form.dataset.version);delete body.project_id;}
+  button.disabled=true;
+  try{
+    await api('/schedules'+(id?'/'+encodeURIComponent(id):''),id?'PATCH':'POST',body);
+    $('#schedule-editor').close();
+    await load(true);
+    toast(id?'Schedule updated.':'Schedule created.');
+  }catch(error){
+    toast(error.message);
+  }finally{
+    button.disabled=false;
+  }
+});
 $('#milestone-filter').onchange=()=>{milestoneFilter=$('#milestone-filter').value;updateFilterDropdownUI();resource='';writeRoute('replace');closeOpenResource();load(true).catch(e=>toast(e.message));};
 bindFilterMenuKeys('work-type-trigger','work-type-menu');
 bindFilterMenuKeys('milestone-trigger','milestone-menu');
@@ -748,6 +911,7 @@ function renderAudit(){
     else if(event.kind.startsWith('document_')){title.append(link);title.append(document.createTextNode(' · document '+(meta.document_id||'')+' '+({document_approve:'approved',document_reject:'rejected',document_request_changes:'changes requested'}[event.kind]||event.kind)));}
     else if(event.kind==='review_decided'){title.append(link);title.append(document.createTextNode(` ${meta.action==='approve'?'approved':meta.action==='reject'?'rejected':'requested changes for'} · moved to ${names[meta.to]||meta.to}`));}
     else if(event.kind==='task_delivered'){title.append(link);title.append(document.createTextNode(` · delivered commit ${meta.commit_sha?.slice(0,7)||'commit'}${meta.live_url?' to '+meta.live_url:''}`));}
+    else if(event.kind==='schedule_triggered'){title.append(document.createTextNode(`Schedule ${meta.schedule_id||'schedule'} triggered `),link,document.createTextNode(meta.trigger==='manual'?' (manual)':' (scheduled)'));}
     else {const cancelOutcome=meta.status==='cancelled'&&meta.cancellation?.resolution?` (${cancellationResolutions[meta.cancellation.resolution]||meta.cancellation.resolution})`:'';title.append(link);title.append(document.createTextNode(event.kind==='claim'?' started':event.kind==='release'?' returned to ready':event.kind==='created'?' created':meta.status==='done'?(event.elapsed_seconds===null?' completed · duration unavailable':' completed in '+duration(event.elapsed_seconds)):' moved to '+(names[meta.status]||meta.status)+cancelOutcome));}
     const stamp=el('time',time(event.created_at));stamp.dateTime=new Date(event.created_at*1000).toISOString();
     const detail=el('div',undefined,'audit-meta');detail.append(stamp,el('span',event.actor),el('span',(event.project_id||'all')+' · #'+event.id));
@@ -768,6 +932,7 @@ const omniboxViews=[
   ['tasks','Tasks','All tasks across projects'],
   ['reviews','Review queue','Human review inbox'],
   ['milestones','Milestones','Larger project outcomes'],
+  ['schedules','Schedules','Recurring and scheduled task templates'],
   ['documents','Documents & reviews','Proposals, research, decisions, and docs'],
   ['memories','Memories','Durable project context'],
   ['artifacts','Artifacts','Saved project files and outputs'],
