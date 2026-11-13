@@ -1,6 +1,6 @@
 'use strict';
 (function (root) {
-  const views = new Set(['tasks', 'milestones', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews']);
+  const views = new Set(['tasks', 'milestones', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'stats']);
   const statuses = new Set(['active', 'all', 'attention', 'backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
 
   function parse(urlLike) {

@@ -366,4 +366,49 @@ class HTTP(unittest.TestCase):
         self.assertEqual(audit[0]['metadata']['schedule_id'],'APP-S1')
         self.assertEqual(audit[0]['metadata']['task_id'],trig['task']['id'])
 
+    def test_stats_endpoint_global_and_project_scoped(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
+
+        t1=self.call('POST','/api/tasks',{'project_id':'app','title':'Ship API','status':'ready','priority':0,'work_type':'planned'})[2]
+        t2=self.call('POST','/api/tasks',{'project_id':'app','title':'Blocked task','status':'blocked','priority':1,'work_type':'research','blocker':{'cause':'external_system','reason':'Downstream outage','resolution':{'owner':'external_party','action':'Wait for status page green'}}})[2]
+        t3=self.call('POST','/api/tasks',{'project_id':'ops','title':'Cancelled task','status':'cancelled','priority':3,'work_type':'experimental','cancellation':{'resolution':'wont_do','reason':'No longer needed'}})[2]
+
+        claimed=self.call('POST','/api/tasks/'+t1['id']+'/claim',{})[2]
+        self.call('POST','/api/tasks/'+t1['id']+'/dispatches',{'machine':'mac','coordinator':'antigravity','model':'gemini-2.5-pro','effort':'medium','phase':'implementation'})
+        self.call('PATCH','/api/tasks/'+t1['id'],{'version':claimed['version'],'status':'done','result':'Shipped'},extra={'X-Claim-Token':claimed['claim_token']})
+
+        status,_,global_stats=self.call('GET','/api/stats')
+        self.assertEqual(status,200)
+        self.assertIsNone(global_stats['project_id'])
+        self.assertEqual(global_stats['total_tasks'],3)
+        self.assertEqual(global_stats['completed_tasks'],1)
+        self.assertEqual(global_stats['active_tasks'],1)
+        self.assertEqual(global_stats['cancelled_tasks'],1)
+        self.assertEqual(global_stats['completion_percent'],50.0)
+        self.assertEqual(global_stats['by_status']['done'],1)
+        self.assertEqual(global_stats['by_status']['blocked'],1)
+        self.assertEqual(global_stats['by_status']['cancelled'],1)
+        self.assertEqual(global_stats['by_priority']['P0'],1)
+        self.assertEqual(global_stats['by_priority']['P1'],1)
+        self.assertEqual(global_stats['by_priority']['P3'],1)
+        self.assertEqual(global_stats['blockers']['total_blocked'],1)
+        self.assertEqual(global_stats['blockers']['by_cause'].get('external_system'),1)
+        self.assertEqual(global_stats['dispatches']['total_dispatches'],1)
+        self.assertEqual(global_stats['dispatches']['by_model'].get('gemini-2.5-pro'),1)
+        self.assertEqual(global_stats['dispatches']['by_coordinator'].get('antigravity'),1)
+        self.assertEqual(global_stats['turnaround']['completed_with_duration'],1)
+        self.assertIsNotNone(global_stats['turnaround']['average_seconds'])
+
+        status,_,app_stats=self.call('GET','/api/stats?project_id=app')
+        self.assertEqual(status,200)
+        self.assertEqual(app_stats['project_id'],'app')
+        self.assertEqual(app_stats['total_tasks'],2)
+        self.assertEqual(app_stats['completed_tasks'],1)
+        self.assertEqual(app_stats['cancelled_tasks'],0)
+        self.assertEqual(app_stats['completion_percent'],50.0)
+
+        missing_status,_,_=self.call('GET','/api/stats?project_id=nonexistent')
+        self.assertEqual(missing_status,404)
+
 if __name__=='__main__':unittest.main()

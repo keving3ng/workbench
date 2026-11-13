@@ -933,6 +933,140 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 items.append(item)
             return {'items':items,'next_before':items[-1]['id'] if len(rows)>limit else None}
 
+    def stats(self, filters=None):
+        filters = filters or {}
+        project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
+        now = time.time()
+        with self.connect() as db:
+            if project_id:
+                self.project(db, project_id)
+            where = 'WHERE project_id=?' if project_id else ''
+            params = (project_id,) if project_id else ()
+
+            by_status = {state: 0 for state in STATES}
+            for row in db.execute(f'SELECT status, count(*) AS c FROM tasks {where} GROUP BY status', params):
+                if row['status'] in by_status:
+                    by_status[row['status']] = row['c']
+
+            by_priority = {'P0': 0, 'P1': 0, 'P2': 0, 'P3': 0}
+            for row in db.execute(f'SELECT priority, count(*) AS c FROM tasks {where} GROUP BY priority', params):
+                key = f"P{row['priority']}"
+                if key in by_priority:
+                    by_priority[key] = row['c']
+
+            by_work_type = {wt: 0 for wt in WORK_TYPES}
+            for row in db.execute(f'SELECT work_type, count(*) AS c FROM tasks {where} GROUP BY work_type', params):
+                if row['work_type'] in by_work_type:
+                    by_work_type[row['work_type']] = row['c']
+
+            total_tasks = sum(by_status.values())
+            completed_tasks = by_status['done']
+            cancelled_tasks = by_status['cancelled']
+            active_tasks = total_tasks - completed_tasks - cancelled_tasks
+            actionable_tasks = total_tasks - cancelled_tasks
+            completion_percent = round(100 * completed_tasks / actionable_tasks, 1) if actionable_tasks > 0 else 0.0
+
+            # Turnaround / completion durations and recent throughput
+            done_where = "WHERE status='done'" + (' AND project_id=?' if project_id else '')
+            done_rows = db.execute(f'SELECT id, created_at, completed_at, updated_at FROM tasks {done_where}', params).fetchall()
+            durations = []
+            completed_last_24h = 0
+            completed_last_7d = 0
+            for drow in done_rows:
+                comp_ts = drow['completed_at'] if drow['completed_at'] is not None else drow['updated_at']
+                if comp_ts is not None:
+                    if comp_ts >= now - 86400:
+                        completed_last_24h += 1
+                    if comp_ts >= now - 7 * 86400:
+                        completed_last_7d += 1
+                claim_row = db.execute(
+                    "SELECT created_at FROM events WHERE task_id=? AND kind='claim' ORDER BY id DESC LIMIT 1",
+                    (drow['id'],)
+                ).fetchone()
+                if claim_row and comp_ts is not None and comp_ts >= claim_row['created_at']:
+                    durations.append(max(0.0, float(comp_ts - claim_row['created_at'])))
+                elif drow['completed_at'] is not None and drow['created_at'] is not None and drow['completed_at'] >= drow['created_at']:
+                    durations.append(max(0.0, float(drow['completed_at'] - drow['created_at'])))
+
+            durations.sort()
+            avg_seconds = round(sum(durations) / len(durations), 1) if durations else None
+            if durations:
+                mid = len(durations) // 2
+                med_seconds = round(durations[mid] if len(durations) % 2 == 1 else (durations[mid - 1] + durations[mid]) / 2.0, 1)
+            else:
+                med_seconds = None
+
+            # Blocker breakdown by cause category
+            blocked_where = "WHERE status='blocked'" + (' AND project_id=?' if project_id else '')
+            blocked_rows = db.execute(f'SELECT id, blocker FROM tasks {blocked_where}', params).fetchall()
+            blocker_by_cause = {}
+            for brow in blocked_rows:
+                cause = 'unspecified'
+                if brow['blocker']:
+                    try:
+                        bdata = json.loads(brow['blocker'])
+                        if isinstance(bdata, dict) and bdata.get('cause'):
+                            cause = str(bdata['cause'])
+                    except (ValueError, TypeError):
+                        pass
+                else:
+                    has_dep = db.execute(
+                        "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status!='done' LIMIT 1",
+                        (brow['id'],)
+                    ).fetchone()
+                    if has_dep:
+                        cause = 'task_dependency'
+                blocker_by_cause[cause] = blocker_by_cause.get(cause, 0) + 1
+
+            # Dispatch usage breakdown
+            dispatch_where = "WHERE kind='dispatch'" + (' AND project_id=?' if project_id else '')
+            dispatch_rows = db.execute(f'SELECT body FROM events {dispatch_where}', params).fetchall()
+            by_model = {}
+            by_coordinator = {}
+            by_phase = {}
+            for erow in dispatch_rows:
+                try:
+                    meta = json.loads(erow['body'])
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(meta, dict):
+                    continue
+                model = meta.get('model') or 'unknown'
+                coord = meta.get('coordinator') or 'unknown'
+                phase = meta.get('phase') or 'unspecified'
+                by_model[model] = by_model.get(model, 0) + 1
+                by_coordinator[coord] = by_coordinator.get(coord, 0) + 1
+                by_phase[phase] = by_phase.get(phase, 0) + 1
+
+            return {
+                'project_id': project_id,
+                'total_tasks': total_tasks,
+                'completed_tasks': completed_tasks,
+                'active_tasks': active_tasks,
+                'cancelled_tasks': cancelled_tasks,
+                'completion_percent': completion_percent,
+                'by_status': by_status,
+                'by_priority': by_priority,
+                'by_work_type': by_work_type,
+                'turnaround': {
+                    'completed_with_duration': len(durations),
+                    'average_seconds': avg_seconds,
+                    'median_seconds': med_seconds,
+                    'completed_last_24h': completed_last_24h,
+                    'completed_last_7d': completed_last_7d,
+                },
+                'blockers': {
+                    'total_blocked': by_status['blocked'],
+                    'by_cause': blocker_by_cause,
+                },
+                'dispatches': {
+                    'total_dispatches': len(dispatch_rows),
+                    'by_model': by_model,
+                    'by_coordinator': by_coordinator,
+                    'by_phase': by_phase,
+                },
+            }
+
     def events(self,after,project=None):
         try:
             after = int(after)

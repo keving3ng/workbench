@@ -14,7 +14,7 @@ let auditType=initialRoute.auditType||'';
 const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions'],['delivery','Deliveries'],['slate','Slate announcements'],['schedule','Scheduled runs']];
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 const milestoneNames={planned:'Planned',active:'Active',done:'Done',cancelled:'Cancelled'};
-let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all';
+let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
 const priorities=['P0','P1','P2','P3'];
 const priorityHelp=['Exceptional critical or urgent work','High priority','Normal priority (default)','Low priority or deferred'];
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
@@ -73,8 +73,9 @@ async function load(reset=false){
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
   if(view==='schedules'){const schedQuery=new URLSearchParams({limit:'500'});if(selected)schedQuery.set('project_id',selected);if(search)schedQuery.set('q',search);schedules=(await api('/schedules?'+schedQuery)).items;}
+  if(view==='stats'){const statsQuery=new URLSearchParams();if(selected)statsQuery.set('project_id',selected);statsData=await api('/stats'+(statsQuery.toString()?'?'+statsQuery:''));}
   if(sequence!==loadSequence)return;
-  more=view==='tasks'?t.more:view==='schedules'?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
+  more=view==='tasks'?t.more:(view==='schedules'||view==='stats')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
 function changeTaskTab(next){tab=next;taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
@@ -228,14 +229,14 @@ function updateFilterDropdownUI(){
 }
 function render(){
   const project=projects.find(p=>p.id===selected);
-  $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');
-  $('#new-task').hidden=view==='audit'||view==='reviews';$('.kind-filter').hidden=view==='audit'||view==='reviews';$('.toolbar').hidden=view==='audit'||view==='reviews';$('.list-footer').hidden=view==='audit'||view==='reviews';
+  $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
+  $('#new-task').hidden=view==='audit'||view==='reviews'||view==='stats';$('.kind-filter').hidden=view==='audit'||view==='reviews'||view==='stats';$('.toolbar').hidden=view==='audit'||view==='reviews'||view==='stats';$('.list-footer').hidden=view==='audit'||view==='reviews'||view==='stats';
   $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');$('#schedules-view')?.classList.toggle('active',view==='schedules');
   $('#milestone-task-filter').hidden=view!=='tasks';updateFilterDropdownUI();$('#documents-view').classList.toggle('active',view==='documents'&&!docKind);$('#memories-view').classList.toggle('active',view==='documents'&&docKind==='memory');$('#artifacts-view').classList.toggle('active',view==='artifacts');
   $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='schedules'?'+ New schedule':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
   $('#stats').hidden=view!=='tasks';$('#tabs').hidden=view==='tasks';$('.table-head').hidden=view!=='tasks';$('#review-controls').hidden=view!=='reviews';$('#milestone-task-filter').hidden=view!=='tasks';
   $('#breadcrumb-project').textContent=project?.name||'All projects';
-  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
+  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='stats'?'Stats':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
   $('#page-title')?.replaceChildren(document.createTextNode(titleText),el('span','.','title-dot'));
   $('#page-eyebrow')?.remove();
   $('#page-description')?.remove();
@@ -281,6 +282,7 @@ function render(){
     context.append(details);
   }
   if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));renderAudit();return;}
+  if(view==='stats'){$('#stats-view-link')?.setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode(project?`${project.name} · Stats`:'Workspace stats'),el('span','.','title-dot'));renderStatsDashboard();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='milestones'){renderMilestoneList();return;}
   if(view==='schedules'){renderScheduleList();return;}
@@ -978,12 +980,150 @@ function renderAudit(){
   if(auditBefore){const older=el('button','Load older entries','secondary');older.onclick=async()=>{older.disabled=true;try{const sequence=loadSequence,query=auditQuery(auditBefore);const result=await api('/audit?'+query);if(sequence!==loadSequence||view!=='audit')return;auditItems.push(...result.items);auditBefore=result.next_before;renderAudit();}catch(e){toast(e.message);older.disabled=false;}};root.append(older);}
 }
 
+$('#stats-view-link')?.addEventListener('click',event=>{
+  if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
+    event.preventDefault();
+    navigateView('stats');
+  }
+});
+
+const blockerCauseNames={
+  dependency:'Dependency',
+  task_dependency:'Waiting on task dependency',
+  external_system:'External system',
+  access_environment:'Access or environment',
+  user_input:'User input or decision',
+  verification:'Verification',
+  missing_information:'Missing information',
+  resource:'Resource constraint',
+  custom:'Custom blocker',
+  unspecified:'Unspecified blocker'
+};
+
+function renderStatsBreakdownList(entries,total,emptyText){
+  const list=el('div',undefined,'stats-breakdown-list');
+  if(!entries.length){
+    list.append(el('p',emptyText,'muted'));
+    return list;
+  }
+  entries.forEach(([label,count,colorClass])=>{
+    const pct=total>0?Math.round((count/total)*100):0;
+    const row=el('div',undefined,'stats-breakdown-row');
+    const head=el('div',undefined,'stats-breakdown-head');
+    head.append(el('span',label,'stats-breakdown-label'),el('span',`${count} (${pct}%)`,'stats-breakdown-value'));
+    const track=el('div',undefined,'stats-bar-track');
+    const fill=el('div',undefined,'stats-bar-fill'+(colorClass?' '+colorClass:''));
+    fill.style.width=`${Math.max(count>0?4:0,pct)}%`;
+    track.append(fill);
+    row.append(head,track);
+    list.append(row);
+  });
+  return list;
+}
+
+function renderStatsDashboard(){
+  const root=$('#task-list');root.replaceChildren();$('#load-more').hidden=true;
+  const data=statsData||{total_tasks:0,completed_tasks:0,active_tasks:0,cancelled_tasks:0,completion_percent:0,by_status:{},by_priority:{},by_work_type:{},turnaround:{},blockers:{total_blocked:0,by_cause:{}},dispatches:{total_dispatches:0,by_model:{},by_coordinator:{},by_phase:{}}};
+  const wrap=el('div',undefined,'stats-dashboard');
+
+  const controls=el('div',undefined,'stats-controls');
+  const scopeLabel=el('label','Project scope');
+  const scopeSelect=el('select');
+  scopeSelect.id='stats-project-scope';
+  scopeSelect.setAttribute('aria-label','Filter statistics by project');
+  const allOpt=el('option','All projects (workspace-wide)');allOpt.value='';scopeSelect.append(allOpt);
+  projects.forEach(p=>{const opt=el('option',p.name);opt.value=p.id;scopeSelect.append(opt);});
+  scopeSelect.value=selected||'';
+  scopeSelect.onchange=()=>{
+    selected=scopeSelect.value||null;
+    resource='';
+    writeRoute('push');
+    closeOpenResource();
+    load(true).catch(e=>toast(e.message));
+  };
+  scopeLabel.append(scopeSelect);
+  const refresh=el('button','Refresh metrics','secondary');
+  refresh.type='button';
+  refresh.onclick=()=>load(true).catch(e=>toast(e.message));
+  controls.append(scopeLabel,refresh);
+  wrap.append(controls);
+
+  const summaryGrid=el('div',undefined,'stats-summary-grid');
+  const avgSec=data.turnaround?.average_seconds;
+  const avgText=avgSec!==null&&avgSec!==undefined?duration(avgSec):'—';
+  const medSec=data.turnaround?.median_seconds;
+  const medCaption=medSec!==null&&medSec!==undefined?`Median: ${duration(medSec)} (${data.turnaround?.completed_with_duration||0} measured)`:'No completed claim cycles yet';
+  const cards=[
+    ['Total tasks',String(data.total_tasks||0),`${data.active_tasks||0} active · ${data.cancelled_tasks||0} cancelled`],
+    ['Completion rate',`${data.completion_percent??0}%`,`${data.completed_tasks||0} done · ${data.turnaround?.completed_last_7d||0} in last 7d`],
+    ['Avg turnaround',avgText,medCaption],
+    ['Blocked tasks',String(data.blockers?.total_blocked||0),`${Object.keys(data.blockers?.by_cause||{}).length} blocker cause categories`],
+    ['Agent dispatches',String(data.dispatches?.total_dispatches||0),`${Object.keys(data.dispatches?.by_model||{}).length} models · ${Object.keys(data.dispatches?.by_coordinator||{}).length} coordinators`]
+  ];
+  cards.forEach(([title,value,sub])=>{
+    const card=el('article',undefined,'stats-kpi-card');
+    card.append(el('div',title,'stats-kpi-label'),el('div',value,'stats-kpi-value'),el('div',sub,'stats-kpi-sub'));
+    summaryGrid.append(card);
+  });
+  wrap.append(summaryGrid);
+
+  const panels=el('div',undefined,'stats-panels-grid');
+
+  // Panel 1: Tasks by Status
+  const statusPanel=el('section',undefined,'stats-panel');
+  statusPanel.append(el('h2','Tasks by status'));
+  const statusEntries=states.map(st=>[names[st]||st,data.by_status?.[st]||0,'status-'+st]);
+  statusPanel.append(renderStatsBreakdownList(statusEntries,data.total_tasks||0,'No tasks recorded yet.'));
+  panels.append(statusPanel);
+
+  // Panel 2: Priority Distribution (P0-P3) & Work Type
+  const priorityPanel=el('section',undefined,'stats-panel');
+  priorityPanel.append(el('h2','Priority distribution (P0–P3)'));
+  const priorityEntries=priorities.map((p,idx)=>[`${p} · ${priorityHelp[idx]}`,data.by_priority?.[p]||0,'priority-'+p.toLowerCase()]);
+  priorityPanel.append(renderStatsBreakdownList(priorityEntries,data.total_tasks||0,'No tasks recorded yet.'));
+  if(data.by_work_type){
+    priorityPanel.append(el('h3','By work type','stats-subpanel-heading'));
+    const wtEntries=Object.entries(workTypes).map(([k,label])=>[label,data.by_work_type?.[k]||0,'worktype-'+k]);
+    priorityPanel.append(renderStatsBreakdownList(wtEntries,data.total_tasks||0,'No work types recorded.'));
+  }
+  panels.append(priorityPanel);
+
+  // Panel 3: Blocker Breakdown by Cause Category
+  const blockerPanel=el('section',undefined,'stats-panel');
+  blockerPanel.append(el('h2','Blocker breakdown by cause'));
+  const causeEntries=Object.entries(data.blockers?.by_cause||{})
+    .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+    .map(([cause,count])=>[blockerCauseNames[cause]||cause,count,'blocker']);
+  blockerPanel.append(renderStatsBreakdownList(causeEntries,data.blockers?.total_blocked||0,'No blocked tasks in this scope.'));
+  panels.append(blockerPanel);
+
+  // Panel 4: Agent & Model Dispatch Breakdown
+  const dispatchPanel=el('section',undefined,'stats-panel');
+  dispatchPanel.append(el('h2','Agent & model dispatch breakdown'));
+  const modelEntries=Object.entries(data.dispatches?.by_model||{})
+    .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+    .map(([model,count])=>[model,count,'dispatch']);
+  dispatchPanel.append(renderStatsBreakdownList(modelEntries,data.dispatches?.total_dispatches||0,'No model dispatches recorded in this scope.'));
+  const coordEntries=Object.entries(data.dispatches?.by_coordinator||{})
+    .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+    .map(([coord,count])=>[coord,count,'coordinator']);
+  if(coordEntries.length){
+    dispatchPanel.append(el('h3','By coordinator','stats-subpanel-heading'));
+    dispatchPanel.append(renderStatsBreakdownList(coordEntries,data.dispatches?.total_dispatches||0,'No coordinator dispatches recorded.'));
+  }
+  panels.append(dispatchPanel);
+
+  wrap.append(panels);
+  root.append(wrap);
+}
+
 let omniboxInvoker=null,omniboxNavigating=false,omniboxIndex=0,omniboxResults=[],omniboxRemoteTasks=[],omniboxRemoteDocs=[],omniboxTimer=null,omniboxSeq=0;
 const omniboxViews=[
   ['tasks','Tasks','All tasks across projects'],
   ['reviews','Review queue','Human review inbox'],
   ['milestones','Milestones','Larger project outcomes'],
   ['schedules','Schedules','Recurring and scheduled task templates'],
+  ['stats','Stats','Workspace metrics and distribution breakdowns'],
   ['documents','Documents & reviews','Proposals, research, decisions, and docs'],
   ['memories','Memories','Durable project context'],
   ['artifacts','Artifacts','Saved project files and outputs'],

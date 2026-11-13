@@ -14,7 +14,7 @@ test('BENCH-46: app.js sets simplified primary heading without writing to eyebro
   const js = fs.readFileSync('workbench/static/app.js', 'utf8');
   assert.doesNotMatch(js, /\$\('#page-eyebrow'\)\.textContent/);
   assert.doesNotMatch(js, /\$\('#page-description'\)\.textContent/);
-  assert.match(js, /titleText=view==='reviews'\?'Review queue':\(project\?\.name\|\|\(view==='milestones'\?'Milestones':(?:view==='schedules'\?'Schedules':)?view==='artifacts'\?'Artifacts':view==='documents'\?\(docKind==='memory'\?'Project memories':'Documents & reviews'\):'Dashboard'\)\)/);
+  assert.match(js, /titleText=view==='reviews'\?'Review queue':\(project\?\.name\|\|\(view==='milestones'\?'Milestones':(?:view==='schedules'\?'Schedules':)?(?:view==='stats'\?'Stats':)?view==='artifacts'\?'Artifacts':view==='documents'\?\(docKind==='memory'\?'Project memories':'Documents & reviews'\):'Dashboard'\)\)/);
 });
 
 test('BENCH-46: style.css tightens vertical spacing and margins for simplified page-heading', () => {
