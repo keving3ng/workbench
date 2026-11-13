@@ -1,0 +1,570 @@
+"""Recurring task schedules, recurrence evaluation, and atomic task spawning."""
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+SCHEDULE_STATES = ('enabled', 'paused')
+SCHEDULE_PRIORITIES = (1, 2)
+CRON_ALIASES = {
+    '@hourly': '0 * * * *',
+    '@daily': '0 0 * * *',
+    '@midnight': '0 0 * * *',
+    '@weekly': '0 0 * * 0',
+    '@monthly': '0 0 1 * *',
+}
+
+
+def _parse_hhmm(value):
+    from .store import require
+    require(isinstance(value, str), 'Daily recurrence time must be HH:MM')
+    match = re.fullmatch(r'(\d{1,2}):(\d{2})', value.strip())
+    require(match is not None, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
+    hour, minute = int(match.group(1)), int(match.group(2))
+    require(0 <= hour <= 23 and 0 <= minute <= 59, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
+    return f'{hour:02d}:{minute:02d}', hour, minute
+
+
+def _parse_cron_field(field, minimum, maximum, is_dow=False):
+    from .store import require
+    values = set()
+    for part in field.split(','):
+        part = part.strip()
+        require(bool(part), 'Invalid cron expression field')
+        step = 1
+        if '/' in part:
+            base, step_str = part.split('/', 1)
+            require(step_str.isdigit() and int(step_str) > 0, f'Invalid cron step: {part}')
+            step = int(step_str)
+        else:
+            base = part
+        if base == '*':
+            start, end = minimum, maximum
+        elif '-' in base:
+            lo_str, hi_str = base.split('-', 1)
+            require(lo_str.isdigit() and hi_str.isdigit(), f'Invalid cron range: {part}')
+            start, end = int(lo_str), int(hi_str)
+            if is_dow and end == 7:
+                end = 7
+        else:
+            require(base.isdigit(), f'Invalid cron value: {part}')
+            val = int(base)
+            if is_dow and val == 7:
+                val = 0
+            start = end = val
+        max_allowed = 7 if is_dow else maximum
+        require(minimum <= start <= max_allowed and minimum <= end <= max_allowed and start <= end,
+                f'Cron value out of range ({minimum}-{maximum}): {part}')
+        for v in range(start, end + 1, step):
+            values.add(0 if (is_dow and v == 7) else v)
+    require(bool(values), 'Cron field matched no values')
+    return sorted(values)
+
+
+def parse_cron(expression):
+    """Validate and parse a 5-field cron expression (or standard @alias)."""
+    from .store import require
+    require(isinstance(expression, str) and bool(expression.strip()), 'Cron expression must be a non-empty string')
+    raw = expression.strip()
+    normalized = CRON_ALIASES.get(raw.lower(), raw)
+    parts = normalized.split()
+    require(len(parts) == 5, 'Cron expression must have 5 fields (minute hour day month weekday)')
+    minutes = _parse_cron_field(parts[0], 0, 59)
+    hours = _parse_cron_field(parts[1], 0, 23)
+    days = _parse_cron_field(parts[2], 1, 31)
+    months = _parse_cron_field(parts[3], 1, 12)
+    weekdays = _parse_cron_field(parts[4], 0, 6, is_dow=True)
+    return {
+        'minutes': set(minutes),
+        'hours': set(hours),
+        'days': set(days),
+        'months': set(months),
+        'weekdays': set(weekdays),
+        'dom_wild': parts[2].strip() == '*',
+        'dow_wild': parts[4].strip() == '*',
+    }
+
+
+def normalize_recurrence(raw):
+    """Normalize flexible recurrence input (dict or string) into a canonical dictionary."""
+    from .store import require
+    if isinstance(raw, str):
+        text = raw.strip()
+        require(bool(text), 'recurrence is required')
+        lower = text.lower()
+        daily_match = re.fullmatch(r'(?:daily(?:\s+at|\s*@)?\s*)(\d{1,2}:\d{2})(?:\s*utc)?', lower)
+        if daily_match:
+            raw = {'kind': 'daily', 'time': daily_match.group(1)}
+        else:
+            interval_match = re.fullmatch(r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)', lower)
+            if interval_match:
+                amount = float(interval_match.group(1))
+                unit = interval_match.group(2)[0]
+                if unit == 'd':
+                    raw = {'kind': 'interval', 'hours': amount * 24}
+                elif unit == 'h':
+                    raw = {'kind': 'interval', 'hours': amount}
+                else:
+                    raw = {'kind': 'interval', 'minutes': amount}
+            else:
+                raw = {'kind': 'cron', 'cron': text}
+
+    require(isinstance(raw, dict), 'recurrence must be an object or recurrence string')
+    kind = (raw.get('kind') or raw.get('type') or '').strip().lower()
+    if not kind:
+        if any(k in raw for k in ('hours', 'every_hours', 'interval_hours', 'minutes', 'every_minutes', 'interval_minutes', 'seconds', 'interval_seconds')):
+            kind = 'interval'
+        elif any(k in raw for k in ('time', 'at')):
+            kind = 'daily'
+        elif any(k in raw for k in ('cron', 'expression')):
+            kind = 'cron'
+
+    require(kind in ('interval', 'daily', 'cron'), 'recurrence.kind must be interval, daily, or cron')
+
+    if kind == 'interval':
+        hours = raw.get('hours', raw.get('every_hours', raw.get('interval_hours')))
+        minutes = raw.get('minutes', raw.get('every_minutes', raw.get('interval_minutes')))
+        seconds = raw.get('seconds', raw.get('interval_seconds'))
+        total_seconds = 0.0
+        if hours is not None or minutes is not None:
+            if hours is not None:
+                require(isinstance(hours, (int, float)) and not isinstance(hours, bool) and hours > 0,
+                        'Interval hours must be a positive number')
+                total_seconds += float(hours) * 3600.0
+            if minutes is not None:
+                require(isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0,
+                        'Interval minutes must be a positive number')
+                total_seconds += float(minutes) * 60.0
+        elif seconds is not None:
+            require(isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0,
+                    'Interval seconds must be a positive number')
+            total_seconds += float(seconds)
+        require(60 <= total_seconds <= 366 * 86400, 'Interval recurrence must be between 60 seconds and 366 days')
+        total_seconds_int = int(round(total_seconds))
+        result = {'kind': 'interval', 'seconds': total_seconds_int}
+        if total_seconds_int % 3600 == 0:
+            hrs = total_seconds_int // 3600
+            result['hours'] = hrs
+            result['label'] = f'Every {hrs} hour' + ('' if hrs == 1 else 's')
+        elif total_seconds_int % 60 == 0:
+            mins = total_seconds_int // 60
+            result['minutes'] = mins
+            result['label'] = f'Every {mins} minute' + ('' if mins == 1 else 's')
+        else:
+            result['label'] = f'Every {total_seconds_int} seconds'
+        return result
+
+    if kind == 'daily':
+        hhmm, _, _ = _parse_hhmm(raw.get('time') or raw.get('at'))
+        return {
+            'kind': 'daily',
+            'time': hhmm,
+            'label': f'Daily at {hhmm}',
+        }
+
+    expr = (raw.get('cron') or raw.get('expression') or '').strip()
+    parse_cron(expr)
+    return {
+        'kind': 'cron',
+        'cron': expr,
+        'expression': expr,
+        'label': f'Cron ({expr})',
+    }
+
+
+def compute_next_run(recurrence, now=None):
+    """Calculate the next execution timestamp strictly after `now`."""
+    now_ts = time.time() if now is None else float(now)
+    spec = normalize_recurrence(recurrence)
+    kind = spec['kind']
+
+    if kind == 'interval':
+        return now_ts + float(spec['seconds'])
+
+    if kind == 'daily':
+        _, hour, minute = _parse_hhmm(spec['time'])
+        current_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+        candidate = current_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if candidate.timestamp() <= now_ts:
+            candidate += timedelta(days=1)
+        return candidate.timestamp()
+
+    parsed = parse_cron(spec['cron'])
+    dt = datetime.fromtimestamp(now_ts, tz=timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    max_year = dt.year + 5
+
+    while dt.year <= max_year:
+        if dt.month not in parsed['months']:
+            if dt.month == 12:
+                dt = dt.replace(year=dt.year + 1, month=1, day=1, hour=0, minute=0)
+            else:
+                dt = dt.replace(month=dt.month + 1, day=1, hour=0, minute=0)
+            continue
+
+        cron_dow = (dt.weekday() + 1) % 7
+        dom_match = dt.day in parsed['days']
+        dow_match = cron_dow in parsed['weekdays']
+        if parsed['dom_wild'] and parsed['dow_wild']:
+            day_ok = True
+        elif parsed['dom_wild']:
+            day_ok = dow_match
+        elif parsed['dow_wild']:
+            day_ok = dom_match
+        else:
+            day_ok = dom_match or dow_match
+
+        if not day_ok:
+            dt = (dt + timedelta(days=1)).replace(hour=0, minute=0)
+            continue
+
+        if dt.hour not in parsed['hours']:
+            dt = (dt + timedelta(hours=1)).replace(minute=0)
+            continue
+
+        if dt.minute not in parsed['minutes']:
+            dt += timedelta(minutes=1)
+            continue
+
+        return dt.timestamp()
+
+    from .store import Problem
+    raise Problem(400, 'Cron expression does not match any date within the next 5 years')
+
+
+class Schedules:
+    def schedule(self, db, key):
+        from .store import require
+        row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
+        require(row is not None, 'Schedule not found', 404)
+        item = dict(row)
+        item.pop('idempotency_key', None)
+        item['labels'] = json.loads(item['labels'])
+        item['recurrence'] = json.loads(item['recurrence'])
+        item['recurrence_label'] = item['recurrence'].get('label', '')
+        item['enabled'] = bool(item['enabled']) and item['status'] == 'enabled'
+        item['status'] = 'enabled' if item['enabled'] else 'paused'
+        project_row = db.execute('SELECT name FROM projects WHERE id=?', (item['project_id'],)).fetchone()
+        item['project_name'] = project_row['name'] if project_row else item['project_id']
+        if item.get('last_task_id'):
+            task_row = db.execute('SELECT id, title, status, priority, updated_at, completed_at FROM tasks WHERE id=?',
+                                  (item['last_task_id'],)).fetchone()
+            item['last_task'] = dict(task_row) if task_row else None
+        else:
+            item['last_task'] = None
+        return item
+
+    def get_schedule(self, key):
+        with self.connect() as db:
+            return self.schedule(db, key)
+
+    def list_schedules(self, filters=None):
+        from .store import Problem, require
+        filters = filters or {}
+        sql = 'SELECT id FROM schedules WHERE 1=1'
+        args = []
+        if filters.get('project_id'):
+            sql += ' AND project_id=?'
+            args.append(str(filters['project_id']).strip())
+        if filters.get('status') and filters['status'] != 'all':
+            status = str(filters['status']).strip().lower()
+            require(status in SCHEDULE_STATES, 'Invalid schedule status')
+            sql += ' AND status=?'
+            args.append(status)
+        if filters.get('enabled') is not None and filters.get('enabled') != '':
+            raw_enabled = filters['enabled']
+            if isinstance(raw_enabled, bool):
+                enabled_val = 1 if raw_enabled else 0
+            elif str(raw_enabled).strip().lower() in ('1', 'true', 'yes', 'enabled'):
+                enabled_val = 1
+            elif str(raw_enabled).strip().lower() in ('0', 'false', 'no', 'paused'):
+                enabled_val = 0
+            else:
+                raise Problem(400, 'enabled filter must be boolean')
+            sql += ' AND enabled=?'
+            args.append(enabled_val)
+        if filters.get('q'):
+            sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
+            args.extend(['%' + str(filters['q']) + '%'] * 3)
+        try:
+            limit = max(1, min(500, int(filters.get('limit', 100))))
+            offset = max(0, int(filters.get('offset', 0)))
+        except (ValueError, TypeError):
+            raise Problem(400, 'limit and offset must be integers')
+        with self.connect() as db:
+            rows = db.execute(
+                sql + ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? OFFSET ?',
+                args + [limit, offset]
+            ).fetchall()
+            return [self.schedule(db, r[0]) for r in rows]
+
+    def _resolve_schedule_status(self, data, default_status='enabled'):
+        from .store import require
+        has_status = 'status' in data and data['status'] is not None
+        has_enabled = 'enabled' in data and data['enabled'] is not None
+        if has_status and has_enabled:
+            status = str(data['status']).strip().lower()
+            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            require(isinstance(data['enabled'], bool), 'enabled must be a boolean')
+            expected = 'enabled' if data['enabled'] else 'paused'
+            require(status == expected, 'status and enabled must match')
+            return status, (1 if data['enabled'] else 0)
+        if has_enabled:
+            require(isinstance(data['enabled'], bool), 'enabled must be a boolean')
+            return ('enabled' if data['enabled'] else 'paused'), (1 if data['enabled'] else 0)
+        if has_status:
+            status = str(data['status']).strip().lower()
+            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            return status, (1 if status == 'enabled' else 0)
+        return default_status, (1 if default_status == 'enabled' else 0)
+
+    def _validate_schedule_values(self, values):
+        from .store import require, string, WORK_TYPES
+        title = string(values, 'title', required=True, limit=300)
+        description = string(values, 'description', default='', limit=50000)
+        acceptance = string(values, 'acceptance', default='', limit=50000)
+        priority = values.get('priority', 2)
+        require(type(priority) is int and priority in SCHEDULE_PRIORITIES,
+                'Schedule priority must be 1 (P1) or 2 (P2)')
+        labels = values.get('labels', [])
+        require(isinstance(labels, list) and len(labels) <= 30 and all(isinstance(v, str) and 0 < len(v) <= 100 for v in labels),
+                'labels must be a list of up to 30 short strings')
+        work_type = values.get('work_type', 'planned')
+        require(work_type in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
+        complexity = values.get('complexity')
+        require(complexity is None or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
+                'complexity must be an integer from 1 to 10 or null')
+        raw_recurrence = values.get('recurrence')
+        if raw_recurrence is None:
+            for key in ('interval_hours', 'interval_minutes', 'cron', 'daily_time'):
+                if key in values and values[key] is not None:
+                    if key == 'interval_hours':
+                        raw_recurrence = {'kind': 'interval', 'hours': values[key]}
+                    elif key == 'interval_minutes':
+                        raw_recurrence = {'kind': 'interval', 'minutes': values[key]}
+                    elif key == 'cron':
+                        raw_recurrence = {'kind': 'cron', 'cron': values[key]}
+                    elif key == 'daily_time':
+                        raw_recurrence = {'kind': 'daily', 'time': values[key]}
+                    break
+        require(raw_recurrence is not None, 'recurrence is required')
+        recurrence = normalize_recurrence(raw_recurrence)
+        return {
+            'title': title,
+            'description': description,
+            'acceptance': acceptance,
+            'priority': priority,
+            'labels': labels,
+            'work_type': work_type,
+            'complexity': complexity,
+            'recurrence': recurrence,
+        }
+
+    def create_schedule(self, data, actor='human'):
+        from .store import require, string
+        require(isinstance(data, dict), 'Schedule payload must be a JSON object')
+        project = string(data, 'project_id', required=True)
+        idem = string(data, 'idempotency_key', limit=200) or None
+        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
+
+        with self.transaction() as db:
+            if idem:
+                old = db.execute('SELECT id, project_id FROM schedules WHERE idempotency_key=?', (idem,)).fetchone()
+                if old:
+                    require(old['project_id'] == project, 'Schedule idempotency key already used in a different project', 409)
+                    return self.schedule(db, old['id'])
+            self.project(db, project)
+            defaults = {
+                'title': '',
+                'description': '',
+                'acceptance': '',
+                'priority': 2,
+                'labels': [],
+                'work_type': 'planned',
+                'complexity': None,
+            }
+            validated = self._validate_schedule_values({**defaults, **data})
+            status, enabled_int = self._resolve_schedule_status(data, default_status='enabled')
+            if 'next_run_at' in data and data['next_run_at'] is not None:
+                require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
+                        'next_run_at must be a timestamp or null')
+                next_run_at = float(data['next_run_at'])
+            else:
+                next_run_at = compute_next_run(validated['recurrence'], now) if enabled_int else None
+
+            number = db.execute('SELECT coalesce(max(number),0)+1 FROM schedules WHERE project_id=?', (project,)).fetchone()[0]
+            key = f'{project.upper()}-S{number}'
+            db.execute('''INSERT INTO schedules(
+                id, project_id, number, title, description, acceptance, priority, labels,
+                work_type, complexity, recurrence, status, enabled, next_run_at, last_run_at,
+                last_task_id, version, created_by, created_at, updated_at, idempotency_key
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+                key, project, number, validated['title'], validated['description'], validated['acceptance'],
+                validated['priority'], json.dumps(validated['labels']), validated['work_type'],
+                validated['complexity'], json.dumps(validated['recurrence']), status, enabled_int,
+                next_run_at, None, None, 1, actor, now, now, idem
+            ))
+            self.event(db, None, project, 'schedule_created', actor, json.dumps({
+                'schedule_id': key,
+                'title': validated['title'],
+                'priority': validated['priority'],
+                'recurrence': validated['recurrence'],
+                'status': status,
+                'next_run_at': next_run_at,
+            }))
+            return self.schedule(db, key)
+
+    def update_schedule(self, key, data, actor='human'):
+        from .store import require
+        require(isinstance(data, dict), 'Schedule update payload must be a JSON object')
+        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
+
+        with self.transaction() as db:
+            old = self.schedule(db, key)
+            key = old['id']
+            if 'version' in data and data['version'] is not None:
+                require(type(data['version']) is int and data['version'] == old['version'],
+                        'Send the current version to prevent overwriting another edit', 409)
+            require('project_id' not in data or data['project_id'] == old['project_id'],
+                    'Schedule project_id cannot be changed')
+
+            merged = {**old, **data}
+            if 'recurrence' not in data and any(k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')):
+                merged.pop('recurrence', None)
+            validated = self._validate_schedule_values(merged)
+            status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])
+
+            recurrence_changed = validated['recurrence'] != old['recurrence']
+            re_enabled = enabled_int == 1 and not old['enabled']
+            if 'next_run_at' in data:
+                if data['next_run_at'] is None:
+                    next_run_at = None
+                else:
+                    require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
+                            'next_run_at must be a timestamp or null')
+                    next_run_at = float(data['next_run_at'])
+            elif not enabled_int:
+                next_run_at = old['next_run_at']
+            elif recurrence_changed or re_enabled or old['next_run_at'] is None:
+                next_run_at = compute_next_run(validated['recurrence'], now)
+            else:
+                next_run_at = old['next_run_at']
+
+            db.execute('''UPDATE schedules SET
+                title=?, description=?, acceptance=?, priority=?, labels=?, work_type=?,
+                complexity=?, recurrence=?, status=?, enabled=?, next_run_at=?,
+                version=version+1, updated_at=?
+                WHERE id=?''', (
+                validated['title'], validated['description'], validated['acceptance'],
+                validated['priority'], json.dumps(validated['labels']), validated['work_type'],
+                validated['complexity'], json.dumps(validated['recurrence']),
+                status, enabled_int, next_run_at, now, key
+            ))
+            self.event(db, None, old['project_id'], 'schedule_updated', actor, json.dumps({
+                'schedule_id': key,
+                'title': validated['title'],
+                'priority': validated['priority'],
+                'recurrence': validated['recurrence'],
+                'status': status,
+                'next_run_at': next_run_at,
+            }))
+            return self.schedule(db, key)
+
+    def _spawn_scheduled_task(self, db, sched, now, actor, trigger_kind='scheduled', due_at=None, idempotency_key=None):
+        project = sched['project_id']
+        if idempotency_key:
+            existing = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (idempotency_key,)).fetchone()
+            if existing:
+                return self.task(db, existing['id']), False
+
+        number = db.execute('SELECT coalesce(max(number),0)+1 FROM tasks WHERE project_id=?', (project,)).fetchone()[0]
+        task_id = f'{project.upper()}-{number}'
+        source = {
+            'schedule_id': sched['id'],
+            'trigger': trigger_kind,
+            'scheduled_for': due_at if due_at is not None else now,
+        }
+        db.execute('''INSERT INTO tasks(
+            id, project_id, number, title, description, acceptance, status, priority,
+            labels, result, created_by, created_at, updated_at, idempotency_key,
+            work_type, source, parent_id, milestone_id, complexity
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+            task_id, project, number, sched['title'], sched['description'], sched['acceptance'],
+            'ready', sched['priority'], json.dumps(sched['labels']), '',
+            actor, now, now, idempotency_key, sched['work_type'], json.dumps(source),
+            None, None, sched['complexity']
+        ))
+        self.event(db, task_id, project, 'created', actor, json.dumps({
+            'title': sched['title'],
+            'description': sched['description'],
+            'acceptance': sched['acceptance'],
+            'status': 'ready',
+            'priority': sched['priority'],
+            'labels': sched['labels'],
+            'result': '',
+            'work_type': sched['work_type'],
+            'complexity': sched['complexity'],
+            'schedule_id': sched['id'],
+            'depends_on': [],
+            'blocker': None,
+            'model_selection': None,
+            'cancellation': None,
+            'parent_id': None,
+            'milestone_id': None,
+        }))
+        return self.task(db, task_id), True
+
+    def tick_schedules(self, now=None, actor='scheduler'):
+        """Evaluate all enabled schedules due at or before `now` and atomically spawn `ready` tasks."""
+        now_ts = time.time() if now is None else float(now)
+        spawned = []
+        with self.transaction() as db:
+            due_rows = db.execute('''SELECT id FROM schedules
+                WHERE status='enabled' AND enabled=1 AND next_run_at IS NOT NULL AND next_run_at<=?
+                ORDER BY next_run_at ASC, id ASC''', (now_ts,)).fetchall()
+            for row in due_rows:
+                sched = self.schedule(db, row['id'])
+                due_at = sched['next_run_at']
+                idem = f"schedule:{sched['id']}:{int(round(due_at * 1000))}"
+                task, _ = self._spawn_scheduled_task(
+                    db, sched, now_ts, actor, trigger_kind='scheduled', due_at=due_at, idempotency_key=idem
+                )
+                base_time = max(now_ts, due_at)
+                next_run = compute_next_run(sched['recurrence'], base_time)
+                db.execute('''UPDATE schedules SET
+                    last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
+                    WHERE id=?''', (now_ts, task['id'], next_run, now_ts, sched['id']))
+                self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
+                    'schedule_id': sched['id'],
+                    'task_id': task['id'],
+                    'trigger': 'scheduled',
+                    'scheduled_for': due_at,
+                    'next_run_at': next_run,
+                }))
+                spawned.append(task)
+        return spawned
+
+    def trigger_schedule(self, key, actor='human', now=None):
+        """Manually trigger an immediate out-of-band task creation from a schedule."""
+        now_ts = time.time() if now is None else float(now)
+        with self.transaction() as db:
+            sched = self.schedule(db, key)
+            task, _ = self._spawn_scheduled_task(
+                db, sched, now_ts, actor, trigger_kind='manual', due_at=now_ts, idempotency_key=None
+            )
+            next_run = sched['next_run_at']
+            if sched['enabled'] and (next_run is None or next_run <= now_ts):
+                next_run = compute_next_run(sched['recurrence'], now_ts)
+            db.execute('''UPDATE schedules SET
+                last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
+                WHERE id=?''', (now_ts, task['id'], next_run, now_ts, sched['id']))
+            self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
+                'schedule_id': sched['id'],
+                'task_id': task['id'],
+                'trigger': 'manual',
+                'scheduled_for': now_ts,
+                'next_run_at': next_run,
+            }))
+            return {
+                'schedule': self.schedule(db, sched['id']),
+                'task': task,
+            }

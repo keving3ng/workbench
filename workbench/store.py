@@ -9,6 +9,7 @@ from pathlib import Path
 from .documents import Documents
 from .artifacts import Artifacts
 from .planning import Planning
+from .schedules import Schedules
 from .blockers import validate_blocker
 
 STATES = ('backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled')
@@ -88,14 +89,14 @@ class Connection(sqlite3.Connection):
         finally:
             self.close()
 
-class Store(Documents, Artifacts, Planning):
+class Store(Documents, Artifacts, Planning, Schedules):
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
-                require(self.schema_version in (3,4,5,6,7,8,9,10),'Frozen database needs a controlled migration',503)
+                require(self.schema_version in (3,4,5,6,7,8,9,10,11),'Frozen database needs a controlled migration',503)
                 return
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -231,8 +232,32 @@ class Store(Documents, Artifacts, Planning):
                     BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
             if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
-            db.execute('PRAGMA user_version=10')
-            self.schema_version=10
+            db.execute('''CREATE TABLE IF NOT EXISTS schedules (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id),
+                number INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                acceptance TEXT NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 2,
+                labels TEXT NOT NULL DEFAULT '[]',
+                work_type TEXT NOT NULL DEFAULT 'planned',
+                complexity INTEGER,
+                recurrence TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'enabled',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                next_run_at REAL,
+                last_run_at REAL,
+                last_task_id TEXT REFERENCES tasks(id),
+                version INTEGER NOT NULL DEFAULT 1,
+                created_by TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                idempotency_key TEXT UNIQUE,
+                UNIQUE(project_id, number))''')
+            db.execute('CREATE INDEX IF NOT EXISTS schedules_due ON schedules(status, next_run_at)')
+            db.execute('PRAGMA user_version=11')
+            self.schema_version=11
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
     def connect(self):
@@ -871,6 +896,7 @@ class Store(Documents, Artifacts, Planning):
             'review': "e.kind IN ('review_decided','document_approve','document_reject','document_request_changes')",
             'delivery': "e.kind='task_delivered'",
             'slate': "e.kind='slate'",
+            'schedule': "e.kind='schedule_triggered'",
         }
         require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
         try:
@@ -882,7 +908,7 @@ class Store(Documents, Artifacts, Planning):
         with self.connect() as db:
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate') OR
+                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
@@ -892,7 +918,7 @@ class Store(Documents, Artifacts, Planning):
                 except (ValueError,TypeError):metadata={}
                 if not isinstance(metadata,dict):metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale','schedule_id','task_id','trigger','scheduled_for','next_run_at') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')
@@ -929,6 +955,7 @@ class Store(Documents, Artifacts, Planning):
                 'tasks':[self.task(db,r[0]) for r in db.execute('SELECT id FROM tasks')],
                 'documents':[self.document(db,r[0],True) for r in db.execute('SELECT id FROM documents')],
                 'milestones':[self.milestone(db,r[0]) for r in db.execute('SELECT id FROM milestones')] if self.schema_version>=4 else [],
+                'schedules':[self.schedule(db,r[0]) for r in db.execute('SELECT id FROM schedules')] if self.schema_version>=11 else [],
                 'artifacts':artifacts,'events':[dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')]}
 
     def backup(self,destination):

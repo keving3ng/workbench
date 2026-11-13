@@ -2,6 +2,7 @@
 import json
 import mimetypes
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
@@ -157,6 +158,39 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PATCH = do_DELETE = handle_request
 
+class ScheduleTicker:
+    """Lightweight background timer invoking store.tick_schedules periodically."""
+    def __init__(self, store, interval=30.0):
+        self.store = store
+        self.interval = max(0.05, float(interval))
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(target=self._run, name='workbench-scheduler', daemon=True)
+
+    def start(self):
+        if not self._thread.is_alive():
+            self._thread.start()
+        return self
+
+    def stop(self, timeout=2.0):
+        self._stop_event.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+
+    def _run(self):
+        while not self._stop_event.is_set():
+            try:
+                if not self.store.frozen():
+                    self.store.tick_schedules()
+            except Exception as error:
+                print(f'Scheduler tick error: {type(error).__name__}: {error}', flush=True)
+            self._stop_event.wait(self.interval)
+
+
+def start_schedule_ticker(store, interval=None):
+    tick_seconds = float(os.getenv('SCHEDULE_TICK_SECONDS', '30')) if interval is None else float(interval)
+    return ScheduleTicker(store, interval=tick_seconds).start()
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser()
@@ -167,6 +201,7 @@ def main():
     data.mkdir(parents=True,exist_ok=True)
     server = ThreadingHTTPServer((args.host,args.port),Handler)
     server.store = Store(data/'workbench.db')
+    server.ticker = start_schedule_ticker(server.store)
     print(f'Workbench listening on http://{args.host}:{args.port}; trusted local workspace',flush=True)
     server.serve_forever()
 
