@@ -282,4 +282,88 @@ class HTTP(unittest.TestCase):
         recovered=self.call('POST','/api/tasks/'+task['id']+'/claim',{'reason':'Resume saved checkpoint.'})[2]
         self.assertEqual(recovered['checkpoint']['worktree_path'],'/tmp/bench')
 
+    def test_schedules_api_endpoints_and_manual_trigger(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
+
+        # POST /api/schedules creates and validates schedule
+        status,_,sched=self.call('POST','/api/schedules',{
+            'project_id':'app',
+            'title':'Daily backup check',
+            'description':'Verify offsite snapshots.',
+            'acceptance':'Snapshots verified.',
+            'priority':1,
+            'labels':['backup','ops'],
+            'recurrence':{'kind':'daily','time':'02:00'}
+        })
+        self.assertEqual(status,201)
+        self.assertEqual(sched['id'],'APP-S1')
+        self.assertEqual(sched['priority'],1)
+        self.assertTrue(sched['enabled'])
+
+        # Validation error on invalid recurrence or priority
+        bad_status,_,_=self.call('POST','/api/schedules',{
+            'project_id':'app',
+            'title':'Bad schedule',
+            'priority':3,
+            'recurrence':{'kind':'interval','hours':4}
+        })
+        self.assertEqual(bad_status,400)
+
+        # Create a second paused schedule
+        status,_,paused=self.call('POST','/api/schedules',{
+            'project_id':'ops',
+            'title':'Ops cleanup',
+            'priority':2,
+            'enabled':False,
+            'interval_hours':12
+        })
+        self.assertEqual(status,201)
+        self.assertFalse(paused['enabled'])
+
+        # GET /api/schedules with filters
+        all_items=self.call('GET','/api/schedules')[2]['items']
+        self.assertEqual([s['id'] for s in all_items],['APP-S1','OPS-S1'])
+        app_only=self.call('GET','/api/schedules?project_id=app')[2]['items']
+        self.assertEqual([s['id'] for s in app_only],['APP-S1'])
+        enabled_only=self.call('GET','/api/schedules?enabled=true')[2]['items']
+        self.assertEqual([s['id'] for s in enabled_only],['APP-S1'])
+        paused_only=self.call('GET','/api/schedules?enabled=false')[2]['items']
+        self.assertEqual([s['id'] for s in paused_only],['OPS-S1'])
+
+        # PATCH /api/schedules/{id} updates template, recurrence, and enabled/paused state
+        status,_,updated=self.call('PATCH','/api/schedules/APP-S1',{
+            'version':sched['version'],
+            'title':'Daily backup check v2',
+            'recurrence':{'kind':'interval','hours':6},
+            'enabled':False
+        })
+        self.assertEqual(status,200)
+        self.assertEqual(updated['title'],'Daily backup check v2')
+        self.assertFalse(updated['enabled'])
+        self.assertEqual(updated['status'],'paused')
+        self.assertEqual(updated['recurrence']['hours'],6)
+
+        # POST /api/schedules/{id}/trigger manually spawns a ready task and records audit log
+        status,_,trig=self.call('POST','/api/schedules/APP-S1/trigger',{})
+        self.assertEqual(status,201)
+        self.assertEqual(trig['task']['status'],'ready')
+        self.assertEqual(trig['task']['priority'],1)
+        self.assertEqual(trig['task']['title'],'Daily backup check v2')
+        self.assertEqual(trig['schedule']['last_task_id'],trig['task']['id'])
+
+        # GET /api/schedules/{id} returns schedule with history
+        status,_,detail=self.call('GET','/api/schedules/APP-S1')
+        self.assertEqual(status,200)
+        self.assertEqual(detail['last_task_id'],trig['task']['id'])
+        self.assertEqual(len(detail['history']),1)
+        self.assertEqual(detail['history'][0]['id'],trig['task']['id'])
+
+        # Audit log records schedule_triggered event referencing schedule ID and spawned task ID
+        audit=self.call('GET','/api/audit?project_id=app&event_type=schedule')[2]['items']
+        self.assertEqual(len(audit),1)
+        self.assertEqual(audit[0]['task_id'],trig['task']['id'])
+        self.assertEqual(audit[0]['metadata']['schedule_id'],'APP-S1')
+        self.assertEqual(audit[0]['metadata']['task_id'],trig['task']['id'])
+
 if __name__=='__main__':unittest.main()

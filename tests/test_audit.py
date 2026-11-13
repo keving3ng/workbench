@@ -96,7 +96,7 @@ class Audit(unittest.TestCase):
             mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
             self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
         schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
-        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate'})
+        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate','schedule'})
 
     def test_record_slate_and_audit_filtering(self):
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')

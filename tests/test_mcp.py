@@ -128,4 +128,44 @@ class MCP(unittest.TestCase):
         reply=self.messages([{'jsonrpc':'2.0','id':1,'method':'tools/list'}])[0]
         self.assertIn('error',reply)
 
+    def test_schedule_mcp_tools_definitions_and_dispatch(self):
+        names = {t['name']: t for t in mcp.TOOLS}
+        self.assertIn('schedules', names)
+        self.assertIn('create_schedule', names)
+        self.assertIn('update_schedule', names)
+        self.assertTrue(names['schedules']['annotations']['readOnlyHint'])
+
+        with patch('workbench.mcp.request', return_value={}) as request:
+            mcp.call('schedules', {'project_id': 'app', 'enabled': True})
+            request.assert_called_with('GET', '/api/schedules?project_id=app&enabled=true')
+
+            mcp.call('schedules', {'id': 'APP-S1'})
+            request.assert_called_with('GET', '/api/schedules/APP-S1')
+
+            mcp.call('create_schedule', {
+                'project_id': 'app',
+                'title': 'Nightly smoke',
+                'priority': 1,
+                'recurrence': {'kind': 'daily', 'time': '02:00'},
+            })
+            request.assert_called_with('POST', '/api/schedules', {
+                'project_id': 'app',
+                'title': 'Nightly smoke',
+                'priority': 1,
+                'recurrence': {'kind': 'daily', 'time': '02:00'},
+            })
+
+            mcp.call('update_schedule', {
+                'id': 'APP-S1',
+                'version': 1,
+                'enabled': False,
+            })
+            request.assert_called_with('PATCH', '/api/schedules/APP-S1', {'version': 1, 'enabled': False})
+
+            mcp.call('update_schedule', {
+                'id': 'APP-S1',
+                'trigger': True,
+            })
+            request.assert_called_with('POST', '/api/schedules/APP-S1/trigger', {})
+
 if __name__=='__main__':unittest.main()

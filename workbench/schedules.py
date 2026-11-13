@@ -232,7 +232,7 @@ def compute_next_run(recurrence, now=None):
 
 
 class Schedules:
-    def schedule(self, db, key):
+    def schedule(self, db, key, include_history=False):
         from .store import require
         row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
         require(row is not None, 'Schedule not found', 404)
@@ -251,11 +251,23 @@ class Schedules:
             item['last_task'] = dict(task_row) if task_row else None
         else:
             item['last_task'] = None
+        if include_history:
+            history_rows = db.execute('''SELECT id, title, status, priority, created_at, updated_at, completed_at, source
+                FROM tasks WHERE project_id=? AND json_valid(source) AND json_extract(source, '$.schedule_id')=?
+                ORDER BY number DESC LIMIT 20''', (item['project_id'], item['id'])).fetchall()
+            history = []
+            for hrow in history_rows:
+                hitem = dict(hrow)
+                src = json.loads(hitem.pop('source', '{}'))
+                hitem['trigger'] = src.get('trigger', 'scheduled')
+                hitem['scheduled_for'] = src.get('scheduled_for')
+                history.append(hitem)
+            item['history'] = history
         return item
 
     def get_schedule(self, key):
         with self.connect() as db:
-            return self.schedule(db, key)
+            return self.schedule(db, key, include_history=True)
 
     def list_schedules(self, filters=None):
         from .store import Problem, require

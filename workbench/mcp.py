@@ -41,6 +41,25 @@ FIELDS = {
     'labels': {'type':'array','items':TEXT}, 'depends_on': {'type':'array','items':TEXT},
     'result': TEXT, 'idempotency_key': TEXT, 'version': {'type':'integer'},
 }
+SCHEDULE_FIELDS = {
+    'project_id': TEXT,
+    'title': TEXT,
+    'description': TEXT,
+    'acceptance': TEXT,
+    'priority': {'type':'integer','minimum':1,'maximum':2,'description':'Scheduled task priority: 1 (P1) or 2 (P2, default).'},
+    'labels': {'type':'array','items':TEXT},
+    'work_type': FIELDS['work_type'],
+    'complexity': FIELDS['complexity'],
+    'recurrence': {'type':['object','string'],'description':'Recurrence rule object (interval, daily, or cron) or shorthand string.'},
+    'interval_hours': {'type':'number'},
+    'interval_minutes': {'type':'number'},
+    'daily_time': TEXT,
+    'cron': TEXT,
+    'enabled': {'type':'boolean'},
+    'status': {'type':'string','enum':['enabled','paused']},
+    'next_run_at': {'type':['number','null']},
+    'idempotency_key': TEXT,
+}
 
 def tool(name, description, properties, required=(), read=False):
     return {'name':name,'description':description,'inputSchema':{'type':'object','properties':properties,'required':list(required),'additionalProperties':False},
@@ -93,7 +112,13 @@ TOOLS = [
          {'id':TEXT,'claim_token':TEXT,'commit_sha':TEXT,'branch':TEXT,'worktree':TEXT,'keg_job_id':TEXT,'release_id':TEXT,'live_url':TEXT,'health_status':{'type':'string','enum':['healthy','unhealthy','unknown']},'summary':TEXT,'evidence':TEXT},['id','commit_sha','branch','health_status']),
     tool('record_slate','Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
          {'task_ids':{'type':'array','items':{'type':'string'}},'total_complexity':{'type':'integer'},'time_budget_hours':{'type':'number'},'rationale':TEXT,'project_id':TEXT},['task_ids','total_complexity']),
-    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery','slate']}},read=True),
+    tool('schedules','List configured recurring task schedules (filterable by project_id, enabled, status, or q) or fetch a single schedule by id.',
+         {'id':TEXT,'project_id':TEXT,'enabled':{'type':'boolean'},'status':{'type':'string','enum':['enabled','paused','all']},'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('create_schedule','Create a recurring task schedule that spawns ready tasks at P1 or P2 priority when due.',
+         SCHEDULE_FIELDS,['project_id','title']),
+    tool('update_schedule','Update a recurring schedule template, recurrence rule, or enabled/paused state, or set trigger=true to manually trigger immediate execution.',
+         {**{k:v for k,v in SCHEDULE_FIELDS.items() if k not in ('project_id','idempotency_key')},'id':TEXT,'version':{'type':'integer'},'trigger':{'type':'boolean'}},['id']),
+    tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery','slate','schedule']}},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]
@@ -132,6 +157,18 @@ def call(name, data):
     if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
     if name=='record_delivery':return request('POST','/api/tasks/'+key+'/delivery',args,token)
     if name=='record_slate':return request('POST','/api/slates',args)
+    if name=='schedules':
+        if key: return request('GET','/api/schedules/'+key)
+        if 'enabled' in args and isinstance(args['enabled'],bool):
+            args['enabled']='true' if args['enabled'] else 'false'
+        return request('GET','/api/schedules'+(('?'+urlencode(args)) if args else ''))
+    if name=='create_schedule':return request('POST','/api/schedules',args)
+    if name=='update_schedule':
+        trigger = args.pop('trigger',False)
+        if trigger:
+            if args: request('PATCH','/api/schedules/'+key,args)
+            return request('POST','/api/schedules/'+key+'/trigger',{})
+        return request('PATCH','/api/schedules/'+key,args)
     if name=='checkpoint':return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)

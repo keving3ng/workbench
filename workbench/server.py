@@ -73,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'name':'Workbench','version':1,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800})
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
-                    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
+                    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted',
                     'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
@@ -100,6 +100,16 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/milestones':
                 if method=='GET':return self.send(200,{'items':store.milestones(query)})
                 if method=='POST':return self.send(201,store.save_milestone(self.body(),actor))
+            if path=='/api/schedules':
+                if method=='GET':return self.send(200,{'items':store.list_schedules(query)})
+                if method=='POST':return self.send(201,store.create_schedule(self.body(),actor))
+            if len(parts)>=3 and parts[:2]==['api','schedules']:
+                if len(parts)==3:
+                    if method=='GET':return self.send(200,store.get_schedule(parts[2]))
+                    if method=='PATCH':return self.send(200,store.update_schedule(parts[2],self.body(),actor))
+                if len(parts)==4 and parts[3]=='trigger' and method=='POST':
+                    payload = self.body() if int(self.headers.get('Content-Length','0') or '0') > 0 else {}
+                    return self.send(201,store.trigger_schedule(parts[2],actor,now=payload.get('now')))
             if path=='/api/review-count' and method=='GET':
                 return self.send(200,{'count':store.review_count()})
             if path=='/api/reviews' and method=='GET':
