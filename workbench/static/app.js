@@ -175,12 +175,11 @@ function render(){
     appendProjectGroup(nav,'',orderedProjects);
   }
   updateProjectSortUI();
+  const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.hidden=!project;
   const context=$('#project-context');context.hidden=!project;
   if(project){
     context.replaceChildren();
-    const top=el('div',undefined,'project-context-top');
-    if(project.repo_url){const repo=el('a',project.repo_url,'project-context-repo');repo.href=project.repo_url.startsWith('http')?project.repo_url:'#';if(repo.href!=='#'){repo.target='_blank';repo.rel='noreferrer';}top.append(repo);}
-    const edit=el('button','Edit project','secondary');edit.onclick=()=>editProject(project);top.append(edit);context.append(top);
+    if(project.repo_url){const top=el('div',undefined,'project-context-top'),repo=el('a',project.repo_url,'project-context-repo');repo.href=project.repo_url.startsWith('http')?project.repo_url:'#';if(repo.href!=='#'){repo.target='_blank';repo.rel='noreferrer';}top.append(repo);context.append(top);}
     const details=el('details',undefined,'agent-project-details');const summary=el('summary','Agent setup & technical details');
     const locations=el('div',undefined,'project-context-locations');
     if(!project.repo_url)locations.append(el('div','No repository URL configured','project-context-repo'));
@@ -387,6 +386,7 @@ if(projectSortBtn){
 }
 const allProjectsBtn=$('#all-projects');if(allProjectsBtn)allProjectsBtn.onclick=()=>{selected=null;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};
 $('#review-badge').addEventListener('click',event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=null;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey='';navigateView('reviews');});
+const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.onclick=()=>{const project=projects.find(p=>p.id===selected);if(project)editProject(project);};
 $('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
 document.querySelectorAll('.close-dialog').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.project_id=form.elements.project_id.value;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.labels=split(data.labels);data.depends_on=split(data.depends_on);readBlocker(form,data);try{const task=await api('/tasks','POST',data);$('#create-dialog').close();await load(true);await openTask(task.id);toast('Task created.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
