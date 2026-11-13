@@ -17,7 +17,7 @@ const milestoneNames={planned:'Planned',active:'Active',done:'Done',cancelled:'C
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all';
 const priorities=['P0','P1','P2','P3'];
 const priorityHelp=['Exceptional critical or urgent work','High priority','Normal priority (default)','Low priority or deferred'];
-let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, replyTo=null, refreshTimer;
+let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
 const projectSortModes=[
@@ -261,13 +261,23 @@ function render(){
   const context=$('#project-context');context.hidden=!project;
   if(project){
     context.replaceChildren();
-    if(project.repo_url){const top=el('div',undefined,'project-context-top'),repo=el('a',project.repo_url,'project-context-repo');repo.href=project.repo_url.startsWith('http')?project.repo_url:'#';if(repo.href!=='#'){repo.target='_blank';repo.rel='noreferrer';}top.append(repo);context.append(top);}
-    const details=el('details',undefined,'agent-project-details');const summary=el('summary','Agent setup & technical details');
+    const details=el('details',undefined,'agent-project-details');
+    const summary=el('summary','Technical details & repository','project-tech-summary');
+    const body=el('div',undefined,'project-tech-body');
     const locations=el('div',undefined,'project-context-locations');
-    if(!project.repo_url)locations.append(el('div','No repository URL configured','project-context-repo'));
+    if(project.repo_url){
+      const top=el('div',undefined,'project-context-top'),repo=el('a',project.repo_url,'project-context-repo');
+      repo.href=project.repo_url.startsWith('http')?project.repo_url:'#';
+      if(repo.href!=='#'){repo.target='_blank';repo.rel='noreferrer';}
+      top.append(el('span','Repository','project-location-machine'),repo);
+      locations.append(top);
+    }else{
+      locations.append(el('div','No repository URL configured','project-context-repo'));
+    }
     Object.entries(project.locations||{}).forEach(([machine,path])=>{const row=el('div',undefined,'project-location');row.append(el('span',machine,'project-location-machine'),el('code',path,'project-context-path'));locations.append(row);});
-    details.append(summary,locations);
-    if(project.instructions){const section=el('section',undefined,'project-instructions');section.append(el('h2','Agent instructions'),el('p',project.instructions));details.append(section);}
+    body.append(locations);
+    if(project.instructions){const section=el('section',undefined,'project-instructions');section.append(el('h2','Agent instructions'),el('p',project.instructions));body.append(section);}
+    details.append(summary,body);
     context.append(details);
   }
   if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));renderAudit();return;}
@@ -293,7 +303,7 @@ function render(){
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${filtered.length} tasks shown${more?' · Load more for remaining tasks':''}${search?' · Search results':''}`;
 }
 async function openTask(id,{writeHistory=true}={}){
-  try{const dialog=$('#task-dialog'),opening=!dialog.open,previousId=detail?.id;if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;detail=await api('/tasks/'+encodeURIComponent(id));replyTo=null;renderDetail();if(opening)dialog.showModal();if(opening||previousId!==detail.id){dialog.scrollTop=0;$('#task-dialog-title').focus({preventScroll:true});}}catch(error){toast(error.message);}
+  try{const dialog=$('#task-dialog'),opening=!dialog.open,previousId=detail?.id;if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;detail=await api('/tasks/'+encodeURIComponent(id));if(opening||previousId!==detail.id)detailTab='overview';replyTo=null;renderDetail();if(opening)dialog.showModal();if(opening||previousId!==detail.id){dialog.scrollTop=0;$('#task-dialog-title').focus({preventScroll:true});}}catch(error){toast(error.message);}
 }
 function section(title,body){const box=el('section',undefined,'detail-section');box.append(el('h3',title),el('div',body||'—','prose'));return box;}
 function priorityActions(task){
@@ -343,28 +353,41 @@ function formatEventChange(key,value){
   }
   return `${key}: ${typeof value==='string'?value:JSON.stringify(value)}`;
 }
+function switchDetailTab(nextTab,focusTab=false){
+  detailTab=nextTab==='technical'?'technical':'overview';
+  const overviewBtn=$('#detail-tab-overview'),techBtn=$('#detail-tab-technical');
+  const overviewPanel=$('#detail-panel-overview'),techPanel=$('#detail-panel-technical');
+  const isOverview=detailTab==='overview';
+  if(overviewBtn){overviewBtn.classList.toggle('active',isOverview);overviewBtn.setAttribute('aria-selected',String(isOverview));overviewBtn.tabIndex=isOverview?0:-1;}
+  if(techBtn){techBtn.classList.toggle('active',!isOverview);techBtn.setAttribute('aria-selected',String(!isOverview));techBtn.tabIndex=!isOverview?0:-1;}
+  if(overviewPanel)overviewPanel.hidden=!isOverview;
+  if(techPanel)techPanel.hidden=isOverview;
+  if(focusTab)(isOverview?overviewBtn:techBtn)?.focus();
+}
 function renderDetail(){
-  const task=detail,root=$('#task-detail');root.replaceChildren();
-  const heading=el('div',undefined,'dialog-heading task-modal-heading');heading.append(el('span',task.project.name+' / '+task.id,'eyebrow'));const controls=el('div',undefined,'task-modal-controls');const open=el('a','Open in new tab ↗','secondary');open.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);open.target='_blank';open.rel='noopener';const close=el('button','×','icon-button');close.setAttribute('aria-label','Close task');close.onclick=()=>$('#task-dialog').close();controls.append(open,close);heading.append(controls);const title=el('h2',task.title,'detail-title');title.id='task-dialog-title';title.tabIndex=-1;root.append(heading,title);
+  const task=detail,modalRoot=$('#task-detail');modalRoot.replaceChildren();
+  const heading=el('div',undefined,'dialog-heading task-modal-heading');heading.append(el('span',task.project.name+' / '+task.id,'eyebrow'));const controls=el('div',undefined,'task-modal-controls');const open=el('a','Open in new tab ↗','secondary');open.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);open.target='_blank';open.rel='noopener';const close=el('button','×','icon-button');close.setAttribute('aria-label','Close task');close.onclick=()=>$('#task-dialog').close();controls.append(open,close);heading.append(controls);const title=el('h2',task.title,'detail-title');title.id='task-dialog-title';title.tabIndex=-1;modalRoot.append(heading,title);
   const meta=el('div',undefined,'detail-meta');const status=el('span',undefined,'pill'+(task.status==='cancelled'?' cancellation-pill '+(task.cancellation?.resolution||'cancelled'):''));status.append(dot(task.status),document.createTextNode(task.status==='cancelled'?cancellationLabel(task):names[task.status]));meta.append(el('span',workTypes[task.work_type||'planned'],'pill'),status,priorityActions(task));
   if(task.complexity!==null&&task.complexity!==undefined)meta.append(el('span',`[C: ${task.complexity}]`,'pill complexity-pill'));
   const blockerBadges=WorkbenchBlockers.badges(document,task,id=>openTask(id),{compact:false,buildHref:id=>WorkbenchNavigation.build({...routeState(),resource:id},location.pathname)});if(blockerBadges)meta.append(blockerBadges);
-  task.labels.forEach(label=>meta.append(el('span',label,'pill')));root.append(meta);
-  const cancelBox=cancellationPanel(task);if(cancelBox)root.append(cancelBox);
-  const blockedPanel=WorkbenchBlockers.panel(document,task,()=>renderEdit(),id=>openTask(id));if(blockedPanel)root.append(blockedPanel);
-  if(task.claim_active)root.append(section('Agent',`${task.claim_owner} · Lease ends ${time(task.claim_until)}`));
-  else if(task.claim_owner)root.append(task.status==='done'?section('Last assigned agent',task.claim_owner):section('Expired claim',`${task.claim_owner} has stopped renewing. An agent can reclaim this task.`));
+  task.labels.forEach(label=>meta.append(el('span',label,'pill')));modalRoot.append(meta);
+  const cancelBox=cancellationPanel(task);if(cancelBox)modalRoot.append(cancelBox);
+  const blockedPanel=WorkbenchBlockers.panel(document,task,()=>renderEdit(),id=>openTask(id));if(blockedPanel)modalRoot.append(blockedPanel);
+  const tabBar=el('div',undefined,'detail-tabs');tabBar.setAttribute('role','tablist');tabBar.setAttribute('aria-label','Task detail sections');
+  const overviewTabBtn=el('button','Overview','detail-tab');overviewTabBtn.type='button';overviewTabBtn.id='detail-tab-overview';overviewTabBtn.setAttribute('role','tab');overviewTabBtn.setAttribute('aria-controls','detail-panel-overview');overviewTabBtn.onclick=()=>switchDetailTab('overview');
+  const techTabBtn=el('button','Technical details','detail-tab');techTabBtn.type='button';techTabBtn.id='detail-tab-technical';techTabBtn.setAttribute('role','tab');techTabBtn.setAttribute('aria-controls','detail-panel-technical');techTabBtn.onclick=()=>switchDetailTab('technical');
+  tabBar.onkeydown=event=>{
+    if(event.key==='ArrowRight'||event.key==='ArrowLeft'){event.preventDefault();switchDetailTab(detailTab==='overview'?'technical':'overview',true);}
+    else if(event.key==='Home'){event.preventDefault();switchDetailTab('overview',true);}
+    else if(event.key==='End'){event.preventDefault();switchDetailTab('technical',true);}
+  };
+  tabBar.append(overviewTabBtn,techTabBtn);
+  const root=el('div',undefined,'detail-tab-panel');root.id='detail-panel-overview';root.setAttribute('role','tabpanel');root.setAttribute('aria-labelledby','detail-tab-overview');
+  const techPanel=el('div',undefined,'detail-tab-panel technical-details-panel');techPanel.id='detail-panel-technical';techPanel.setAttribute('role','tabpanel');techPanel.setAttribute('aria-labelledby','detail-tab-technical');
+  modalRoot.append(tabBar,root,techPanel);
   if(task.status==='done')root.append(section('Completed',task.completed_at?time(task.completed_at):'Completion date unknown (legacy ticket)'));
   root.append(taskHierarchy(task));
   root.append(section('Description',task.description),section('Acceptance criteria',task.acceptance));
-  if(task.delivery_receipt){
-    const receipt=task.delivery_receipt,box=el('details',undefined,'detail-section delivery-receipt');box.open=true;box.append(el('summary','Delivery & Release · '+receipt.health_status));
-    const lines=el('dl',undefined,'delivery-receipt-grid');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Worktree',receipt.worktree],['Keg job',receipt.keg_job_id],['Release',receipt.release_id],['Health',receipt.health_status],['Summary',receipt.summary],['Evidence',receipt.evidence]].filter(([,v])=>v).forEach(([label,value])=>lines.append(el('dt',label),el('dd',value)));
-    const commit=receipt.commit_sha,repo=task.project.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(commit);link.target='_blank';link.rel='noreferrer';lines.append(el('dt',''),el('dd').appendChild(link).parentElement);}
-    if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';lines.append(el('dt','Live URL'),el('dd').appendChild(link).parentElement);}
-    box.append(lines);root.append(box);
-  }
-  root.append(agentExecution(task));
   if(task.depends_on.length){const box=section('Dependencies','');const content=$('.prose',box);content.replaceChildren();task.depends_on.forEach(id=>{const button=el('button',id+(task.blocked_by.includes(id)?' · unfinished':' · done'),'secondary');button.onclick=()=>openTask(id);content.append(button,document.createTextNode(' '));});root.append(box);}
   if(task.result){const result=section('Result & evidence','');result.id='task-result';$('.prose',result).replaceChildren(markdown(task.result));root.append(result);}
   const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit task','secondary');edit.disabled=task.claim_active;edit.title=task.claim_active?'The working agent owns this task until it releases its claim.':'';edit.onclick=()=>renderEdit();actions.append(edit);if(task.status==='backlog'){const ready=el('button','Make ready for agents ↗','primary');ready.onclick=async()=>{try{await api('/tasks/'+task.id,'PATCH',{version:task.version,status:'ready'});await openTask(task.id);await load();}catch(e){toast(e.message);}};actions.append(ready);}root.append(actions);
@@ -372,6 +395,34 @@ function renderDetail(){
   const activity=el('section',undefined,'detail-section');activity.append(el('h3','Conversation & activity'));
   task.events.forEach(event=>{const entry=el('div',undefined,'event '+event.kind);const header=el('div',undefined,'event-header');header.append(el('span',event.actor+(event.reply_to?' · reply to #'+event.reply_to:'')),el('span',time(event.created_at)));entry.append(header);if(event.kind==='comment'){entry.append(el('div',event.body,'prose'));const reply=el('button','Reply','reply-link');reply.onclick=()=>{replyTo=event.id;$('#reply-context').textContent='Replying to '+event.actor+' · #'+event.id+' (click to cancel)';$('#comment-body').focus();};entry.append(reply);}else{let text=event.kind.replaceAll('_',' ');try{const change=JSON.parse(event.body);text+=' · '+Object.entries(change).map(([key,value])=>formatEventChange(key,value)).join(' · ');}catch{if(event.body!==event.kind)text+=' · '+event.body;}entry.append(el('div',text,'activity-note'));}activity.append(entry);});
   const form=el('form');const reply=el('button','','reply-context');reply.id='reply-context';reply.type='button';reply.onclick=()=>{replyTo=null;reply.textContent='';};const input=el('textarea');input.id='comment-body';input.rows=3;input.placeholder='Add context, ask an agent, or leave a handoff…';input.required=true;input.setAttribute('aria-label','Comment');const submit=el('button','Post comment ↗','primary');submit.type='submit';form.append(reply,input,el('div',undefined,'form-actions'));$('.form-actions',form).append(submit);form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await api('/tasks/'+task.id+'/comments','POST',{body:input.value,reply_to:replyTo});await openTask(task.id);}catch(error){toast(error.message);submit.disabled=false;}};activity.append(form);root.append(activity);
+
+  if(task.claim_active)techPanel.append(section('Agent',`${task.claim_owner} · Lease ends ${time(task.claim_until)}`));
+  else if(task.claim_owner)techPanel.append(task.status==='done'?section('Last assigned agent',task.claim_owner):section('Expired claim',`${task.claim_owner} has stopped renewing. An agent can reclaim this task.`));
+  else techPanel.append(section('Agent','Unassigned — no active agent claim'));
+  if(task.delivery_receipt){
+    const receipt=task.delivery_receipt,box=el('details',undefined,'detail-section delivery-receipt');box.open=true;box.append(el('summary','Delivery & Release · '+receipt.health_status));
+    const lines=el('dl',undefined,'delivery-receipt-grid');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Worktree',receipt.worktree],['Keg job',receipt.keg_job_id],['Release',receipt.release_id],['Health',receipt.health_status],['Summary',receipt.summary],['Evidence',receipt.evidence]].filter(([,v])=>v).forEach(([label,value])=>lines.append(el('dt',label),el('dd',value)));
+    const commit=receipt.commit_sha,repo=task.project.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(commit);link.target='_blank';link.rel='noreferrer';lines.append(el('dt',''),el('dd').appendChild(link).parentElement);}
+    if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';lines.append(el('dt','Live URL'),el('dd').appendChild(link).parentElement);}
+    box.append(lines);techPanel.append(box);
+  }
+  const execBox=agentExecution(task);execBox.open=true;techPanel.append(execBox);
+  const sysBox=el('section',undefined,'detail-section technical-metadata');sysBox.append(el('h3','Repository & system metadata'));
+  const sysGrid=el('dl',undefined,'agent-execution-grid');
+  sysGrid.append(el('dt','Task ID'),el('dd',task.id),el('dt','Project'),el('dd',`${task.project.name} (${task.project_id})`),el('dt','Version'),el('dd',`v${task.version}`),el('dt','Created'),el('dd',`${time(task.created_at)} by ${task.created_by}`),el('dt','Updated'),el('dd',time(task.updated_at)));
+  if(task.project.repo_url){
+    const repoLink=el('a',task.project.repo_url,'project-context-repo');
+    repoLink.href=task.project.repo_url.startsWith('http')?task.project.repo_url:'#';
+    if(repoLink.href!=='#'){repoLink.target='_blank';repoLink.rel='noreferrer';}
+    const dd=el('dd');dd.append(repoLink);
+    sysGrid.append(el('dt','Repository'),dd);
+  }
+  Object.entries(task.project.locations||{}).forEach(([machine,path])=>{
+    const dd=el('dd');dd.append(el('code',path,'project-context-path'));
+    sysGrid.append(el('dt',`Checkout (${machine})`),dd);
+  });
+  sysBox.append(sysGrid);techPanel.append(sysBox);
+  switchDetailTab(detailTab);
 }
 function field(form,label,name,value,type='input'){
   const wrap=el('label',label);const input=el(type);input.name=name;input.value=value??'';if(type==='textarea')input.rows=4;wrap.append(input);form.append(wrap);return input;
