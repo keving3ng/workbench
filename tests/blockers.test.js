@@ -60,7 +60,7 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   const vm=require('node:vm'),source=fs.readFileSync('workbench/static/app.js','utf8'),css=fs.readFileSync('workbench/static/style.css','utf8'),html=fs.readFileSync('workbench/static/index.html','utf8');
   assert.match(html,/id="omnibox-dialog"/);
   assert.match(html,/id="omnibox-trigger"/);
-  assert.match(css,/\.stats\{display:grid;grid-template-columns:repeat\(5,minmax\(0,1fr\)\);gap:10px;margin:14px 0 18px\}/);
+  assert.match(css,/\.stats\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\);gap:10px;margin:14px 0 18px\}/);
   assert.match(css,/\.priority-group\{/);
   const el=(tag,text,cls)=>{const n=new Node(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const field=(form,label,name,value,type='input')=>{const wrap=el('label',label),input=el(type);input.name=name;input.value=value||'';wrap.append(input);form.append(wrap);return input;};
