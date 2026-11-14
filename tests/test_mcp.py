@@ -1,9 +1,11 @@
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 from workbench import mcp
+from workbench.client import request as client_request
 
 class MCP(unittest.TestCase):
     def messages(self,requests):
@@ -127,6 +129,14 @@ class MCP(unittest.TestCase):
     def test_uninitialized_calls_are_rejected(self):
         reply=self.messages([{'jsonrpc':'2.0','id':1,'method':'tools/list'}])[0]
         self.assertIn('error',reply)
+
+    def test_client_request_without_credentials_preserves_agent_and_claim_headers(self):
+        with patch.dict(os.environ, {'WORKBENCH_URL': 'http://localhost:8402', 'WORKBENCH_AGENT': 'worker'}, clear=True), patch('workbench.client.open_api', return_value=io.BytesIO(b'{"ok":true}')) as call:
+            self.assertEqual(client_request('POST', '/api/tasks/APP-1/heartbeat', {}, 'claim-secret'), {'ok': True})
+        headers = {k.lower(): v for k, v in call.call_args.args[0].header_items()}
+        self.assertEqual(headers['x-agent'], 'worker')
+        self.assertEqual(headers['x-claim-token'], 'claim-secret')
+        self.assertNotIn('authorization', headers)
 
     def test_schedule_mcp_tools_definitions_and_dispatch(self):
         names = {t['name']: t for t in mcp.TOOLS}

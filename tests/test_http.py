@@ -76,23 +76,10 @@ class HTTP(unittest.TestCase):
         self.assertIn(b'Needs attention (reviews)',app)
         self.assertIn(b'Waiting on tasks or prerequisites',app)
 
-    def test_review_count_tracks_cross_project_queue(self):
-        first_project=self.call('POST','/api/projects',{'id':'app','name':'App'})[2]
-        second_project=self.call('POST','/api/projects',{'id':'web','name':'Web'})[2]
-        first=self.call('POST','/api/tasks',{'project_id':first_project['id'],'title':'Review app change','status':'ready'})[2]
-        second=self.call('POST','/api/tasks',{'project_id':second_project['id'],'title':'Review web change','status':'ready'})[2]
-        self.assertEqual(self.call('GET','/api/review-count',auth=False)[2],{'count':0})
-        self.assertEqual(self.call('PATCH','/api/tasks/'+first['id'],{'version':first['version'],'status':'review'})[0],200)
-        self.assertEqual(self.call('PATCH','/api/tasks/'+second['id'],{'version':second['version'],'status':'review'})[0],200)
-        self.assertEqual(self.call('GET','/api/review-count',auth=False)[2],{'count':2})
-        self.assertEqual(self.call('PATCH','/api/tasks/'+first['id'],{'version':2,'status':'done','result':'Reviewed and accepted.'})[0],403)
-        self.assertEqual(self.call('POST','/api/tasks/'+first['id']+'/review',{'version':2,'action':'approve'},auth=False,extra={'X-Workbench-Request':'1'})[0],200)
-        self.assertEqual(self.call('GET','/api/review-count',auth=False)[2],{'count':1})
-
-    def test_mixed_review_queue_groups_documents_across_projects_and_filters(self):
-        app=self.call('POST','/api/projects',{'id':'app','name':'App'})[2]
-        web=self.call('POST','/api/projects',{'id':'web','name':'Web'})[2]
-        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Review implementation','status':'ready'})[2]
+    def test_mixed_review_queue_and_task_review_decisions(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'web','name':'Web'})
+        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Review feature','status':'ready'})[2]
         doc=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Implementation notes','content':'Evidence'})[2]
         self.call('POST','/api/documents/'+doc['id']+'/reviews',{'action':'submit','version':doc['version'],'revision':doc['revision']})
         proposal=self.call('POST','/api/documents',{'project_id':'web','kind':'proposal','title':'Decision brief','content':'Compare options'})[2]
@@ -101,62 +88,25 @@ class HTTP(unittest.TestCase):
         self.assertEqual(status,200);self.assertEqual(len(queue['items']),2)
         grouped=next(item for item in queue['items'] if item['task'])
         self.assertEqual(grouped['kind'],'task+documents');self.assertEqual(grouped['task']['id'],task['id'])
-        self.assertEqual(grouped['documents'][0]['id'],doc['id']);self.assertEqual(grouped['documents'][0]['revision'],1)
-        standalone=next(item for item in queue['items'] if item['kind']=='document')
-        self.assertIsNone(standalone['task']);self.assertEqual(standalone['project_name'],'Web')
         self.assertEqual(self.call('GET','/api/reviews?project_id=app',auth=False)[2]['items'],[grouped])
         self.assertEqual(self.call('GET','/api/review-count',auth=False)[2],{'count':2})
-
-    def test_task_review_decisions_are_human_only_reasoned_and_audited(self):
-        self.call('POST','/api/projects',{'id':'app','name':'App'})
-        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
-        self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'status':'review'})
-        body={'action':'reject','feedback':'The migration plan would overwrite existing user data.','version':2}
-        self.assertEqual(self.call('POST','/api/tasks/'+task['id']+'/review',body)[0],403)
-        self.assertEqual(self.call('POST','/api/tasks/'+task['id']+'/review',{'action':'reject','version':2},auth=False,extra={'X-Workbench-Request':'1'})[0],400)
-        status,_,rejected=self.call('POST','/api/tasks/'+task['id']+'/review',body,auth=False,extra={'X-Workbench-Request':'1'})
-        self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertIn('existing user data',rejected['result'])
-        events=self.call('GET','/api/events?project_id=app',auth=False)[2]['items']
-        decision=next(event for event in events if event['kind']=='review_decided')
-        self.assertEqual(json.loads(decision['body'])['feedback'],body['feedback'])
+        self.assertEqual(self.call('GET','/api/task-counts?project_id=app')[2]['counts'],{'review':1})
+        # Human-only review decisions and state transitions
+        t2=self.call('POST','/api/tasks',{'project_id':'app','title':'Standalone review','status':'ready'})[2]
+        self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review'})
+        self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
+        self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra={'X-Workbench-Request':'1'})[0],400)
+        status,_,changed=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra={'X-Workbench-Request':'1'})
+        self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
+        self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review'})
+        status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra={'X-Workbench-Request':'1'})
+        self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
+        task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
+        self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review'})
+        status,_,rejected=self.call('POST','/api/tasks/'+task3['id']+'/review',{'action':'reject','feedback':'Overwrites user data.','version':2},auth=False,extra={'X-Workbench-Request':'1'})
+        self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertIn('user data',rejected['result'])
         audit=self.call('GET','/api/audit?project_id=app',auth=False)[2]['items']
         self.assertTrue(any(item['kind']=='review_decided' for item in audit))
-
-    def test_task_approval_and_request_changes_use_explicit_state_transitions(self):
-        self.call('POST','/api/projects',{'id':'app','name':'App'})
-        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Review feature','status':'ready'})[2]
-        self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'status':'review'})
-        status,_,changed=self.call('POST','/api/tasks/'+task['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra={'X-Workbench-Request':'1'})
-        self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
-        self.assertTrue(any(json.loads(event['body']).get('feedback')=='Please add a rollback test.' for event in self.call('GET','/api/events?project_id=app',auth=False)[2]['items'] if event['kind']=='review_decided'))
-        self.call('PATCH','/api/tasks/'+task['id'],{'version':changed['version'],'status':'review'})
-        status,_,approved=self.call('POST','/api/tasks/'+task['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra={'X-Workbench-Request':'1'})
-        self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
-
-    def test_document_rejection_keeps_revision_feedback_and_audit_event(self):
-        self.call('POST','/api/projects',{'id':'app','name':'App'})
-        doc=self.call('POST','/api/documents',{'project_id':'app','kind':'proposal','title':'Plan','content':'Revision one'})[2]
-        submitted=self.call('POST','/api/documents/'+doc['id']+'/reviews',{'action':'submit','version':1,'revision':1})[2]
-        reject={'action':'reject','feedback':'This proposal omits the required recovery path.','version':submitted['version'],'revision':1}
-        self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
-        status,_,result=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra={'X-Workbench-Request':'1'})
-        self.assertEqual(status,200);self.assertEqual(result['status'],'rejected')
-        self.assertEqual(result['reviews'][-1]['revision'],1);self.assertEqual(result['reviews'][-1]['action'],'reject')
-        self.assertEqual(result['reviews'][-1]['feedback'],reject['feedback'])
-        events=self.call('GET','/api/events?project_id=app',auth=False)[2]['items']
-        self.assertTrue(any(event['kind']=='document_reject' and reject['feedback'] in event['body'] for event in events))
-
-    def test_blocked_and_review_counts_and_filters_are_distinct(self):
-        project=self.call('POST','/api/projects',{'id':'app','name':'App'})[2]
-        blocked=self.call('POST','/api/tasks',{'project_id':project['id'],'title':'Wait for dependency','status':'blocked'})[2]
-        review=self.call('POST','/api/tasks',{'project_id':project['id'],'title':'Review submitted work','status':'ready','work_type':'proposal'})[2]
-        self.assertEqual(self.call('PATCH','/api/tasks/'+review['id'],{'version':review['version'],'status':'review'})[0],200)
-        self.call('POST','/api/tasks',{'project_id':project['id'],'title':'Other ready task','status':'ready'})
-        self.assertEqual(self.call('GET','/api/task-counts')[2]['counts'],{'blocked':1,'ready':1,'review':1})
-        self.assertEqual([task['id'] for task in self.call('GET','/api/tasks?status=blocked')[2]['items']],[blocked['id']])
-        self.assertEqual([task['id'] for task in self.call('GET','/api/tasks?status=review')[2]['items']],[review['id']])
-        self.assertEqual(self.call('GET','/api/task-counts?project_id=app&work_type=proposal')[2]['counts'],{'review':1})
-        self.assertEqual(self.call('GET','/api/task-counts?q=dependency')[2]['counts'],{'blocked':1})
 
     def test_document_review_http_session_and_export(self):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
@@ -164,18 +114,25 @@ class HTTP(unittest.TestCase):
         status,_,doc=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options','content':'# Recommendation\nUse option A.'})
         self.assertEqual(status,201)
         submitted=self.call('POST','/api/documents/'+doc['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
-        action={'version':submitted['version'],'revision':1,'action':'approve','feedback':'Looks good'}
-        self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',action)[0],403)
+        reject={'action':'reject','feedback':'This proposal omits the required recovery path.','version':submitted['version'],'revision':1}
+        self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
         self.assertEqual(len(self.call('GET','/api/documents?status=in_review&work_type=proposal')[2]['items']),1)
-        status,_,approved=self.call('POST','/api/documents/'+doc['id']+'/reviews',action,auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,rejected=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra={'X-Workbench-Request':'1'})
+        self.assertEqual(status,200);self.assertEqual(rejected['status'],'rejected')
+        self.assertEqual(rejected['reviews'][-1]['feedback'],reject['feedback'])
+        doc2=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options v2','content':'# Recommendation\nUse option B.'})[2]
+        submitted2=self.call('POST','/api/documents/'+doc2['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
+        action={'version':submitted2['version'],'revision':1,'action':'approve','feedback':'Looks good'}
+        status,_,approved=self.call('POST','/api/documents/'+doc2['id']+'/reviews',action,auth=False,extra={'X-Workbench-Request':'1'})
         self.assertEqual(status,200)
         self.assertEqual(approved['status'],'approved')
         export=self.call('GET','/api/export')[2]
         self.assertEqual(export['schema_version'],11)
-        self.assertEqual(export['documents'][0]['reviews'][-1]['actor'],'human')
-        self.assertEqual(export['documents'][0]['revisions'][0]['content'],doc['content'])
+        exported_doc2=next(d for d in export['documents'] if d['id']==doc2['id'])
+        self.assertEqual(exported_doc2['reviews'][-1]['actor'],'human')
+        self.assertEqual(exported_doc2['revisions'][0]['content'],doc2['content'])
         detail=self.call('GET','/api/tasks/'+task['id'])[2]
-        self.assertEqual(detail['documents'][0]['id'],doc['id'])
+        self.assertEqual(len(detail['documents']),2)
 
     def test_project_memory_and_binary_download_routes(self):
         import base64

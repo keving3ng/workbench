@@ -462,4 +462,20 @@ class Coordination(unittest.TestCase):
         self.assertEqual(claimed_tasks[0]['id'], t_single['id'])
         self.assertEqual(len(exhausted), 7)
 
+    def test_cross_project_milestones_scope_validation_and_progress(self):
+        for key, name in [('api', 'API'), ('ops', 'Ops')]:
+            self.store.save_project({'id': key, 'name': name}, 'human')
+        milestone = self.store.save_milestone({'project_id': 'app', 'project_ids': ['api'], 'title': 'Shared outcome'}, 'human')
+        self.assertEqual(set(milestone['project_ids']), {'app', 'api'})
+        first = self.store.create_task({'project_id': 'app', 'title': 'App work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
+        second = self.store.create_task({'project_id': 'api', 'title': 'API work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
+        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {milestone['id']})
+        detail = self.store.milestone_detail(milestone['id'])
+        self.assertEqual({t['id'] for t in detail['tasks']}, {first['id'], second['id']})
+        self.assertEqual(detail['progress']['total_tickets'], 2)
+        with self.assertRaises(Problem):
+            self.store.create_task({'project_id': 'ops', 'title': 'Out of scope', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
+        with self.assertRaises(Problem):
+            self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
+
 if __name__=='__main__':unittest.main()

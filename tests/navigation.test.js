@@ -88,3 +88,13 @@ test('BENCH-45: project sort options parse and build correctly', () => {
   // invalid sort param is discarded
   assert.equal(navigation.parse('/?sort=unknown').sort, null);
 });
+
+test('schedules and stats views parse and build with optional project scope', () => {
+  for (const view of ['schedules', 'stats']) {
+    const parsed = navigation.parse(`http://workbench.local/?view=${view}&project=bench`);
+    assert.equal(parsed.view, view);
+    assert.equal(parsed.project, 'bench');
+    assert.equal(navigation.build({ view, project: 'bench', status: 'active' }), `/?view=${view}&project=bench`);
+    assert.equal(navigation.build({ view, project: '', status: 'active' }), `/?view=${view}`);
+  }
+});

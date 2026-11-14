@@ -45,17 +45,23 @@ class Audit(unittest.TestCase):
         self.assertEqual(self.store.audit({'project_id':'other'})['items'],[])
         with self.assertRaises(Problem):self.store.audit({'before':'invalid'})
 
-    def test_http_and_mcp_routing(self):
+    def test_filtered_http_and_mcp_contract(self):
         client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/dispatches',{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium'})
         self.assertEqual(status,201)
         self.assertEqual(client.call('GET','/api/audit?limit=1')[2]['items'][0]['id'],event['id'])
         self.assertEqual(client.call('GET','/api/audit?before=bad')[0],400)
+        items=client.call('GET','/api/audit?event_type=created&project_id=app&limit=1')[2]['items']
+        self.assertEqual([item['kind'] for item in items],['created'])
+        self.assertEqual(client.call('GET','/api/audit?event_type=review')[2]['items'],[])
+        self.assertEqual(client.call('GET','/api/audit?event_type=unknown')[0],400)
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('record_dispatch',{'id':self.task['id'],'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium'})
             self.assertEqual(request.call_args.args[1],'/api/tasks/'+self.task['id']+'/dispatches')
-            mcp.call('audit',{'limit':50})
-            self.assertEqual(request.call_args.args[1],'/api/audit?limit=50')
+            mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
+            self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
+        schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
+        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate','schedule'})
 
     def test_event_type_filters_before_pagination_and_project_scope(self):
         self.store.save_project({'id':'other','name':'Other'},'human')
@@ -85,18 +91,6 @@ class Audit(unittest.TestCase):
         self.assertIsNone(second['next_before'])
         for value in ('unknown',"dispatch' OR 1=1 --",None,[]):
             with self.assertRaises(Problem):self.store.audit({'event_type':value})
-
-    def test_filtered_http_and_mcp_contract(self):
-        client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
-        items=client.call('GET','/api/audit?event_type=created&project_id=app&limit=1')[2]['items']
-        self.assertEqual([item['kind'] for item in items],['created'])
-        self.assertEqual(client.call('GET','/api/audit?event_type=dispatch')[2]['items'],[])
-        self.assertEqual(client.call('GET','/api/audit?event_type=unknown')[0],400)
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
-            self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
-        schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
-        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate','schedule'})
 
     def test_record_slate_and_audit_filtering(self):
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')

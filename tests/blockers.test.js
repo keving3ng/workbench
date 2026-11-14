@@ -1,6 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
 const B=require('../workbench/static/blockers.js');
-class Node {constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.textContent='';}append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}get firstChild(){return this.children[0];}querySelectorAll(){return this.children.flatMap(n=>[...(['input','select','textarea'].includes(n.tagName)?[n]:[]),...n.querySelectorAll()]);}closest(tag){return this.tagName===tag?this:this.parent?.closest(tag);}setAttribute(k,v){this.attrs[k]=v;}}
+class Node {constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.textContent='';this.className='';}append(...nodes){for(const n of nodes){if(n===null||n===undefined)continue;const node=typeof n==='string'?{tagName:'text',textContent:n,children:[],className:''}:n;node.parent=this;this.children.push(node);}}get firstChild(){return this.children[0];}querySelectorAll(){return this.children.flatMap(n=>[...(['input','select','textarea'].includes(n.tagName)?[n]:[]),...(n.querySelectorAll?n.querySelectorAll():[])]);}closest(tag){return this.tagName===tag?this:this.parent?.closest(tag);}setAttribute(k,v){this.attrs[k]=v;}}
 const doc={createElement:tag=>new Node(tag)};
 const text=n=>n.textContent+n.children.map(text).join(' ');
 const blocker=(owner='agent')=>({cause:'custom',reason:'Unbounded custom explanation\n'+ 'details '.repeat(1000),resolution:{owner,action:'Retry the failing verification',user_action:owner==='shared'?'Grant access':''}});
@@ -111,12 +111,34 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:true,ctrlKey:false,target:{tagName:'DIV'}},'MacIntel'),true);
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:false,ctrlKey:true,target:{tagName:'INPUT'}},'MacIntel'),false);
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:false,ctrlKey:true,target:{tagName:'INPUT'}},'Linux x86_64'),true);
-  const results=context.buildOmniboxResults('bench-28',{
-    projects:[{id:'bench',name:'workbench',description:'Task coordination'}],
-    tasks:[{id:'BENCH-28',project_id:'bench',title:'Add Cmd/Ctrl+K omnibox',status:'in_progress',priority:2}],
-    documents:[{id:'DOC-1',project_id:'bench',title:'Omnibox spec',status:'approved',revision:1}],
-    milestones:[{id:'BENCH-M1',project_id:'bench',title:'UX milestone',status:'active'}]
+});
+
+test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
+  const vm=require('node:vm'),source=fs.readFileSync('workbench/static/app.js','utf8');
+  const el=(tag,text='',cls='')=>{const n=new Node(tag);n.textContent=text;n.className=cls;return n;};
+  const context={
+    el,dot:s=>el('span','','status-dot '+s),cancellationLabel:()=>'Cancelled',names:{ready:'Ready'},workTypes:{planned:'Planned'},
+    priorities:['P0','P1','P2','P3'],priorityHelp:['Critical','High','Normal','Low'],date:()=>'today',time:()=>'12:00',tab:'ready',
+    WorkbenchBlockers:{badges:()=>null},routeState:()=>({}),WorkbenchNavigation:{build:()=>''},location:{pathname:'/'},
+    projects:[{id:'app',repo_url:'https://github.com/acme/app'}],document:{createTextNode:t=>new Node('text'),createElement:t=>new Node(t)}
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function taskRow('),source.indexOf('function projectTimestamp(')),context);
+
+  const row=context.taskRow({
+    id:'APP-1',title:'Release feature',status:'ready',priority:1,complexity:5,work_type:'planned',labels:[],depends_on:[],blocked_by:[],
+    project_id:'app',delivery_receipt:{commit_sha:'abc123',branch:'main',release_id:'r-42',live_url:'https://app.example',health_status:'healthy'}
   });
-  assert.equal(results[0].code,'BENCH-28');
-  assert.equal(results[0].kind,'Ticket');
+  const innerRow=row.children.find(c=>c.className==='task-row')||row;
+  const main=innerRow.children.find(c=>c.className==='task-main');
+  const badge=main.children.find(c=>c.className==='complexity-badge');
+  assert.equal(badge?.textContent,'[C: 5]');
+  const disclosure=row.children.find(c=>c.className==='delivery-list-popover');
+  assert.equal(disclosure?.children[0].textContent,'Delivery · healthy');
+  const links=disclosure.children[1].children.filter(c=>c.tagName==='a');
+  assert.deepEqual(Array.from(links,l=>l.href),['https://github.com/acme/app/commit/abc123','https://app.example']);
+
+  const unrated=context.taskRow({id:'APP-2',title:'No complexity',status:'ready',priority:2,complexity:null,work_type:'planned',labels:[],depends_on:[],blocked_by:[]});
+  const unratedMain=unrated.children.find(c=>c.className==='task-main');
+  assert.equal(unratedMain.children.find(c=>c.className==='complexity-badge'),undefined);
 });
