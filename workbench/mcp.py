@@ -89,6 +89,7 @@ TOOLS = [
          {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400},'reason':TEXT}),
     tool('next_task','Atomically complete the current task (optional) and select/claim the next highest-priority ready task. Returns complete implementer context including claim token and project checkout paths.',
          {'complete_current':{'type':'object','properties':{'id':TEXT,'version':{'type':'integer'},'claim_token':TEXT,'result':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10}},'required':['id','version','claim_token','result'],'additionalProperties':False},'project_id':TEXT,'milestone_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}}),
+    tool('ready_queue','List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue.',{'project_id':TEXT,'milestone_id':TEXT,'work_type':FIELDS['work_type'],'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('interrupted_tasks','Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and include recovery checkpoint metadata.',
          {'project_id':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('checkpoint','Save a structured recovery checkpoint on your active claim; this records activity but does not renew the lease.',
@@ -156,6 +157,7 @@ def call(name, data):
         if 'kind' in args and isinstance(args['kind'], list):
             args['kind'] = ','.join(str(k) for k in args['kind'])
         return request('GET','/api/search?'+urlencode(args))
+    if name=='ready_queue': return request('GET','/api/tasks/ready-queue'+(('?'+urlencode(args)) if args else ''))
     if name=='interrupted_tasks': return request('GET','/api/tasks/interrupted?'+urlencode(args))
     if name=='project_context':
         sections=args.get('sections')

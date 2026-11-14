@@ -1058,6 +1058,33 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db,key,task['project_id'],'checkpoint',actor,json.dumps(checkpoint))
             return self.task(db,key)
 
+    def ready_queue(self,filters=None):
+        """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets."""
+        filters=filters or {}
+        try:
+            limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
+        except (TypeError,ValueError):
+            raise Problem(400,'limit and offset must be integers')
+        work_type=filters.get('work_type') or None
+        require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
+        project=filters.get('project_id') or None
+        sql="""SELECT t.id FROM tasks t WHERE t.status='ready' AND (t.claim_until IS NULL OR t.claim_until<=?)
+            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status!='done')
+            AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
+            AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
+        args=[time.time(),project,project,work_type,work_type]
+        if filters.get('milestone_id'):
+            sql+=""" AND t.id IN (WITH RECURSIVE scope(id,milestone_id) AS (
+                SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
+                SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
+                SELECT id FROM scope WHERE milestone_id=?)"""
+            args.append(str(filters['milestone_id']).upper())
+        sql+=' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?'
+        args+=[limit,offset]
+        with self.connect() as db:
+            if project:self.project(db,project)
+            return {'items':[self.task(db,r['id']) for r in db.execute(sql,args)],'limit':limit,'offset':offset}
+
     def interrupted_tasks(self,filters=None):
         filters=filters or {}
         try:

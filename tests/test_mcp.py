@@ -219,4 +219,13 @@ class MCP(unittest.TestCase):
             mcp.call('diff_document',{'id':'DOC-1','from_revision':1,'to_revision':3})
             request.assert_called_with('GET','/api/documents/DOC-1/diff?from_revision=1&to_revision=3')
 
+    def test_ready_queue_mcp_tool_definition_and_dispatch(self):
+        names={t['name']:t for t in mcp.TOOLS}
+        self.assertTrue(names['ready_queue']['annotations']['readOnlyHint'])
+        with patch('workbench.mcp.request',return_value={'items':[]}) as request:
+            mcp.call('ready_queue',{'project_id':'app','work_type':'planned','limit':5})
+            request.assert_called_with('GET','/api/tasks/ready-queue?project_id=app&work_type=planned&limit=5')
+            mcp.call('ready_queue',{})
+            request.assert_called_with('GET','/api/tasks/ready-queue')
+
 if __name__=='__main__':unittest.main()

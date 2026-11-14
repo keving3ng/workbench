@@ -539,4 +539,40 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=abc')[0],400)
         self.assertEqual(self.call('GET','/api/documents/DOC-MISSING/diff')[0],404)
 
+    def test_ready_queue_excludes_blocked_orders_by_priority_and_claim_draws_from_it(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
+        mk=lambda **kw:self.call('POST','/api/tasks',{'project_id':'app','status':'ready',**kw})[2]
+        low=mk(title='Low old',priority=3)
+        prereq=mk(title='Prereq P2',priority=2)
+        blocked=mk(title='Blocked P0',priority=0,depends_on=[prereq['id']])
+        p1_old=mk(title='P1 first',priority=1)
+        p1_new=mk(title='P1 second',priority=1,work_type='research')
+        backlog=self.call('POST','/api/tasks',{'project_id':'app','title':'Not ready','status':'backlog','priority':0})[2]
+        parent=mk(title='Parent with open child',priority=0)
+        child=mk(title='Child P3',priority=3,parent_id=parent['id'])
+        mk_ops=self.call('POST','/api/tasks',{'project_id':'ops','title':'Ops P0','status':'ready','priority':0})[2]
+        status,_,q=self.call('GET','/api/tasks/ready-queue?project_id=app')
+        self.assertEqual(status,200)
+        ids=[t['id'] for t in q['items']]
+        # Pending dependency, backlog and parent-with-open-child are excluded; strictly priority then oldest
+        self.assertEqual(ids,[p1_old['id'],p1_new['id'],prereq['id'],low['id'],child['id']])
+        self.assertNotIn(blocked['id'],ids);self.assertNotIn(backlog['id'],ids);self.assertNotIn(parent['id'],ids)
+        # Filters
+        self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],[p1_new['id']])
+        self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=ops')[2]['items']],[mk_ops['id']])
+        self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=bogus')[0],400)
+        self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=nope')[0],404)
+        # Atomic claim without an id draws the head of the dependency-safe queue, never the blocked P0
+        first=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
+        self.assertEqual(first['id'],p1_old['id'])
+        self.assertNotIn(first['id'],[t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items']])
+        second=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
+        self.assertEqual(second['id'],p1_new['id'])
+        # Finishing the prerequisite unblocks the P0 and it jumps to the head
+        third=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
+        self.assertEqual(third['id'],prereq['id'])
+        self.call('PATCH','/api/tasks/'+prereq['id'],{'version':third['version'],'status':'done','result':'ok'},extra={'X-Claim-Token':third['claim_token']})
+        self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items'][0]['id'],blocked['id'])
+
 if __name__=='__main__':unittest.main()
