@@ -101,6 +101,7 @@ TOOLS = [
     tool('documents','List project/task documents or pending reviews. Filter status=in_review for the human review inbox.',
          {'project_id':TEXT,'task_id':TEXT,'kind':{'type':'string','enum':['document','memory','proposal','research','decision']},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('document','Read a document, immutable revisions and review feedback.',{'id':TEXT},['id'],True),
+    tool('diff_document','Unified diff between two revisions of a document with added/removed/modified line counts plus title and metadata changes. Defaults to previous revision -> latest revision.',{'id':TEXT,'from_revision':{'type':'integer','minimum':1},'to_revision':{'type':'integer','minimum':1}},['id'],True),
     tool('save_document','Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory stores durable project context. Provide title and Markdown content. Include claim_token when the task is claimed. New revisions reset approval to draft.',
          {'id':TEXT,'project_id':TEXT,'task_id':TEXT,'kind':{'type':'string','enum':['document','memory','proposal','research','decision']},'source':OBJECT,'source_key':TEXT,'title':TEXT,'content':TEXT,'version':{'type':'integer'},'claim_token':TEXT},['title','content']),
     tool('submit_document','Submit a specific current document revision for human review. This moves the task to review and releases its claim. Human decisions happen in the web UI; requested changes requeue the task.',
@@ -164,6 +165,7 @@ def call(name, data):
     if name=='milestone':return request('GET','/api/milestones/'+key)
     if name=='save_milestone':return request('PATCH' if key else 'POST','/api/milestones'+('/'+key if key else ''),args)
     if name=='document': return request('GET','/api/documents/'+key)
+    if name=='diff_document': return request('GET','/api/documents/'+key+'/diff'+(('?'+urlencode(args)) if args else ''))
     if name=='save_document': return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
     if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
     if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)

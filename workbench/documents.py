@@ -1,4 +1,5 @@
 """Project knowledge, immutable document revisions, and explicit review decisions."""
+import difflib
 import json
 import secrets
 import time
@@ -22,6 +23,40 @@ class Documents:
 
     def document_detail(self,key):
         with self.connect() as db:return self.document(db,key,True)
+
+    def diff_document(self,key,filters=None):
+        """Unified diff between two immutable revisions (defaults: previous -> latest)."""
+        from .store import Problem,require
+        filters=filters or {}
+        def rev(name):
+            value=filters.get(name)
+            if value in (None,''):return None
+            try:return int(value)
+            except (TypeError,ValueError):raise Problem(400,name+' must be an integer revision')
+        with self.connect() as db:
+            doc=self.document(db,key)
+            revisions={r['revision']:dict(r) for r in db.execute('SELECT * FROM document_revisions WHERE document_id=?',(doc['id'],))}
+            to_rev=rev('to_revision');from_rev=rev('from_revision')
+            if to_rev is None:to_rev=doc['revision']
+            if from_rev is None:from_rev=max(to_rev-1,1)
+            require(to_rev in revisions,'Revision %s not found'%to_rev,404)
+            require(from_rev in revisions,'Revision %s not found'%from_rev,404)
+            old,new=revisions[from_rev],revisions[to_rev]
+            old_lines=old['content'].splitlines();new_lines=new['content'].splitlines()
+            lines=list(difflib.unified_diff(old_lines,new_lines,'revision %d'%from_rev,'revision %d'%to_rev,lineterm='',n=3))
+            added=sum(1 for l in lines if l.startswith('+') and not l.startswith('+++'))
+            removed=sum(1 for l in lines if l.startswith('-') and not l.startswith('---'))
+            # A modified line is counted as one removal paired with one addition.
+            modified=0
+            for tag,i1,i2,j1,j2 in difflib.SequenceMatcher(None,old_lines,new_lines).get_opcodes():
+                if tag=='replace':modified+=min(i2-i1,j2-j1)
+            old_source=json.loads(old['source']);new_source=json.loads(new['source'])
+            return {'document_id':doc['id'],'from_revision':from_rev,'to_revision':to_rev,'latest_revision':doc['revision'],
+                'unified_diff':'\n'.join(lines),'lines':lines,'stats':{'added':added,'removed':removed,'modified':modified},
+                'changed':bool(lines) or old['title']!=new['title'] or old_source!=new_source,
+                'title':{'from':old['title'],'to':new['title'],'changed':old['title']!=new['title']},
+                'metadata':{'status':doc['status'],'kind':doc['kind'],'source':{'from':old_source,'to':new_source,'changed':old_source!=new_source}},
+                'actors':{'from':old['actor'],'to':new['actor']}}
 
     def list_documents(self,filters):
         from .store import Problem

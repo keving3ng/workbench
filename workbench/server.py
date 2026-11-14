@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('SELECT 1').fetchone()
                 return self.send(200,{'status':'ok','service':'workbench','version':1})
             if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
-                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/style.css':'style.css'}.get(path)
+                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/style.css':'style.css'}.get(path)
                 if name:
                     return self.send(200,(STATIC/name).read_bytes(),mimetypes.guess_type(name)[0] or 'text/plain')
                 raise Problem(404,'Not found')
@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/stats?project_id=...',
                     'GET /api/search?q=...&project_id=...&kind=...',
-                    'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
+                    'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
                     'headers':{'X-Agent':'unique agent or human name','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':
@@ -132,6 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method=='GET': return self.send(200,{'items':store.list_documents(query)})
                 if method=='POST': return self.send(201,store.save_document(self.body(),actor,token=token))
             if len(parts)>=3 and parts[:2]==['api','documents']:
+                if len(parts)==4 and parts[3]=='diff' and method=='GET': return self.send(200,store.diff_document(parts[2],query))
                 if len(parts)==3:
                     if method=='GET': return self.send(200,store.document_detail(parts[2]))
                     if method=='PATCH': return self.send(200,store.save_document(self.body(),actor,parts[2],token))

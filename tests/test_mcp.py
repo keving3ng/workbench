@@ -210,4 +210,13 @@ class MCP(unittest.TestCase):
             mcp.call('batch_create_tasks', {**payload, 'claim_token': 'secret'})
             request.assert_called_with('POST', '/api/tasks/batch', payload, 'secret')
 
+    def test_diff_document_mcp_tool_definition_and_dispatch(self):
+        names={t['name']:t for t in mcp.TOOLS}
+        self.assertTrue(names['diff_document']['annotations']['readOnlyHint'])
+        with patch('workbench.mcp.request',return_value={}) as request:
+            mcp.call('diff_document',{'id':'DOC-1'})
+            request.assert_called_with('GET','/api/documents/DOC-1/diff')
+            mcp.call('diff_document',{'id':'DOC-1','from_revision':1,'to_revision':3})
+            request.assert_called_with('GET','/api/documents/DOC-1/diff?from_revision=1&to_revision=3')
+
 if __name__=='__main__':unittest.main()

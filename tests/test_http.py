@@ -517,4 +517,26 @@ class HTTP(unittest.TestCase):
         audit_created=self.call('GET','/api/audit?project_id=app&event_type=created')[2]['items']
         self.assertEqual({e['task_id'] for e in audit_created},{'APP-1','APP-2','APP-3'})
 
+    def test_document_diff_endpoint_and_mcp(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        d=self.call('POST','/api/documents',{'project_id':'app','kind':'memory','title':'Guide','content':'one\ntwo\nthree'})[2]
+        # First-revision baseline: diffing revision 1 against itself is unchanged
+        status,_,base=self.call('GET','/api/documents/'+d['id']+'/diff')
+        self.assertEqual(status,200);self.assertEqual((base['from_revision'],base['to_revision']),(1,1));self.assertFalse(base['changed']);self.assertEqual(base['stats'],{'added':0,'removed':0,'modified':0})
+        d2=self.call('PATCH','/api/documents/'+d['id'],{'version':d['version'],'title':'Guide v2','content':'one\nTWO\nthree\nfour'})[2]
+        status,_,diff=self.call('GET','/api/documents/'+d['id']+'/diff')
+        self.assertEqual(status,200);self.assertEqual((diff['from_revision'],diff['to_revision']),(1,2))
+        self.assertEqual(diff['stats'],{'added':2,'removed':1,'modified':1})
+        self.assertIn('-two',diff['unified_diff']);self.assertIn('+TWO',diff['unified_diff']);self.assertIn('+four',diff['unified_diff'])
+        self.assertEqual(diff['title'],{'from':'Guide','to':'Guide v2','changed':True});self.assertTrue(diff['changed'])
+        self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=1&to_revision=2')[2]['stats'],diff['stats'])
+        # Title-only change without content change still reports changed
+        d3=self.call('PATCH','/api/documents/'+d['id'],{'version':d2['version'],'title':'Guide v3'})[2]
+        only_title=self.call('GET','/api/documents/'+d['id']+'/diff')[2]
+        self.assertTrue(only_title['changed']);self.assertEqual(only_title['stats'],{'added':0,'removed':0,'modified':0});self.assertEqual(only_title['unified_diff'],'')
+        # Invalid revisions
+        self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=1&to_revision=9')[0],404)
+        self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=abc')[0],400)
+        self.assertEqual(self.call('GET','/api/documents/DOC-MISSING/diff')[0],404)
+
 if __name__=='__main__':unittest.main()
