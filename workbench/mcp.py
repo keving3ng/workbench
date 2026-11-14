@@ -81,6 +81,8 @@ TOOLS = [
          {'project_id':TEXT,'parent_id':TEXT,'milestone_id':TEXT,'roots_only':{'type':'boolean'},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'label':TEXT,'claim_owner':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10},'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('task','Read a task with its project routing context, full conversation, dependencies and current version.',{'id':TEXT},['id'],True),
     tool('create_task','File a detailed task. parent_id creates a subticket; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. Use status=ready only when actionable, otherwise backlog. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'source':OBJECT,'claim_token':TEXT},['project_id','title']),
+    tool('batch_create_tasks','Atomically create a batch of tasks in a single transaction. Supports relative inter-batch dependencies and parent_id references using ref_id/local_id aliases or #index (e.g. "#0"). Rolls back the entire batch if any task fails validation.',
+         {'project_id':TEXT,'milestone_id':{'type':['string','null']},'idempotency_key':TEXT,'claim_token':TEXT,'tasks':{'type':'array','minItems':1,'maxItems':100,'items':{'type':'object','properties':{**{k:v for k,v in FIELDS.items() if k != 'version'},'ref_id':TEXT,'local_id':TEXT,'parent_id':{'type':['string','integer','null']},'depends_on':{'type':'array','items':{'type':['string','integer']}},'source':OBJECT,'claim_token':TEXT},'required':['title'],'additionalProperties':False}}},['tasks']),
     tool('update_task','Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim.',
          {**{k:v for k,v in FIELDS.items() if k not in ('idempotency_key','project_id')},'id':TEXT,'claim_token':TEXT},['id','version']),
     tool('claim','Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns claim_token and project checkout context.',
@@ -182,6 +184,7 @@ def call(name, data):
     if name=='checkpoint':return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
     if name=='task': return request('GET','/api/tasks/'+key)
     if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
+    if name=='batch_create_tasks': return request('POST','/api/tasks/batch',args,token) if token else request('POST','/api/tasks/batch',args)
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
     if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
     if name=='next_task': return request('POST','/api/tasks/next',dict(data))

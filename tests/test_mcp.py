@@ -190,4 +190,24 @@ class MCP(unittest.TestCase):
             mcp.call('search_content', {'query': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
             request.assert_called_with('GET', '/api/search?kind=documents%2Ccomments&limit=10&q=busy_timeout')
 
+    def test_batch_create_tasks_mcp_tool_definition_and_dispatch(self):
+        names = {t['name']: t for t in mcp.TOOLS}
+        self.assertIn('batch_create_tasks', names)
+        self.assertFalse(names['batch_create_tasks']['annotations']['readOnlyHint'])
+
+        payload = {
+            'project_id': 'app',
+            'idempotency_key': 'batch-1',
+            'tasks': [
+                {'ref_id': 'root', 'title': 'Root task'},
+                {'title': 'Child task', 'parent_id': 'root', 'depends_on': ['#0']},
+            ],
+        }
+        with patch('workbench.mcp.request', return_value={'items': [], 'count': 2}) as request:
+            mcp.call('batch_create_tasks', payload)
+            request.assert_called_with('POST', '/api/tasks/batch', payload)
+
+            mcp.call('batch_create_tasks', {**payload, 'claim_token': 'secret'})
+            request.assert_called_with('POST', '/api/tasks/batch', payload, 'secret')
+
 if __name__=='__main__':unittest.main()

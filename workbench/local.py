@@ -15,6 +15,7 @@ def dispatch(database,method,path,data,actor,token=''):
         if url.path=='/api/tasks':return {'items':store.listing(query)} if method=='GET' else store.create_task(body,actor,token)
         if url.path=='/api/claim-next' and method=='POST':return store.claim(body,actor)
         if url.path=='/api/tasks/next' and method=='POST':return store.next_task(body,actor)
+        if url.path=='/api/tasks/batch' and method=='POST':return store.batch_create_tasks(body,actor,token)
         if len(parts)>=3 and parts[:2]==['api','tasks']:
             key=parts[2]
             if len(parts)==3:return store.detail(key) if method=='GET' else store.update_task(key,body,actor,token)

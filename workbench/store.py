@@ -616,6 +616,190 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
             return self.task(db,key)
 
+    def batch_create_tasks(self, data, actor, token=''):
+        require(isinstance(data, dict), 'Batch payload must be a JSON object')
+        tasks_input = data.get('tasks')
+        require(isinstance(tasks_input, list) and 1 <= len(tasks_input) <= 100,
+                'tasks must be a non-empty list of up to 100 task definitions')
+        default_project = string(data, 'project_id', required=False, limit=32) if data.get('project_id') else None
+        default_milestone = string(data, 'milestone_id', required=False, limit=64) if data.get('milestone_id') else None
+        batch_idem = string(data, 'idempotency_key', required=False, limit=180) if data.get('idempotency_key') else None
+
+        def resolve_ref(ref, ref_map, count, field_name):
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                require(0 <= ref < count, f'{field_name} index {ref} out of range (0..{count - 1})')
+                return ref_map[f'#{ref}']
+            require(isinstance(ref, str) and bool(ref.strip()), f'{field_name} must be a non-empty string or batch index')
+            s = ref.strip()
+            if s in ref_map:
+                return ref_map[s]
+            if s.upper() in ref_map:
+                return ref_map[s.upper()]
+            if s.startswith('#'):
+                idx_str = s[1:]
+                require(idx_str.isdigit() and 0 <= int(idx_str) < count, f'{field_name} reference {s} out of range')
+                return ref_map[f'#{int(idx_str)}']
+            if s.startswith('$'):
+                alias = s[1:]
+                require(alias in ref_map, f'Unknown batch reference: {s}')
+                return ref_map[alias]
+            return s.upper()
+
+        with self.transaction() as db:
+            if default_project:
+                self.project(db, default_project)
+
+            prepared = []
+            ref_map = {}
+            next_numbers = {}
+            seen_idems = set()
+            existing_hits = 0
+
+            for idx, raw_item in enumerate(tasks_input):
+                require(isinstance(raw_item, dict), f'tasks[{idx}] must be an object')
+                item = priority_input(raw_item)
+                project = string(item, 'project_id', required=False, limit=32) or default_project
+                require(bool(project), f'tasks[{idx}]: project_id is required')
+                self.project(db, project)
+
+                item_idem = string(item, 'idempotency_key', required=False, limit=200) or (f'{batch_idem}:{idx}' if batch_idem else None)
+                if item_idem:
+                    require(item_idem not in seen_idems, f'Duplicate idempotency_key in batch: {item_idem}')
+                    seen_idems.add(item_idem)
+
+                ref_id = string(item, 'ref_id', required=False, limit=100) if item.get('ref_id') is not None else (
+                    string(item, 'local_id', required=False, limit=100) if item.get('local_id') is not None else None
+                )
+                if ref_id:
+                    require(ref_id not in ref_map and ref_id.upper() not in ref_map, f'Duplicate ref_id in batch: {ref_id}')
+
+                existing_id = None
+                if item_idem:
+                    old = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (item_idem,)).fetchone()
+                    if old:
+                        require(self.task(db, old[0])['project_id'] == project, 'Idempotency key already used in a different project', 409)
+                        existing_id = old[0]
+                        existing_hits += 1
+
+                if existing_id:
+                    key = existing_id
+                    number = int(key.split('-')[-1])
+                else:
+                    if project not in next_numbers:
+                        next_numbers[project] = db.execute('SELECT coalesce(max(number),0)+1 FROM tasks WHERE project_id=?', (project,)).fetchone()[0]
+                    number = next_numbers[project]
+                    next_numbers[project] += 1
+                    key = f'{project.upper()}-{number}'
+
+                ref_map[f'#{idx}'] = key
+                ref_map[f'${idx}'] = key
+                if ref_id:
+                    ref_map[ref_id] = key
+                    ref_map[ref_id.upper()] = key
+                    ref_map[f'${ref_id}'] = key
+
+                prepared.append({
+                    'idx': idx,
+                    'raw': item,
+                    'project': project,
+                    'key': key,
+                    'number': number,
+                    'idem': item_idem,
+                    'existing': bool(existing_id),
+                })
+
+            if existing_hits == len(prepared):
+                return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
+            require(existing_hits == 0, 'Idempotency key conflict with a previously created task', 409)
+
+            now = time.time()
+            resolved_deps = []
+            resolved_blockers = []
+            resolved_scopes = []
+            validated_items = []
+
+            for p in prepared:
+                item = p['raw']
+                key = p['key']
+                project = p['project']
+                raw_parent = item.get('parent_id')
+                resolved_parent = resolve_ref(raw_parent, ref_map, len(prepared), 'parent_id') if raw_parent is not None and raw_parent != '' else None
+                raw_milestone = item.get('milestone_id') if 'milestone_id' in item and item.get('milestone_id') is not None else default_milestone
+
+                raw_blocker = item.get('blocker')
+                if isinstance(raw_blocker, dict) and isinstance(raw_blocker.get('resolution'), dict) and raw_blocker['resolution'].get('task_id') is not None:
+                    raw_blocker = {
+                        **raw_blocker,
+                        'resolution': {
+                            **raw_blocker['resolution'],
+                            'task_id': resolve_ref(raw_blocker['resolution']['task_id'], ref_map, len(prepared), 'blocker.resolution.task_id')
+                        }
+                    }
+
+                values = {
+                    **dict(title='', description='', acceptance='', status='backlog', priority=2, labels=[], result='', work_type='planned', model_selection=None, cancellation=None, complexity=None),
+                    **item,
+                    'blocker': raw_blocker,
+                }
+                self.validate_task(values)
+                require(values['status'] not in ('in_progress', 'review'), 'New tasks must be backlog, ready, blocked, done or cancelled')
+                source = item.get('source', {})
+                require(isinstance(source, dict) and len(json.dumps(source)) <= 10000, 'source must be a small metadata object')
+
+                raw_depends = item.get('depends_on', [])
+                require(isinstance(raw_depends, list) and len(raw_depends) <= 100, 'depends_on must be a list of task IDs')
+                deps = list(dict.fromkeys(resolve_ref(d, ref_map, len(prepared), 'depends_on') for d in raw_depends))
+
+                scope = {'parent_id': resolved_parent, 'milestone_id': raw_milestone}
+                item_token = string(item, 'claim_token', required=False, limit=200) or token
+
+                validated_items.append((p, values, source, item_token))
+                resolved_scopes.append(scope)
+                resolved_deps.append(deps)
+                resolved_blockers.append(values['blocker'])
+
+            # Insert tasks first without parent_id so forward parent references in the same batch succeed,
+            # then apply task_scope and dependencies and validate_work_graph across the entire batch.
+            for (p, values, source, _), scope in zip(validated_items, resolved_scopes):
+                key = p['key']
+                project = p['project']
+                number = p['number']
+                idem = p['idem']
+                db.execute('''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                           (key, project, number, values['title'].strip(), values['description'], values['acceptance'], values['status'], values['priority'], json.dumps(values['labels']), values['result'], actor, now, now, idem, values['work_type'], json.dumps(source), None, None))
+                db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(values['blocker']) if values['blocker'] else None, key))
+                db.execute('UPDATE tasks SET model_selection=? WHERE id=?', (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key))
+                db.execute('UPDATE tasks SET cancellation=? WHERE id=?', (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key))
+                db.execute('UPDATE tasks SET complexity=? WHERE id=?', (values['complexity'], key))
+                db.execute('UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key))
+
+            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes):
+                key = p['key']
+                project = p['project']
+                self.task_scope(db, key, project, scope, actor, item_token)
+                db.execute('UPDATE tasks SET parent_id=?, milestone_id=? WHERE id=?', (scope['parent_id'], scope['milestone_id'], key))
+
+            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes):
+                key = p['key']
+                project = p['project']
+                if values['blocker'] and values['blocker']['resolution']['task_id']:
+                    self.task(db, values['blocker']['resolution']['task_id'])
+                self.dependencies(db, key, project, deps, validate_graph=False)
+                body_text = '\n'.join(part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip())
+                self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
+                self.event(db, key, project, 'created', actor, json.dumps({
+                    **{k: values[k] for k in ('title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity')},
+                    'depends_on': deps,
+                    'blocker': values['blocker'],
+                    'model_selection': values['model_selection'],
+                    'cancellation': values['cancellation'],
+                    **scope
+                }))
+
+            self.validate_work_graph(db)
+            return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
+
     def guard_claim(self, db, key, actor, token, required=False):
         row = db.execute('SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(key,)).fetchone()
         active = row['claim_until'] and row['claim_until'] > time.time()

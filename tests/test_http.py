@@ -434,4 +434,87 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/search?q=starvation&kind=invalid')[0],400)
         self.assertEqual(self.call('GET','/api/search?q=starvation&project_id=missing')[0],404)
 
+    def test_batch_create_tasks_hierarchy_relative_dependencies_and_atomic_rollback(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        milestone=self.call('POST','/api/milestones',{'project_id':'app','title':'MVP Launch','status':'active'})[2]
+
+        # Atomic rollback when one item in the batch is invalid
+        bad_batch={
+            'project_id':'app',
+            'tasks':[
+                {'ref_id':'parent','title':'Valid parent','status':'ready'},
+                {'title':'Invalid priority','priority':99,'status':'ready'}
+            ]
+        }
+        status,_,_=self.call('POST','/api/tasks/batch',bad_batch)
+        self.assertEqual(status,400)
+        self.assertEqual(len(self.call('GET','/api/tasks?project_id=app')[2]['items']),0)
+
+        # Atomic rollback on dependency cycle within the batch
+        cycle_batch={
+            'project_id':'app',
+            'tasks':[
+                {'ref_id':'a','title':'Task A','depends_on':['b']},
+                {'ref_id':'b','title':'Task B','depends_on':['a']},
+            ]
+        }
+        self.assertEqual(self.call('POST','/api/tasks/batch',cycle_batch)[0],409)
+        self.assertEqual(len(self.call('GET','/api/tasks?project_id=app')[2]['items']),0)
+
+        # Valid batch with ref_id, #index references, milestone inheritance, and idempotency
+        valid_batch={
+            'project_id':'app',
+            'idempotency_key':'intake-batch-1',
+            'tasks':[
+                {
+                    'ref_id':'epic',
+                    'title':'Parent epic',
+                    'milestone_id':milestone['id'],
+                    'status':'ready',
+                    'priority':1,
+                    'complexity':5,
+                },
+                {
+                    'ref_id':'step1',
+                    'title':'Subtask 1: Schema',
+                    'parent_id':'epic',
+                    'status':'ready',
+                    'priority':1,
+                    'complexity':2,
+                },
+                {
+                    'ref_id':'step2',
+                    'title':'Subtask 2: API',
+                    'parent_id':'#0',
+                    'depends_on':['step1'],
+                    'status':'ready',
+                    'priority':2,
+                    'complexity':3,
+                },
+            ]
+        }
+        status,_,created=self.call('POST','/api/tasks/batch',valid_batch)
+        self.assertEqual(status,201)
+        self.assertEqual(created['count'],3)
+        epic,step1,step2=created['items']
+        self.assertEqual(epic['id'],'APP-1')
+        self.assertEqual(step1['id'],'APP-2')
+        self.assertEqual(step2['id'],'APP-3')
+        self.assertEqual(step1['parent_id'],epic['id'])
+        self.assertEqual(step2['parent_id'],epic['id'])
+        self.assertEqual(step2['depends_on'],[step1['id']])
+        self.assertEqual(step2['blocked_by'],[step1['id']])
+        self.assertEqual(step1['effective_milestone_id'],milestone['id'])
+        self.assertEqual(step2['effective_milestone_id'],milestone['id'])
+
+        # Retrying the same batch idempotency_key returns the same tasks without creating duplicates
+        status2,_,retry=self.call('POST','/api/tasks/batch',valid_batch)
+        self.assertEqual(status2,201)
+        self.assertEqual([t['id'] for t in retry['items']],['APP-1','APP-2','APP-3'])
+        self.assertEqual(len(self.call('GET','/api/tasks?project_id=app')[2]['items']),3)
+
+        # Distinct created audit events emitted for each task in the batch
+        audit_created=self.call('GET','/api/audit?project_id=app&event_type=created')[2]['items']
+        self.assertEqual({e['task_id'] for e in audit_created},{'APP-1','APP-2','APP-3'})
+
 if __name__=='__main__':unittest.main()
