@@ -505,6 +505,8 @@ class Schedules:
             actor, now, now, idempotency_key, sched['work_type'], json.dumps(source),
             None, None, sched['complexity']
         ))
+        body_text = '\n'.join(part for part in (sched['description'], sched['acceptance']) if part and part.strip())
+        self.index_search_item(db, 'tasks', task_id, project, task_id, '', '', actor, now, sched['title'], body_text)
         self.event(db, task_id, project, 'created', actor, json.dumps({
             'title': sched['title'],
             'description': sched['description'],

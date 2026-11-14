@@ -28,6 +28,7 @@ def dispatch(database,method,path,data,actor,token=''):
             if method=='POST' and parts[3]=='reviews':return store.review_document(parts[2],body,actor,token,human=False)
         if url.path=='/api/artifacts':return {'items':store.list_artifacts(query)} if method=='GET' else store.save_artifact(body,actor,token)
         if len(parts)==3 and parts[:2]==['api','artifacts'] and method=='GET':return store.artifact_detail(parts[2])
+        if url.path=='/api/search' and method=='GET':return store.search_content(query)
         if url.path=='/api/audit' and method=='GET':return store.audit(query)
         if url.path=='/api/events' and method=='GET':
             items=store.events(query.get('after',0),query.get('project_id'));return {'items':items,'next_cursor':items[-1]['id'] if items else int(query.get('after',0))}

@@ -101,6 +101,7 @@ class Documents:
             if task:
                 if task['status']=='review':db.execute("UPDATE tasks SET status='ready',version=version+1,updated_at=? WHERE id=?",(now,task['id']))
                 else:db.execute('UPDATE tasks SET version=version+1,updated_at=? WHERE id=?',(now,task['id']))
+            self.index_search_item(db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content)
             self.event(db,task['id'] if task else None,project,'document_revised' if old else 'document_created',actor,json.dumps({'document_id':key,'title':title,'kind':kind,'revision':revision}))
             return self.document(db,key,True)
 

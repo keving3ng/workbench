@@ -119,6 +119,8 @@ TOOLS = [
     tool('update_schedule','Update a recurring schedule template, recurrence rule, or enabled/paused state, or set trigger=true to manually trigger immediate execution.',
          {**{k:v for k,v in SCHEDULE_FIELDS.items() if k not in ('project_id','idempotency_key')},'id':TEXT,'version':{'type':'integer'},'trigger':{'type':'boolean'}},['id']),
     tool('audit','Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown.',{'before':{'type':'integer'},'limit':{'type':'integer'},'project_id':TEXT,'event_type':{'type':'string','enum':['dispatch','claim','release','created','status','completed','review','delivery','slate','schedule']}},read=True),
+    tool('search_content','Full-text search across task comments, document/memory bodies, and task descriptions. Returns match snippets with context, parent task/document ID, title, author, and timestamp.',
+         {'q':TEXT,'query':TEXT,'project_id':TEXT,'kind':{'type':['string','array'],'description':'Filter by content kind: comments, documents, tasks, or all.'},'limit':{'type':'integer','minimum':1,'maximum':200},'offset':{'type':'integer','minimum':0}},read=True),
     tool('events','Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
          {'after':{'type':'integer'},'project_id':TEXT},read=True),
 ]
@@ -143,6 +145,14 @@ def call(name, data):
         if not update: args['id']=key
         return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
     if name in ('tasks','events','documents','artifacts','milestones','audit'): return request('GET','/api/'+name+'?'+urlencode(args))
+    if name=='search_content':
+        if 'query' in args and 'q' not in args:
+            args['q'] = args.pop('query')
+        else:
+            args.pop('query', None)
+        if 'kind' in args and isinstance(args['kind'], list):
+            args['kind'] = ','.join(str(k) for k in args['kind'])
+        return request('GET','/api/search?'+urlencode(args))
     if name=='interrupted_tasks': return request('GET','/api/tasks/interrupted?'+urlencode(args))
     if name=='project_context':
         sections=args.get('sections')

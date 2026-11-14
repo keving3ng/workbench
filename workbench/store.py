@@ -96,7 +96,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
-                require(self.schema_version in (3,4,5,6,7,8,9,10,11),'Frozen database needs a controlled migration',503)
+                require(self.schema_version in (3,4,5,6,7,8,9,10,11,12),'Frozen database needs a controlled migration',503)
                 return
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -256,8 +256,22 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 idempotency_key TEXT UNIQUE,
                 UNIQUE(project_id, number))''')
             db.execute('CREATE INDEX IF NOT EXISTS schedules_due ON schedules(status, next_run_at)')
-            db.execute('PRAGMA user_version=11')
-            self.schema_version=11
+            db.execute('''CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
+                kind UNINDEXED,
+                entity_id UNINDEXED,
+                project_id UNINDEXED,
+                task_id UNINDEXED,
+                document_id UNINDEXED,
+                doc_kind UNINDEXED,
+                author UNINDEXED,
+                created_at UNINDEXED,
+                title,
+                body
+            )''')
+            if previous_schema_version < 12 or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone():
+                self.rebuild_search_index(db)
+            db.execute('PRAGMA user_version=12')
+            self.schema_version=12
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
     def connect(self):
@@ -286,8 +300,120 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.close()
 
     def event(self, db, task, project, kind, actor, body, reply=None):
-        return db.execute('INSERT INTO events(task_id,project_id,kind,actor,body,reply_to,created_at) VALUES(?,?,?,?,?,?,?)',
-                          (task, project, kind, actor, body, reply, time.time())).lastrowid
+        now = time.time()
+        event_id = db.execute('INSERT INTO events(task_id,project_id,kind,actor,body,reply_to,created_at) VALUES(?,?,?,?,?,?,?)',
+                          (task, project, kind, actor, body, reply, now)).lastrowid
+        if kind == 'comment' and task:
+            t_row = db.execute('SELECT title FROM tasks WHERE id=?', (task,)).fetchone()
+            self.index_search_item(db, 'comments', f'comment:{event_id}', project, task, '', '', actor, now, t_row['title'] if t_row else task, body)
+        return event_id
+
+    def index_search_item(self, db, kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title, body):
+        db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
+        if title or body:
+            db.execute(
+                'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                (kind, str(entity_id), project_id or '', task_id or '', document_id or '', doc_kind or '', author or '', float(created_at or 0.0), title or '', body or '')
+            )
+
+    def rebuild_search_index(self, db):
+        db.execute('DELETE FROM search_index')
+        for row in db.execute('SELECT id, project_id, title, description, acceptance, result, created_by, updated_at FROM tasks').fetchall():
+            body = '\n'.join(part for part in (row['description'], row['acceptance'], row['result']) if part and part.strip())
+            self.index_search_item(db, 'tasks', row['id'], row['project_id'], row['id'], '', '', row['created_by'], row['updated_at'], row['title'], body)
+        for row in db.execute('SELECT id, project_id, task_id, kind, title, content, created_by, updated_at FROM documents').fetchall():
+            self.index_search_item(db, 'documents', row['id'], row['project_id'], row['task_id'] or '', row['id'], row['kind'], row['created_by'], row['updated_at'], row['title'], row['content'])
+        for row in db.execute("SELECT e.id, e.project_id, e.task_id, e.actor, e.body, e.created_at, coalesce(t.title, e.task_id, '') AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='comment'").fetchall():
+            self.index_search_item(db, 'comments', f"comment:{row['id']}", row['project_id'], row['task_id'] or '', '', '', row['actor'], row['created_at'], row['task_title'], row['body'])
+
+    def search_content(self, filters=None):
+        filters = filters or {}
+        raw_q = filters.get('q') if 'q' in filters else filters.get('query', '')
+        q = string({'q': raw_q if raw_q is not None else ''}, 'q', required=True, limit=500)
+        tokens = re.findall(r'\w+', q, flags=re.UNICODE)
+        require(bool(tokens), 'Search query must contain at least one alphanumeric token')
+        fts_query = ' AND '.join(f'"{tok}"*' for tok in tokens[:24])
+
+        project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
+        raw_kind = filters.get('kind')
+        valid_kinds = {'comments', 'documents', 'tasks'}
+        selected_kinds = None
+        if raw_kind and raw_kind != 'all':
+            if isinstance(raw_kind, list):
+                parts = [str(k).strip().lower() for k in raw_kind if str(k).strip()]
+            else:
+                parts = [p.strip().lower() for p in str(raw_kind).split(',') if p.strip()]
+            normalized = []
+            for p in parts:
+                if p in ('comment', 'comments'):
+                    normalized.append('comments')
+                elif p in ('document', 'documents', 'memory', 'memories'):
+                    normalized.append('documents')
+                elif p in ('task', 'tasks'):
+                    normalized.append('tasks')
+                else:
+                    raise Problem(400, 'kind must be comments, documents, tasks, or all')
+            selected_kinds = list(dict.fromkeys(normalized))
+
+        try:
+            limit = max(1, min(200, int(filters.get('limit', 50))))
+            offset = max(0, int(filters.get('offset', 0)))
+        except (TypeError, ValueError):
+            raise Problem(400, 'limit and offset must be integers')
+
+        with self.connect() as db:
+            if project_id:
+                self.project(db, project_id)
+            sql = '''SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
+                snippet(search_index, 9, '[', ']', '...', 24) AS body_snippet,
+                snippet(search_index, 8, '[', ']', '...', 16) AS title_snippet,
+                bm25(search_index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) AS score
+                FROM search_index WHERE search_index MATCH ?'''
+            args = [fts_query]
+            if project_id:
+                sql += ' AND project_id=?'
+                args.append(project_id)
+            if selected_kinds:
+                placeholders = ','.join('?' for _ in selected_kinds)
+                sql += f' AND kind IN ({placeholders})'
+                args.extend(selected_kinds)
+            sql += ' ORDER BY score ASC, created_at DESC LIMIT ? OFFSET ?'
+            args.extend([limit, offset])
+
+            rows = db.execute(sql, args).fetchall()
+            items = []
+            for row in rows:
+                body_snip = row['body_snippet'] or ''
+                title_snip = row['title_snippet'] or ''
+                snippet = body_snip if ('[' in body_snip or not title_snip) else title_snip
+                kind = row['kind']
+                entity_id = row['entity_id']
+                task_id = row['task_id'] or None
+                document_id = row['document_id'] or None
+                parent_id = task_id if kind == 'comments' else (document_id if kind == 'documents' else entity_id)
+                comment_id = int(entity_id.split(':', 1)[1]) if kind == 'comments' and ':' in entity_id else None
+                items.append({
+                    'kind': kind,
+                    'id': entity_id,
+                    'parent_id': parent_id,
+                    'project_id': row['project_id'],
+                    'task_id': task_id,
+                    'document_id': document_id,
+                    'document_kind': row['doc_kind'] or None,
+                    'comment_id': comment_id,
+                    'title': row['title'],
+                    'snippet': snippet,
+                    'author': row['author'],
+                    'created_at': float(row['created_at']),
+                })
+            return {
+                'query': q,
+                'project_id': project_id,
+                'kind': selected_kinds[0] if selected_kinds and len(selected_kinds) == 1 else (selected_kinds or 'all'),
+                'items': items,
+                'limit': limit,
+                'offset': offset,
+            }
 
     def project(self, db, key):
         row = db.execute('SELECT * FROM projects WHERE id=?', (key,)).fetchone()
@@ -485,6 +611,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
             require(values['status'] not in ('in_progress','review'), 'New tasks must be backlog, ready, blocked, done or cancelled')
+            body_text = '\n'.join(part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip())
+            self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
             self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
             return self.task(db,key)
 
@@ -551,6 +679,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             changes = {k:values[k] for k in allowed if values[k] != old[k]}
             if 'depends_on' in data:
                 changes['depends_on'] = data['depends_on']
+            body_text = '\n'.join(part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip())
+            self.index_search_item(db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, values['title'].strip(), body_text)
             self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))
             return self.task(db,key)
 
@@ -576,6 +706,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             now=time.time()
             db.execute('UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(status,result,now,key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if status=='done' else None,key))
+            body_text = '\n'.join(part for part in (old['description'], old['acceptance'], result) if part and part.strip())
+            self.index_search_item(db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, old['title'], body_text)
             self.event(db,key,old['project_id'],'review_decided',actor,json.dumps({'action':action,'feedback':feedback,'from':'review','to':status}))
             return self.task(db,key)
 

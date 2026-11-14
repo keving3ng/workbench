@@ -178,4 +178,16 @@ class MCP(unittest.TestCase):
             })
             request.assert_called_with('POST', '/api/schedules/APP-S1/trigger', {})
 
+    def test_search_content_mcp_tool_definition_and_dispatch(self):
+        names = {t['name']: t for t in mcp.TOOLS}
+        self.assertIn('search_content', names)
+        self.assertTrue(names['search_content']['annotations']['readOnlyHint'])
+
+        with patch('workbench.mcp.request', return_value={'items': []}) as request:
+            mcp.call('search_content', {'q': 'starvation', 'project_id': 'app', 'kind': 'comments'})
+            request.assert_called_with('GET', '/api/search?q=starvation&project_id=app&kind=comments')
+
+            mcp.call('search_content', {'query': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
+            request.assert_called_with('GET', '/api/search?kind=documents%2Ccomments&limit=10&q=busy_timeout')
+
 if __name__=='__main__':unittest.main()

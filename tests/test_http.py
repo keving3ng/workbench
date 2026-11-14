@@ -127,7 +127,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual(approved['status'],'approved')
         export=self.call('GET','/api/export')[2]
-        self.assertEqual(export['schema_version'],11)
+        self.assertEqual(export['schema_version'],12)
         exported_doc2=next(d for d in export['documents'] if d['id']==doc2['id'])
         self.assertEqual(exported_doc2['reviews'][-1]['actor'],'human')
         self.assertEqual(exported_doc2['revisions'][0]['content'],doc2['content'])
@@ -367,5 +367,71 @@ class HTTP(unittest.TestCase):
 
         missing_status,_,_=self.call('GET','/api/stats?project_id=nonexistent')
         self.assertEqual(missing_status,404)
+
+    def test_search_endpoint_across_comments_documents_and_tasks(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
+
+        t1=self.call('POST','/api/tasks',{'project_id':'app','title':'Investigate SQLite WAL locking','description':'Encountered SQLITE_BUSY during concurrent checkpointing','status':'ready'})[2]
+        t2=self.call('POST','/api/tasks',{'project_id':'ops','title':'Deploy proxy','description':'Configure nginx upstream','status':'ready'})[2]
+
+        c1=self.call('POST','/api/tasks/'+t1['id']+'/comments',{'body':'Root cause: checkpoint starvation when reader holds snapshot.'})[2]
+        self.call('POST','/api/tasks/'+t2['id']+'/comments',{'body':'Verified TLS certificates on edge router.'})
+
+        d1=self.call('POST','/api/documents',{'project_id':'app','kind':'memory','title':'SQLite Concurrency Guide','content':'Always set busy_timeout and avoid long read transactions to prevent starvation.'})[2]
+        d2=self.call('POST','/api/documents',{'project_id':'ops','kind':'document','title':'Router Runbook','content':'Restart keepalived if VIP drifts.'})[2]
+
+        # Multi-kind search for "starvation" matches both the comment on t1 and memory document d1
+        status,_,res=self.call('GET','/api/search?q=starvation')
+        self.assertEqual(status,200)
+        self.assertEqual(res['query'],'starvation')
+        self.assertEqual(len(res['items']),2)
+        kinds={item['kind'] for item in res['items']}
+        self.assertEqual(kinds,{'comments','documents'})
+
+        comment_hit=next(item for item in res['items'] if item['kind']=='comments')
+        self.assertEqual(comment_hit['parent_id'],t1['id'])
+        self.assertEqual(comment_hit['task_id'],t1['id'])
+        self.assertEqual(comment_hit['comment_id'],c1['id'])
+        self.assertEqual(comment_hit['title'],t1['title'])
+        self.assertEqual(comment_hit['author'],'agent-one')
+        self.assertIn('[starvation]',comment_hit['snippet'])
+        self.assertIsInstance(comment_hit['created_at'],float)
+
+        doc_hit=next(item for item in res['items'] if item['kind']=='documents')
+        self.assertEqual(doc_hit['parent_id'],d1['id'])
+        self.assertEqual(doc_hit['document_id'],d1['id'])
+        self.assertEqual(doc_hit['document_kind'],'memory')
+        self.assertEqual(doc_hit['title'],'SQLite Concurrency Guide')
+        self.assertIn('[starvation]',doc_hit['snippet'])
+
+        # Filter by kind=comments
+        status,_,only_comments=self.call('GET','/api/search?q=starvation&kind=comments')
+        self.assertEqual(status,200)
+        self.assertEqual(len(only_comments['items']),1)
+        self.assertEqual(only_comments['items'][0]['kind'],'comments')
+
+        # Filter by kind=tasks
+        status,_,only_tasks=self.call('GET','/api/search?q=SQLITE_BUSY&kind=tasks')
+        self.assertEqual(status,200)
+        self.assertEqual(len(only_tasks['items']),1)
+        self.assertEqual(only_tasks['items'][0]['kind'],'tasks')
+        self.assertEqual(only_tasks['items'][0]['parent_id'],t1['id'])
+        self.assertIn('[SQLITE_BUSY]',only_tasks['items'][0]['snippet'])
+
+        # Filter by project_id
+        status,_,ops_res=self.call('GET','/api/search?q=router&project_id=ops')
+        self.assertEqual(status,200)
+        self.assertEqual(len(ops_res['items']),2)
+        self.assertTrue(all(item['project_id']=='ops' for item in ops_res['items']))
+
+        # Safe sanitization of special FTS5 characters in query
+        status,_,sanitized=self.call('GET','/api/search?q=SQLITE_BUSY%20%22OR%22%20*:(test)')
+        self.assertEqual(status,200)
+
+        # Invalid kind or missing q returns 400
+        self.assertEqual(self.call('GET','/api/search')[0],400)
+        self.assertEqual(self.call('GET','/api/search?q=starvation&kind=invalid')[0],400)
+        self.assertEqual(self.call('GET','/api/search?q=starvation&project_id=missing')[0],404)
 
 if __name__=='__main__':unittest.main()

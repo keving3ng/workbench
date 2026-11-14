@@ -79,6 +79,7 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/stats?project_id=...',
+                    'GET /api/search?q=...&project_id=...&kind=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
                     'headers':{'X-Agent':'unique agent or human name','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
@@ -119,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'counts':store.status_counts(query)})
             if path=='/api/stats' and method=='GET':
                 return self.send(200,store.stats(query))
+            if path=='/api/search' and method=='GET':
+                return self.send(200,store.search_content(query))
             if len(parts)==3 and parts[:2]==['api','milestones']:
                 if method=='GET':return self.send(200,store.milestone_detail(parts[2]))
                 if method=='PATCH':return self.send(200,store.save_milestone(self.body(),actor,parts[2]))
