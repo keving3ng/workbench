@@ -72,6 +72,12 @@ class HTTP(unittest.TestCase):
         self.assertNotIn(b'Sign out',html)
         self.assertIn(b'id="review-badge"',html)
         self.assertIn(b'href="/?view=reviews"',html)
+        self.assertIn(b'href="/favicon.svg"',html)
+        self.assertIn(b'href="/favicon.ico"',html)
+        s_svg,h_svg,b_svg=self.call('GET','/favicon.svg',auth=False)
+        self.assertEqual(s_svg,200);self.assertIn('image/svg+xml',h_svg);self.assertIn(b'<svg',b_svg)
+        s_ico,h_ico,b_ico=self.call('GET','/favicon.ico',auth=False)
+        self.assertEqual(s_ico,200);self.assertIn('image/x-icon',h_ico);self.assertTrue(b_ico.startswith(b'\x00\x00\x01\x00'))
         app=self.call('GET','/app.js',auth=False)[2]
         self.assertIn(b'Needs attention (reviews)',app)
         self.assertIn(b'Waiting on tasks or prerequisites',app)

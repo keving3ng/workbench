@@ -59,9 +59,11 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('SELECT 1').fetchone()
                 return self.send(200,{'status':'ok','service':'workbench','version':1})
             if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
-                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/style.css':'style.css'}.get(path)
+                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico'}.get(path)
                 if name:
-                    return self.send(200,(STATIC/name).read_bytes(),mimetypes.guess_type(name)[0] or 'text/plain')
+                    mime = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon'}.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
+                    headers = {'Cache-Control':'public, max-age=86400'} if name in ('favicon.svg','favicon.ico') else None
+                    return self.send(200,(STATIC/name).read_bytes(),mime,headers)
                 raise Problem(404,'Not found')
             self.authorize()
             actor = string({'actor':'human' if self.browser_session else self.headers.get('X-Agent','')},'actor',required=True,limit=120)
