@@ -98,6 +98,7 @@ function taskRow(task){
   if(task.complexity!==null&&task.complexity!==undefined)main.append(el('span',`[C: ${task.complexity}]`,'complexity-badge'));
   main.append(el('span',(task.parent_id?'↳ ':'')+task.title,'task-name'));
   if(task.status==='cancelled'){const badge=el('span',cancellationLabel(task),'cancellation-badge '+(task.cancellation?.resolution||'cancelled'));if(task.cancellation?.reason){badge.title=task.cancellation.reason;main.append(badge,el('span',task.cancellation.reason,'cancellation-reason-inline'));}else main.append(badge);}
+  const stalledBadge=WorkbenchRecovery.badge(document,task);if(stalledBadge)main.append(stalledBadge);
   const blockerBadges=WorkbenchBlockers.badges(document,task,id=>openTask(id),{compact:true,buildHref:id=>WorkbenchNavigation.build({...routeState(),resource:id},location.pathname)});if(blockerBadges)main.append(blockerBadges);
   if(task.child_ids?.length)main.append(el('span',`${task.subtask_progress.done}/${task.subtask_progress.work_items}`,'subtask-count'));
   const priority=el('span',(task.priority<2?'▴ ':'≡ ')+priorities[task.priority],'priority '+priorities[task.priority].toLowerCase());priority.title=priorityHelp[task.priority];
@@ -388,6 +389,8 @@ function renderDetail(){
   const techPanel=el('div',undefined,'detail-tab-panel technical-details-panel');techPanel.id='detail-panel-technical';techPanel.setAttribute('role','tabpanel');techPanel.setAttribute('aria-labelledby','detail-tab-technical');
   modalRoot.append(tabBar,root,techPanel);
   if(task.status==='done')root.append(section('Completed',task.completed_at?time(task.completed_at):'Completion date unknown (legacy ticket)'));
+  const detailStalled=WorkbenchRecovery.badge(document,task);if(detailStalled){const warn=el('div',undefined,'stalled-banner');warn.append(detailStalled);const resume=WorkbenchRecovery.requeueButton(document,task,async()=>{try{await api('/tasks/'+task.id,'PATCH',{version:task.version,status:'ready'});toast('Task re-queued for the next agent.');await openTask(task.id);await load();}catch(error){toast(error.message);await openTask(task.id);}});if(resume)warn.append(resume);root.append(warn);}
+  const recoveryPanel=WorkbenchRecovery.panel(document,task);if(recoveryPanel)root.append(recoveryPanel);
   root.append(taskHierarchy(task));
   root.append(section('Description',task.description),section('Acceptance criteria',task.acceptance));
   if(task.depends_on.length){const box=section('Dependencies','');const content=$('.prose',box);content.replaceChildren();task.depends_on.forEach(id=>{const button=el('button',id+(task.blocked_by.includes(id)?' · unfinished':' · done'),'secondary');button.onclick=()=>openTask(id);content.append(button,document.createTextNode(' '));});root.append(box);}

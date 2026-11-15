@@ -80,6 +80,23 @@ class Coordination(unittest.TestCase):
         self.assertEqual(released['status'],'ready')
         self.assertFalse(released['claim_active'])
 
+    def test_requeued_stalled_task_keeps_checkpoint_for_successor(self):
+        ticket=self.store.create_task({'project_id':'app','title':'Resume me','status':'ready','priority':2},'human')
+        claim=self.store.claim({'project_id':'app','lease_seconds':60},'agent-a')
+        self.store.checkpoint(ticket['id'],{'worktree_path':'/w/x','git_branch':'task/x','last_commit_sha':'abc123','step':'Wire routes'},'agent-a',claim['claim_token'])
+        with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=? WHERE id=?',(time.time()-5,ticket['id']))
+        stalled=self.store.interrupted_tasks({'project_id':'app'})['items'][0]
+        self.assertEqual(stalled['interruption_reason'],'lease_expired');self.assertFalse(stalled['claim_active'])
+        self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
+        # The UI's Resume / Re-queue action: a human PATCHes status=ready with no claim token.
+        current=self.store.task_detail(ticket['id']) if hasattr(self.store,'task_detail') else self.store.detail(ticket['id'])
+        requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
+        self.assertEqual(requeued['status'],'ready');self.assertIsNone(requeued['claim_owner'])
+        self.assertEqual(requeued['checkpoint']['last_commit_sha'],'abc123')
+        self.assertEqual(self.store.interrupted_tasks({'project_id':'app'})['items'],[])
+        successor=self.store.claim({'project_id':'app'},'agent-b')
+        self.assertEqual(successor['checkpoint']['worktree_path'],'/w/x');self.assertEqual(successor['checkpoint']['step'],'Wire routes')
+
     def test_human_can_requeue_expired_work_without_old_claim_token(self):
         ticket=self.task()
         claim=self.store.claim({},'agent',ticket['id'])

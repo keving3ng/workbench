@@ -119,7 +119,7 @@ test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
   const context={
     el,dot:s=>el('span','','status-dot '+s),cancellationLabel:()=>'Cancelled',names:{ready:'Ready'},workTypes:{planned:'Planned'},
     priorities:['P0','P1','P2','P3'],priorityHelp:['Critical','High','Normal','Low'],date:()=>'today',time:()=>'12:00',tab:'ready',
-    WorkbenchBlockers:{badges:()=>null},routeState:()=>({}),WorkbenchNavigation:{build:()=>''},location:{pathname:'/'},
+    WorkbenchBlockers:{badges:()=>null},WorkbenchRecovery:require('../workbench/static/recovery.js'),routeState:()=>({}),WorkbenchNavigation:{build:()=>''},location:{pathname:'/'},
     projects:[{id:'app',repo_url:'https://github.com/acme/app'}],document:{createTextNode:t=>new Node('text'),createElement:t=>new Node(t)}
   };
   vm.createContext(context);

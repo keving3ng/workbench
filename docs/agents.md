@@ -158,6 +158,8 @@ An active worker can post a checkpoint using its claim token:
 {"worktree_path":"/path/to/worktree","git_branch":"task/feature","last_commit_sha":"abc123","progress_summary":"Store logic is complete","step":"Wire HTTP and MCP routes"}
 ```
 
+The web UI flags these tickets with an amber "Agent stalled / lease expired" badge in lists and in the task dialog, shows the checkpoint as a Recovery checkpoint panel, and offers a "Resume / Re-queue task" button that returns the task to `ready` (keeping the checkpoint) for the next agent. See the interrupted-agent sweep in `docs/agent-loop.md`.
+
 Checkpoint writes increment the task version and count as activity, but do not extend `claim_until`; continue using heartbeat for lease renewal. The returned task and a successor's claim response include the checkpoint.
 
 MCP implementation references: [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).

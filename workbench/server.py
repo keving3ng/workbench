@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('SELECT 1').fetchone()
                 return self.send(200,{'status':'ok','service':'workbench','version':1})
             if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
-                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/style.css':'style.css'}.get(path)
+                name = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/style.css':'style.css'}.get(path)
                 if name:
                     return self.send(200,(STATIC/name).read_bytes(),mimetypes.guess_type(name)[0] or 'text/plain')
                 raise Problem(404,'Not found')

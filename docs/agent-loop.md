@@ -37,6 +37,32 @@ coordinator skill. It does not grant permission to expand the requested scope.
    research and proposals for review; approval alone does not authorize
    implementation. Use `done` only after the acceptance criteria are met.
 
+## Interrupted-agent sweep and resume
+
+Run this sweep at the start of every coordinator or worker scan, before
+claiming fresh work:
+
+1. Call `interrupted_tasks` (`GET /api/tasks/interrupted`). It returns
+   `in_progress` tickets whose lease expired, plus stalled P0/P1 claims, ordered
+   by priority with the last recovery checkpoint (`worktree_path`, `git_branch`,
+   `last_commit_sha`, `progress_summary`, `step`). The Workbench UI marks the
+   same tickets with an amber "Agent stalled / lease expired" badge and a
+   Recovery checkpoint panel.
+2. Take the highest-priority interrupted ticket before new ready work. `claim`
+   it with a `reason`; the response carries the checkpoint. If you would rather
+   leave it for another agent, a human (or you) can re-queue it with the UI's
+   "Resume / Re-queue task" button, which returns it to `ready` and keeps the
+   checkpoint.
+3. Inspect the on-disk worktree named by the checkpoint: `git status`, `git
+   log` from `last_commit_sha`, and the branch diff. Preserve every existing
+   edit. Verify the checkpoint against reality; it is a hint, not proof.
+4. Resume in that worktree from the recorded step instead of restarting. If the
+   worktree is missing or unusable, say so in a comment and recreate it from the
+   last pushed commit.
+5. While working, post `checkpoint` after each meaningful step (it does not
+   renew the lease; keep using `heartbeat`), so the next successor can resume.
+6. Record a dispatch for the recovery claim as for any other claim.
+
 ## Dispatch and model selection
 
 - Each coordinator runs one worker at a time, including planning and
