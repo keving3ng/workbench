@@ -36,6 +36,19 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','blocked_by')
+
+def is_truthy(value):
+    return value is True or str(value).strip().lower() in ('1','true','yes')
+
+def task_summary(task):
+    """Small task shape for list views; read the full task with task/detail."""
+    return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
+
+def lease_receipt(task, token):
+    """Minimal heartbeat response: enough to keep working without re-reading the task."""
+    return {'id': task['id'], 'version': task['version'], 'status': task['status'], 'claim_owner': task['claim_owner'],
+            'claim_until': task['claim_until'], 'lease_expires_at': task['claim_until'], 'claim_token': token}
 DEFAULT_BRANCHES = ('main', 'master')
 BRANCH_PREFIXES = ('refs/heads/', 'origin/', 'refs/remotes/origin/')
 
@@ -540,7 +553,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 # Missing agents remain last in either direction; ties never jump.
                 order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
-            return [self.task(db, r[0]) for r in rows]
+            tasks=[self.task(db, r[0]) for r in rows]
+            return [task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks
 
     def review_count(self):
         """Return pending grouped items in the unified review queue."""
@@ -991,6 +1005,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 else:
                     self.event(db,key,task['project_id'],action,actor,string(data,'reason') or action)
             result = self.task(db,key)
+            if action == 'heartbeat':
+                return lease_receipt(result, token)
             if action != 'release':
                 result['claim_token'] = token
             result['documents'] = self.document_summaries(db,key)

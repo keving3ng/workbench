@@ -79,8 +79,8 @@ TOOLS = [
     tool('milestone','Read a milestone and all its explicitly assigned or inherited tickets.',{'id':TEXT},['id'],True),
     tool('save_milestone','Create a project milestone, or update it using id and current version. Closing requires its tickets to be done/cancelled; progress counts leaf work without double-counting parent tickets.',
          {'id':TEXT,'project_id':TEXT,'project_ids':{'type':'array','items':TEXT},'title':TEXT,'description':TEXT,'outcome':TEXT,'status':{'type':'string','enum':['planned','active','done','cancelled']},'target_date':{'type':['string','null']},'version':{'type':'integer'},'idempotency_key':TEXT},['title']),
-    tool('tasks','Find tasks. Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 normal/default, P3 low/deferred; lower numbers are more urgent.',
-         {'project_id':TEXT,'parent_id':TEXT,'milestone_id':TEXT,'roots_only':{'type':'boolean'},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'label':TEXT,'claim_owner':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10},'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
+    tool('tasks','Find tasks. Returns compact summaries by default (pass compact=false for full descriptions; read one task with task). Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 normal/default, P3 low/deferred; lower numbers are more urgent.',
+         {'compact':{'type':'boolean'},'project_id':TEXT,'parent_id':TEXT,'milestone_id':TEXT,'roots_only':{'type':'boolean'},'work_type':FIELDS['work_type'],'status':TEXT,'q':TEXT,'label':TEXT,'claim_owner':TEXT,'complexity':{'type':'integer','minimum':1,'maximum':10},'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('task','Read a task with its project routing context, full conversation, dependencies and current version.',{'id':TEXT},['id'],True),
     tool('create_task','File a detailed task. parent_id creates a subticket; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. Use status=ready only when actionable, otherwise backlog. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'source':OBJECT,'claim_token':TEXT},['project_id','title']),
     tool('batch_create_tasks','Atomically create a batch of tasks in a single transaction. Supports relative inter-batch dependencies and parent_id references using ref_id/local_id aliases or #index (e.g. "#0"). Rolls back the entire batch if any task fails validation.',
@@ -154,6 +154,9 @@ def dispatch_tool(name, data):
         update = args.pop('update',False)
         if not update: args['id']=key
         return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
+    if name=='tasks':
+        args['compact']='false' if args.get('compact') is False else 'true'
+        return request('GET','/api/tasks?'+urlencode(args))
     if name in ('tasks','events','documents','artifacts','milestones','audit'): return request('GET','/api/'+name+'?'+urlencode(args))
     if name=='search_content':
         if 'query' in args and 'q' not in args:

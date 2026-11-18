@@ -135,7 +135,7 @@ class Documents:
             db.execute('INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,?,?,?,?,?,?)',(key,revision,title,content,actor,now,json.dumps(source)))
             if task:
                 if task['status']=='review':db.execute("UPDATE tasks SET status='ready',version=version+1,updated_at=? WHERE id=?",(now,task['id']))
-                else:db.execute('UPDATE tasks SET version=version+1,updated_at=? WHERE id=?',(now,task['id']))
+                else:db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(now,task['id']))  # content-only writes do not invalidate the task version
             self.index_search_item(db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content)
             self.event(db,task['id'] if task else None,project,'document_revised' if old else 'document_created',actor,json.dumps({'document_id':key,'title':title,'kind':kind,'revision':revision}))
             return self.document(db,key,True)

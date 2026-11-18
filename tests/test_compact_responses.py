@@ -1,0 +1,50 @@
+"""BENCH-76: compact list/heartbeat payloads and no task version bump from document writes."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from workbench import mcp
+from workbench.store import Store, TASK_SUMMARY_FIELDS
+
+
+class CompactResponses(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'compact.db')
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human')
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_compact_listing_omits_descriptions(self):
+        items = self.store.listing({'project_id': 'app', 'compact': 'true'})
+        self.assertEqual(set(items[0]), set(TASK_SUMMARY_FIELDS))
+        self.assertNotIn('description', items[0])
+        full = self.store.listing({'project_id': 'app'})
+        self.assertEqual(full[0]['description'], 'x' * 5000)
+
+    def test_heartbeat_returns_lease_receipt_only(self):
+        claim = self.store.claim({}, 'agent', self.ticket['id'])
+        renewed = self.store.claim({}, 'agent', self.ticket['id'], claim['claim_token'], 'heartbeat')
+        self.assertEqual(set(renewed), {'id', 'version', 'status', 'claim_owner', 'claim_until', 'lease_expires_at', 'claim_token'})
+        self.assertEqual(renewed['claim_token'], claim['claim_token'])
+
+    def test_task_document_save_keeps_task_version(self):
+        claim = self.store.claim({}, 'agent', self.ticket['id'])
+        before = self.store.detail(self.ticket['id'])['version']
+        self.store.save_document({'task_id': self.ticket['id'], 'title': 'Notes', 'content': 'hello'}, 'agent', token=claim['claim_token'])
+        self.assertEqual(self.store.detail(self.ticket['id'])['version'], before)
+        updated = self.store.update_task(self.ticket['id'], {'version': before, 'title': 'Ship it'}, 'agent', claim['claim_token'])
+        self.assertEqual(updated['title'], 'Ship it')
+
+    def test_mcp_tasks_default_compact_and_opt_out(self):
+        with patch('workbench.mcp.request', return_value={}) as request:
+            mcp.call('tasks', {'project_id': 'app'})
+            request.assert_called_with('GET', '/api/tasks?project_id=app&compact=true')
+            mcp.call('tasks', {'project_id': 'app', 'compact': False})
+            request.assert_called_with('GET', '/api/tasks?project_id=app&compact=false')
+
+
+if __name__ == '__main__':
+    unittest.main()

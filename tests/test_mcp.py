@@ -25,7 +25,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(replies[0]['result']['protocolVersion'],'2025-11-25')
         self.assertTrue(any(t['name']=='claim' for t in replies[1]['result']['tools']))
         self.assertFalse(replies[2]['result']['isError'])
-        request.assert_called_once_with('GET','/api/tasks?project_id=app&q=offline+cache')
+        request.assert_called_once_with('GET','/api/tasks?project_id=app&q=offline+cache&compact=true')
 
     def test_claim_and_update_map_to_fenced_api(self):
         with patch('workbench.mcp.request',return_value={}) as request:
