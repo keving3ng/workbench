@@ -36,6 +36,7 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+RELEASE_STATUSES = ('ready', 'blocked')
 
 def require_current_version(sent, current):
     """Optimistic concurrency check with an error that says what was sent and what is current."""
@@ -995,7 +996,14 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 new_owner=agent_name(string(data,'to_owner',required=True,limit=120))
                 require(new_owner!=actor,'to_owner must differ from the current owner')
             if action=='release':
-                db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(now,key))
+                to_status=data.get('to_status') or 'ready'
+                require(to_status in RELEASE_STATUSES,f"to_status must be one of: {', '.join(RELEASE_STATUSES)}")
+                if to_status=='blocked':
+                    blocker=validate_blocker(data.get('blocker'))
+                    require(blocker is not None,'Releasing to blocked needs a structured blocker (cause, reason, resolution)')
+                    db.execute("UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(json.dumps(blocker),now,key))
+                else:
+                    db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(now,key))
             elif action=='transfer':
                 token = secrets.token_urlsafe(32)
                 db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(new_owner,token,now+ttl,now,key))

@@ -31,6 +31,10 @@ coordinator skill. It does not grant permission to expand the requested scope.
    another agent owns the task, so stop; `token_mismatch` or `not_claimed`
    means claim first. Coordinators hand a claim to a worker with
    `transfer_claim(id, to_owner)` instead of claim-then-release.
+   A worker hands work back to its coordinator with `transfer_claim` (the
+   ticket stays `in_progress` and out of the queue); `release` returns it to
+   `ready`, or with `to_status=blocked` and a structured blocker parks it.
+   Comments on another agent's claimed ticket need no token.
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.
@@ -59,6 +63,9 @@ claiming fresh work:
    leave it for another agent, a human (or you) can re-queue it with the UI's
    "Resume / Re-queue task" button, which returns it to `ready` and keeps the
    checkpoint.
+   Over MCP, re-queue an expired claim with `update_task` (`status=ready`,
+   current `version`; no token is needed once the lease has expired).
+
 3. Inspect the on-disk worktree named by the checkpoint: `git status`, `git
    log` from `last_commit_sha`, and the branch diff. Preserve every existing
    edit. Verify the checkpoint against reality; it is a hint, not proof.
