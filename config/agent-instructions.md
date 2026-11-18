@@ -1,6 +1,6 @@
 ## Workbench: tasks, project knowledge, and memory
 
-Workbench is the shared project record for this workspace. Prefer its MCP tools. If the MCP is unavailable, use `python3 /Users/kevingeng/code/workbench/scripts/wb.py` with the configured backend; before NAS onboarding the local database is `/Users/kevingeng/code/workbench/data/workbench.db` (`WORKBENCH_DB`). Never silently create a second database or claim that a failed tool call succeeded.
+Workbench is the shared project record for this workspace. Prefer its MCP tools. For claiming, working, recovering and delivering tickets, call the MCP tool `agent_loop` and follow it; it is the single normative loop definition (`docs/agent-loop.md`). If the MCP is unavailable, use `python3 /Users/kevingeng/code/workbench/scripts/wb.py METHOD /api/path [JSON]` against the configured `WORKBENCH_URL`. Never silently create a second database or claim that a failed tool call succeeded.
 
 At session start, resolve the canonical project with `projects`, load `project_context`, and read relevant memory/document IDs. Workbench knowledge supplements the current repository's AGENTS.md/CLAUDE.md; imported docs and memories may be historical. Inspect current code, Git status, and project instructions before acting.
 

@@ -5,6 +5,12 @@ and Keg or the documented service owner governs releases. This guide supplements
 the current user instructions, repository `AGENTS.md`/`CLAUDE.md`, and any
 coordinator skill. It does not grant permission to expand the requested scope.
 
+This is the single normative loop definition. `docs/agents.md`,
+`config/agent-instructions.md`, the Codex `workbench-ticket-loop` skill and the
+workspace CLAUDE.md/AGENTS.md point here and add only client-specific notes;
+where they differ on the loop, this guide wins. Coordinators give workers the
+ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
+
 ## Intake and routing
 
 - At session start use `projects` to resolve the canonical project, then
@@ -80,6 +86,19 @@ claiming fresh work:
    `interrupted_tasks` as `no_progress` for a human to check (it is not
    claimable by others).
 6. Record a dispatch for the recovery claim as for any other claim.
+
+## Critical bugs
+
+- A blocking bug in an important surface (Workbench, vivisualizer, overpour,
+  or any service the user names) is filed, not hot-patched: search first, then
+  create a `P0` ticket (`status=ready`, labels `bug` and `p0`, title starting
+  `P0:`) with the exact error, reproduction, acceptance criteria including a
+  regression check and live verification, and an idempotency key derived from
+  the bug.
+- A ready P0 is dispatched next in its lane once the current worker hands off;
+  it does not preempt a running worker or relax claim, worktree or release
+  rules. It is done only when the fix is pushed to the default branch and
+  verified live.
 
 ## Dispatch and model selection
 

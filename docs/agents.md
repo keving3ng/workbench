@@ -16,7 +16,7 @@ python3 /Users/kevingeng/code/workbench/scripts/wb.py GET /api/projects
 
 No access key is required. Set `WORKBENCH_URL` and `WORKBENCH_AGENT` for agent attribution.
 
-The read-only MCP tool `agent_loop` returns the repository-maintained [agent-ticket loop](agent-loop.md). Call it for the current workflow; it is local to the stdio adapter and does not issue an HTTP request. Other MCP tools expose Workbench project, task, claim, document, and audit operations over the API.
+The read-only MCP tool `agent_loop` returns the repository-maintained [agent-ticket loop](agent-loop.md). It is the single normative loop: other instruction files (this one, `config/agent-instructions.md`, the Codex `workbench-ticket-loop` skill, workspace CLAUDE.md/AGENTS.md) only point to it and add client-specific notes. Call it for the current workflow; it is local to the stdio adapter and does not issue an HTTP request. Other MCP tools expose Workbench project, task, claim, document, and audit operations over the API.
 
 ## Instructions for any agent
 
