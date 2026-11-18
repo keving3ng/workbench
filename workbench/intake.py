@@ -1,6 +1,7 @@
 """Manual, coordinator-triggered import of private GitHub idea issues."""
 from datetime import datetime, timezone
 import json
+import os
 import re
 import subprocess
 from urllib.parse import quote, urlencode, urlsplit, parse_qsl
@@ -72,6 +73,26 @@ def _section(body, wanted):
 
 def _clean_value(value):
     return value.strip() if isinstance(value, str) else ''
+
+
+DEFAULT_WORKBENCH_URL = 'https://workbench.keglab.dev'
+HINT_PRIORITY_FLOOR = 1  # a submitter hint never creates a P0
+HINT_PRIORITY_CEILING = 3
+DEFAULT_PRIORITY = 2
+
+
+def priority_from_hint(hint):
+    """Map an advisory priority_hint (0-3) to a ticket priority bounded to P1-P3."""
+    if hint is None:
+        return DEFAULT_PRIORITY
+    return max(HINT_PRIORITY_FLOOR, min(HINT_PRIORITY_CEILING, int(hint)))
+
+
+def work_type_for(hint, acceptance_criteria):
+    """Use the submitter's work_type hint; with no hint and no acceptance criteria, file a proposal."""
+    if hint:
+        return hint
+    return 'planned' if (acceptance_criteria or '').strip() else 'proposal'
 
 
 def _hints(context):
@@ -204,7 +225,8 @@ def _ask_for_clarification(github, issue, field, question):
     marker = _clarification_marker(number, field)
     if not any(marker in body for body in issue.get('clarifications', [])):
         github.add_comment(number, question + '\n\n' + marker)
-    github.edit_labels(number, add=[CLARIFICATION_LABEL], remove=[INTAKE_LABEL])
+    # Keep the intake label so list_open still finds the issue once the submitter answers.
+    github.edit_labels(number, add=[CLARIFICATION_LABEL])
     return {'status': 'needs_clarification', 'issue_number': number, 'field': field,
             'message': 'The issue remains open. A clarification request was recorded without creating a Workbench ticket.'}
 
@@ -267,9 +289,8 @@ def _duplicates(request, project_id, parsed, key):
 
 
 def _task_url(task):
-    # Verified against Workbench's documented deployment URL and the frontend
-    # navigation route, which opens a task with ?project=<id>#<task-id>.
-    base = 'https://workbench.keglab.dev'
+    # The frontend opens a task with ?project=<id>#<task-id>; the base is the configured Workbench URL.
+    base = os.getenv('WORKBENCH_URL', DEFAULT_WORKBENCH_URL).rstrip('/')
     query = urlencode({'project': task['project_id']})
     return f'{base}/?{query}#{quote(task["id"], safe="")}'
 
@@ -386,7 +407,8 @@ def process_intake(args, request, github=None):
                 or (task.get('source') or {}).get('issue_url') != parsed['url']
                 or _task_url(task) != existing_receipt['url']):
             raise IntakeError('Existing receipt could not be reconciled to the verified Workbench task.')
-        github.edit_labels(number, remove=[CLARIFICATION_LABEL, INTAKE_LABEL])
+        # Keep the intake label on filed (closed) issues so they stay discoverable.
+        github.edit_labels(number, remove=[CLARIFICATION_LABEL])
         current = github.get_issue(number)
         if str(current.get('state', 'OPEN')).upper() == 'OPEN':
             github.close(number)
@@ -414,11 +436,12 @@ def process_intake(args, request, github=None):
 
     project_id = args.get('project_id')
     if not isinstance(project_id, str) or not project_id.strip():
-        return _ask_for_clarification(github, parsed, 'project_id', 'Which Workbench project should own this request?')
+        # Choosing the project is the coordinator's job; never ask the submitter.
+        raise IntakeError('project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass it. Nothing was posted to GitHub.')
     project_id = project_id.strip().lower()
     project = _project_context(request, project_id)
     if not project:
-        return _ask_for_clarification(github, parsed, 'project_id', 'Which existing Workbench project should own this request?')
+        raise IntakeError(f"Workbench project '{project_id}' was not found; pass an existing project id (projects tool). Nothing was posted to GitHub.")
 
     key = f'github:{REPOSITORY}#{number}'
     exact, candidates = _duplicates(request, project_id, parsed, key)
@@ -470,8 +493,8 @@ def process_intake(args, request, github=None):
                 'description': description,
                 'acceptance': parsed['acceptance_criteria'],
                 'status': 'backlog',
-                'priority': 2,
-                'work_type': parsed['hints'].get('work_type', 'planned'),
+                'priority': priority_from_hint(parsed['hints'].get('priority_hint')),
+                'work_type': work_type_for(parsed['hints'].get('work_type'), parsed['acceptance_criteria']),
                 'labels': ['intake', 'github'],
                 'source': source,
                 'idempotency_key': key,
@@ -521,7 +544,7 @@ def process_intake(args, request, github=None):
             receipt_state, receipt = verified_state, verified_receipt
     # Labels are cleared only after the receipt has been read back. If this or
     # closing fails, the receipt branch above safely resumes the same ticket.
-    github.edit_labels(number, remove=[CLARIFICATION_LABEL, INTAKE_LABEL])
+    github.edit_labels(number, remove=[CLARIFICATION_LABEL])  # keep intake label for discoverability
     if str(issue.get('state', 'OPEN')).upper() == 'OPEN':
         current = github.get_issue(number)
         if str(current.get('state', 'OPEN')).upper() == 'OPEN':
