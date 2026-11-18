@@ -10,7 +10,7 @@ For agents with shell access, use the CLI from any working directory:
 
 ```sh
 export WORKBENCH_URL=http://127.0.0.1:8402
-export WORKBENCH_AGENT=codex-mac-session-unique-id
+export WORKBENCH_AGENT=codex-mac   # stable per client: codex-<host>, antigravity-<host>, claude-<host>; workers: <client>-<host>-w<n>
 python3 /Users/kevingeng/code/workbench/scripts/wb.py GET /api/projects
 ```
 
@@ -249,3 +249,12 @@ blocked ticket. This additive schema upgrade preserves existing rows and exports
 `GET /api/tasks` accepts `sort_by=task|priority|agent|updated|completed` and `sort_direction=asc|desc`. Sorting is applied before `limit`/`offset`, with stable creation-time/ID ties; empty agents sort last. Status `active` excludes done/cancelled, and `all` includes every status. Without an explicit sort, `status=done` orders newest completion first; other lists keep queue order.
 
 `completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.
+
+## Agent identity and claim tokens
+
+- Claims are fenced by the owner name (`X-Agent` / `WORKBENCH_AGENT`) plus the claim token. Use a **stable** name per client so a restarted MCP adapter or resumed session still owns its claims: `codex-<host>`, `antigravity-<host>`, `claude-<host>`. Parallel workers use `<client>-<host>-w<n>`. The adapter default is `mcp-<host>` (no process id); `human` is reserved for the web UI.
+- The MCP adapter keeps claim tokens in `~/.config/keg/workbench-claims/<agent>.json` (mode 0600; override with `WORKBENCH_CLAIM_CACHE`) and injects them automatically.
+- 409 responses include `code` (`lease_expired`, `owner_mismatch`, `token_mismatch`, `not_claimed`) and, where relevant, `claim_owner` and `claim_until`.
+- An expired lease can be resumed by the same agent: `heartbeat` with its token, or `claim` without a reason (audit `claim_resumed`). Another agent still needs a `reason` (audit `claim_recovered`).
+- `POST /api/tasks/{id}/transfer` (`transfer_claim`) moves an active claim to `to_owner` and returns a new token for the recipient (audit `claim_transferred`).
+

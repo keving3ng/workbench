@@ -21,10 +21,16 @@ coordinator skill. It does not grant permission to expand the requested scope.
 ## Claim, work, and handoff
 
 1. Read the task and its dependencies, then use `claim` atomically before any
-   edit. Keep the returned claim token private and renew it with `heartbeat`
-   during long work (at least every ten minutes). Read the latest version before
-   updating. Stop initiating work if the lease is lost; reconcile repository
-   changes and accepted jobs before another worker takes over.
+   edit. The MCP adapter caches the claim token per task for your agent
+   identity and supplies it to `update_task`, `heartbeat`, `checkpoint`,
+   `release`, `record_delivery` and `transfer_claim`, so you never need to copy
+   it; keep any token you do see private. Renew with `heartbeat` during long
+   work (at least every ten minutes). Read the latest version before updating.
+   On a 409 read its `code`: `lease_expired` means call `heartbeat` (or
+   `claim` the task again) to resume your own claim; `owner_mismatch` means
+   another agent owns the task, so stop; `token_mismatch` or `not_claimed`
+   means claim first. Coordinators hand a claim to a worker with
+   `transfer_claim(id, to_owner)` instead of claim-then-release.
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.

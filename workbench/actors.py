@@ -1,8 +1,7 @@
 """Actor attribution rules shared by the HTTP server and the local CLI dispatcher."""
-from .store import Problem
+from .store import Problem, RESERVED_AGENT_NAMES
 
 HUMAN_ACTOR = 'human'
-RESERVED_AGENT_NAMES = frozenset({HUMAN_ACTOR})
 BROWSER_FETCH_SITES = frozenset({'same-origin'})
 
 

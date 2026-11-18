@@ -31,8 +31,17 @@ def priority_input(data):
     return values
 
 class Problem(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, code=None, details=None):
         self.status, self.message = status, message
+        self.code, self.details = code, details or {}
+
+RESERVED_AGENT_NAMES = frozenset({'human'})
+
+def agent_name(raw_name):
+    """Return a stripped agent name, refusing names reserved for the Workbench web UI."""
+    name = (raw_name or '').strip()
+    require(name.lower() not in RESERVED_AGENT_NAMES, f"Agent name '{name}' is reserved for the Workbench web UI; use a unique agent name")
+    return name
 
 def require(ok, message, status=400):
     if not ok:
@@ -800,11 +809,22 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.validate_work_graph(db)
             return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
 
-    def guard_claim(self, db, key, actor, token, required=False):
-        row = db.execute('SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(key,)).fetchone()
-        active = row['claim_until'] and row['claim_until'] > time.time()
-        if required or active:
-            require(active and row['claim_owner'] == actor and secrets.compare_digest((row['claim_token'] or '').encode(), (token or '').encode()), 'Active claim and its token required; another worker may own this task', 409)
+    def guard_claim(self, db, key, actor, token, required=False, allow_expired_owner=False):
+        """Fence writes on claimed tasks; raise a 409 whose code says exactly which check failed."""
+        row = db.execute('SELECT status,claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(key,)).fetchone()
+        active = bool(row['claim_until'] and row['claim_until'] > time.time())
+        if not (required or active):
+            return
+        token_matches = bool(row['claim_token']) and secrets.compare_digest((row['claim_token'] or '').encode(), (token or '').encode())
+        details = {'claim_owner': row['claim_owner'], 'claim_until': row['claim_until']}
+        if not row['claim_owner']:
+            raise Problem(409, 'Active claim and its token required; this task is not claimed. Claim it first.', 'not_claimed')
+        if row['claim_owner'] != actor:
+            raise Problem(409, f"Active claim and its token required; another worker ({row['claim_owner']}) owns this task", 'owner_mismatch', details)
+        if not token_matches:
+            raise Problem(409, 'Active claim and its token required; the claim token does not match your claim', 'token_mismatch', details)
+        if not active and not (allow_expired_owner and row['status'] == 'in_progress'):
+            raise Problem(409, 'Active claim and its token required; your lease expired. Heartbeat or claim again to resume it.', 'lease_expired', details)
 
     def update_task(self,key,data,actor,token):
         data = priority_input(data)
@@ -909,7 +929,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 stale_after=now-300
                 row = db.execute('''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
                     ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
-                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),t.updated_at))<?))))
+                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),t.updated_at))<?))))
                     AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
                     AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status!='done')
                     ORDER BY priority,created_at,id LIMIT 1''',(project,work_type,work_type,now,now,stale_after)).fetchone()
@@ -917,28 +937,43 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 key = row[0]
             task = self.task(db,key)
             key = task['id']
-            if action in ('heartbeat','release'):
-                self.guard_claim(db,key,actor,token,True)
+            resumed=False
+            if action in ('heartbeat','release','transfer'):
+                resumed=action=='heartbeat' and not task['claim_active']
+                self.guard_claim(db,key,actor,token,True,allow_expired_owner=action=='heartbeat')
             else:
                 require(not any(child['status'] not in TERMINAL for child in self.descendants(db,key)),'Work on unfinished subtickets before claiming their parent',409)
                 require(task['status'] in ('ready','in_progress') and not task['blocked_by'], 'Task is not ready or has unfinished dependencies',409)
                 recovering=task['status']=='in_progress'
                 if recovering:
                     lease_expired=not task['claim_until'] or task['claim_until']<=now
-                    activity=db.execute("SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment','checkpoint','updated','claim','claim_recovered')",
+                    activity=db.execute("SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')",
                                         (task['updated_at'],task['updated_at'],key)).fetchone()[0]
                     stalled=task['priority']<=1 and activity<now-300
                     require(lease_expired or stalled,'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',409)
-                    reason=string(data,'reason',required=True,limit=2000)
+                    resumed=lease_expired and task['claim_owner']==actor
+                    reason=string(data,'reason',required=not resumed,limit=2000) or 'Resumed by the same agent after lease expiry'
                 else:
                     require(not task['claim_active'],'Task already has an active claim',409)
                     reason=''
+                    resumed=False
+            new_owner=actor
+            if action=='transfer':
+                new_owner=agent_name(string(data,'to_owner',required=True,limit=120))
+                require(new_owner!=actor,'to_owner must differ from the current owner')
             if action=='release':
                 db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(now,key))
+            elif action=='transfer':
+                token = secrets.token_urlsafe(32)
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(new_owner,token,now+ttl,now,key))
             else:
                 token = token if action=='heartbeat' else secrets.token_urlsafe(32)
                 db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(actor,token,now+ttl,now,key))
-            if action != 'heartbeat':
+            if resumed:
+                self.event(db,key,task['project_id'],'claim_resumed',actor,json.dumps({'owner':actor,'via':action,'reason':reason if action=='claim' else 'heartbeat after lease expiry'}))
+            elif action=='transfer':
+                self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':new_owner,'reason':string(data,'reason',limit=2000)}))
+            elif action != 'heartbeat':
                 if action=='claim' and task['status']=='in_progress':
                     self.event(db,key,task['project_id'],'claim',actor,'recovered')
                     self.event(db,key,task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
@@ -1095,9 +1130,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
         project=filters.get('project_id') or None
         with self.connect() as db:
             now=time.time(); stale_after=now-300
-            rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),updated_at)) AS last_activity
+            rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity
                 FROM tasks WHERE status='in_progress'
-                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered')),updated_at))<?))
+                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at))<?))
                 AND (? IS NULL OR project_id=?)
                 ORDER BY priority,last_activity,id LIMIT ? OFFSET ?''',
                 (now,stale_after,project,project,limit,offset)).fetchall()
@@ -1231,7 +1266,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         filters={
             '': '1',
             'dispatch': "e.kind='dispatch'",
-            'claim': "e.kind IN ('claim','claim_recovered')",
+            'claim': "e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')",
             'release': "e.kind='release'",
             'created': "e.kind='created'",
             'status': "e.kind IN ('updated','review_decided')",
@@ -1251,7 +1286,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         with self.connect() as db:
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','claim_recovered','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
+                AND (e.kind IN ('dispatch','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]

@@ -24,7 +24,7 @@ def dispatch(database,method,path,data,actor,token=''):
             if method=='POST' and parts[3]=='dispatches':return store.record_dispatch(key,body,actor)
             if method=='POST' and parts[3]=='delivery':return store.record_delivery(key,body,actor,token,False)
             if method=='POST' and parts[3]=='comments':return store.comment(key,body,actor)
-            if method=='POST' and parts[3] in ('claim','heartbeat','release'):return store.claim(body,actor,key,token,parts[3])
+            if method=='POST' and parts[3] in ('claim','heartbeat','release','transfer'):return store.claim(body,actor,key,token,parts[3])
         if url.path=='/api/documents':return {'items':store.list_documents(query)} if method=='GET' else store.save_document(body,actor,token=token)
         if len(parts)>=3 and parts[:2]==['api','documents']:
             if len(parts)==4 and parts[3]=='diff' and method=='GET':return store.diff_document(parts[2],query)

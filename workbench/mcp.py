@@ -5,6 +5,7 @@ import os
 import socket
 from pathlib import Path
 from urllib.parse import quote, urlencode
+from .claim_cache import ClaimCache, cache_path_for
 from .client import request
 from .intake import GitHubCLI, process_intake
 
@@ -93,10 +94,12 @@ TOOLS = [
     tool('interrupted_tasks','Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and include recovery checkpoint metadata.',
          {'project_id':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('checkpoint','Save a structured recovery checkpoint on your active claim; this records activity but does not renew the lease.',
-         {'id':TEXT,'claim_token':TEXT,'worktree_path':TEXT,'git_branch':TEXT,'last_commit_sha':TEXT,'progress_summary':TEXT,'step':TEXT},['id','claim_token']),
-    tool('heartbeat','Renew a claim; returns the updated version. Default lease is 1800 seconds. Stop work on HTTP 409.',
-         {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id','claim_token']),
-    tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id','claim_token']),
+         {'id':TEXT,'claim_token':TEXT,'worktree_path':TEXT,'git_branch':TEXT,'last_commit_sha':TEXT,'progress_summary':TEXT,'step':TEXT},['id']),
+    tool('heartbeat','Renew your claim (also resumes your own claim if its lease expired and nobody else took it). Default lease is 1800 seconds. On HTTP 409 read the code: lease_expired/owner_mismatch/token_mismatch/not_claimed. The adapter supplies your cached claim token.',
+         {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id']),
+    tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id']),
+    tool('transfer_claim','Hand your active claim to another agent identity (e.g. coordinator to worker). Returns a new claim_token for the recipient; pass it to them privately. Your own token stops working.',
+         {'id':TEXT,'to_owner':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400},'reason':TEXT},['id','to_owner']),
     tool('comment','Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event ID on this task.',
          {'id':TEXT,'body':TEXT,'reply_to':{'type':'integer'}},['id','body']),
     tool('documents','List project/task documents or pending reviews. Filter status=in_review for the human review inbox.',
@@ -132,7 +135,7 @@ TOOLS = [
 # This tool can write to GitHub only when explicitly called with operation=import.
 next(t for t in TOOLS if t['name']=='process_intake')['annotations']['openWorldHint']=True
 
-def call(name, data):
+def dispatch_tool(name, data):
     args = dict(data)
     token = args.pop('claim_token',None)
     key = quote(str(args.pop('id','')),safe='')
@@ -192,13 +195,57 @@ def call(name, data):
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
     if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
     if name=='next_task': return request('POST','/api/tasks/next',dict(data))
+    if name=='transfer_claim': return request('POST','/api/tasks/'+key+'/transfer',args,token)
     if name in ('heartbeat','release','comment'):
         suffix = 'comments' if name=='comment' else name
         return request('POST','/api/tasks/'+key+'/'+suffix,args,token)
     raise ValueError('Unknown tool')
 
+TASK_TOKEN_TOOLS = frozenset({'update_task','heartbeat','release','checkpoint','record_delivery','transfer_claim'})
+CLAIM_CACHE = None
+
+
+def inject_cached_token(name, data):
+    """Fill claim_token from the adapter cache when the agent did not pass one."""
+    if CLAIM_CACHE is None or name not in TASK_TOKEN_TOOLS or data.get('claim_token') or not data.get('id'):
+        return data
+    token = CLAIM_CACHE.get(data['id'])
+    return {**data, 'claim_token': token} if token else data
+
+
+def remember_claim_tokens(name, data, result):
+    """Keep the cache in step with claims this agent holds."""
+    if CLAIM_CACHE is None or not isinstance(result, dict):
+        return
+    if name in ('claim','heartbeat') and result.get('claim_token') and result.get('id'):
+        CLAIM_CACHE.remember(result['id'], result['claim_token'])
+    elif name in ('release','transfer_claim') and data.get('id'):
+        CLAIM_CACHE.forget(data['id'])
+    elif name=='update_task' and result.get('id') and result.get('status')!='in_progress':
+        CLAIM_CACHE.forget(result['id'])
+    elif name=='next_task':
+        completed = result.get('completed_task') or {}
+        if completed.get('id'): CLAIM_CACHE.forget(completed['id'])
+        upcoming = result.get('next_task') or {}
+        if upcoming.get('claim_token') and upcoming.get('id'): CLAIM_CACHE.remember(upcoming['id'], upcoming['claim_token'])
+
+
+def call(name, data):
+    prepared = inject_cached_token(name, data)
+    result = dispatch_tool(name, prepared)
+    remember_claim_tokens(name, prepared, result)
+    return result
+
+
+def default_agent_name():
+    """Stable per-host identity; set WORKBENCH_AGENT per client (codex-<host>, antigravity-<host>) to keep clients distinct."""
+    return f'mcp-{socket.gethostname()}'
+
+
 def main():
-    os.environ.setdefault('WORKBENCH_AGENT',f'mcp-{socket.gethostname()}-{os.getpid()}')
+    global CLAIM_CACHE
+    os.environ.setdefault('WORKBENCH_AGENT',default_agent_name())
+    CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
     initialized = False
     ready = False
     for line in sys.stdin:

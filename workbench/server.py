@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
-                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
+                    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
                     'GET /api/stats?project_id=...',
@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
                     if parts[3]=='delivery':return self.send(201,store.record_delivery(key,self.body(),actor,token,self.browser_session))
                     if parts[3]=='checkpoint':return self.send(200,store.checkpoint(key,self.body(),actor,token))
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
-                    if parts[3] in ('claim','heartbeat','release'):
+                    if parts[3] in ('claim','heartbeat','release','transfer'):
                         return self.send(200,store.claim(self.body(),actor,key,token,parts[3]))
             if path=='/api/slates' and method=='POST':return self.send(201,store.record_slate(self.body(),actor))
             if path=='/api/audit' and method=='GET':return self.send(200,store.audit(query))
@@ -173,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/export' and method=='GET':return self.send(200,store.export())
             raise Problem(404,'Endpoint not found')
         except Problem as error:
-            self.send(error.status,{'error':error.message})
+            self.send(error.status,{'error':error.message,**({'code':error.code} if error.code else {}),**error.details})
         except (ConnectionError,BrokenPipeError):
             pass
         except Exception as error:
