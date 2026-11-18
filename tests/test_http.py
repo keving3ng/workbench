@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from workbench.server import Handler
 from workbench.store import Store
 
+BROWSER={'X-Workbench-Request':'1','Sec-Fetch-Site':'same-origin'}
+
 class Socket:
     def __init__(self,request):self.input=io.BytesIO(request);self.output=bytearray()
     def makefile(self,*args):return self.input
@@ -63,7 +65,7 @@ class HTTP(unittest.TestCase):
     def test_browser_without_key_and_csrf_header(self):
         self.assertEqual(self.call('GET','/api/projects',auth=False)[0],200)
         self.assertEqual(self.call('POST','/api/projects',{'id':'app','name':'App'},auth=False)[0],403)
-        self.assertEqual(self.call('POST','/api/projects',{'id':'app','name':'App'},auth=False,extra={'X-Workbench-Request':'1'})[0],201)
+        self.assertEqual(self.call('POST','/api/projects',{'id':'app','name':'App'},auth=False,extra=BROWSER)[0],201)
         self.assertEqual(self.call('GET','/app.js',auth=False)[0],200)
         self.assertEqual(self.call('GET','/navigation.js',auth=False)[0],200)
         self.assertEqual(self.call('GET','/../../data/access-key',auth=False)[0],404)
@@ -101,15 +103,15 @@ class HTTP(unittest.TestCase):
         t2=self.call('POST','/api/tasks',{'project_id':'app','title':'Standalone review','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review'})
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
-        self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra={'X-Workbench-Request':'1'})[0],400)
-        status,_,changed=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra={'X-Workbench-Request':'1'})
+        self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra=BROWSER)[0],400)
+        status,_,changed=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review'})
-        status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review'})
-        status,_,rejected=self.call('POST','/api/tasks/'+task3['id']+'/review',{'action':'reject','feedback':'Overwrites user data.','version':2},auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,rejected=self.call('POST','/api/tasks/'+task3['id']+'/review',{'action':'reject','feedback':'Overwrites user data.','version':2},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertIn('user data',rejected['result'])
         audit=self.call('GET','/api/audit?project_id=app',auth=False)[2]['items']
         self.assertTrue(any(item['kind']=='review_decided' for item in audit))
@@ -123,13 +125,13 @@ class HTTP(unittest.TestCase):
         reject={'action':'reject','feedback':'This proposal omits the required recovery path.','version':submitted['version'],'revision':1}
         self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
         self.assertEqual(len(self.call('GET','/api/documents?status=in_review&work_type=proposal')[2]['items']),1)
-        status,_,rejected=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,rejected=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(rejected['status'],'rejected')
         self.assertEqual(rejected['reviews'][-1]['feedback'],reject['feedback'])
         doc2=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options v2','content':'# Recommendation\nUse option B.'})[2]
         submitted2=self.call('POST','/api/documents/'+doc2['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
         action={'version':submitted2['version'],'revision':1,'action':'approve','feedback':'Looks good'}
-        status,_,approved=self.call('POST','/api/documents/'+doc2['id']+'/reviews',action,auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,approved=self.call('POST','/api/documents/'+doc2['id']+'/reviews',action,auth=False,extra=BROWSER)
         self.assertEqual(status,200)
         self.assertEqual(approved['status'],'approved')
         export=self.call('GET','/api/export')[2]
@@ -160,20 +162,20 @@ class HTTP(unittest.TestCase):
         self.assertIn('wont_do',meta['cancellation_resolutions'])
         self.assertEqual(self.call('GET','/api/tasks?limit=oops')[0],400)
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
-        self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra={'X-Workbench-Request':'1'})[0],404)
+        self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
 
     def test_wont_do_and_priority_patch_over_http(self):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         status,_,task=self.call('POST','/api/tasks',{'project_id':'app','title':'Evaluate metric','status':'ready','priority':2})
         self.assertEqual(status,201)
-        status,_,p0=self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'priority':0},auth=False,extra={'X-Workbench-Request':'1'})
+        status,_,p0=self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'priority':0},auth=False,extra=BROWSER)
         self.assertEqual(status,200)
         self.assertEqual(p0['priority'],0)
         status,_,cancelled=self.call('PATCH','/api/tasks/'+task['id'],{
             'version':p0['version'],
             'status':'cancelled',
             'cancellation':{'resolution':'wont_do','reason':'Unsupported by upstream API'}
-        },auth=False,extra={'X-Workbench-Request':'1'})
+        },auth=False,extra=BROWSER)
         self.assertEqual(status,200)
         self.assertEqual(cancelled['status'],'cancelled')
         self.assertEqual(cancelled['cancellation'],{'resolution':'wont_do','reason':'Unsupported by upstream API'})

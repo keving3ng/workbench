@@ -6,6 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
+from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
 
 STATIC = Path(__file__).parent / 'static'
@@ -47,8 +48,8 @@ class Handler(BaseHTTPRequestHandler):
         # Trusted local workspace: attribution and browser write protection remain,
         # but neither browsers nor agents need an access key.
         self.browser_session = not bool(self.headers.get('X-Agent','').strip())
-        if self.command not in ('GET','HEAD') and self.browser_session and self.headers.get('X-Workbench-Request')!='1':
-            raise Problem(403,'X-Workbench-Request header required for browser writes')
+        if self.command not in ('GET','HEAD') and self.browser_session:
+            require_browser_origin(self.headers)
 
     def handle_request(self):
         try:
@@ -66,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,(STATIC/name).read_bytes(),mime,headers)
                 raise Problem(404,'Not found')
             self.authorize()
-            actor = string({'actor':'human' if self.browser_session else self.headers.get('X-Agent','')},'actor',required=True,limit=120)
+            actor = string({'actor':HUMAN_ACTOR if self.browser_session else agent_actor(self.headers.get('X-Agent',''))},'actor',required=True,limit=120)
             token = self.headers.get('X-Claim-Token','')
             store = self.server.store
             parts = path.strip('/').split('/')

@@ -123,7 +123,7 @@ For document creation, revisions, and submitting work for human review, see [doc
 
 ## HTTP reference
 
-API clients send `X-Agent: <actor>` for attribution. No access key is required. Requests without `X-Agent` are treated as browser requests by `human`; browser writes require `X-Workbench-Request: 1`.
+API clients send `X-Agent: <actor>` for attribution. No access key is required. The name `human` (any case) is reserved for the web UI and is rejected as an `X-Agent` value. Requests without `X-Agent` are treated as browser requests by `human`; browser writes require `X-Workbench-Request: 1` and the browser-set `Sec-Fetch-Site: same-origin` header, so scripts and agents must always send their own `X-Agent`. This is attribution hygiene, not authentication: a deliberate client can still forge headers (see BENCH-71).
 
 | Method | Path | Purpose |
 | --- | --- | --- |

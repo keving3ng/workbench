@@ -87,7 +87,7 @@ The backup uses SQLite's online backup API and checks integrity. To restore, sto
 
 Schema version 6 adds persistent task completion timestamps after the milestone and P0–P3 migrations. Existing done tickets are backfilled only from explicit completion audit events; unknown completion dates remain null and use a labeled last-update fallback for ordering. Existing data migrates on normal startup; take a backup before updating a populated installation. The frozen NAS onboarding snapshot remains schema 3 and is not migrated in place. Documents, memories, revision history, artifacts and milestones live in the same SQLite database and are included in backups and exports.
 
-Workbench trusts access to its local network; browser and API access require no key. `X-Agent` records attribution; it is not a separate security identity. Ticket contents and repository paths should be treated as private. Workbench provides no public sharing or per-user permissions.
+Workbench trusts access to its local network; browser and API access require no key. `X-Agent` records attribution; it is not a separate security identity. `human` is reserved for same-origin web UI requests and is refused as an agent name. Ticket contents and repository paths should be treated as private. Workbench provides no public sharing or per-user permissions.
 
 ## Checks
 

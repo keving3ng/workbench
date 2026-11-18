@@ -1,9 +1,10 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
 from urllib.parse import parse_qs,unquote,urlsplit
+from .actors import agent_actor
 from .store import Problem,Store
 
 def dispatch(database,method,path,data,actor,token=''):
-    store=Store(database);url=urlsplit(path);parts=[unquote(p) for p in url.path.strip('/').split('/')];query={k:v[-1] for k,v in parse_qs(url.query).items()};body=data or {}
+    actor=agent_actor(actor);store=Store(database);url=urlsplit(path);parts=[unquote(p) for p in url.path.strip('/').split('/')];query={k:v[-1] for k,v in parse_qs(url.query).items()};body=data or {}
     try:
         if url.path=='/api/projects':
             return {'items':store.projects()} if method=='GET' else store.save_project(body,actor)
@@ -21,7 +22,7 @@ def dispatch(database,method,path,data,actor,token=''):
             key=parts[2]
             if len(parts)==3:return store.detail(key) if method=='GET' else store.update_task(key,body,actor,token)
             if method=='POST' and parts[3]=='dispatches':return store.record_dispatch(key,body,actor)
-            if method=='POST' and parts[3]=='delivery':return store.record_delivery(key,body,actor,token,actor=='human')
+            if method=='POST' and parts[3]=='delivery':return store.record_delivery(key,body,actor,token,False)
             if method=='POST' and parts[3]=='comments':return store.comment(key,body,actor)
             if method=='POST' and parts[3] in ('claim','heartbeat','release'):return store.claim(body,actor,key,token,parts[3])
         if url.path=='/api/documents':return {'items':store.list_documents(query)} if method=='GET' else store.save_document(body,actor,token=token)
