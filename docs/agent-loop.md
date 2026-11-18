@@ -130,5 +130,11 @@ claiming fresh work:
   deployment; state that in the result and push completed repository changes.
 - After a ticket completes, inspect blocked dependency tasks and requeue those
   whose prerequisites are done and whose dependency blocker is resolved.
-  Rescan for eligible work in the assigned lane. If idle, check again hourly;
-  stop when the user pauses or ends the coordinator.
+  Rescan for eligible work in the assigned lane.
+- Idle rule: when nothing is claimable, or your slate for the window is full,
+  post one short status line and end the turn (or goal). Do not re-query task
+  lists within the same window. To wait, call `wait_for_work` (long-poll, up
+  to 300 s) once instead of polling `tasks`/`task`; if it returns
+  `found=false`, end the turn and back off 5 → 15 → 60 minutes between checks.
+  While a Keg job is the only pending item, poll only that job's status. Stop
+  when the user pauses or ends the coordinator.

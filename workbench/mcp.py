@@ -99,6 +99,8 @@ TOOLS = [
     tool('heartbeat','Renew your claim (also resumes your own claim if its lease expired and nobody else took it). Default lease is 1800 seconds. On HTTP 409 read the code: lease_expired/owner_mismatch/token_mismatch/not_claimed. The adapter supplies your cached claim token.',
          {'id':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400}},['id']),
     tool('release','Release your claim and return the task to ready. Leave a handoff comment first.',{'id':TEXT,'claim_token':TEXT,'reason':TEXT},['id']),
+    tool('wait_for_work','Wait (long-poll, up to 300 s) until ready or interrupted work exists, instead of re-querying task lists. Returns found=false with backoff advice on timeout; then end your turn rather than polling again.',
+         {'project_id':TEXT,'timeout_s':{'type':'integer','minimum':0,'maximum':300}},read=True),
     tool('transfer_claim','Hand your active claim to another agent identity (e.g. coordinator to worker). Returns a new claim_token for the recipient; pass it to them privately. Your own token stops working.',
          {'id':TEXT,'to_owner':TEXT,'claim_token':TEXT,'lease_seconds':{'type':'integer','minimum':60,'maximum':86400},'reason':TEXT},['id','to_owner']),
     tool('comment','Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event ID on this task.',
@@ -196,6 +198,9 @@ def dispatch_tool(name, data):
     if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
     if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
     if name=='next_task': return request('POST','/api/tasks/next',dict(data))
+    if name=='wait_for_work':
+        wait=int(args.get('timeout_s',60))
+        return request('GET','/api/tasks/wait?'+urlencode(args),timeout=wait+15)
     if name=='transfer_claim': return request('POST','/api/tasks/'+key+'/transfer',args,token)
     if name in ('heartbeat','release','comment'):
         suffix = 'comments' if name=='comment' else name

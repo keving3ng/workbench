@@ -10,9 +10,11 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
 
-def open_api(req):
+DEFAULT_TIMEOUT_SECONDS=30
+
+def open_api(req,timeout=DEFAULT_TIMEOUT_SECONDS):
     connect_ip=os.getenv('WORKBENCH_CONNECT_IP')
-    if not connect_ip:return urlopen(req,timeout=30)
+    if not connect_ip:return urlopen(req,timeout=timeout)
     ipaddress.ip_address(connect_ip)
     if not req.full_url.startswith('https://'):raise ValueError('WORKBENCH_CONNECT_IP requires HTTPS')
     class Connection(http.client.HTTPSConnection):
@@ -21,9 +23,9 @@ def open_api(req):
             self._create_connection=lambda address,timeout,source_address=None:socket.create_connection((connect_ip,address[1]),timeout,source_address)
     class Handler(HTTPSHandler):
         def https_open(self,request):return self.do_open(Connection,request,context=self._context)
-    return build_opener(ProxyHandler({}),Handler()).open(req,timeout=30)
+    return build_opener(ProxyHandler({}),Handler()).open(req,timeout=timeout)
 
-def request(method,path,data=None,claim_token=None):
+def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECONDS):
     url = os.getenv('WORKBENCH_URL','http://127.0.0.1:8402').rstrip('/')
     if not path.startswith('/api/') or '\n' in path or '\r' in path:
         raise ValueError('Path must start with /api/')
@@ -36,7 +38,7 @@ def request(method,path,data=None,claim_token=None):
         headers['X-Claim-Token'] = claim_token
     req = Request(url+path,data=json.dumps(data).encode() if data is not None else None,headers=headers,method=method)
     try:
-        with open_api(req) as response:
+        with open_api(req,timeout) as response:
             return json.load(response)
     except HTTPError as error:
         raise RuntimeError(f'HTTP {error.code}: {error.read().decode()}') from None

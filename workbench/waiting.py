@@ -1,0 +1,45 @@
+"""Long-poll for claimable work so idle agents can wait cheaply instead of re-querying task lists."""
+import time
+
+MAX_WAIT_SECONDS = 300
+DEFAULT_WAIT_SECONDS = 60
+POLL_INTERVAL_SECONDS = 2.0
+SUMMARY_FIELDS = ('id', 'project_id', 'title', 'status', 'priority', 'complexity', 'work_type')
+
+
+def wait_seconds_from(query):
+    """Parse timeout_s from a query, clamped to 0..MAX_WAIT_SECONDS."""
+    raw = query.get('timeout_s', DEFAULT_WAIT_SECONDS)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = DEFAULT_WAIT_SECONDS
+    return max(0.0, min(float(MAX_WAIT_SECONDS), value))
+
+
+def summarize(tasks):
+    return [{field: task.get(field) for field in SUMMARY_FIELDS} for task in tasks]
+
+
+def claimable_work(store, project_id):
+    """Ready (dependency-safe) and interrupted tasks, summarized."""
+    filters = {'project_id': project_id, 'limit': 20} if project_id else {'limit': 20}
+    ready = store.ready_queue(filters)['items']
+    interrupted = store.interrupted_tasks(filters)['items']
+    return summarize(ready), summarize(interrupted)
+
+
+def wait_for_work(store, query, clock=time.monotonic, sleep=time.sleep):
+    """Return as soon as ready or interrupted work exists, or after timeout_s with found=False."""
+    project_id = query.get('project_id') or None
+    timeout = wait_seconds_from(query)
+    started = clock()
+    while True:
+        ready, interrupted = claimable_work(store, project_id)
+        waited = round(clock() - started, 1)
+        if ready or interrupted:
+            return {'found': True, 'ready': ready, 'interrupted': interrupted, 'waited_seconds': waited}
+        if waited >= timeout:
+            return {'found': False, 'ready': [], 'interrupted': [], 'waited_seconds': waited,
+                    'advice': 'Nothing claimable. End your turn and back off (5 -> 15 -> 60 minutes) before checking again.'}
+        sleep(min(POLL_INTERVAL_SECONDS, max(0.0, timeout - waited)))

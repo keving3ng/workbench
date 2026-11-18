@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
 from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from .schema_version import MCP_SCHEMA_VERSION
+from .waiting import wait_for_work
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
 
 STATIC = Path(__file__).parent / 'static'
@@ -78,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
-                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
+                    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/wait?project_id=...&timeout_s=60','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
                     'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
                     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
@@ -148,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,store.next_task(self.body(),actor))
             if path=='/api/tasks/batch' and method=='POST':
                 return self.send(201,store.batch_create_tasks(self.body(),actor,token))
+            if path=='/api/tasks/wait' and method=='GET':
+                return self.send(200,wait_for_work(store,query))
             if path=='/api/tasks/ready-queue' and method=='GET':
                 return self.send(200,store.ready_queue(query))
             if path=='/api/tasks/interrupted' and method=='GET':

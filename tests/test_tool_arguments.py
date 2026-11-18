@@ -51,8 +51,8 @@ class ToolArguments(unittest.TestCase):
         self.assertIn('newer than this MCP adapter', text)
 
     def test_unknown_tool_on_stale_adapter_says_reload(self):
-        text = self.error_text({'name': 'wait_for_work', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
-        self.assertIn('Unknown tool wait_for_work', text)
+        text = self.error_text({'name': 'future_tool', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
+        self.assertIn('Unknown tool future_tool', text)
         self.assertIn('reload the Workbench MCP server', text)
 
     def test_unknown_tool_on_current_adapter_points_to_tools_list(self):
