@@ -36,6 +36,18 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+PRIORITY_STALL_SECONDS = 300
+NO_PROGRESS_SECONDS = 45 * 60
+PROGRESS_EVENT_KINDS = ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred','task_delivered')
+PROGRESS_EVENT_SQL = ','.join(f"'{kind}'" for kind in PROGRESS_EVENT_KINDS)
+
+def interruption_reason(task, last_activity, last_progress, now):
+    """Why interrupted_tasks lists a task: expired lease, a quiet P0/P1, or a lease kept alive with no recorded progress."""
+    if not task['claim_until'] or task['claim_until'] <= now:
+        return 'lease_expired'
+    if task['priority'] <= 1 and last_activity < now - PRIORITY_STALL_SECONDS:
+        return 'priority_stalled'
+    return 'no_progress'
 RELEASE_STATUSES = ('ready', 'blocked')
 
 def require_current_version(sent, current):
@@ -1172,19 +1184,23 @@ class Store(Documents, Artifacts, Planning, Schedules):
             raise Problem(400,'limit and offset must be integers')
         project=filters.get('project_id') or None
         with self.connect() as db:
-            now=time.time(); stale_after=now-300
-            rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity
+            now=time.time(); stale_after=now-300; no_progress_after=now-NO_PROGRESS_SECONDS
+            progress="coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ("+PROGRESS_EVENT_SQL+")),updated_at)"
+            rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity,
+                '''+progress+''' AS last_progress
                 FROM tasks WHERE status='in_progress'
-                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at))<?))
+                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at))<?)
+                     OR '''+progress+'''<?)
                 AND (? IS NULL OR project_id=?)
                 ORDER BY priority,last_activity,id LIMIT ? OFFSET ?''',
-                (now,stale_after,project,project,limit,offset)).fetchall()
+                (now,stale_after,no_progress_after,project,project,limit,offset)).fetchall()
             items=[]
             for row in rows:
                 item=self.task(db,row['id'])
                 item['last_activity_at']=row['last_activity']
                 item['stalled_for_seconds']=max(0,int(now-row['last_activity']))
-                item['interruption_reason']='lease_expired' if not item['claim_until'] or item['claim_until']<=now else 'priority_stalled'
+                item['last_progress_at']=row['last_progress']
+                item['interruption_reason']=interruption_reason(item,row['last_activity'],row['last_progress'],now)
                 items.append(item)
             return {'items':items,'limit':limit,'offset':offset}
 

@@ -72,8 +72,13 @@ claiming fresh work:
 4. Resume in that worktree from the recorded step instead of restarting. If the
    worktree is missing or unusable, say so in a comment and recreate it from the
    last pushed commit.
-5. While working, post `checkpoint` after each meaningful step (it does not
-   renew the lease; keep using `heartbeat`), so the next successor can resume.
+5. While working, `checkpoint` after every commit or push and before any
+   long-running command (build, deploy, large test run); it records progress
+   but does not renew the lease. Heartbeat every 5–10 minutes, not more often
+   than every 2 minutes. A claim that keeps heartbeating with no comment,
+   checkpoint, update or delivery for 45 minutes is listed by
+   `interrupted_tasks` as `no_progress` for a human to check (it is not
+   claimable by others).
 6. Record a dispatch for the recovery claim as for any other claim.
 
 ## Dispatch and model selection
@@ -82,6 +87,8 @@ claiming fresh work:
   implementation. A P0 is next after the active worker's handoff; it does not
   preempt that worker. The worker claims first; only then does the coordinator
   record one actual dispatch for that claim and phase.
+- Spawn workers with minimal context: no full-history fork. Give the worker
+  only the ticket id and the `agent_loop` output; it reads the ticket itself.
 - Use **medium reasoning effort for every model and phase**. Choose from models
   actually available. The mid tier is the default for nearly all planning and
   implementation, including most complex work. An efficient tier is suitable

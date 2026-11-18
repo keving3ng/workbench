@@ -4,6 +4,7 @@ import time
 MAX_WAIT_SECONDS = 300
 DEFAULT_WAIT_SECONDS = 60
 POLL_INTERVAL_SECONDS = 2.0
+RECOVERABLE_REASONS = ('lease_expired', 'priority_stalled')  # no_progress claims are surfaced to humans, not claimable
 SUMMARY_FIELDS = ('id', 'project_id', 'title', 'status', 'priority', 'complexity', 'work_type')
 
 
@@ -25,7 +26,7 @@ def claimable_work(store, project_id):
     """Ready (dependency-safe) and interrupted tasks, summarized."""
     filters = {'project_id': project_id, 'limit': 20} if project_id else {'limit': 20}
     ready = store.ready_queue(filters)['items']
-    interrupted = store.interrupted_tasks(filters)['items']
+    interrupted = [task for task in store.interrupted_tasks(filters)['items'] if task.get('interruption_reason') in RECOVERABLE_REASONS]
     return summarize(ready), summarize(interrupted)
 
 
