@@ -11,7 +11,7 @@ workspace CLAUDE.md/AGENTS.md point here and add only client-specific notes;
 where they differ on the loop, this guide wins. Coordinators give workers the
 ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
 
-## Intake and routing
+## Session start and capture
 
 - At session start use `projects` to resolve the canonical project, then
   `project_context` and the relevant memory/document IDs. Inspect the checkout,
@@ -20,9 +20,28 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
   Use clear acceptance criteria, the appropriate `work_type`, and a stable
   idempotency key. Set `ready` only when actionable; keep unresolved ideas in
   `backlog`. A proposal or research request does not authorize implementation.
+- Work enters Workbench two ways, with the same rules (search first, stable
+  idempotency key, `backlog` unless independently authorized, `work_type` that
+  matches the ask — an idea with no acceptance criteria is a `proposal`):
+  1. **Chat capture:** the user asks an agent to file work. An agent acting as
+     an intake/ingest agent only captures tickets; it never claims, implements
+     or deploys them.
+  2. **GitHub inbox:** ideas filed as issues in `keving3ng/workbench-intake`,
+     drained by the coordinator with `process_intake` (see "Inbox drain").
 - Agree on non-overlapping project or ticket lanes when coordinators coexist.
   Claims fence individual tickets, not coordinators, repositories, files, or
   accepted deployment jobs. Serialize overlapping source and release scopes.
+
+## Inbox drain
+
+Once per coordinator session, after the interrupted-agent sweep and before
+claiming fresh work: call `process_intake` with `operation=list`, then
+`inspect` each issue and `import` it with an explicit `project_id` you resolved
+yourself (never let the tool ask the submitter). Imports land in `backlog`.
+Leave unclear issues to the tool's single `needs-clarification` question. If
+nothing is pending, do not re-list until the next coordinator session. Import
+only when the user has enabled the inbox for this coordinator; filing is
+capture, not approval to implement.
 
 ## Claim, work, and handoff
 
