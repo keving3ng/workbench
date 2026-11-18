@@ -435,7 +435,7 @@ class Schedules:
             key = old['id']
             if 'version' in data and data['version'] is not None:
                 require(type(data['version']) is int and data['version'] == old['version'],
-                        'Send the current version to prevent overwriting another edit', 409)
+                        'Send the current version to prevent overwriting another edit (read the schedule and resend its version)', 409)
             require('project_id' not in data or data['project_id'] == old['project_id'],
                     'Schedule project_id cannot be changed')
 

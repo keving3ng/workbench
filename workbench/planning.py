@@ -134,7 +134,7 @@ class Planning:
             require(isinstance(project_ids,list) and all(isinstance(p,str) for p in project_ids),'project_ids must be a list of project IDs')
             project_ids=list(dict.fromkeys([project,*[p.strip().lower() for p in project_ids if p.strip()]]))
             for project_id in project_ids:self.project(db,project_id)
-            require(values['status'] in MILESTONE_STATES,'Invalid milestone status')
+            require(values['status'] in MILESTONE_STATES,f"Invalid milestone status '{values['status']}'; use one of: {', '.join(MILESTONE_STATES)}")
             require(values['target_date'] is None or isinstance(values['target_date'],str),'target_date must be YYYY-MM-DD or null')
             target=values['target_date'] or None
             if target:

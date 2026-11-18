@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from .claim_cache import ClaimCache, cache_path_for
 from .client import request
-from .tool_arguments import ServerSchemaProbe, argument_problems, describe_argument_problems, unknown_tool_message
+from .tool_arguments import ServerSchemaProbe, apply_argument_aliases, argument_problems, describe_argument_problems, unknown_tool_message
 from .intake import GitHubCLI, process_intake
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
@@ -266,6 +266,7 @@ def call_tool(params, probe):
     args = params.get('arguments',{})
     if not isinstance(args,dict): raise ValueError('arguments must be an object')
     schema = definition['inputSchema']
+    args = apply_argument_aliases(name, schema, args)
     unknown, missing = argument_problems(schema, args)
     notes = []
     if unknown or missing:

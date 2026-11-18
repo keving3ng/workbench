@@ -36,6 +36,13 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+
+def require_current_version(sent, current):
+    """Optimistic concurrency check with an error that says what was sent and what is current."""
+    if type(sent) is not int:
+        raise Problem(409, f'version is required (integer); the current version is {current}. Read the task and send its version.', 'version_required', {'field': 'version', 'current_version': current})
+    if sent != current:
+        raise Problem(409, f'version {sent} is stale; the current version is {current}. Re-read the task, reapply your change, and retry.', 'stale_version', {'field': 'version', 'sent_version': sent, 'current_version': current})
 TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','blocked_by')
 
 def is_truthy(value):
@@ -856,7 +863,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         with self.transaction() as db:
             old = self.task(db,key)
             key = old['id']
-            require(type(data.get('version')) is int and data['version'] == old['version'], 'Send the current version to prevent overwriting another edit', 409)
+            require_current_version(data.get('version'), old['version'])
             allowed = ('title','description','acceptance','status','priority','labels','result','work_type','parent_id','milestone_id','blocker','model_selection','cancellation','complexity')
             values = {**old, **{k:v for k,v in data.items() if k in allowed}}
             if values['status'] != 'cancelled' and 'cancellation' not in data:
@@ -949,6 +956,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             now = time.time()
             if not key:
                 require(action=='claim', 'Task ID required')
+                require(data.get('project_id'),'claim needs either a task id (claim that task) or project_id (claim the next ready task in that project)')
                 project = string(data,'project_id',required=True)
                 self.project(db,project)
                 stale_after=now-300
@@ -1036,7 +1044,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
                 old = self.task(db, current_id)
                 key = old['id']
-                require(version == old['version'], 'Send the current version to prevent overwriting another edit', 409)
+                require_current_version(version, old['version'])
                 self.guard_claim(db, key, actor, token, required=True)
                 require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
                 require(not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),

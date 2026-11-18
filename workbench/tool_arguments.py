@@ -37,6 +37,24 @@ class ServerSchemaProbe:
         return f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). ' + RELOAD_HINT
 
 
+ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version'}
+TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id'}}
+
+
+def apply_argument_aliases(tool_name, schema, args):
+    """Map common alternative names (task_id, expected_version; project_id for project_context) onto the tool's own argument names.
+
+    An alias is applied only when the tool does not itself define the alias name and the target is missing.
+    """
+    properties = schema['properties']
+    mapped = dict(args)
+    aliases = {**ARGUMENT_ALIASES, **TOOL_ARGUMENT_ALIASES.get(tool_name, {})}
+    for alias, target in aliases.items():
+        if alias in mapped and alias not in properties and target in properties and target not in mapped:
+            mapped[target] = mapped.pop(alias)
+    return mapped
+
+
 def argument_problems(schema, args):
     """Return (unknown, missing) argument names for a tool call."""
     properties = schema['properties']

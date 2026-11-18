@@ -1,0 +1,71 @@
+"""BENCH-77: argument aliases and actionable error texts."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from workbench import mcp
+from workbench.store import Problem, Store
+from workbench.tool_arguments import ServerSchemaProbe
+
+CURRENT = ServerSchemaProbe(lambda: {})
+
+
+class ArgumentAliases(unittest.TestCase):
+    def run_tool(self, name, arguments):
+        with patch('workbench.mcp.request', return_value={'id': 'APP-1', 'status': 'in_progress'}) as request:
+            result = mcp.call_tool({'name': name, 'arguments': arguments}, CURRENT)
+        self.assertFalse(result['isError'])
+        return request.call_args
+
+    def test_task_id_is_accepted_for_id(self):
+        call = self.run_tool('heartbeat', {'task_id': 'APP-1', 'claim_token': 't'})
+        self.assertEqual(call.args[1], '/api/tasks/APP-1/heartbeat')
+
+    def test_expected_version_maps_to_version(self):
+        call = self.run_tool('update_task', {'id': 'APP-1', 'expected_version': 3, 'title': 'x', 'claim_token': 't'})
+        self.assertEqual(call.args[2]['version'], 3)
+
+    def test_project_id_maps_to_id_only_for_project_context(self):
+        call = self.run_tool('project_context', {'project_id': 'app'})
+        self.assertEqual(call.args[1], '/api/projects/app/context')
+        with self.assertRaises(ValueError):
+            mcp.call_tool({'name': 'heartbeat', 'arguments': {'project_id': 'app'}}, CURRENT)
+
+
+class ErrorTexts(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'names.db')
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_stale_version_names_both_versions(self):
+        with self.assertRaises(Problem) as raised:
+            self.store.update_task(self.ticket['id'], {'version': 99, 'title': 'x'}, 'human', '')
+        self.assertEqual(raised.exception.code, 'stale_version')
+        self.assertIn('version 99 is stale; the current version is 1', raised.exception.message)
+
+    def test_missing_version_says_current(self):
+        with self.assertRaises(Problem) as raised:
+            self.store.update_task(self.ticket['id'], {'title': 'x'}, 'human', '')
+        self.assertEqual(raised.exception.code, 'version_required')
+
+    def test_idless_claim_explains_choices(self):
+        with self.assertRaises(Problem) as raised:
+            self.store.claim({}, 'agent')
+        self.assertIn('task id', raised.exception.message)
+        self.assertIn('project_id', raised.exception.message)
+
+    def test_invalid_milestone_status_lists_allowed(self):
+        milestone = self.store.save_milestone({'project_id': 'app', 'title': 'M1'}, 'human')
+        with self.assertRaises(Problem) as raised:
+            self.store.save_milestone({'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id'])
+        self.assertIn('use one of', raised.exception.message)
+        self.assertIn('done', raised.exception.message)
+
+
+if __name__ == '__main__':
+    unittest.main()
