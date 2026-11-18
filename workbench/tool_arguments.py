@@ -1,0 +1,61 @@
+"""Validate MCP tool arguments with actionable, field-named errors and detect a stale adapter."""
+import time
+from .schema_version import MCP_SCHEMA_VERSION
+
+SERVER_VERSION_TTL_SECONDS = 60
+RELOAD_HINT = ('Ask the user to reload the Workbench MCP server (restart the client or reconnect the MCP); '
+               'do not route around it with curl, wb.py or the web UI.')
+
+
+class ServerSchemaProbe:
+    """Caches the server's reported MCP schema version for a short time."""
+
+    def __init__(self, fetch_meta, clock=time.monotonic):
+        self.fetch_meta = fetch_meta
+        self.clock = clock
+        self.cached_version = None
+        self.fetched_at = None
+
+    def server_version(self):
+        now = self.clock()
+        if self.fetched_at is not None and now - self.fetched_at < SERVER_VERSION_TTL_SECONDS:
+            return self.cached_version
+        try:
+            meta = self.fetch_meta()
+            reported = meta.get('mcp_schema_version') if isinstance(meta, dict) else None
+            self.cached_version = reported if isinstance(reported, int) else None
+        except Exception:  # an unreachable server must never mask the original argument error
+            self.cached_version = None
+        self.fetched_at = now
+        return self.cached_version
+
+    def adapter_is_stale(self):
+        reported = self.server_version()
+        return reported is not None and reported > MCP_SCHEMA_VERSION
+
+    def stale_message(self):
+        return f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). ' + RELOAD_HINT
+
+
+def argument_problems(schema, args):
+    """Return (unknown, missing) argument names for a tool call."""
+    properties = schema['properties']
+    unknown = sorted(set(args) - set(properties))
+    missing = [name for name in schema['required'] if name not in args]
+    return unknown, missing
+
+
+def describe_argument_problems(tool_name, schema, unknown, missing):
+    parts = []
+    if unknown:
+        parts.append(f"unknown argument(s) {', '.join(unknown)}")
+    if missing:
+        parts.append(f"missing required argument(s) {', '.join(missing)}")
+    accepted = ', '.join(sorted(schema['properties'])) or '(none)'
+    return f"Tool {tool_name}: {'; '.join(parts)}. Accepted arguments: {accepted}."
+
+
+def unknown_tool_message(tool_name, probe):
+    if probe.adapter_is_stale():
+        return f'Unknown tool {tool_name}. ' + probe.stale_message()
+    return f'Unknown tool {tool_name}. Call tools/list for the available tools.'

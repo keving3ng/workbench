@@ -114,6 +114,12 @@ claiming fresh work:
   a unique Keg agent label; never send a Workbench claim token to Keg. Preserve
   data and verified recovery paths. Keep runtime work in progress or blocked if
   the scoped release cannot be completed safely.
+- Workbench's MCP tool list is fixed when an MCP session starts. If a tool
+  call says the Workbench schema is newer than the adapter (or a tool you
+  expect is unknown), ask the user to reload the Workbench MCP server; do not
+  route around it with curl, `wb.py` or the web UI. After deploying a Workbench
+  change that adds or alters tools, tell the user to reload MCP in running
+  sessions. Argument errors name the offending field and the accepted set.
 - Documentation-only, research, and proposal work does not need a runtime
   deployment; state that in the result and push completed repository changes.
 - After a ticket completes, inspect blocked dependency tasks and requeue those

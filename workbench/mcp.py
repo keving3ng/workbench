@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from .claim_cache import ClaimCache, cache_path_for
 from .client import request
+from .tool_arguments import ServerSchemaProbe, argument_problems, describe_argument_problems, unknown_tool_message
 from .intake import GitHubCLI, process_intake
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
@@ -242,6 +243,37 @@ def default_agent_name():
     return f'mcp-{socket.gethostname()}'
 
 
+def fetch_server_meta():
+    return request('GET','/api/meta')
+
+
+SCHEMA_PROBE = ServerSchemaProbe(fetch_server_meta)
+
+
+def call_tool(params, probe):
+    """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than this adapter."""
+    name = params.get('name')
+    definition = next((t for t in TOOLS if t['name']==name),None)
+    if not definition: raise ValueError(unknown_tool_message(name, probe))
+    args = params.get('arguments',{})
+    if not isinstance(args,dict): raise ValueError('arguments must be an object')
+    schema = definition['inputSchema']
+    unknown, missing = argument_problems(schema, args)
+    notes = []
+    if unknown or missing:
+        message = describe_argument_problems(name, schema, unknown, missing)
+        if missing or not probe.adapter_is_stale():
+            raise ValueError(message + (' ' + probe.stale_message() if probe.adapter_is_stale() else ''))
+        notes.append('Forwarded argument(s) this adapter does not know: ' + ', '.join(unknown) + '. ' + probe.stale_message())
+    try:
+        value=call(name,args)
+        content=[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}]
+        content.extend({'type':'text','text':note} for note in notes)
+        return {'content':content,'isError':False}
+    except (OSError,RuntimeError,ValueError) as error:
+        return {'content':[{'type':'text','text':str(error)}],'isError':True}
+
+
 def main():
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT',default_agent_name())
@@ -275,19 +307,7 @@ def main():
                 raise ValueError('Initialize and send notifications/initialized first')
             elif method=='tools/list': result={'tools':TOOLS}
             elif method=='tools/call':
-                name = params.get('name')
-                definition = next((t for t in TOOLS if t['name']==name),None)
-                if not definition: raise ValueError('Unknown tool')
-                args = params.get('arguments',{})
-                if not isinstance(args,dict): raise ValueError('arguments must be an object')
-                schema = definition['inputSchema']
-                if set(args)-set(schema['properties']) or any(k not in args for k in schema['required']):
-                    raise ValueError('Missing or unknown tool arguments')
-                try:
-                    value=call(name,args)
-                    result={'content':[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}],'isError':False}
-                except (OSError,RuntimeError,ValueError) as error:
-                    result={'content':[{'type':'text','text':str(error)}],'isError':True}
+                result = call_tool(params, SCHEMA_PROBE)
             else:
                 print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32601,'message':'Method not found'}}),flush=True)
                 continue
