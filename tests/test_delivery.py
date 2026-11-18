@@ -29,7 +29,7 @@ class Delivery(unittest.TestCase):
             self.store.record_delivery(self.task['id'],self.receipt,'other',claim['claim_token'])
         event=self.store.record_delivery(self.task['id'],self.receipt,'worker',claim['claim_token'])
         detail=self.store.detail(self.task['id'])
-        self.assertEqual(detail['delivery_receipt'],self.receipt)
+        self.assertEqual(detail['delivery_receipt'],{**self.receipt,'default_branch':True,'non_default_branch_reason':None})
         self.assertEqual(event['kind'],'task_delivered')
         audit=self.store.audit({'event_type':'delivery','project_id':'app'})['items']
         self.assertEqual(len(audit),1)

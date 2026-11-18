@@ -105,7 +105,13 @@ claiming fresh work:
 ## Delivery and the next scan
 
 - Commit and push each completed change to the project's canonical remote using
-  its normal workflow. Deploy only the scoped change to the service's approved
+  its normal workflow. Runtime work counts as pushed only when the deployed
+  commit is on `origin/<default branch>` (main/master); a side-branch push does
+  not count. `record_delivery` rejects a non-default `branch` unless you send
+  `non_default_branch_reason` (e.g. an intentional preview deploy). If the push
+  to the default branch is rejected, rebase and push again before deploying;
+  never deploy the side branch instead. Serialize releases of the same service
+  (Keg per-service release lock: INFRA-25). Deploy only the scoped change to the service's approved
   owner. Runtime work is not `done` until the exact pushed commit is live and
   healthy. Record the commit, immutable image, job, release, URL, and health
   evidence when applicable. A queued build or plan is not a live release.

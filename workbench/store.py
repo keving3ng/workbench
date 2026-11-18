@@ -36,6 +36,17 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+DEFAULT_BRANCHES = ('main', 'master')
+BRANCH_PREFIXES = ('refs/heads/', 'origin/', 'refs/remotes/origin/')
+
+def is_default_branch(branch):
+    """True when a delivery receipt names the default branch (main/master, with optional remote or ref prefix)."""
+    name = (branch or '').strip()
+    for prefix in sorted(BRANCH_PREFIXES, key=len, reverse=True):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    return name in DEFAULT_BRANCHES
 
 def agent_name(raw_name):
     """Return a stripped agent name, refusing names reserved for the Workbench web UI."""
@@ -1183,8 +1194,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
     def record_delivery(self,key,data,actor,token='',human=False):
         """Attach a structured, auditable release receipt to a task."""
-        allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence'}
-        require(isinstance(data,dict) and not set(data).difference(allowed),'Unknown delivery receipt fields')
+        allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence','non_default_branch_reason'}
+        require(isinstance(data,dict),'Delivery receipt must be a JSON object')
+        unknown=sorted(set(data).difference(allowed))
+        require(not unknown,f"Unknown delivery receipt fields: {', '.join(unknown)}. Accepted: {', '.join(sorted(allowed))}")
         receipt={}
         for field in ('commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence'):
             value=data.get(field)
@@ -1198,6 +1211,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
             else:
                 receipt[field]=string(data,field,limit=5000 if field in ('summary','evidence') else 2000) or None
         require(receipt['health_status'] in ('healthy','unhealthy','unknown'),'health_status must be healthy, unhealthy or unknown')
+        receipt['default_branch']=is_default_branch(receipt['branch'])
+        receipt['non_default_branch_reason']=string(data,'non_default_branch_reason',limit=2000) or None
+        require(receipt['default_branch'] or receipt['non_default_branch_reason'],
+                f"branch '{receipt['branch']}' is not the default branch ({' or '.join(DEFAULT_BRANCHES)}). "
+                'Merge and push the commit to origin/<default branch> and deploy that, or send non_default_branch_reason explaining why this release is intentionally off the default branch.')
         with self.transaction() as db:
             task=self.task(db,key)
             if not human:
