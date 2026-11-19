@@ -4,4 +4,4 @@ Bump MCP_SCHEMA_VERSION whenever an MCP tool or tool argument is added, removed 
 The server reports it in /api/meta; a running MCP adapter compares it with its own copy to
 tell agents to reload a stale adapter instead of routing around it.
 """
-MCP_SCHEMA_VERSION = 6
+MCP_SCHEMA_VERSION = 7

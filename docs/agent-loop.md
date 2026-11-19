@@ -67,7 +67,11 @@ capture, not approval to implement.
    with a cause, reason, resolution action, and owner. Search for an
    existing upstream task before creating a dependency; link its ID when it
    must finish first. Route Keg deployment capability gaps through Keg requests.
-4. Record the result with concrete evidence: changed scope, checks, commit, and
+4. Marking a task `done` needs your active claim; for work finished without a
+   claim, send `retroactive_reason` (audited as `completed_retroactively`).
+   Only proposal, research and decision documents gate `done`; memories and
+   notes attached to a task never block it.
+5. Record the result with concrete evidence: changed scope, checks, commit, and
    any release IDs. Use `review` when a human decision is required. Submit
    research and proposals for review; approval alone does not authorize
    implementation. Use `done` only after the acceptance criteria are met.

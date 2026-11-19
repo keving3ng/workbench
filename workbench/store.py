@@ -36,6 +36,16 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
+HUMAN_ACTOR = 'human'
+REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
+PENDING_REVIEW_STATES = ('draft', 'in_review', 'changes_requested')
+
+def has_unreviewed_review_documents(db, task_id):
+    """Only review-kind documents (proposal/research/decision) gate completion; memories and notes never do."""
+    kinds = ','.join('?' * len(REVIEW_DOCUMENT_KINDS))
+    states = ','.join('?' * len(PENDING_REVIEW_STATES))
+    return db.execute(f'SELECT 1 FROM documents WHERE task_id=? AND kind IN ({kinds}) AND status IN ({states})',
+                      (task_id, *REVIEW_DOCUMENT_KINDS, *PENDING_REVIEW_STATES)).fetchone() is not None
 PRIORITY_STALL_SECONDS = 300
 NO_PROGRESS_SECONDS = 45 * 60
 PROGRESS_EVENT_KINDS = ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred','task_delivered')
@@ -871,8 +881,18 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if not active and not (allow_expired_owner and row['status'] == 'in_progress'):
             raise Problem(409, 'Active claim and its token required; your lease expired. Heartbeat or claim again to resume it.', 'lease_expired', details)
 
+    def require_completion_authority(self,db,key,actor,token,retroactive_reason):
+        """Completing work needs the caller's active claim, the human web UI, or an explicit retroactive reason."""
+        if actor==HUMAN_ACTOR or retroactive_reason:
+            return
+        try:
+            self.guard_claim(db,key,actor,token,required=True)
+        except Problem as error:
+            raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details)
+
     def update_task(self,key,data,actor,token):
         data = priority_input(data)
+        retroactive_reason = string(data,'retroactive_reason',limit=2000).strip() if data.get('retroactive_reason') is not None else ''
         with self.transaction() as db:
             old = self.task(db,key)
             key = old['id']
@@ -903,13 +923,16 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if values['status'] in ('in_progress','review','done'):
                 require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
             if values['status']=='done':
-                require(not db.execute("SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')",(key,)).fetchone(),
-                        'Finish document reviews before completing this task',409)
+                require(not has_unreviewed_review_documents(db,key),'Finish document reviews before completing this task (proposal, research and decision documents need a review decision)',409)
+                if old['status']!='done':
+                    self.require_completion_authority(db,key,actor,token,retroactive_reason)
             now=time.time()
             completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
             db.execute('''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=? WHERE id=?''',
                 (values['title'].strip(),values['description'],values['acceptance'],values['status'],values['priority'],json.dumps(values['labels']),values['result'],values['work_type'],values['parent_id'],values['milestone_id'],now,key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(completed_at,key))
+            if retroactive_reason and values['status']=='done' and old['status']!='done':
+                self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',(json.dumps(values['blocker']) if values['blocker'] else None,key))
             db.execute('UPDATE tasks SET model_selection=? WHERE id=?',(json.dumps(values['model_selection']) if values['model_selection'] is not None else None,key))
             db.execute('UPDATE tasks SET cancellation=? WHERE id=?',(json.dumps(values['cancellation']) if values['cancellation'] is not None else None,key))
@@ -1070,8 +1093,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require(not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
                         'Finish or cancel all subtickets before closing the parent', 409)
                 require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
-                require(not db.execute("SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')", (key,)).fetchone(),
-                        'Finish document reviews before completing this task', 409)
+                require(not has_unreviewed_review_documents(db, key),
+                        'Finish document reviews before completing this task (proposal, research and decision documents need a review decision)', 409)
 
                 complexity = complete_current.get('complexity')
                 if complexity is not None:
