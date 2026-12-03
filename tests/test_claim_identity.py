@@ -157,6 +157,41 @@ class AdapterTokenCache(unittest.TestCase):
         mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'status': 'review'})
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
+    def test_stale_cached_token_is_dropped_and_call_retried(self):
+        mcp.CLAIM_CACHE.remember('APP-1', 'lapsed')
+        sent = []
+
+        def refuse_stale_token(method, path, data=None, claim_token=None):
+            sent.append(claim_token)
+            if claim_token:
+                raise RuntimeError('HTTP 409: {"error": "this task is not claimed", "code": "not_claimed"}')
+            return {'id': 'APP-1', 'status': 'done'}
+
+        mcp.request = refuse_stale_token
+        result = mcp.call('update_task', {'id': 'APP-1', 'version': 4, 'status': 'done'})
+        self.assertEqual(result['status'], 'done')
+        self.assertEqual(sent, ['lapsed', None])
+        self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
+
+    def test_explicit_stale_token_is_not_retried(self):
+        def refuse(method, path, data=None, claim_token=None):
+            raise RuntimeError('HTTP 409: {"error": "x", "code": "not_claimed"}')
+
+        mcp.request = refuse
+        with self.assertRaises(RuntimeError):
+            mcp.call('update_task', {'id': 'APP-1', 'version': 4, 'claim_token': 'mine'})
+
+    def test_other_conflicts_keep_cached_token(self):
+        mcp.CLAIM_CACHE.remember('APP-1', 'live')
+
+        def refuse(method, path, data=None, claim_token=None):
+            raise RuntimeError('HTTP 409: {"error": "lease expired", "code": "lease_expired"}')
+
+        mcp.request = refuse
+        with self.assertRaises(RuntimeError):
+            mcp.call('heartbeat', {'id': 'APP-1'})
+        self.assertEqual(mcp.CLAIM_CACHE.get('APP-1'), 'live')
+
     def test_default_identity_is_stable_across_processes(self):
         self.assertNotIn(str(__import__('os').getpid()), mcp.default_agent_name())
 

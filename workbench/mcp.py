@@ -239,9 +239,35 @@ def remember_claim_tokens(name, data, result):
         if upcoming.get('claim_token') and upcoming.get('id'): CLAIM_CACHE.remember(upcoming['id'], upcoming['claim_token'])
 
 
+STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
+HTTP_CONFLICT_PREFIX = 'HTTP 409: '
+
+
+def is_stale_token_error(error):
+    """True when the server says the claim token we sent belongs to no current claim."""
+    message = str(error)
+    if not message.startswith(HTTP_CONFLICT_PREFIX):
+        return False
+    try:
+        body = json.loads(message[len(HTTP_CONFLICT_PREFIX):])
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get('code') in STALE_TOKEN_CODES
+
+
 def call(name, data):
     prepared = inject_cached_token(name, data)
-    result = dispatch_tool(name, prepared)
+    token_was_injected = prepared is not data
+    try:
+        result = dispatch_tool(name, prepared)
+    except RuntimeError as error:
+        if not (token_was_injected and is_stale_token_error(error)):
+            raise
+        # The cached token outlived its claim (lapsed or replaced). Drop it and retry
+        # once exactly as the agent sent it, so unclaimed edits are not fenced by it.
+        CLAIM_CACHE.forget(data['id'])
+        prepared = data
+        result = dispatch_tool(name, prepared)
     remember_claim_tokens(name, prepared, result)
     return result
 
