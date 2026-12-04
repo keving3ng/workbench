@@ -11,6 +11,32 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
 
 DEFAULT_TIMEOUT_SECONDS=30
+TOKEN_PREFIX='wbt_'
+DEFAULT_TOKEN_DIRECTORY=Path('~/.config/workbench/tokens')
+
+def agent_name():
+    return os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename)
+
+def token_file_candidates(agent):
+    """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>."""
+    candidates=[]
+    if os.getenv('WORKBENCH_TOKEN_FILE'):candidates.append(Path(os.environ['WORKBENCH_TOKEN_FILE']).expanduser())
+    candidates.append(DEFAULT_TOKEN_DIRECTORY.expanduser()/agent)
+    return candidates
+
+def read_agent_token(agent):
+    """Return the first Workbench agent token (wbt_...) found, or ''.
+
+    Files that hold something else, such as a legacy access key, are skipped. The file is read on every
+    request, so a token issued while an adapter is running is picked up without a restart.
+    """
+    for path in token_file_candidates(agent):
+        try:
+            value=path.read_text().strip()
+        except OSError:
+            continue
+        if value.startswith(TOKEN_PREFIX):return value
+    return ''
 
 def open_api(req,timeout=DEFAULT_TIMEOUT_SECONDS):
     connect_ip=os.getenv('WORKBENCH_CONNECT_IP')
@@ -31,8 +57,12 @@ def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECON
         raise ValueError('Path must start with /api/')
     if os.getenv('WORKBENCH_DB'):
         from .local import dispatch
-        return dispatch(Path(os.environ['WORKBENCH_DB']).expanduser(),method,path,data,os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename),claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN',''))
-    headers = {'X-Agent':os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename),'Content-Type':'application/json'}
+        return dispatch(Path(os.environ['WORKBENCH_DB']).expanduser(),method,path,data,agent_name(),claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN',''))
+    agent = agent_name()
+    headers = {'X-Agent':agent,'Content-Type':'application/json'}
+    agent_token = read_agent_token(agent)
+    if agent_token:
+        headers['Authorization'] = 'Bearer '+agent_token
     claim_token = claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN','')
     if claim_token:
         headers['X-Claim-Token'] = claim_token

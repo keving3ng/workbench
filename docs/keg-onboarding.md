@@ -14,15 +14,15 @@ Onboarding completed through INFRA-2 and BENCH-1. Future releases use the existi
 | Persistent directory | `/data`, writable by UID/GID `1000:1000` |
 | Persistent files | `workbench.db`, `workbench.db-wal`, `workbench.db-shm`, and `backups/` |
 | Health/readiness | Unauthenticated `GET /readyz` or `GET /healthz`; HTTP 200 with `{"status":"ok","service":"workbench","version":1}`; includes a DB query |
-| Required external secrets | None |
-| Required container environment | Dockerfile sets `HOST=0.0.0.0`, `PORT=8402`, `DATA_DIR=/data` |
+| Required external secrets | `WORKBENCH_ADMIN_PASSWORD_HASH` (optional until web sign-in is wanted; pbkdf2 hash, never the password) |
+| Required container environment | Dockerfile sets `HOST=0.0.0.0`, `PORT=8402`, `DATA_DIR=/data`; Keg sets `COOKIE_SECURE=1` and `WORKBENCH_AUTH_MODE` (`off`, `warn` or `enforce`; default `off`) |
 | Outbound network access | None required by the service |
 | Repository/Docker access | No repository mounts, Docker socket, SSH credentials, or execution permissions required |
 | Replicas | One service instance; use a local SQLite-compatible filesystem |
 
 Work types, Markdown documents, immutable revisions, and review history are stored inside the existing SQLite database (schema version 4). Standalone memories/documents and artifact bytes also live in SQLite. No additional storage service, secret, or port is required. Existing schema version 1/2/3 databases migrate in place; back up populated databases before an application update.
 
-The browser and API require no access key on this trusted local deployment. Agent requests retain `X-Agent` attribution; browser writes retain `X-Workbench-Request: 1`. Existing key files are unused and need not be removed from the volume.
+Reads need no credential. Writes are attributed from agent bearer tokens or the web sign-in session (BENCH-85, docs/agents.md Authentication). Tokens are stored hashed in `workbench.db`. Old `access-key` files are unused and need not be removed from the volume.
 
 Persist all of `/data`, including the existing database and backups. Prepare ownership for UID/GID 1000 if Keg uses a host bind mount. Do not put the database on an SMB/NFS share; SQLite WAL requires local filesystem locking.
 
@@ -36,4 +36,4 @@ The root `keg.json` allowlists only `Dockerfile`, `workbench/`, `docs/agent-loop
 
 The initial populated snapshot has already been restored and verified. Keep the local staging database frozen and deploy subsequent application releases against the existing NAS volume.
 
-Register the service through Keg, prepare `/data` for UID/GID 1000, deploy through the shared command, and supply the assigned URL to agent clients. Configure `POST /api/integrations/workbench` in Keg with the reachable Workbench URL; its legacy credential is no longer required by Workbench. The `infra` project must exist; Keg's queued requests are delivered to Workbench's normal idempotent task API. Record any resulting infrastructure work in the Keg project. Workbench will continue to coordinate ordinary tickets and cross-project dependencies; it will not implement a parallel deployment path.
+Register the service through Keg, prepare `/data` for UID/GID 1000, deploy through the shared command, and supply the assigned URL to agent clients. Configure `POST /api/integrations/workbench` in Keg with the reachable Workbench URL and a minted `keg-config` agent token. The `infra` project must exist; Keg's queued requests are delivered to Workbench's normal idempotent task API. Record any resulting infrastructure work in the Keg project. Workbench will continue to coordinate ordinary tickets and cross-project dependencies; it will not implement a parallel deployment path.

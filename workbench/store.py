@@ -159,7 +159,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
-                require(self.schema_version in (3,4,5,6,7,8,9,10,11,12),'Frozen database needs a controlled migration',503)
+                require(self.schema_version in (3,4,5,6,7,8,9,10,11,12,13),'Frozen database needs a controlled migration',503)
                 return
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -333,9 +333,24 @@ class Store(Documents, Artifacts, Planning, Schedules):
             )''')
             if previous_schema_version < 12 or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone():
                 self.rebuild_search_index(db)
-            db.execute('PRAGMA user_version=12')
-            self.schema_version=12
+            self.migrate_credentials(db)
+            db.execute('PRAGMA user_version=13')
+            self.schema_version=13
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
+
+    def migrate_credentials(self, db):
+        """BENCH-85 schema, additive only so the previous release still runs on a migrated database."""
+        if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
+        db.execute('''CREATE TABLE IF NOT EXISTS agent_tokens (
+            id TEXT PRIMARY KEY, agent TEXT NOT NULL, scope TEXT NOT NULL, label TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at REAL NOT NULL,
+            last_used_at REAL, revoked_at REAL, revoked_by TEXT)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS human_sessions (
+            session_hash TEXT PRIMARY KEY, created_at REAL NOT NULL, expires_at REAL NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS unauthenticated_writes (
+            actor TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, count INTEGER NOT NULL,
+            first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(actor,method,route))''')
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15, factory=Connection)
@@ -493,6 +508,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item = dict(row)
         item.pop('idempotency_key')
         item.pop('claim_token')
+        item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
         item.setdefault('completed_at',None)
         item.setdefault('complexity',None)
         item['labels'] = json.loads(item['labels'])
@@ -643,7 +659,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         db.executemany('INSERT INTO dependencies VALUES(?,?)', [(key,v) for v in values])
         if validate_graph:self.validate_work_graph(db)
 
-    def create_task(self, data, actor, token=''):
+    def create_task(self, data, actor, token='', authenticated=False):
         data = priority_input(data)
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
@@ -666,6 +682,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.execute('''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                        (key,project,number,values['title'].strip(),values['description'],values['acceptance'],values['status'],values['priority'],json.dumps(values['labels']),values['result'],actor,now,now,idem,values['work_type'],json.dumps(source),scope['parent_id'],scope['milestone_id']))
+            db.execute('UPDATE tasks SET created_by_authenticated=? WHERE id=?',(1 if authenticated else 0,key))
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',(json.dumps(values['blocker']) if values['blocker'] else None,key))
             db.execute('UPDATE tasks SET model_selection=? WHERE id=?',(json.dumps(values['model_selection']) if values['model_selection'] is not None else None,key))
             db.execute('UPDATE tasks SET cancellation=? WHERE id=?',(json.dumps(values['cancellation']) if values['cancellation'] is not None else None,key))
@@ -680,7 +697,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
             return self.task(db,key)
 
-    def batch_create_tasks(self, data, actor, token=''):
+    def batch_create_tasks(self, data, actor, token='', authenticated=False):
         require(isinstance(data, dict), 'Batch payload must be a JSON object')
         tasks_input = data.get('tasks')
         require(isinstance(tasks_input, list) and 1 <= len(tasks_input) <= 100,
@@ -832,6 +849,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute('''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                            (key, project, number, values['title'].strip(), values['description'], values['acceptance'], values['status'], values['priority'], json.dumps(values['labels']), values['result'], actor, now, now, idem, values['work_type'], json.dumps(source), None, None))
+                db.execute('UPDATE tasks SET created_by_authenticated=? WHERE id=?', (1 if authenticated else 0, key))
                 db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(values['blocker']) if values['blocker'] else None, key))
                 db.execute('UPDATE tasks SET model_selection=? WHERE id=?', (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key))
                 db.execute('UPDATE tasks SET cancellation=? WHERE id=?', (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key))

@@ -95,6 +95,6 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(migrated.detail(self.task['id'])['title'],self.task['title'])
         reopened=Store(self.path)
         self.assertEqual(reopened.detail(self.task['id'])['documents'],[])
-        with reopened.connect() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],12)
+        with reopened.connect() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],13)
 
 if __name__=='__main__':unittest.main()

@@ -135,7 +135,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual(approved['status'],'approved')
         export=self.call('GET','/api/export')[2]
-        self.assertEqual(export['schema_version'],12)
+        self.assertEqual(export['schema_version'],13)
         exported_doc2=next(d for d in export['documents'] if d['id']==doc2['id'])
         self.assertEqual(exported_doc2['reviews'][-1]['actor'],'human')
         self.assertEqual(exported_doc2['revisions'][0]['content'],doc2['content'])

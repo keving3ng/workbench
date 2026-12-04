@@ -14,7 +14,7 @@ export WORKBENCH_AGENT=codex-mac   # stable per client: codex-<host>, antigravit
 python3 /Users/kevingeng/code/workbench/scripts/wb.py GET /api/projects
 ```
 
-No access key is required. Set `WORKBENCH_URL` and `WORKBENCH_AGENT` for agent attribution.
+Set `WORKBENCH_URL` and `WORKBENCH_AGENT`. Writes are attributed from your agent token (see [Authentication](#authentication-bench-85)); put it in `~/.config/workbench/tokens/<WORKBENCH_AGENT>` or point `WORKBENCH_TOKEN_FILE` at it.
 
 The read-only MCP tool `agent_loop` returns the repository-maintained [agent-ticket loop](agent-loop.md). It is the single normative loop: other instruction files (this one, `config/agent-instructions.md`, the Codex `workbench-ticket-loop` skill, workspace CLAUDE.md/AGENTS.md) only point to it and add client-specific notes. Call it for the current workflow; it is local to the stdio adapter and does not issue an HTTP request. Other MCP tools expose Workbench project, task, claim, document, and audit operations over the API.
 
@@ -123,7 +123,7 @@ For document creation, revisions, and submitting work for human review, see [doc
 
 ## HTTP reference
 
-API clients send `X-Agent: <actor>` for attribution. No access key is required. The name `human` (any case) is reserved for the web UI and is rejected as an `X-Agent` value. Requests without `X-Agent` are treated as browser requests by `human`; browser writes require `X-Workbench-Request: 1` and the browser-set `Sec-Fetch-Site: same-origin` header, so scripts and agents must always send their own `X-Agent`. This is attribution hygiene, not authentication: a deliberate client can still forge headers (see BENCH-71).
+API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (see [Authentication](#authentication-bench-85)). The name `human` (any case) is reserved for the web UI and is rejected as an `X-Agent` value. Requests without `X-Agent` or a token are browser requests by `human`; browser writes require `X-Workbench-Request: 1` and the browser-set `Sec-Fetch-Site: same-origin` header, and count as authenticated only with the signed-in session.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -249,6 +249,55 @@ blocked ticket. This additive schema upgrade preserves existing rows and exports
 `GET /api/tasks` accepts `sort_by=task|priority|agent|updated|completed` and `sort_direction=asc|desc`. Sorting is applied before `limit`/`offset`, with stable creation-time/ID ties; empty agents sort last. Status `active` excludes done/cancelled, and `all` includes every status. Without an explicit sort, `status=done` orders newest completion first; other lists keep queue order.
 
 `completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.
+
+## Authentication (BENCH-85)
+
+The actor of a request comes from a credential, not from a header.
+
+- **Agents** send `Authorization: Bearer wbt_...`. Each token maps to one agent name (`exact` scope) or to a name and its `<name>-*` children (`prefix` scope). `X-Agent` is then only a label inside that scope: a token sent with an X-Agent outside its scope gets 403 `agent_mismatch`, in every mode.
+- **Kevin** signs in to the web UI with a password. The session cookie is HttpOnly and SameSite=Strict; session writes still need the same-origin browser headers. `human` can't be issued a token.
+- Every task carries `created_by_authenticated`. It is true only when the creator held a valid token or the signed-in session, so a spoofed `X-Agent: claude-mac` or a forged browser request is always recorded as `false`. Tasks created before BENCH-85 are `false`. Trust lists (Bullpen triage and self-dispatch, Keg self-deploy provenance) must require it until enforcement is on.
+
+### Clients
+
+`scripts/wb.py` and the MCP adapter send a token automatically. They read the first file holding a `wbt_` token from:
+1. `WORKBENCH_TOKEN_FILE`, if set;
+2. `~/.config/workbench/tokens/<WORKBENCH_AGENT>`.
+
+Files holding anything else, such as a legacy access key, are skipped. The file is read on every request, so a running adapter picks up a new token without a restart (once it runs this release). Keep token files mode 0600 and out of Git.
+
+### Rollout mode
+
+`WORKBENCH_AUTH_MODE` (Keg service environment):
+
+| Mode | Unauthenticated writes | Notes |
+| --- | --- | --- |
+| `off` (default) | allowed, attributed from X-Agent as before, `created_by_authenticated=false` | an unknown or revoked bearer counts as no credential |
+| `warn` | as `off`, plus each one is counted by actor, method and route | review the list under `GET /api/auth/tokens` (`unauthenticated_writes`) before enforcing |
+| `enforce` | 401 `token_required` / `login_required` / `invalid_token` | review decisions need the signed-in session; reads stay open |
+
+Under `off` and `warn`, review decisions still accept the legacy same-origin browser request, so reviews keep working before sign-in is set up.
+
+### Administration
+
+- `WORKBENCH_ADMIN_PASSWORD_HASH` (Keg required secret, from OpenBao `kv/services/workbench/WORKBENCH_ADMIN_PASSWORD_HASH`, field `value`) enables sign-in. Make one with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
+- With a signed-in session: `GET /api/auth/tokens` lists tokens (never the token or its hash) and unauthenticated writes; `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`.
+- Against a database file (local development, recovery): `python3 -m workbench.admin list|mint|revoke --db PATH`. `mint` prints only the token on stdout.
+- Mint and revoke are recorded as `auth_token_minted` / `auth_token_revoked` events with the token id, agent, scope and label.
+
+### Migration
+
+The order keeps every live client working:
+1. Deploy this release with mode `off`: nothing changes for clients.
+2. Kevin runs the one-time credential script attached to BENCH-85. It keeps vault and Keg steps out of this repository, and it:
+   - stores the password hash and adds the required secret, then redeploys;
+   - mints tokens and writes them straight to their destinations:
+     - `claude-mac` and `codex-mac` files under `~/.config/workbench/tokens/`;
+     - Keg's `keg-config` token through `POST /api/integrations/workbench`;
+     - Bullpen's `bullpen` prefix token at `kv/projects/bullpen/workbench-token`;
+   - switches the mode to `warn`.
+3. Clients that hold a token move to authenticated writes on their next request. Bullpen needs its client change (send the bearer) before its writes count as authenticated.
+4. When `unauthenticated_writes` shows no live client left, switch to `enforce`. Rollback is the same env change back to `warn` or `off`. The schema change is additive, so the previous release also runs on the migrated database.
 
 ## Agent identity and claim tokens
 

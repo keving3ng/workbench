@@ -1,0 +1,331 @@
+"""Credential-based identity (BENCH-85): agent bearer tokens, the human web session and the rollout mode.
+
+The actor of a request comes from a credential, not from a header:
+- an agent bearer token (`Authorization: Bearer wbt_...`) maps to a fixed agent name, or to a name prefix;
+- a human login session cookie maps to `human`.
+X-Agent is only a label inside the token's scope. Requests without a credential are handled by the
+rollout mode: `off` and `warn` keep today's header attribution but mark the actor unauthenticated
+(`warn` also records the write so stragglers can be found), `enforce` rejects them with 401.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+from dataclasses import dataclass
+from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
+from .store import Problem
+
+AUTH_MODES = ('off', 'warn', 'enforce')
+AUTH_MODE_ENV = 'WORKBENCH_AUTH_MODE'
+DEFAULT_AUTH_MODE = 'off'
+PASSWORD_HASH_ENV = 'WORKBENCH_ADMIN_PASSWORD_HASH'
+COOKIE_SECURE_ENV = 'COOKIE_SECURE'
+
+TOKEN_PREFIX = 'wbt_'
+TOKEN_BYTES = 32
+TOKEN_SCOPES = ('exact', 'prefix')
+PREFIX_SEPARATOR = '-'
+TOKEN_ID_BYTES = 8
+TOKEN_LAST_USED_RESOLUTION_SECONDS = 60
+AGENT_NAME_LIMIT = 120
+TOKEN_LABEL_LIMIT = 200
+
+SESSION_COOKIE = 'wb_session'
+SESSION_BYTES = 32
+SESSION_TTL_SECONDS = 30 * 86400
+
+PASSWORD_SCHEME = 'pbkdf2_sha256'
+PASSWORD_ITERATIONS = 600_000
+PASSWORD_SALT_BYTES = 16
+PASSWORD_MIN_LENGTH = 12
+LOGIN_FAILURE_WINDOW_SECONDS = 300
+LOGIN_FAILURE_LIMIT = 5
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    """Process-wide authentication settings, read once at startup."""
+    mode: str = DEFAULT_AUTH_MODE
+    password_hash: str = ''
+    cookie_secure: bool = False
+
+    @property
+    def login_configured(self) -> bool:
+        return bool(self.password_hash)
+
+
+@dataclass(frozen=True)
+class Identity:
+    """Who a request speaks for.
+
+    authenticated: the actor was proven by a token or a login session.
+    human: the request may act as Kevin (review decisions). Under `enforce` this needs a login session;
+    under `off`/`warn` the legacy same-origin browser check is still accepted.
+    human_session: the request holds a valid login session (required to mint or revoke tokens).
+    """
+    actor: str
+    authenticated: bool
+    human: bool
+    human_session: bool
+
+
+def settings_from_environment(environ=None) -> AuthSettings:
+    """Read the rollout mode and the admin password hash. A bad mode refuses to start; a bad hash disables login."""
+    environ = os.environ if environ is None else environ
+    mode = (environ.get(AUTH_MODE_ENV) or DEFAULT_AUTH_MODE).strip().lower()
+    if mode not in AUTH_MODES:
+        raise ValueError(f'{AUTH_MODE_ENV} must be one of {", ".join(AUTH_MODES)}')
+    password_hash = (environ.get(PASSWORD_HASH_ENV) or '').strip()
+    if password_hash and not is_password_hash(password_hash):
+        print(f'auth: {PASSWORD_HASH_ENV} is malformed; web login is disabled', flush=True)
+        password_hash = ''
+    return AuthSettings(mode=mode, password_hash=password_hash, cookie_secure=environ.get(COOKIE_SECURE_ENV) == '1')
+
+
+# --- password hashing -------------------------------------------------------------------------
+
+def _b64(raw):
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def _unb64(text):
+    return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+
+
+def hash_password(password, iterations=PASSWORD_ITERATIONS) -> str:
+    """Return `pbkdf2_sha256$<iterations>$<salt>$<hash>` for storing in the password-hash secret."""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise ValueError(f'Password must have at least {PASSWORD_MIN_LENGTH} characters')
+    salt = secrets.token_bytes(PASSWORD_SALT_BYTES)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, iterations)
+    return f'{PASSWORD_SCHEME}${iterations}${_b64(salt)}${_b64(digest)}'
+
+
+def is_password_hash(encoded) -> bool:
+    parts = encoded.split('$')
+    return len(parts) == 4 and parts[0] == PASSWORD_SCHEME and parts[1].isdigit() and all(parts[2:])
+
+
+def verify_password(password, encoded) -> bool:
+    if not is_password_hash(encoded):
+        return False
+    _, iterations, salt, expected = encoded.split('$')
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), _unb64(salt), int(iterations))
+    return hmac.compare_digest(_b64(digest), expected)
+
+
+class LoginThrottle:
+    """Refuse logins for a while after repeated failures (per process; the service has one replica)."""
+    def __init__(self, limit=LOGIN_FAILURE_LIMIT, window=LOGIN_FAILURE_WINDOW_SECONDS):
+        self.limit = limit
+        self.window = window
+        self.failures = []
+        self.lock = threading.Lock()
+
+    def check(self, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            self.failures = [t for t in self.failures if now - t < self.window]
+            if len(self.failures) >= self.limit:
+                raise Problem(429, 'Too many failed sign-in attempts; wait a few minutes', 'login_throttled')
+
+    def record_failure(self, now=None):
+        with self.lock:
+            self.failures.append(time.time() if now is None else now)
+
+
+LOGIN_THROTTLE = LoginThrottle()
+
+
+# --- request parsing ----------------------------------------------------------------------------
+
+def secret_digest(value) -> str:
+    """Tokens and session ids are high-entropy random values, so a plain SHA-256 is a safe stored form."""
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def bearer_token(headers) -> str:
+    value = (headers.get('Authorization') or '').strip()
+    scheme, _, credential = value.partition(' ')
+    return credential.strip() if scheme.lower() == 'bearer' else ''
+
+
+def session_cookie(headers) -> str:
+    for part in (headers.get('Cookie') or '').split(';'):
+        name, _, value = part.strip().partition('=')
+        if name == SESSION_COOKIE:
+            return value.strip()
+    return ''
+
+
+def session_cookie_header(value, settings, max_age=SESSION_TTL_SECONDS) -> str:
+    secure = '; Secure' if settings.cookie_secure else ''
+    return f'{SESSION_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}'
+
+
+def token_allows(token, claimed) -> bool:
+    """A token's X-Agent may be empty, its agent name, or (prefix scope only) `<agent>-<anything>`."""
+    if not claimed or claimed == token['agent']:
+        return True
+    return token['scope'] == 'prefix' and claimed.startswith(token['agent'] + PREFIX_SEPARATOR)
+
+
+def validate_agent_name(name):
+    name = (name or '').strip()
+    if not name or len(name) > AGENT_NAME_LIMIT or any(c.isspace() for c in name):
+        raise Problem(400, 'agent must be a non-empty name without spaces')
+    if name.lower() == HUMAN_ACTOR:
+        raise Problem(400, "Tokens cannot be issued for 'human'; Kevin signs in to the web UI instead")
+    return name
+
+
+# --- persistence --------------------------------------------------------------------------------
+
+class AuthStore:
+    """Token, session and straggler records. Raw tokens and session ids are never stored or returned twice."""
+    def __init__(self, store):
+        self.store = store
+
+    def mint_token(self, data, actor) -> dict:
+        agent = validate_agent_name(data.get('agent'))
+        scope = data.get('scope', 'exact')
+        if scope not in TOKEN_SCOPES:
+            raise Problem(400, f'scope must be one of {", ".join(TOKEN_SCOPES)}')
+        label = data.get('label', '')
+        if not isinstance(label, str) or len(label) > TOKEN_LABEL_LIMIT:
+            raise Problem(400, 'label must be a short string')
+        raw = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
+        token_id = 'tok_' + secrets.token_hex(TOKEN_ID_BYTES)
+        now = time.time()
+        with self.store.transaction() as db:
+            db.execute('INSERT INTO agent_tokens(id,agent,scope,label,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
+                       (token_id, agent, scope, label, secret_digest(raw), actor, now))
+            self.store.event(db, None, None, 'auth_token_minted', actor, _event_body(token_id, agent, scope, label))
+            row = self._token(db, token_id)
+        return {**row, 'token': raw}
+
+    def revoke_token(self, token_id, actor) -> dict:
+        with self.store.transaction() as db:
+            row = self._token(db, token_id)
+            if row['revoked_at'] is None:
+                db.execute('UPDATE agent_tokens SET revoked_at=?,revoked_by=? WHERE id=?', (time.time(), actor, token_id))
+                self.store.event(db, None, None, 'auth_token_revoked', actor, _event_body(token_id, row['agent'], row['scope'], row['label']))
+            return self._token(db, token_id)
+
+    def list_tokens(self) -> list:
+        with self.store.connect() as db:
+            return [self._public(row) for row in db.execute('SELECT * FROM agent_tokens ORDER BY created_at')]
+
+    def lookup_token(self, raw):
+        """Return the active token row for a raw bearer value, or None."""
+        if not raw.startswith(TOKEN_PREFIX):
+            return None
+        with self.store.connect() as db:
+            row = db.execute('SELECT * FROM agent_tokens WHERE token_hash=? AND revoked_at IS NULL', (secret_digest(raw),)).fetchone()
+            if row is None:
+                return None
+            now = time.time()
+            if row['last_used_at'] is None or now - row['last_used_at'] > TOKEN_LAST_USED_RESOLUTION_SECONDS:
+                db.execute('UPDATE agent_tokens SET last_used_at=? WHERE id=?', (now, row['id']))
+                db.commit()
+            return self._public(row)
+
+    def create_session(self) -> str:
+        raw = secrets.token_urlsafe(SESSION_BYTES)
+        now = time.time()
+        with self.store.transaction() as db:
+            db.execute('DELETE FROM human_sessions WHERE expires_at<?', (now,))
+            db.execute('INSERT INTO human_sessions(session_hash,created_at,expires_at) VALUES(?,?,?)', (secret_digest(raw), now, now + SESSION_TTL_SECONDS))
+            self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, '{}')
+        return raw
+
+    def session_valid(self, raw) -> bool:
+        if not raw:
+            return False
+        with self.store.connect() as db:
+            row = db.execute('SELECT expires_at FROM human_sessions WHERE session_hash=?', (secret_digest(raw),)).fetchone()
+        return row is not None and row['expires_at'] > time.time()
+
+    def end_session(self, raw):
+        if not raw:
+            return
+        with self.store.transaction() as db:
+            db.execute('DELETE FROM human_sessions WHERE session_hash=?', (secret_digest(raw),))
+
+    def record_unauthenticated_write(self, actor, method, route):
+        now = time.time()
+        with self.store.transaction() as db:
+            db.execute('''INSERT INTO unauthenticated_writes(actor,method,route,count,first_seen,last_seen) VALUES(?,?,?,1,?,?)
+                          ON CONFLICT(actor,method,route) DO UPDATE SET count=count+1,last_seen=excluded.last_seen''',
+                       (actor, method, route, now, now))
+
+    def unauthenticated_writes(self) -> list:
+        with self.store.connect() as db:
+            return [dict(row) for row in db.execute('SELECT * FROM unauthenticated_writes ORDER BY last_seen DESC')]
+
+    def _token(self, db, token_id):
+        row = db.execute('SELECT * FROM agent_tokens WHERE id=?', (token_id,)).fetchone()
+        if row is None:
+            raise Problem(404, 'Token not found')
+        return self._public(row)
+
+    @staticmethod
+    def _public(row) -> dict:
+        item = dict(row)
+        item.pop('token_hash')
+        return item
+
+
+def _event_body(token_id, agent, scope, label):
+    return json.dumps({'token_id': token_id, 'agent': agent, 'scope': scope, 'label': label})
+
+
+def route_template(path) -> str:
+    """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim -> /api/tasks/{id}/claim."""
+    parts = path.strip('/').split('/')
+    return '/' + '/'.join('{id}' if index == 2 else part for index, part in enumerate(parts))
+
+
+# --- identity resolution ----------------------------------------------------------------------
+
+READ_METHODS = ('GET', 'HEAD')
+
+
+def identify(headers, method, settings, auth) -> Identity:
+    """Derive the request's actor from its credential, applying the rollout mode to requests without one."""
+    is_write = method not in READ_METHODS
+    claimed = (headers.get('X-Agent') or '').strip()
+    raw_token = bearer_token(headers)
+    if raw_token:
+        token = auth.lookup_token(raw_token)
+        if token is not None:
+            return _token_identity(token, claimed)
+        if is_write and settings.mode == 'enforce':
+            raise Problem(401, 'Bearer token is unknown or revoked; ask Kevin for a Workbench token', 'invalid_token')
+        # off/warn: an unrecognised bearer (for example a legacy access key) counts as no credential.
+    if not claimed:
+        return _browser_identity(headers, is_write, settings, auth)
+    actor = agent_actor(claimed)
+    if is_write and settings.mode == 'enforce':
+        raise Problem(401, 'Workbench writes need a bearer token: set WORKBENCH_TOKEN_FILE (see docs/agents.md, Authentication)', 'token_required')
+    return Identity(actor=actor, authenticated=False, human=False, human_session=False)
+
+
+def _token_identity(token, claimed) -> Identity:
+    if not token_allows(token, claimed):
+        raise Problem(403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch')
+    return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False)
+
+
+def _browser_identity(headers, is_write, settings, auth) -> Identity:
+    if is_write:
+        require_browser_origin(headers)
+    if settings.login_configured and auth.session_valid(session_cookie(headers)):
+        return Identity(actor=HUMAN_ACTOR, authenticated=True, human=True, human_session=True)
+    if is_write and settings.mode == 'enforce':
+        raise Problem(401, 'Sign in to Workbench to make changes', 'login_required')
+    return Identity(actor=HUMAN_ACTOR, authenticated=False, human=settings.mode != 'enforce', human_session=False)

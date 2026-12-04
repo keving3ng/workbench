@@ -1,0 +1,273 @@
+"""BENCH-85: the actor comes from a credential; a spoofed X-Agent never yields an authenticated, trusted created_by."""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+from workbench import client
+from workbench.auth import AuthSettings, AuthStore, LOGIN_THROTTLE, hash_password, settings_from_environment
+import test_http
+
+BROWSER = test_http.BROWSER
+PASSWORD = 'correct horse battery staple'
+TEST_ITERATIONS = 1000
+
+
+class Credentials(unittest.TestCase):
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+
+    def setUp(self):
+        test_http.HTTP.setUp(self)
+        LOGIN_THROTTLE.failures.clear()
+        self.use_mode('off')
+        status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
+        self.assertEqual(status, 201)
+
+    def use_mode(self, mode, login=True):
+        password_hash = hash_password(PASSWORD, iterations=TEST_ITERATIONS) if login else ''
+        self.server.auth_settings = AuthSettings(mode=mode, password_hash=password_hash)
+
+    def mint(self, agent, scope='exact'):
+        return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': scope, 'label': 'test'}, 'test')
+
+    def bearer(self, token, agent=None):
+        headers = {'Authorization': 'Bearer ' + token['token']}
+        if agent is not None:
+            headers['X-Agent'] = agent
+        return headers
+
+    def create(self, headers, auth=False, title='t'):
+        return self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': title}, auth=auth, extra=headers)
+
+    def login(self):
+        status, head, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
+        self.assertEqual(status, 200, body)
+        cookie = next(line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:'))
+        self.assertIn('HttpOnly', cookie)
+        self.assertIn('SameSite=Strict', cookie)
+        return {'Cookie': cookie.split(';', 1)[0]}
+
+    # --- spoofing ------------------------------------------------------------------------------
+
+    def test_spoofed_trusted_agent_is_never_authenticated(self):
+        for mode in ('off', 'warn'):
+            self.use_mode(mode)
+            for name in ('claude-mac', 'bullpen-audit', 'keg-config'):
+                status, _, task = self.create({'X-Agent': name})
+                self.assertEqual(status, 201)
+                self.assertEqual(task['created_by'], name)
+                self.assertFalse(task['created_by_authenticated'])
+                detail = self.call('GET', '/api/tasks/' + task['id'])[2]
+                self.assertIs(detail['created_by_authenticated'], False)
+
+    def test_spoofed_human_with_forged_browser_headers_is_not_authenticated(self):
+        status, _, task = self.create(BROWSER)
+        self.assertEqual(status, 201)
+        self.assertEqual(task['created_by'], 'human')
+        self.assertFalse(task['created_by_authenticated'])
+        self.use_mode('enforce')
+        status, _, body = self.create(BROWSER)
+        self.assertEqual(status, 401)
+        self.assertEqual(body['code'], 'login_required')
+
+    def test_enforce_rejects_every_unauthenticated_write_and_keeps_reads_open(self):
+        self.use_mode('enforce')
+        status, _, body = self.create({'X-Agent': 'claude-mac'})
+        self.assertEqual(status, 401)
+        self.assertEqual(body['code'], 'token_required')
+        status, _, body = self.create({'X-Agent': 'claude-mac', 'Authorization': 'Bearer wbt_forged'})
+        self.assertEqual(status, 401)
+        self.assertEqual(body['code'], 'invalid_token')
+        self.assertEqual(self.call('GET', '/api/tasks', auth=False)[0], 200)
+        self.assertEqual(self.call('GET', '/api/projects', extra={'Authorization': 'Bearer legacy-key'})[0], 200)
+
+    # --- tokens --------------------------------------------------------------------------------
+
+    def test_token_sets_actor_and_authenticated_flag(self):
+        token = self.mint('claude-mac')
+        for mode in ('off', 'warn', 'enforce'):
+            self.use_mode(mode)
+            status, _, task = self.create(self.bearer(token, 'claude-mac'))
+            self.assertEqual(status, 201, mode)
+            self.assertEqual(task['created_by'], 'claude-mac')
+            self.assertTrue(task['created_by_authenticated'])
+            status, _, task = self.create(self.bearer(token))
+            self.assertEqual(status, 201)
+            self.assertEqual(task['created_by'], 'claude-mac')
+            self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
+
+    def test_token_with_mismatching_x_agent_is_rejected(self):
+        token = self.mint('bullpen-leon')
+        for mode in ('off', 'warn', 'enforce'):
+            self.use_mode(mode)
+            status, _, body = self.create(self.bearer(token, 'claude-mac'))
+            self.assertEqual(status, 403, mode)
+            self.assertEqual(body['code'], 'agent_mismatch')
+
+    def test_prefix_token_covers_only_its_namespace(self):
+        token = self.mint('bullpen', scope='prefix')
+        for name in ('bullpen', 'bullpen-leon', 'bullpen-coord-overpour-OVER-3'):
+            status, _, task = self.create(self.bearer(token, name))
+            self.assertEqual(status, 201, name)
+            self.assertEqual(task['created_by'], name)
+            self.assertTrue(task['created_by_authenticated'])
+        for name in ('bullpenx', 'claude-mac', 'human'):
+            status, _, _ = self.create(self.bearer(token, name))
+            self.assertIn(status, (400, 403), name)
+        exact = self.mint('claude-mac')
+        self.assertEqual(self.create(self.bearer(exact, 'claude-mac-2'))[0], 403)
+
+    def test_revoked_or_unknown_token_counts_as_no_credential_until_enforced(self):
+        token = self.mint('claude-mac')
+        AuthStore(self.server.store).revoke_token(token['id'], 'test')
+        status, _, task = self.create(self.bearer(token, 'claude-mac'))
+        self.assertEqual(status, 201)
+        self.assertFalse(task['created_by_authenticated'])
+        legacy = self.create({'X-Agent': 'keg-config', 'Authorization': 'Bearer legacy-access-key-value'})
+        self.assertEqual(legacy[0], 201)
+        self.assertFalse(legacy[2]['created_by_authenticated'])
+        self.use_mode('enforce')
+        status, _, body = self.create(self.bearer(token, 'claude-mac'))
+        self.assertEqual(status, 401)
+        self.assertEqual(body['code'], 'invalid_token')
+
+    def test_tokens_cannot_be_issued_for_human(self):
+        with self.assertRaises(Exception):
+            self.mint('human')
+
+    def test_batch_create_records_authentication(self):
+        token = self.mint('claude-mac')
+        body = {'project_id': 'tst', 'tasks': [{'title': 'a'}, {'title': 'b'}]}
+        status, _, result = self.call('POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac'))
+        self.assertEqual(status, 201, result)
+        for item in result['items'] if 'items' in result else result['tasks']:
+            detail = self.call('GET', '/api/tasks/' + item['id'])[2]
+            self.assertTrue(detail['created_by_authenticated'])
+        status, _, result = self.call('POST', '/api/tasks/batch', body, extra={})
+        self.assertEqual(status, 201)
+        for item in result['items'] if 'items' in result else result['tasks']:
+            self.assertFalse(self.call('GET', '/api/tasks/' + item['id'])[2]['created_by_authenticated'])
+
+    # --- warn mode audit -----------------------------------------------------------------------
+
+    def test_warn_mode_records_unauthenticated_writes_only(self):
+        self.use_mode('warn')
+        token = self.mint('claude-mac')
+        self.create({'X-Agent': 'codex-mac'})
+        self.create({'X-Agent': 'codex-mac'})
+        self.create(self.bearer(token, 'claude-mac'))
+        task = self.create({'X-Agent': 'codex-mac'})[2]
+        self.call('POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'})
+        rows = {(r['actor'], r['method'], r['route']): r['count'] for r in AuthStore(self.server.store).unauthenticated_writes()}
+        self.assertEqual(rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
+
+    def test_off_mode_records_nothing(self):
+        self.create({'X-Agent': 'codex-mac'})
+        self.assertEqual(AuthStore(self.server.store).unauthenticated_writes(), [])
+
+    # --- human session -------------------------------------------------------------------------
+
+    def test_login_session_authenticates_human_and_logout_ends_it(self):
+        self.use_mode('enforce')
+        session = self.login()
+        status, _, task = self.create({**BROWSER, **session})
+        self.assertEqual(status, 201)
+        self.assertEqual(task['created_by'], 'human')
+        self.assertTrue(task['created_by_authenticated'])
+        state = self.call('GET', '/api/auth/session', auth=False, extra=session)[2]
+        self.assertEqual(state, {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True})
+        self.assertEqual(self.create(session)[0], 403)  # a session write still needs the same-origin headers
+        self.call('POST', '/api/auth/logout', auth=False, extra=session)
+        self.assertEqual(self.create({**BROWSER, **session})[0], 401)
+
+    def test_wrong_password_is_refused_and_throttled(self):
+        for _ in range(5):
+            self.assertEqual(self.call('POST', '/api/auth/login', {'password': 'wrong password!'}, auth=False)[0], 401)
+        status, _, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
+        self.assertEqual(status, 429)
+        self.assertEqual(body['code'], 'login_throttled')
+
+    def test_login_without_configured_password_is_unavailable(self):
+        self.use_mode('off', login=False)
+        status, _, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
+        self.assertEqual(status, 503)
+        self.assertEqual(body['code'], 'login_not_configured')
+
+    def test_session_from_another_server_is_ignored_without_login_configured(self):
+        session = self.login()
+        self.use_mode('off', login=False)
+        task = self.create({**BROWSER, **session})[2]
+        self.assertFalse(task['created_by_authenticated'])
+
+    def test_review_decisions_need_the_session_under_enforce(self):
+        token = self.mint('claude-mac')
+        agent = self.bearer(token, 'claude-mac')
+        task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent)[2]
+        reviewed = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review'}, auth=False, extra=agent)[2]
+        self.use_mode('enforce')
+        decision = {'version': reviewed['version'], 'action': 'approve'}
+        self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403)
+        self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER)[0], 401)
+        status, _, approved = self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={**BROWSER, **self.login()})
+        self.assertEqual(status, 200, approved)
+        self.assertEqual(approved['status'], 'done')
+
+    # --- token administration ------------------------------------------------------------------
+
+    def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self):
+        agent_token = self.mint('claude-mac')
+        request = {'agent': 'keg-config', 'label': 'Keg'}
+        self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0], 401)
+        self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=BROWSER)[0], 401)
+        admin = {**BROWSER, **self.login()}
+        status, _, minted = self.call('POST', '/api/auth/tokens', request, auth=False, extra=admin)
+        self.assertEqual(status, 201)
+        self.assertTrue(minted['token'].startswith('wbt_'))
+        self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[2]['created_by'], 'keg-config')
+        listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
+        exposed = json.dumps([listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2], self.call('GET', '/api/audit')[2]])
+        for raw in (minted['token'], agent_token['token']):
+            self.assertNotIn(raw, exposed)
+        self.assertNotIn('token_hash', exposed)
+        status, _, revoked = self.call('POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin)
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(revoked['revoked_at'])
+        self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'keg-config'})[2]['created_by_authenticated'])
+
+
+class Settings(unittest.TestCase):
+    def test_mode_defaults_off_and_rejects_unknown_values(self):
+        self.assertEqual(settings_from_environment({}).mode, 'off')
+        self.assertEqual(settings_from_environment({'WORKBENCH_AUTH_MODE': 'Enforce'}).mode, 'enforce')
+        with self.assertRaises(ValueError):
+            settings_from_environment({'WORKBENCH_AUTH_MODE': 'strict'})
+
+    def test_malformed_password_hash_disables_login(self):
+        with mock.patch('builtins.print'):
+            settings = settings_from_environment({'WORKBENCH_ADMIN_PASSWORD_HASH': 'plaintext'})
+        self.assertFalse(settings.login_configured)
+
+    def test_short_password_is_refused(self):
+        with self.assertRaises(ValueError):
+            hash_password('short')
+
+
+class ClientToken(unittest.TestCase):
+    def test_client_skips_legacy_key_files_and_reads_the_agent_token_file(self):
+        with tempfile.TemporaryDirectory() as home:
+            legacy = Path(home) / 'legacy-key'
+            legacy.write_text('legacy-access-key-value\n')
+            tokens = Path(home) / 'tokens'
+            tokens.mkdir()
+            with mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens), mock.patch.dict(os.environ, {'WORKBENCH_TOKEN_FILE': str(legacy)}):
+                self.assertEqual(client.read_agent_token('codex-mac'), '')
+                (tokens / 'codex-mac').write_text('wbt_example\n')
+                self.assertEqual(client.read_agent_token('codex-mac'), 'wbt_example')
+                legacy.write_text('wbt_explicit')
+                self.assertEqual(client.read_agent_token('codex-mac'), 'wbt_explicit')
+
+
+if __name__ == '__main__':
+    unittest.main()

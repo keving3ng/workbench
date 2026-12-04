@@ -36,9 +36,12 @@ const time = value => new Date(value*1000).toLocaleString();
 async function api(path,method='GET',body) {
   const response=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Workbench-Request':'1'},body:body===undefined?undefined:JSON.stringify(body)});
   const result=await response.json();
-  if(!response.ok)throw Error(result.error||'Request failed');
+  if(!response.ok){if(response.status===401&&result.code==='login_required')openLogin();throw Error(result.error||'Request failed');}
   return result;
 }
+// BENCH-85: web sign-in. The session cookie is HttpOnly; the page only learns whether it is signed in.
+async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
+function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
 function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{ if(document.hidden)return; if(view==='audit'||document.querySelector('dialog[open]'))updateReviewBadge();else load().catch(()=>{}); },15000); }
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
 function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType,reviewFilter,reviewIndex,reviewKey,resource};}
@@ -528,6 +531,8 @@ $('#review-badge').addEventListener('click',event=>{if(event.defaultPrevented||e
 const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.onclick=()=>{const project=projects.find(p=>p.id===selected);if(project)editProject(project);};
 $('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='schedules'){editSchedule();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
 document.querySelectorAll('.close-dialog').forEach(button=>button.onclick=()=>button.closest('dialog').close());
+$('#auth-button').onclick=async()=>{if($('#auth-button').dataset.signedIn){await api('/auth/logout','POST',{}).catch(error=>toast(error.message));await refreshAuth();return;}openLogin();};
+$('#login-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;try{await api('/auth/login','POST',{password:form.elements.password.value});form.reset();$('#login-dialog').close();await refreshAuth();toast('Signed in');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.project_id=form.elements.project_id.value;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.labels=split(data.labels);data.depends_on=split(data.depends_on);readBlocker(form,data);try{const task=await api('/tasks','POST',data);$('#create-dialog').close();await load(true);await openTask(task.id);toast('Task created.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.locations={...JSON.parse(form.dataset.locations||'{}'),[data.machine]:data.path};delete data.machine;delete data.path;const id=form.dataset.id;try{const project=await api(id?'/projects/'+id:'/projects',id?'PATCH':'POST',data);selected=project.id;resource='';writeRoute('push');$('#project-dialog').close();await load(true);toast('Project saved.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 function isBackdropClick(dialog,event){
@@ -546,7 +551,7 @@ $('#task-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&
 document.querySelectorAll('dialog').forEach(bindDialogBackdropClose);
 $('#search').oninput=()=>{clearTimeout(window.searchTimer);window.searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
 $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
-(async()=>{try{await api('/meta');showWorkspace();await load();if(!new URLSearchParams(location.search).has('sort')&&projectSort==='name'){history.replaceState({workbenchResource:false},'',WorkbenchNavigation.build(routeState(),location.pathname));resourceHistory=false;}await openRouteResource();}catch(error){toast(error.message);}})();
+(async()=>{try{await api('/meta');showWorkspace();refreshAuth();await load();if(!new URLSearchParams(location.search).has('sort')&&projectSort==='name'){history.replaceState({workbenchResource:false},'',WorkbenchNavigation.build(routeState(),location.pathname));resourceHistory=false;}await openRouteResource();}catch(error){toast(error.message);}})();
 
 function renderDocumentList(){
   const tabs=$('#tabs');tabs.replaceChildren();

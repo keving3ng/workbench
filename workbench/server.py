@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
-from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
+from .auth import AuthSettings, AuthStore, LOGIN_THROTTLE, identify, route_template, session_cookie, session_cookie_header, settings_from_environment, verify_password
 from .schema_version import MCP_SCHEMA_VERSION
 from .waiting import wait_for_work
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
@@ -46,12 +46,57 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             raise Problem(400,'Body must be a JSON object')
 
-    def authorize(self):
-        # Trusted local workspace: attribution and browser write protection remain,
-        # but neither browsers nor agents need an access key.
-        self.browser_session = not bool(self.headers.get('X-Agent','').strip())
-        if self.command not in ('GET','HEAD') and self.browser_session:
-            require_browser_origin(self.headers)
+    def auth_settings(self):
+        # Tests build the server without settings; they get the legacy-compatible default (mode off, no login).
+        return getattr(self.server,'auth_settings',None) or AuthSettings()
+
+    def authorize(self,path):
+        """Set self.identity from the request's credential (BENCH-85) and record unauthenticated writes in warn mode."""
+        settings = self.auth_settings()
+        auth = AuthStore(self.server.store)
+        self.identity = identify(self.headers,self.command,settings,auth)
+        if self.command not in ('GET','HEAD') and not self.identity.authenticated and settings.mode=='warn':
+            auth.record_unauthenticated_write(self.identity.actor,self.command,route_template(path))
+
+    def handle_auth(self,path,method):
+        """Login, logout, session status and token administration. Returns True when the request was answered."""
+        settings = self.auth_settings()
+        auth = AuthStore(self.server.store)
+        if path=='/api/auth/login' and method=='POST':
+            if not settings.login_configured:
+                raise Problem(503,'Web sign-in is not configured on this server','login_not_configured')
+            LOGIN_THROTTLE.check()
+            password = self.body().get('password')
+            if not isinstance(password,str) or not verify_password(password,settings.password_hash):
+                LOGIN_THROTTLE.record_failure()
+                raise Problem(401,'Wrong password','login_failed')
+            session = auth.create_session()
+            self.send(200,{'signed_in':True},headers={'Set-Cookie':session_cookie_header(session,settings)})
+            return True
+        if path=='/api/auth/logout' and method=='POST':
+            auth.end_session(session_cookie(self.headers))
+            self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
+            return True
+        if not path.startswith('/api/auth/'):
+            return False
+        self.authorize(path)
+        if path=='/api/auth/session' and method=='GET':
+            identity = self.identity
+            self.send(200,{'actor':identity.actor,'authenticated':identity.authenticated,'signed_in':identity.human_session,'mode':settings.mode,'login_configured':settings.login_configured})
+            return True
+        if not self.identity.human_session:
+            raise Problem(401,'Sign in to Workbench to manage tokens','login_required')
+        parts = path.strip('/').split('/')
+        if path=='/api/auth/tokens' and method=='GET':
+            self.send(200,{'items':auth.list_tokens(),'unauthenticated_writes':auth.unauthenticated_writes()})
+            return True
+        if path=='/api/auth/tokens' and method=='POST':
+            self.send(201,auth.mint_token(self.body(),self.identity.actor))
+            return True
+        if len(parts)==5 and parts[:3]==['api','auth','tokens'] and parts[4]=='revoke' and method=='POST':
+            self.send(200,auth.revoke_token(parts[3],self.identity.actor))
+            return True
+        raise Problem(404,'Endpoint not found')
 
     def handle_request(self):
         try:
@@ -68,14 +113,18 @@ class Handler(BaseHTTPRequestHandler):
                     headers = {'Cache-Control':'public, max-age=86400'} if name in ('favicon.svg','favicon.ico') else None
                     return self.send(200,(STATIC/name).read_bytes(),mime,headers)
                 raise Problem(404,'Not found')
-            self.authorize()
-            actor = string({'actor':HUMAN_ACTOR if self.browser_session else agent_actor(self.headers.get('X-Agent',''))},'actor',required=True,limit=120)
+            if self.handle_auth(path,self.command):
+                return
+            self.authorize(path)
+            actor = string({'actor':self.identity.actor},'actor',required=True,limit=120)
+            authenticated = self.identity.authenticated
+            human = self.identity.human
             token = self.headers.get('X-Claim-Token','')
             store = self.server.store
             parts = path.strip('/').split('/')
             method = self.command
             if path=='/api/meta' and method=='GET':
-                return self.send(200,{'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800})
+                return self.send(200,{'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':self.auth_settings().mode})
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
@@ -86,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/stats?project_id=...',
                     'GET /api/search?q=...&project_id=...&kind=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
-                    'headers':{'X-Agent':'unique agent or human name','X-Claim-Token':'required for writes to claimed tasks'},
+                    'auth':['POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET/POST /api/auth/tokens (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
+                    'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':
                 if method=='GET': return self.send(200,{'items':store.projects()})
@@ -132,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method=='PATCH':return self.send(200,store.save_milestone(self.body(),actor,parts[2]))
             if path=='/api/tasks':
                 if method=='GET': return self.send(200,{'items':store.listing(query),'limit':min(500,max(1,int(query.get('limit',100)))),'offset':max(0,int(query.get('offset',0)))})
-                if method=='POST': return self.send(201,store.create_task(self.body(),actor,token))
+                if method=='POST': return self.send(201,store.create_task(self.body(),actor,token,authenticated=authenticated))
             if path=='/api/documents':
                 if method=='GET': return self.send(200,{'items':store.list_documents(query)})
                 if method=='POST': return self.send(201,store.save_document(self.body(),actor,token=token))
@@ -142,13 +192,13 @@ class Handler(BaseHTTPRequestHandler):
                     if method=='GET': return self.send(200,store.document_detail(parts[2]))
                     if method=='PATCH': return self.send(200,store.save_document(self.body(),actor,parts[2],token))
                 if len(parts)==4 and parts[3]=='reviews' and method=='POST':
-                    return self.send(200,store.review_document(parts[2],self.body(),actor,token,human=self.browser_session))
+                    return self.send(200,store.review_document(parts[2],self.body(),actor,token,human=human))
             if path=='/api/claim-next' and method=='POST':
                 return self.send(200,store.claim(self.body(),actor))
             if path=='/api/tasks/next' and method=='POST':
                 return self.send(200,store.next_task(self.body(),actor))
             if path=='/api/tasks/batch' and method=='POST':
-                return self.send(201,store.batch_create_tasks(self.body(),actor,token))
+                return self.send(201,store.batch_create_tasks(self.body(),actor,token,authenticated=authenticated))
             if path=='/api/tasks/wait' and method=='GET':
                 return self.send(200,wait_for_work(store,query))
             if path=='/api/tasks/ready-queue' and method=='GET':
@@ -161,10 +211,10 @@ class Handler(BaseHTTPRequestHandler):
                     if method=='GET': return self.send(200,store.detail(key))
                     if method=='PATCH': return self.send(200,store.update_task(key,self.body(),actor,token))
                 if len(parts)==4 and parts[3]=='review' and method=='POST':
-                    return self.send(200,store.review_task(key,self.body(),actor,human=self.browser_session))
+                    return self.send(200,store.review_task(key,self.body(),actor,human=human))
                 if len(parts)==4 and method=='POST':
                     if parts[3]=='dispatches':return self.send(201,store.record_dispatch(key,self.body(),actor))
-                    if parts[3]=='delivery':return self.send(201,store.record_delivery(key,self.body(),actor,token,self.browser_session))
+                    if parts[3]=='delivery':return self.send(201,store.record_delivery(key,self.body(),actor,token,human))
                     if parts[3]=='checkpoint':return self.send(200,store.checkpoint(key,self.body(),actor,token))
                     if parts[3]=='comments': return self.send(201,store.comment(key,self.body(),actor))
                     if parts[3] in ('claim','heartbeat','release','transfer'):
@@ -229,8 +279,9 @@ def main():
     data.mkdir(parents=True,exist_ok=True)
     server = ThreadingHTTPServer((args.host,args.port),Handler)
     server.store = Store(data/'workbench.db')
+    server.auth_settings = settings_from_environment()
     server.ticker = start_schedule_ticker(server.store)
-    print(f'Workbench listening on http://{args.host}:{args.port}; trusted local workspace',flush=True)
+    print(f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',flush=True)
     server.serve_forever()
 
 if __name__=='__main__':

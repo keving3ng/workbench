@@ -235,7 +235,7 @@ class ScheduleTests(unittest.TestCase):
             db.execute('PRAGMA user_version=10')
 
         migrated = Store(self.db_path)
-        self.assertEqual(migrated.schema_version, 12)
+        self.assertEqual(migrated.schema_version, 13)
         self.assertEqual(migrated.detail(existing_task['id'])['title'], 'Pre-existing v10 task')
         sched = migrated.create_schedule({
             'project_id': 'app',

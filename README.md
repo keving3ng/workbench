@@ -26,7 +26,7 @@ cd ~/code/workbench
 python3 -m workbench
 ```
 
-Open `http://127.0.0.1:8402`. Workbench is a trusted local workspace: the browser opens directly and the API requires no access key. Startup does not create or read `access-key` files.
+Open `http://127.0.0.1:8402`. Reads need no credential. Writes are attributed from a credential: agent bearer tokens, or Kevin's web sign-in. Locally the mode defaults to `off`, so header attribution still works; see [Authentication](docs/agents.md#authentication-bench-85).
 
 `npm run dev` is an optional alias; npm is not required. `HOST`, `PORT`, and `DATA_DIR` configure the local process. The default host is loopback.
 
@@ -36,7 +36,7 @@ See [natural Codex setup](docs/codex-setup.md), [project knowledge and artifacts
 
 1. MCP: configure the local adapter using [the example](mcp.example.json).
 2. CLI: `python3 /absolute/path/to/workbench/scripts/wb.py GET /api/projects`.
-3. HTTP: `X-Agent` attribution; no authentication key.
+3. HTTP: `Authorization: Bearer <agent token>` plus `X-Agent`.
 
 Set `WORKBENCH_URL` and a useful `WORKBENCH_AGENT` name in the agent's environment. The shared Codex MCP is configured against the NAS URL. `WORKBENCH_CONNECT_IP=192.168.0.126` optionally supplies the private connection address while TLS still verifies the hostname. Explicit local database mode never becomes an automatic fallback.
 
@@ -87,7 +87,7 @@ The backup uses SQLite's online backup API and checks integrity. To restore, sto
 
 Schema version 6 adds persistent task completion timestamps after the milestone and P0–P3 migrations. Existing done tickets are backfilled only from explicit completion audit events; unknown completion dates remain null and use a labeled last-update fallback for ordering. Existing data migrates on normal startup; take a backup before updating a populated installation. The frozen NAS onboarding snapshot remains schema 3 and is not migrated in place. Documents, memories, revision history, artifacts and milestones live in the same SQLite database and are included in backups and exports.
 
-Workbench trusts access to its local network; browser and API access require no key. `X-Agent` records attribution; it is not a separate security identity. `human` is reserved for same-origin web UI requests and is refused as an agent name. Ticket contents and repository paths should be treated as private. Workbench provides no public sharing or per-user permissions.
+Reads are open to the local network. Writes carry a credential-derived actor and `created_by_authenticated`, and `WORKBENCH_AUTH_MODE=enforce` rejects writes without one (see [Authentication](docs/agents.md#authentication-bench-85)). `human` is reserved for the signed-in web UI and is refused as an agent name. Ticket contents and repository paths should be treated as private. Workbench provides no public sharing or per-user permissions.
 
 ## Checks
 

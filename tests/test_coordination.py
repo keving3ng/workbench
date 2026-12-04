@@ -296,7 +296,7 @@ class Coordination(unittest.TestCase):
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
             db.execute('PRAGMA user_version=7')
         migrated=Store(self.store.path)
-        self.assertEqual(migrated.schema_version,12)
+        self.assertEqual(migrated.schema_version,13)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
         # Backfill/update Won't do on an already-cancelled task and verify audit log
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
@@ -354,7 +354,7 @@ class Coordination(unittest.TestCase):
             db.execute('ALTER TABLE tasks DROP COLUMN complexity')
             db.execute('PRAGMA user_version=8')
         migrated = Store(self.store.path)
-        self.assertEqual(migrated.schema_version, 12)
+        self.assertEqual(migrated.schema_version, 13)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
 
     def test_next_task_standalone_selection_and_context(self):
