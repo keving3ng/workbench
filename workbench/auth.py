@@ -270,13 +270,14 @@ class AuthStore:
             db.execute('DELETE FROM human_sessions WHERE session_hash=?', (secret_digest(raw),))
 
     def record_cutover(self, mode) -> float:
-        """Fix `authenticated_since` the first time the server runs in warn or enforce; it never changes afterwards.
+        """Fix `authenticated_since` the first time the server runs in enforce; it never changes afterwards.
 
-        Trust lists grandfather tickets created before it (their creator was never authenticated) and
-        require created_by_authenticated for every ticket created after it.
+        Trust lists grandfather tickets created before it and require created_by_authenticated for every
+        ticket created after it. It is not set by warn, so warn changes nothing about trust; and from
+        enforce on, every write is authenticated anyway.
         """
-        if mode not in ('warn', 'enforce'):
-            raise ValueError('The cutover is recorded only in warn or enforce mode')
+        if mode != 'enforce':
+            raise ValueError('The cutover is recorded only in enforce mode')
         with self.store.transaction() as db:
             row = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
             if row is not None:

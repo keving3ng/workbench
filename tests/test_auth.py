@@ -278,13 +278,15 @@ class Cutover(unittest.TestCase):
     def test_cutover_is_fixed_once_and_public(self):
         self.assertIsNone(self.call('GET', '/api/auth/info', auth=False)[2]['authenticated_since'])
         auth = AuthStore(self.server.store)
-        with self.assertRaises(ValueError):
-            auth.record_cutover('off')
-        first = auth.record_cutover('warn')
+        for mode in ('off', 'warn'):
+            with self.assertRaises(ValueError):
+                auth.record_cutover(mode)
+        first = auth.record_cutover('enforce')
         self.assertEqual(auth.record_cutover('enforce'), first)
-        self.server.auth_settings = AuthSettings(mode='warn')
+        self.server.auth_settings = AuthSettings(mode='enforce')
         info = self.call('GET', '/api/auth/info', auth=False)[2]
-        self.assertEqual(info, {'mode': 'warn', 'login_configured': False, 'authenticated_since': first})
+        self.assertEqual(info, {'mode': 'enforce', 'login_configured': False, 'authenticated_since': first})
+        self.server.auth_settings = AuthSettings(mode='off')
         self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 't', 'status': 'ready'})[2]
         detail = self.call('GET', '/api/tasks/' + task['id'], auth=False)[2]

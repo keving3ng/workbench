@@ -284,7 +284,7 @@ def main():
     server = ThreadingHTTPServer((args.host,args.port),Handler)
     server.store = Store(data/'workbench.db')
     server.auth_settings = settings_from_environment()
-    if server.auth_settings.mode != 'off':
+    if server.auth_settings.mode == 'enforce':
         AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
     print(f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',flush=True)
