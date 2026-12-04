@@ -199,6 +199,18 @@ class Credentials(unittest.TestCase):
             self.assertTrue(gate.verify(PASSWORD, encoded))
         sleep.assert_called_once_with(0.05)
 
+    def test_busy_gate_answers_429_instead_of_queueing_forever(self):
+        from workbench.auth import LoginGate
+        from workbench.store import Problem
+        gate = LoginGate(failure_delay=0, queue_timeout=0.01)
+        gate.lock.acquire()
+        try:
+            with self.assertRaises(Problem) as raised:
+                gate.verify(PASSWORD, hash_password(PASSWORD, iterations=TEST_ITERATIONS))
+            self.assertEqual(raised.exception.status, 429)
+        finally:
+            gate.lock.release()
+
     def test_changing_the_password_ends_existing_sessions(self):
         session = self.login()
         self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])

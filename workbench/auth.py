@@ -43,6 +43,7 @@ PASSWORD_ITERATIONS = 600_000
 PASSWORD_SALT_BYTES = 16
 PASSWORD_MIN_LENGTH = 12
 LOGIN_FAILURE_DELAY_SECONDS = 1.0
+LOGIN_QUEUE_TIMEOUT_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -124,16 +125,22 @@ class LoginGate:
     and parallel requests cannot race past it. There is no lockout, so nobody can lock Kevin out by
     sending wrong passwords; a flood only makes his own sign-in wait its turn.
     """
-    def __init__(self, failure_delay=LOGIN_FAILURE_DELAY_SECONDS):
+    def __init__(self, failure_delay=LOGIN_FAILURE_DELAY_SECONDS, queue_timeout=LOGIN_QUEUE_TIMEOUT_SECONDS):
         self.failure_delay = failure_delay
+        self.queue_timeout = queue_timeout
         self.lock = threading.Lock()
 
     def verify(self, password, encoded) -> bool:
-        with self.lock:
+        # A bounded wait keeps a flood from piling up request threads.
+        if not self.lock.acquire(timeout=self.queue_timeout):
+            raise Problem(429, 'Sign-in is busy; try again in a moment', 'login_busy')
+        try:
             accepted = isinstance(password, str) and verify_password(password, encoded)
             if not accepted:
                 time.sleep(self.failure_delay)
             return accepted
+        finally:
+            self.lock.release()
 
 
 LOGIN_GATE = LoginGate()
