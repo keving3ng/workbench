@@ -270,6 +270,23 @@ class Credentials(unittest.TestCase):
         self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'keg-config'})[2]['created_by_authenticated'])
 
 
+class Cutover(unittest.TestCase):
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+    setUp = test_http.HTTP.setUp
+
+    def test_cutover_is_fixed_once_and_public(self):
+        self.assertIsNone(self.call('GET', '/api/auth/info', auth=False)[2]['authenticated_since'])
+        auth = AuthStore(self.server.store)
+        with self.assertRaises(ValueError):
+            auth.record_cutover('off')
+        first = auth.record_cutover('warn')
+        self.assertEqual(auth.record_cutover('enforce'), first)
+        self.server.auth_settings = AuthSettings(mode='warn')
+        info = self.call('GET', '/api/auth/info', auth=False)[2]
+        self.assertEqual(info, {'mode': 'warn', 'login_configured': False, 'authenticated_since': first})
+
+
 class Settings(unittest.TestCase):
     def test_mode_defaults_off_and_rejects_unknown_values(self):
         self.assertEqual(settings_from_environment({}).mode, 'off')

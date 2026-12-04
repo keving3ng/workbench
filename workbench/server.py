@@ -74,6 +74,9 @@ class Handler(BaseHTTPRequestHandler):
             auth.end_session(session_cookie(self.headers))
             self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
             return True
+        if path=='/api/auth/info' and method=='GET':
+            self.send(200,{'mode':settings.mode,'login_configured':settings.login_configured,'authenticated_since':auth.authenticated_since()})
+            return True
         if not path.startswith('/api/auth/'):
             return False
         self.authorize(path)
@@ -136,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/stats?project_id=...',
                     'GET /api/search?q=...&project_id=...&kind=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
-                    'auth':['POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET/POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
+                    'auth':['GET /api/auth/info (mode, authenticated_since cutover)','POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET/POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
                     'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':
@@ -281,6 +284,8 @@ def main():
     server = ThreadingHTTPServer((args.host,args.port),Handler)
     server.store = Store(data/'workbench.db')
     server.auth_settings = settings_from_environment()
+    if server.auth_settings.mode != 'off':
+        AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
     print(f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',flush=True)
     server.serve_forever()

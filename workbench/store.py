@@ -349,6 +349,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         db.execute('''CREATE TABLE IF NOT EXISTS human_sessions (
             session_hash TEXT PRIMARY KEY, credential_digest TEXT NOT NULL,
             created_at REAL NOT NULL, expires_at REAL NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS auth_cutover (
+            id INTEGER PRIMARY KEY CHECK (id = 1), authenticated_since REAL NOT NULL, mode TEXT NOT NULL)''')
         db.execute('''CREATE TABLE IF NOT EXISTS unauthenticated_writes (
             actor TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, count INTEGER NOT NULL,
             first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(actor,method,route))''')
