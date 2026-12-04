@@ -42,8 +42,7 @@ PASSWORD_SCHEME = 'pbkdf2_sha256'
 PASSWORD_ITERATIONS = 600_000
 PASSWORD_SALT_BYTES = 16
 PASSWORD_MIN_LENGTH = 12
-LOGIN_FAILURE_WINDOW_SECONDS = 300
-LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_DELAY_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -118,27 +117,26 @@ def verify_password(password, encoded) -> bool:
     return hmac.compare_digest(_b64(digest), expected)
 
 
-class LoginThrottle:
-    """Refuse logins for a while after repeated failures (per process; the service has one replica)."""
-    def __init__(self, limit=LOGIN_FAILURE_LIMIT, window=LOGIN_FAILURE_WINDOW_SECONDS):
-        self.limit = limit
-        self.window = window
-        self.failures = []
+class LoginGate:
+    """Check one sign-in at a time, and pause after each failure while still holding the gate.
+
+    That caps password guessing at roughly one attempt per second for the whole service (one replica),
+    and parallel requests cannot race past it. There is no lockout, so nobody can lock Kevin out by
+    sending wrong passwords; a flood only makes his own sign-in wait its turn.
+    """
+    def __init__(self, failure_delay=LOGIN_FAILURE_DELAY_SECONDS):
+        self.failure_delay = failure_delay
         self.lock = threading.Lock()
 
-    def check(self, now=None):
-        now = time.time() if now is None else now
+    def verify(self, password, encoded) -> bool:
         with self.lock:
-            self.failures = [t for t in self.failures if now - t < self.window]
-            if len(self.failures) >= self.limit:
-                raise Problem(429, 'Too many failed sign-in attempts; wait a few minutes', 'login_throttled')
-
-    def record_failure(self, now=None):
-        with self.lock:
-            self.failures.append(time.time() if now is None else now)
+            accepted = isinstance(password, str) and verify_password(password, encoded)
+            if not accepted:
+                time.sleep(self.failure_delay)
+            return accepted
 
 
-LOGIN_THROTTLE = LoginThrottle()
+LOGIN_GATE = LoginGate()
 
 
 # --- request parsing ----------------------------------------------------------------------------
@@ -234,21 +232,29 @@ class AuthStore:
                 db.commit()
             return self._public(row)
 
-    def create_session(self) -> str:
+    def create_session(self, password_hash) -> str:
+        """Start a session bound to the current password hash: changing the password ends every session."""
         raw = secrets.token_urlsafe(SESSION_BYTES)
         now = time.time()
         with self.store.transaction() as db:
             db.execute('DELETE FROM human_sessions WHERE expires_at<?', (now,))
-            db.execute('INSERT INTO human_sessions(session_hash,created_at,expires_at) VALUES(?,?,?)', (secret_digest(raw), now, now + SESSION_TTL_SECONDS))
+            db.execute('INSERT INTO human_sessions(session_hash,credential_digest,created_at,expires_at) VALUES(?,?,?,?)',
+                       (secret_digest(raw), secret_digest(password_hash), now, now + SESSION_TTL_SECONDS))
             self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, '{}')
         return raw
 
-    def session_valid(self, raw) -> bool:
-        if not raw:
+    def session_valid(self, raw, password_hash) -> bool:
+        if not raw or not password_hash:
             return False
         with self.store.connect() as db:
-            row = db.execute('SELECT expires_at FROM human_sessions WHERE session_hash=?', (secret_digest(raw),)).fetchone()
-        return row is not None and row['expires_at'] > time.time()
+            row = db.execute('SELECT credential_digest,expires_at FROM human_sessions WHERE session_hash=?', (secret_digest(raw),)).fetchone()
+        return (row is not None and row['expires_at'] > time.time()
+                and hmac.compare_digest(row['credential_digest'], secret_digest(password_hash)))
+
+    def end_all_sessions(self):
+        with self.store.transaction() as db:
+            db.execute('DELETE FROM human_sessions')
+            self.store.event(db, None, None, 'auth_signed_out_everywhere', HUMAN_ACTOR, '{}')
 
     def end_session(self, raw):
         if not raw:
@@ -324,7 +330,7 @@ def _token_identity(token, claimed) -> Identity:
 def _browser_identity(headers, is_write, settings, auth) -> Identity:
     if is_write:
         require_browser_origin(headers)
-    if settings.login_configured and auth.session_valid(session_cookie(headers)):
+    if settings.login_configured and auth.session_valid(session_cookie(headers), settings.password_hash):
         return Identity(actor=HUMAN_ACTOR, authenticated=True, human=True, human_session=True)
     if is_write and settings.mode == 'enforce':
         raise Problem(401, 'Sign in to Workbench to make changes', 'login_required')

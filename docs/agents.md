@@ -283,6 +283,7 @@ Under `off` and `warn`, review decisions still accept the legacy same-origin bro
 - `WORKBENCH_ADMIN_PASSWORD_HASH` (Keg required secret, from OpenBao `kv/services/workbench/WORKBENCH_ADMIN_PASSWORD_HASH`, field `value`) enables sign-in. Make one with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
 - With a signed-in session: `GET /api/auth/tokens` lists tokens (never the token or its hash) and unauthenticated writes; `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`.
 - Against a database file (local development, recovery): `python3 -m workbench.admin list|mint|revoke --db PATH`. `mint` prints only the token on stdout.
+- Sign-in checks one password at a time and waits a second after each wrong one, with no lockout. Sessions last 30 days and are bound to the password hash: changing the password ends them all, as does `POST /api/auth/sign-out-everywhere`.
 - Mint and revoke are recorded as `auth_token_minted` / `auth_token_revoked` events with the token id, agent, scope and label.
 
 ### Migration

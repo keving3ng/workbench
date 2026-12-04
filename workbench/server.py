@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
-from .auth import AuthSettings, AuthStore, LOGIN_THROTTLE, identify, route_template, session_cookie, session_cookie_header, settings_from_environment, verify_password
+from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, session_cookie, session_cookie_header, settings_from_environment
 from .schema_version import MCP_SCHEMA_VERSION
 from .waiting import wait_for_work
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
@@ -65,12 +65,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/auth/login' and method=='POST':
             if not settings.login_configured:
                 raise Problem(503,'Web sign-in is not configured on this server','login_not_configured')
-            LOGIN_THROTTLE.check()
-            password = self.body().get('password')
-            if not isinstance(password,str) or not verify_password(password,settings.password_hash):
-                LOGIN_THROTTLE.record_failure()
+            if not LOGIN_GATE.verify(self.body().get('password'),settings.password_hash):
                 raise Problem(401,'Wrong password','login_failed')
-            session = auth.create_session()
+            session = auth.create_session(settings.password_hash)
             self.send(200,{'signed_in':True},headers={'Set-Cookie':session_cookie_header(session,settings)})
             return True
         if path=='/api/auth/logout' and method=='POST':
@@ -87,6 +84,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.identity.human_session:
             raise Problem(401,'Sign in to Workbench to manage tokens','login_required')
         parts = path.strip('/').split('/')
+        if path=='/api/auth/sign-out-everywhere' and method=='POST':
+            auth.end_all_sessions()
+            self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
+            return True
         if path=='/api/auth/tokens' and method=='GET':
             self.send(200,{'items':auth.list_tokens(),'unauthenticated_writes':auth.unauthenticated_writes()})
             return True
@@ -135,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/stats?project_id=...',
                     'GET /api/search?q=...&project_id=...&kind=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
-                    'auth':['POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET/POST /api/auth/tokens (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
+                    'auth':['POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET/POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
                     'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':

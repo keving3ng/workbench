@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from workbench import client
-from workbench.auth import AuthSettings, AuthStore, LOGIN_THROTTLE, hash_password, settings_from_environment
+from workbench.auth import AuthSettings, AuthStore, LOGIN_GATE, hash_password, settings_from_environment
 import test_http
 
 BROWSER = test_http.BROWSER
@@ -20,7 +20,7 @@ class Credentials(unittest.TestCase):
 
     def setUp(self):
         test_http.HTTP.setUp(self)
-        LOGIN_THROTTLE.failures.clear()
+        LOGIN_GATE.failure_delay = 0
         self.use_mode('off')
         status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         self.assertEqual(status, 201)
@@ -182,12 +182,33 @@ class Credentials(unittest.TestCase):
         self.call('POST', '/api/auth/logout', auth=False, extra=session)
         self.assertEqual(self.create({**BROWSER, **session})[0], 401)
 
-    def test_wrong_password_is_refused_and_throttled(self):
-        for _ in range(5):
-            self.assertEqual(self.call('POST', '/api/auth/login', {'password': 'wrong password!'}, auth=False)[0], 401)
-        status, _, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
-        self.assertEqual(status, 429)
-        self.assertEqual(body['code'], 'login_throttled')
+    def test_wrong_passwords_never_lock_out_the_right_one(self):
+        for _ in range(10):
+            status, _, body = self.call('POST', '/api/auth/login', {'password': 'wrong password!'}, auth=False)
+            self.assertEqual(status, 401)
+            self.assertEqual(body['code'], 'login_failed')
+        self.assertEqual(self.call('POST', '/api/auth/login', {'password': 42}, auth=False)[0], 401)
+        self.login()
+
+    def test_failed_sign_in_waits_while_holding_the_gate(self):
+        from workbench.auth import LoginGate
+        gate = LoginGate(failure_delay=0.05)
+        encoded = hash_password(PASSWORD, iterations=TEST_ITERATIONS)
+        with mock.patch('workbench.auth.time.sleep') as sleep:
+            self.assertFalse(gate.verify('wrong password!', encoded))
+            self.assertTrue(gate.verify(PASSWORD, encoded))
+        sleep.assert_called_once_with(0.05)
+
+    def test_changing_the_password_ends_existing_sessions(self):
+        session = self.login()
+        self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
+        self.server.auth_settings = AuthSettings(mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS))
+        self.assertFalse(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
+
+    def test_sign_out_everywhere_ends_every_session(self):
+        first, second = self.login(), self.login()
+        self.assertEqual(self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200)
+        self.assertFalse(self.create({**BROWSER, **second})[2]['created_by_authenticated'])
 
     def test_login_without_configured_password_is_unavailable(self):
         self.use_mode('off', login=False)
