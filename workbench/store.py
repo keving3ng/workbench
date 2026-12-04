@@ -66,7 +66,7 @@ def require_current_version(sent, current):
         raise Problem(409, f'version is required (integer); the current version is {current}. Read the task and send its version.', 'version_required', {'field': 'version', 'current_version': current})
     if sent != current:
         raise Problem(409, f'version {sent} is stale; the current version is {current}. Re-read the task, reapply your change, and retry.', 'stale_version', {'field': 'version', 'sent_version': sent, 'current_version': current})
-TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','blocked_by')
+TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','blocked_by','created_by','created_at','created_by_authenticated')
 
 def is_truthy(value):
     return value is True or str(value).strip().lower() in ('1','true','yes')
@@ -1257,6 +1257,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             task['documents'] = self.document_summaries(db,task['id'])
             task['project'] = self.project(db,task['project_id'])
             task['events'] = [dict(r) for r in db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id',(task['id'],))]
+            cutover = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
+            task['authenticated_since'] = cutover['authenticated_since'] if cutover is not None else None
             return task
 
     def comment(self,key,data,actor):

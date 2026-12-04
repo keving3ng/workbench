@@ -285,6 +285,12 @@ class Cutover(unittest.TestCase):
         self.server.auth_settings = AuthSettings(mode='warn')
         info = self.call('GET', '/api/auth/info', auth=False)[2]
         self.assertEqual(info, {'mode': 'warn', 'login_configured': False, 'authenticated_since': first})
+        self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
+        task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 't', 'status': 'ready'})[2]
+        detail = self.call('GET', '/api/tasks/' + task['id'], auth=False)[2]
+        self.assertEqual(detail['authenticated_since'], first)
+        summary = self.call('GET', '/api/tasks?project_id=tst&status=ready', auth=False)[2]['items'][0]
+        self.assertEqual({k: summary[k] for k in ('created_by', 'created_by_authenticated')}, {'created_by': 'agent-one', 'created_by_authenticated': False})
 
 
 class Settings(unittest.TestCase):
