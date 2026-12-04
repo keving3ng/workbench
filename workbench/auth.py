@@ -66,11 +66,13 @@ class Identity:
     human: the request may act as Kevin (review decisions). Under `enforce` this needs a login session;
     under `off`/`warn` the legacy same-origin browser check is still accepted.
     human_session: the request holds a valid login session (required to mint or revoke tokens).
+    token: the agent token's public row (id, agent, scope, ...) when the request authenticated with one.
     """
     actor: str
     authenticated: bool
     human: bool
     human_session: bool
+    token: dict | None = None
 
 
 def settings_from_environment(environ=None) -> AuthSettings:
@@ -320,6 +322,25 @@ def _event_body(token_id, agent, scope, label):
     return json.dumps({'token_id': token_id, 'agent': agent, 'scope': scope, 'label': label})
 
 
+# Kevin's own exact-scope agent identities may read every client's token status, to check readiness for enforce.
+# Any other token sees only its own tokens and the unauthenticated writes inside its own name scope.
+FULL_STATUS_AGENTS = frozenset({'claude-mac', 'codex-mac'})
+
+
+def token_status_for(identity, tokens, unauthenticated_writes) -> dict:
+    """Token status visible to this caller. Rows carry metadata only, never a token or its hash."""
+    if identity.human_session:
+        return {'items': tokens, 'unauthenticated_writes': unauthenticated_writes, 'scope': 'all'}
+    token = identity.token
+    if token is None:
+        raise Problem(401, 'Send an agent token or sign in to read token status', 'login_required')
+    if token['scope'] == 'exact' and token['agent'] in FULL_STATUS_AGENTS:
+        return {'items': tokens, 'unauthenticated_writes': unauthenticated_writes, 'scope': 'all'}
+    own_tokens = [row for row in tokens if row['agent'] == token['agent']]
+    own_writes = [row for row in unauthenticated_writes if row['actor'] != HUMAN_ACTOR and token_allows(token, row['actor'])]
+    return {'items': own_tokens, 'unauthenticated_writes': own_writes, 'scope': 'own'}
+
+
 def route_template(path) -> str:
     """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim -> /api/tasks/{id}/claim."""
     parts = path.strip('/').split('/')
@@ -354,7 +375,7 @@ def identify(headers, method, settings, auth) -> Identity:
 def _token_identity(token, claimed) -> Identity:
     if not token_allows(token, claimed):
         raise Problem(403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch')
-    return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False)
+    return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False, token=token)
 
 
 def _browser_identity(headers, is_write, settings, auth) -> Identity:

@@ -249,15 +249,38 @@ class Credentials(unittest.TestCase):
 
     # --- token administration ------------------------------------------------------------------
 
-    def test_any_authenticated_caller_can_read_token_status_but_not_change_it(self):
+    def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self):
+        self.use_mode('warn')
         token = self.mint('claude-mac')
+        bullpen = self.mint('bullpen', scope='prefix')
+        keg = self.mint('keg-config')
         self.create({'X-Agent': 'codex-mac'})
+        self.create({'X-Agent': 'bullpen-leon'})
+        self.create(BROWSER)
         self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra={'X-Agent': 'claude-mac'})[0], 401)
         status, _, listing = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(token, 'claude-mac'))
         self.assertEqual(status, 200)
-        self.assertEqual([item['agent'] for item in listing['items']], ['claude-mac'])
-        self.assertNotIn(token['token'], json.dumps(listing))
-        self.assertNotIn('token_hash', json.dumps(listing))
+        self.assertEqual(listing['scope'], 'all')
+        self.assertEqual(sorted(item['agent'] for item in listing['items']), ['bullpen', 'claude-mac', 'keg-config'])
+        self.assertEqual(sorted(row['actor'] for row in listing['unauthenticated_writes']), ['bullpen-leon', 'codex-mac', 'human'])
+        exposed = json.dumps(listing)
+        for raw in (token['token'], bullpen['token'], keg['token']):
+            self.assertNotIn(raw, exposed)
+            self.assertNotIn(raw[:12], exposed)
+        self.assertNotIn('token_hash', exposed)
+        self.assertEqual(set(listing['unauthenticated_writes'][0]), {'actor', 'method', 'route', 'count', 'first_seen', 'last_seen'})
+        status, _, own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(bullpen, 'bullpen-leon'))
+        self.assertEqual(status, 200)
+        self.assertEqual(own['scope'], 'own')
+        self.assertEqual([item['agent'] for item in own['items']], ['bullpen'])
+        self.assertEqual([row['actor'] for row in own['unauthenticated_writes']], ['bullpen-leon'])
+        own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'keg-config'))[2]
+        self.assertEqual(([item['agent'] for item in own['items']], own['unauthenticated_writes']), (['keg-config'], []))
+        prefix_named_like_kevin = self.mint('claude-mac', scope='prefix')
+        self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x'))[2]['scope'], 'own')
+
+    def test_token_status_cannot_change_tokens_without_the_session(self):
+        token = self.mint('claude-mac')
         self.assertEqual(self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
         self.assertEqual(self.call('POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
 

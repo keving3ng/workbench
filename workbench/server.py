@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
-from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, session_cookie, session_cookie_header, settings_from_environment
+from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
 from .schema_version import MCP_SCHEMA_VERSION
 from .waiting import wait_for_work
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
@@ -85,11 +85,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200,{'actor':identity.actor,'authenticated':identity.authenticated,'signed_in':identity.human_session,'mode':settings.mode,'login_configured':settings.login_configured})
             return True
         if path=='/api/auth/tokens' and method=='GET':
-            # Migration status (token metadata and unauthenticated writes, never tokens or hashes) is readable
-            # by any authenticated caller, so agents can check readiness for enforce. Changes need the session.
-            if not self.identity.authenticated:
-                raise Problem(401,'Send an agent token or sign in to read token status','login_required')
-            self.send(200,{'items':auth.list_tokens(),'unauthenticated_writes':auth.unauthenticated_writes()})
+            # Migration status: metadata only. Kevin's session and his own MCP identities see every client;
+            # any other token sees only its own rows (see token_status_for). Changes need the session.
+            self.send(200,token_status_for(self.identity,auth.list_tokens(),auth.unauthenticated_writes()))
             return True
         if not self.identity.human_session:
             raise Problem(401,'Sign in to Workbench to manage tokens','login_required')
@@ -143,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                     'GET /api/stats?project_id=...',
                     'GET /api/search?q=...&project_id=...&kind=...',
                     'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
-                    'auth':['GET /api/auth/info (mode, authenticated_since cutover)','POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET /api/auth/tokens (any authenticated caller)','POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
+                    'auth':['GET /api/auth/info (mode, authenticated_since cutover)','POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET /api/auth/tokens (session, claude-mac, codex-mac: all; other tokens: own rows)','POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
                     'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':
