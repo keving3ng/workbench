@@ -249,6 +249,18 @@ class Credentials(unittest.TestCase):
 
     # --- token administration ------------------------------------------------------------------
 
+    def test_any_authenticated_caller_can_read_token_status_but_not_change_it(self):
+        token = self.mint('claude-mac')
+        self.create({'X-Agent': 'codex-mac'})
+        self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra={'X-Agent': 'claude-mac'})[0], 401)
+        status, _, listing = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(token, 'claude-mac'))
+        self.assertEqual(status, 200)
+        self.assertEqual([item['agent'] for item in listing['items']], ['claude-mac'])
+        self.assertNotIn(token['token'], json.dumps(listing))
+        self.assertNotIn('token_hash', json.dumps(listing))
+        self.assertEqual(self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
+        self.assertEqual(self.call('POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
+
     def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self):
         agent_token = self.mint('claude-mac')
         request = {'agent': 'keg-config', 'label': 'Keg'}
