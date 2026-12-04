@@ -33,6 +33,8 @@ TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60
 AGENT_NAME_LIMIT = 120
 TOKEN_LABEL_LIMIT = 200
+UNAUTHENTICATED_WRITE_ROWS_LIMIT = 1000
+ROUTE_TEMPLATE_LIMIT = 120
 
 SESSION_COOKIE = 'wb_session'
 SESSION_BYTES = 32
@@ -295,8 +297,15 @@ class AuthStore:
         return row['authenticated_since'] if row is not None else None
 
     def record_unauthenticated_write(self, actor, method, route):
+        """Count one unauthenticated write. Actor and route come from the caller, so the table is capped:
+        once it holds UNAUTHENTICATED_WRITE_ROWS_LIMIT rows, only existing rows are still counted."""
         now = time.time()
+        route = route[:ROUTE_TEMPLATE_LIMIT]
         with self.store.transaction() as db:
+            full = db.execute('SELECT count(*) FROM unauthenticated_writes').fetchone()[0] >= UNAUTHENTICATED_WRITE_ROWS_LIMIT
+            if full:
+                db.execute('UPDATE unauthenticated_writes SET count=count+1,last_seen=? WHERE actor=? AND method=? AND route=?', (now, actor, method, route))
+                return
             db.execute('''INSERT INTO unauthenticated_writes(actor,method,route,count,first_seen,last_seen) VALUES(?,?,?,1,?,?)
                           ON CONFLICT(actor,method,route) DO UPDATE SET count=count+1,last_seen=excluded.last_seen''',
                        (actor, method, route, now, now))

@@ -163,6 +163,18 @@ class Credentials(unittest.TestCase):
         rows = {(r['actor'], r['method'], r['route']): r['count'] for r in AuthStore(self.server.store).unauthenticated_writes()}
         self.assertEqual(rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
 
+    def test_unauthenticated_write_table_is_capped(self):
+        auth = AuthStore(self.server.store)
+        with mock.patch('workbench.auth.UNAUTHENTICATED_WRITE_ROWS_LIMIT', 2):
+            auth.record_unauthenticated_write('a', 'POST', '/api/tasks')
+            auth.record_unauthenticated_write('b', 'POST', '/api/' + 'x' * 500)
+            auth.record_unauthenticated_write('c', 'POST', '/api/tasks')
+            auth.record_unauthenticated_write('a', 'POST', '/api/tasks')
+        rows = {r['actor']: r for r in auth.unauthenticated_writes()}
+        self.assertEqual(sorted(rows), ['a', 'b'])
+        self.assertEqual(rows['a']['count'], 2)
+        self.assertEqual(len(rows['b']['route']), 120)
+
     def test_off_mode_records_nothing(self):
         self.create({'X-Agent': 'codex-mac'})
         self.assertEqual(AuthStore(self.server.store).unauthenticated_writes(), [])
