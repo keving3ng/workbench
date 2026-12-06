@@ -96,7 +96,7 @@ function loadOmniboxContext(storage = makeStorage()) {
       }
       return null;
     },
-    names: { backlog: 'Backlog', ready: 'Ready', in_progress: 'In progress', blocked: 'Blocked', review: 'In review', done: 'Done', cancelled: 'Cancelled' },
+    names: { needs_spec: 'Needs spec', ready: 'Ready', in_progress: 'In progress', blocked: 'Blocked', review: 'In review', done: 'Done', cancelled: 'Cancelled' },
     priorities: ['P0', 'P1', 'P2', 'P3'],
     documentStates: { approved: 'Approved', in_review: 'Awaiting review', published: 'Published', draft: 'Draft' },
     milestoneNames: { active: 'Active', planned: 'Planned', done: 'Done', cancelled: 'Cancelled' },

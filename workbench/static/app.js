@@ -1,8 +1,8 @@
 'use strict';
 const $ = (selector, root=document) => root.querySelector(selector);
 const el = (tag, text, cls) => { const node=document.createElement(tag); if(text!==undefined)node.textContent=text; if(cls)node.className=cls; return node; };
-const states=['backlog','ready','in_progress','blocked','review','done','cancelled'];
-const names={backlog:'Backlog',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'};
+const states=['needs_spec','ready','in_progress','blocked','review','done','cancelled'];
+const names={needs_spec:'Needs spec',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'};
 const cancellationResolutions={wont_do:"Won't do",cancelled:'Cancelled',duplicate:'Duplicate',superseded:'Superseded',requester_withdrew:'Withdrawn'};
 const cancellationChoices=[['wont_do',"Won't do — intentionally not pursuing"],['cancelled','Cancelled — general cancellation'],['duplicate','Duplicate — tracked elsewhere'],['superseded','Superseded — replaced by another approach'],['requester_withdrew','Withdrawn — no longer requested'],['','Unspecified (legacy cancelled)']];
 function cancellationLabel(task){if(!task||task.status!=='cancelled')return names[task?.status]||task?.status||'';const r=task.cancellation?.resolution;return (r&&cancellationResolutions[r])||'Cancelled';}
@@ -294,13 +294,13 @@ function render(){
   if(view==='artifacts'){renderArtifactList();return;}
   const stats=$('#stats');stats.replaceChildren();
   const totalTasks=Object.values(taskCounts).reduce((sum,c)=>sum+c,0);
-  [['All','all','All tasks'],['Backlog','backlog','Queued for planning'],['Ready','ready','Available for agents'],['In progress','in_progress','Work in motion'],['Blocked','blocked','Waiting on tasks or prerequisites'],['Needs attention (reviews)','review','Waiting for your review'],['Completed','done','Done']].forEach(([name,state,tooltip])=>{const count=state==='all'?totalTasks:(taskCounts[state]||0),active=tab===state||(state==='review'&&tab==='attention');const box=el('button',undefined,'stat'+(active?' active':''));box.type='button';box.dataset.state=state;box.setAttribute('aria-pressed',String(active));box.setAttribute('aria-label',`${name}: ${count} tasks`);box.title=tooltip;const label=el('div',undefined,'stat-label');label.append(dot(state),document.createTextNode(name));box.append(label,el('span',String(count),'stat-value'));box.onclick=()=>{changeTaskTab(state);$('#task-list')?.scrollIntoView({block:'nearest'});};stats.append(box);});
+  [['All','all','All tasks'],['Needs spec','needs_spec','What to build or what done looks like is unclear'],['Ready','ready','Available for agents'],['In progress','in_progress','Work in motion'],['Blocked','blocked','Waiting on tasks or prerequisites'],['Needs attention (reviews)','review','Waiting for your review'],['Completed','done','Done']].forEach(([name,state,tooltip])=>{const count=state==='all'?totalTasks:(taskCounts[state]||0),active=tab===state||(state==='review'&&tab==='attention');const box=el('button',undefined,'stat'+(active?' active':''));box.type='button';box.dataset.state=state;box.setAttribute('aria-pressed',String(active));box.setAttribute('aria-label',`${name}: ${count} tasks`);box.title=tooltip;const label=el('div',undefined,'stat-label');label.append(dot(state),document.createTextNode(name));box.append(label,el('span',String(count),'stat-value'));box.onclick=()=>{changeTaskTab(state);$('#task-list')?.scrollIntoView({block:'nearest'});};stats.append(box);});
   const tabs=$('#tabs');tabs.replaceChildren();
   const filtered=(tab==='review'||tab==='attention')?reviewTasks:tasks.filter(t=>tab==='active'?!['done','cancelled'].includes(t.status):tab==='all'||t.status===tab);
   const list=$('#task-list');list.replaceChildren();
   renderTaskHeaders();
   if(taskSort||tab==='done')filtered.forEach(task=>list.append(taskRow(task)));
-  else ['in_progress','ready','blocked','review','backlog','done','cancelled'].forEach(state=>{
+  else ['in_progress','ready','blocked','review','needs_spec','done','cancelled'].forEach(state=>{
     const rows=filtered.filter(t=>t.status===state);if(!rows.length)return;
     const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(rows.length),'count'));list.append(heading);
     rows.forEach(task=>list.append(taskRow(task)));
@@ -398,7 +398,7 @@ function renderDetail(){
   root.append(section('Description',task.description),section('Acceptance criteria',task.acceptance));
   if(task.depends_on.length){const box=section('Dependencies','');const content=$('.prose',box);content.replaceChildren();task.depends_on.forEach(id=>{const button=el('button',id+(task.blocked_by.includes(id)?' · unfinished':' · done'),'secondary');button.onclick=()=>openTask(id);content.append(button,document.createTextNode(' '));});root.append(box);}
   if(task.result){const result=section('Result & evidence','');result.id='task-result';$('.prose',result).replaceChildren(markdown(task.result));root.append(result);}
-  const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit task','secondary');edit.disabled=task.claim_active;edit.title=task.claim_active?'The working agent owns this task until it releases its claim.':'';edit.onclick=()=>renderEdit();actions.append(edit);if(task.status==='backlog'){const ready=el('button','Make ready for agents ↗','primary');ready.onclick=async()=>{try{await api('/tasks/'+task.id,'PATCH',{version:task.version,status:'ready'});await openTask(task.id);await load();}catch(e){toast(e.message);}};actions.append(ready);}root.append(actions);
+  const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit task','secondary');edit.disabled=task.claim_active;edit.title=task.claim_active?'The working agent owns this task until it releases its claim.':'';edit.onclick=()=>renderEdit();actions.append(edit);if(task.status==='needs_spec'){const ready=el('button','Make ready for agents ↗','primary');ready.onclick=async()=>{try{await api('/tasks/'+task.id,'PATCH',{version:task.version,status:'ready'});await openTask(task.id);await load();}catch(e){toast(e.message);}};actions.append(ready);}root.append(actions);
   root.append(taskDocuments(task));
   const activity=el('section',undefined,'detail-section');activity.append(el('h3','Conversation & activity'));
   task.events.forEach(event=>{const entry=el('div',undefined,'event '+event.kind);const header=el('div',undefined,'event-header');header.append(el('span',event.actor+(event.reply_to?' · reply to #'+event.reply_to:'')),el('span',time(event.created_at)));entry.append(header);if(event.kind==='comment'){entry.append(el('div',event.body,'prose'));const reply=el('button','Reply','reply-link');reply.onclick=()=>{replyTo=event.id;$('#reply-context').textContent='Replying to '+event.actor+' · #'+event.id+' (click to cancel)';$('#comment-body').focus();};entry.append(reply);}else{let text=event.kind.replaceAll('_',' ');try{const change=JSON.parse(event.body);text+=' · '+Object.entries(change).map(([key,value])=>formatEventChange(key,value)).join(' · ');}catch{if(event.body!==event.kind)text+=' · '+event.body;}entry.append(el('div',text,'activity-note'));}activity.append(entry);});
@@ -1150,7 +1150,8 @@ const omniboxStatusAliases={
   in_progress:'in_progress',
   active:'in_progress',
   claimed:'in_progress',
-  backlog:'backlog',
+  needs_spec:'needs_spec',
+  backlog:'needs_spec',
   done:'done',
   completed:'done',
   cancelled:'cancelled',

@@ -104,7 +104,7 @@ class Knowledge(unittest.TestCase):
         with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
         with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
         self.assertEqual(len(self.store.list_documents({})),2);self.assertEqual(len(self.store.listing({})),2)
-        self.assertEqual({t['status'] for t in self.store.listing({})},{'backlog','done'})
+        self.assertEqual({t['status'] for t in self.store.listing({})},{'needs_spec','done'})
         cutover=script('cutover_sources');(root/'TODO.md').write_text('New local edit')
         with patch('sys.argv',['cutover','--apply','--url','https://workbench.example','--manifest',str(report)]),self.assertRaises(SystemExit):cutover.main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')

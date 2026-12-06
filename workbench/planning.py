@@ -2,6 +2,7 @@
 import json
 import time
 from datetime import date
+from .statuses import STATES
 
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')
@@ -14,7 +15,7 @@ def progress(rows):
     keys={r['id'] for r in rows}
     parents={r['parent_id'] for r in rows if r['parent_id'] in keys}
     leaves=[r for r in rows if r['id'] not in parents]
-    counts={state:sum(r['status']==state for r in leaves) for state in ('backlog','ready','in_progress','blocked','review','done','cancelled')}
+    counts={state:sum(r['status']==state for r in leaves) for state in STATES}
     actionable=len(leaves)-counts['cancelled']
     return {'total_tickets':len(rows),'work_items':len(leaves),'done':counts['done'],'cancelled':counts['cancelled'],
             'remaining':actionable-counts['done'],'percent':round(100*counts['done']/actionable) if actionable else 0,'by_status':counts}

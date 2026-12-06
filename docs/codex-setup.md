@@ -33,7 +33,7 @@ Workbench memories are explicit project knowledge shared across agent products. 
 
 ## Repo documentation import and cutover
 
-`import_knowledge.py` imports tracked prose documents and documentation artifacts from the curated projects. Projects without Git use their explicit source workspace instead. Dependency directories, agent skill/config directories, runtime data, credentials and generated data are excluded. Imported content retains source path, Git revision, working-copy change flag, hash and immutable content revision. Explicit checkbox task lists preserve completed items as historical done records and unfinished items as unverified backlog; no source checklist becomes ready deployment work.
+`import_knowledge.py` imports tracked prose documents and documentation artifacts from the curated projects. Projects without Git use their explicit source workspace instead. Dependency directories, agent skill/config directories, runtime data, credentials and generated data are excluded. Imported content retains source path, Git revision, working-copy change flag, hash and immutable content revision. Explicit checkbox task lists preserve completed items as historical done records and unfinished items as `needs_spec`; no source checklist becomes ready deployment work.
 
 ```sh
 python3 scripts/import_knowledge.py --apply

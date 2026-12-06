@@ -94,7 +94,7 @@ def main():
                         done=item[1].lower()=='x';title=re.sub(r'[*`]+','',item[2]).strip()[:280]
                         if not title:continue
                         task_source={**source,'document_id':doc['id'] if doc else None,'document_revision':doc['revision'] if doc else None,'line':line_number,'imported_checkbox':item[1]}
-                        ticket={'project_id':key,'work_type':'planned','title':title,'status':'done' if done else 'backlog',
+                        ticket={'project_id':key,'work_type':'planned','title':title,'status':'done' if done else 'needs_spec',
                             'description':f'Imported task tracking from {root/rel}:{line_number}. Source document: '+(doc['id'] if doc else 'pending import')+'\n\n'+line.strip()+'\n\nHistorical source state only. Verify current code and user intent before starting; this import does not authorize deployment or revive old work.',
                             'acceptance':'Reconcile this source item with current implementation and record evidence before acting or changing its status.',
                             'result':'Recorded as completed in the original source checklist; historical completion has not been reverified.' if done else '',

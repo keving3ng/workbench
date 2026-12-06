@@ -10,7 +10,7 @@ A small, self-hosted task coordinator for personal coding projects and agents. T
 - Tickets with work types (planned, experimental, research, proposal), descriptions, acceptance criteria, priorities, labels, results, and dependencies, including dependencies across projects.
 - Project milestones for larger outcomes, nested parent/child tickets, inherited milestone membership, and progress based on leaf work items.
 - Project documents and memories, with optional task links, Markdown reading/editing, immutable revisions, provenance, review decisions, and binary artifact storage.
-- Backlog → Ready → In progress → Review → Done; Blocked and Cancelled when needed.
+- Ready (default) → In progress → Review → Done; Needs spec, Blocked and Cancelled when needed.
 - Atomic pickup, renewable leases, expired-claim recovery, and version checks to prevent conflicting edits.
 - Ticket conversations with replies, agent attribution, handoffs, and a cursor-based activity feed.
 - A small web UI for reading, filing, editing, and reviewing tasks.

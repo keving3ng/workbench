@@ -21,6 +21,13 @@ test('round trips task-list state and keeps deep links encoded', () => {
   assert.deepEqual(navigation.parse(url), state);
 });
 
+test('old backlog bookmarks open the needs_spec list', () => {
+  assert.equal(navigation.parse('/?status=backlog').status, 'needs_spec');
+  assert.equal(navigation.parse('/?status=needs_spec').status, 'needs_spec');
+  assert.equal(navigation.parse('/?status=attention').status, 'review');
+  assert.equal(navigation.parse('/?status=bogus').status, 'active');
+});
+
 test('restores a selected document revision from a copied URL', () => {
   const state = navigation.parse('/?view=documents&revision=3#DOC-ABC123');
   assert.equal(state.documentRevision, 3);

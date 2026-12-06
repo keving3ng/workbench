@@ -1,18 +1,25 @@
 'use strict';
 (function (root) {
   const views = new Set(['tasks', 'milestones', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'stats']);
-  const statuses = new Set(['active', 'all', 'attention', 'backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
+  const statuses = new Set(['active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
+
+  // Bookmarks from before BENCH-91 may still say status=backlog.
+  function canonicalStatus(status) {
+    if (status === 'backlog') return 'needs_spec';
+    return status === 'attention' ? 'review' : status;
+  }
 
   function parse(urlLike) {
     const url = new URL(urlLike, 'http://workbench.local');
     const query = url.searchParams;
     const requestedView = query.get('view');
+    const requestedStatus = canonicalStatus(query.get('status'));
     let hash = url.hash.slice(1);
     try { hash = decodeURIComponent(hash); } catch { /* Keep malformed external fragments inert. */ }
     return {
       view: views.has(requestedView) ? requestedView : 'tasks',
       project: query.get('project') || '',
-      status: statuses.has(query.get('status')) ? (query.get('status') === 'attention' ? 'review' : query.get('status')) : 'active',
+      status: statuses.has(requestedStatus) ? requestedStatus : 'active',
       sort: ['name', 'updated', 'name_desc', 'active', 'created'].includes(query.get('sort')) ? query.get('sort') : null,
       taskSort: ['task','priority','agent','updated','completed'].includes(query.get('task_sort')) ? query.get('task_sort') : '',
       taskDirection: ['asc','desc'].includes(query.get('task_order')) ? query.get('task_order') : '',

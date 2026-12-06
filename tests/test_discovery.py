@@ -56,7 +56,7 @@ class Discovery(unittest.TestCase):
         tasks={p['relative_path']:migration_task(p) for p in catalog['projects']}
         self.assertEqual(tasks['matchamap']['status'],'ready')
         self.assertIn('Do not move it to the NAS',tasks['matchamap']['description'])
-        self.assertEqual(tasks['brokeraide/merlin']['status'],'backlog')
+        self.assertEqual(tasks['brokeraide/merlin']['status'],'needs_spec')
         self.assertIn('legacy/archived',tasks['brokeraide/merlin']['description'])
         self.assertIn('job_id',tasks['matchamap']['acceptance'])
 

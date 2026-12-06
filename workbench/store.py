@@ -11,8 +11,8 @@ from .artifacts import Artifacts
 from .planning import Planning
 from .schedules import Schedules
 from .blockers import validate_blocker
+from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, canonical_status, default_new_status, status_input
 
-STATES = ('backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled')
 TERMINAL = ('done', 'cancelled')
 WORK_TYPES = ('planned', 'experimental', 'research', 'proposal')
 LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
@@ -346,9 +346,22 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if previous_schema_version < 12 or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone():
                 self.rebuild_search_index(db)
             self.migrate_credentials(db)
+            self.migrate_backlog_status(db)
             db.execute('PRAGMA user_version=13')
             self.schema_version=13
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
+
+    def migrate_backlog_status(self, db):
+        """BENCH-91: rename backlog rows to needs_spec.
+
+        Runs at every start rather than once per schema version, so rows written by the previous
+        release (during a container swap or after a rollback) are converted too. Recency is kept;
+        the version bump fences stale optimistic versions.
+        """
+        for row in db.execute('SELECT id,project_id FROM tasks WHERE status=?', (LEGACY_NEEDS_SPEC,)).fetchall():
+            db.execute('UPDATE tasks SET status=?,version=version+1 WHERE id=?', (NEEDS_SPEC, row['id']))
+            self.event(db, row['id'], row['project_id'], 'status_migrated', 'schema-migration',
+                       json.dumps({'previous_status': LEGACY_NEEDS_SPEC, 'status': NEEDS_SPEC}))
 
     def migrate_credentials(self, db):
         """BENCH-85 schema, additive only so the previous release still runs on a migrated database."""
@@ -565,7 +578,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
     def listing(self, filters):
         with self.connect() as db:
             sql, args = 'SELECT id FROM tasks WHERE 1=1', []
-            status=filters.get('status')
+            status=canonical_status(filters.get('status'))
             if status=='active':sql+=" AND status NOT IN ('done','cancelled')"
             elif status and status!='all':
                 require(status in STATES,'Invalid task status')
@@ -675,7 +688,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if validate_graph:self.validate_work_graph(db)
 
     def create_task(self, data, actor, token='', authenticated=False):
-        data = priority_input(data)
+        data = status_input(priority_input(data))
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
         with self.transaction() as db:
@@ -685,7 +698,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     require(self.task(db, old[0])['project_id'] == project, 'Idempotency key already used in a different project', 409)
                     return self.task(db, old[0])
             self.project(db, project)
-            values = {**dict(title='',description='',acceptance='',status='backlog',priority=2,labels=[],result='',work_type='planned',model_selection=None,cancellation=None,complexity=None), **data}
+            values = {**dict(title='',description='',acceptance='',status=default_new_status(data.get('source')),priority=2,labels=[],result='',work_type='planned',model_selection=None,cancellation=None,complexity=None), **data}
             self.validate_task(values)
             source=data.get('source',{})
             require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
@@ -706,7 +719,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
-            require(values['status'] not in ('in_progress','review'), 'New tasks must be backlog, ready, blocked, done or cancelled')
+            require(values['status'] not in ('in_progress','review'), 'New tasks must be ready, needs_spec, blocked, done or cancelled')
             body_text = '\n'.join(part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip())
             self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
             self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
@@ -753,7 +766,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
             for idx, raw_item in enumerate(tasks_input):
                 require(isinstance(raw_item, dict), f'tasks[{idx}] must be an object')
-                item = priority_input(raw_item)
+                item = status_input(priority_input(raw_item))
                 project = string(item, 'project_id', required=False, limit=32) or default_project
                 require(bool(project), f'tasks[{idx}]: project_id is required')
                 self.project(db, project)
@@ -833,12 +846,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     }
 
                 values = {
-                    **dict(title='', description='', acceptance='', status='backlog', priority=2, labels=[], result='', work_type='planned', model_selection=None, cancellation=None, complexity=None),
+                    **dict(title='', description='', acceptance='', status=default_new_status(item.get('source')), priority=2, labels=[], result='', work_type='planned', model_selection=None, cancellation=None, complexity=None),
                     **item,
                     'blocker': raw_blocker,
                 }
                 self.validate_task(values)
-                require(values['status'] not in ('in_progress', 'review'), 'New tasks must be backlog, ready, blocked, done or cancelled')
+                require(values['status'] not in ('in_progress', 'review'), 'New tasks must be ready, needs_spec, blocked, done or cancelled')
                 source = item.get('source', {})
                 require(isinstance(source, dict) and len(json.dumps(source)) <= 10000, 'source must be a small metadata object')
 
@@ -924,7 +937,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details)
 
     def update_task(self,key,data,actor,token):
-        data = priority_input(data)
+        data = status_input(priority_input(data))
         retroactive_reason = string(data,'retroactive_reason',limit=2000).strip() if data.get('retroactive_reason') is not None else ''
         with self.transaction() as db:
             old = self.task(db,key)

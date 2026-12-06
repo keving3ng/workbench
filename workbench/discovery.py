@@ -178,6 +178,6 @@ If Keg queues an infrastructure request, poll keg request-status until it return
 4. A completed cutover records Keg job_id, release_id, immutable image, URL and health evidence. Otherwise the task records the explicit applicability/no-cutover decision or remains blocked on a documented dependency. Never report a proposed migration as deployed.
 5. Handoff explains what changed, what remains, and validation performed; secrets and private data stay out of Workbench and build contexts.'''
     return {'project_id':project['key'],'title':title,'work_type':'planned','description':description,
-            'acceptance':acceptance,'status':'ready' if rel in ACTIVE else 'backlog','priority':2,
+            'acceptance':acceptance,'status':'ready' if rel in ACTIVE else 'needs_spec','priority':2,
             'labels':['keg','deployment-migration','discovered',project['strategy'],project['phase']],
             'idempotency_key':'keg-contract-v1-migration:'+rel}

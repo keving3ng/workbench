@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
 from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
 from .schema_version import MCP_SCHEMA_VERSION
+from .statuses import STATES
 from .waiting import wait_for_work
 from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
 
@@ -130,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             parts = path.strip('/').split('/')
             method = self.command
             if path=='/api/meta' and method=='GET':
-                return self.send(200,{'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':['backlog','ready','in_progress','blocked','review','done','cancelled'],'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':self.auth_settings().mode})
+                return self.send(200,{'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':list(STATES),'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':self.auth_settings().mode})
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
                     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',

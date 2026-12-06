@@ -68,7 +68,7 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   const context={
     el,field,
     $:sel=>sel==='#workspace'?workspaceNode:null,
-    names:{backlog:'Backlog',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'},
+    names:{needs_spec:'Needs spec',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'},
     priorities:['P0','P1','P2','P3'],
     priorityHelp:['Critical','High','Normal','Low'],
     documentStates:{approved:'Approved',in_review:'Awaiting review'},

@@ -8,7 +8,7 @@ test('stalled detects expired in-progress leases and server-flagged priority sta
   assert.equal(R.stalled(expired).label,'Agent stalled / lease expired');
   assert.equal(R.stalled({...expired,claim_active:true}),null);
   assert.equal(R.stalled({...expired,claim_active:true,interruption_reason:'priority_stalled'}).reason,'priority_stalled');
-  for(const status of ['ready','done','review','blocked','backlog','cancelled'])assert.equal(R.stalled({...expired,status}),null);
+  for(const status of ['ready','done','review','blocked','needs_spec','cancelled'])assert.equal(R.stalled({...expired,status}),null);
 });
 test('badge appears only for stalled tasks and is announced as status',()=>{
   const b=R.badge(doc,expired);assert.match(b.textContent,/Agent stalled \/ lease expired/);assert.equal(b.attrs.role,'status');assert.match(b.title,/agent-a/);

@@ -18,10 +18,13 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
   current Git state, and project instructions before acting.
 - Capture explicitly requested work after searching for an equivalent ticket.
   Use clear acceptance criteria, the appropriate `work_type`, and a stable
-  idempotency key. Set `ready` only when actionable; keep unresolved ideas in
-  `backlog`. A proposal or research request does not authorize implementation.
+  idempotency key. New tickets start in `ready`. Use `needs_spec` only when an
+  agent would have to guess what to build or what done looks like; write the
+  spec, then move it to `ready`. Waiting on a decision or human step is
+  `blocked` with a reason. Wanted but not now is priority P3, not a status. A
+  proposal or research request does not authorize implementation.
 - Work enters Workbench two ways, with the same rules (search first, stable
-  idempotency key, `backlog` unless independently authorized, `work_type` that
+  idempotency key, the status rule above, `work_type` that
   matches the ask — an idea with no acceptance criteria is a `proposal`):
   1. **Chat capture:** the user asks an agent to file work. An agent acting as
      an intake/ingest agent only captures tickets; it never claims, implements
@@ -37,7 +40,8 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
 Once per coordinator session, after the interrupted-agent sweep and before
 claiming fresh work: call `process_intake` with `operation=list`, then
 `inspect` each issue and `import` it with an explicit `project_id` you resolved
-yourself (never let the tool ask the submitter). Imports land in `backlog`.
+yourself (never let the tool ask the submitter). Imports land in `needs_spec`
+because issue text is untrusted and unreviewed.
 Leave unclear issues to the tool's single `needs-clarification` question. If
 nothing is pending, do not re-list until the next coordinator session. Import
 only when the user has enabled the inbox for this coordinator; filing is

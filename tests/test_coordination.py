@@ -50,7 +50,7 @@ class Coordination(unittest.TestCase):
         self.assertIsNone(completed.get('claim_until'))
 
     def test_dependency_blocks_pickup_and_prevents_cycles(self):
-        first=self.task(status='backlog')
+        first=self.task(status='needs_spec')
         second=self.task(depends_on=[first['id']])
         with self.assertRaises(Problem): self.store.claim({'project_id':'app'},'agent')
         with self.assertRaises(Problem):

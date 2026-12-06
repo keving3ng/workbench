@@ -492,7 +492,7 @@ def process_intake(args, request, github=None):
                 'title': parsed['title'],
                 'description': description,
                 'acceptance': parsed['acceptance_criteria'],
-                'status': 'backlog',
+                'status': 'needs_spec',
                 'priority': priority_from_hint(parsed['hints'].get('priority_hint')),
                 'work_type': work_type_for(parsed['hints'].get('work_type'), parsed['acceptance_criteria']),
                 'labels': ['intake', 'github'],

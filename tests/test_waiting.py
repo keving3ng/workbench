@@ -58,8 +58,8 @@ class WaitForWork(unittest.TestCase):
         self.assertTrue(result['found'])
         self.assertLess(result['waited_seconds'], 60)
 
-    def test_backlog_and_blocked_tasks_do_not_wake(self):
-        self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'backlog'}, 'human')
+    def test_needs_spec_and_blocked_tasks_do_not_wake(self):
+        self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'needs_spec'}, 'human')
         self.assertFalse(self.wait(project_id='app', timeout_s='3')['found'])
 
     def test_timeout_is_clamped(self):

@@ -573,16 +573,16 @@ class HTTP(unittest.TestCase):
         blocked=mk(title='Blocked P0',priority=0,depends_on=[prereq['id']])
         p1_old=mk(title='P1 first',priority=1)
         p1_new=mk(title='P1 second',priority=1,work_type='research')
-        backlog=self.call('POST','/api/tasks',{'project_id':'app','title':'Not ready','status':'backlog','priority':0})[2]
+        needs_spec=self.call('POST','/api/tasks',{'project_id':'app','title':'Not ready','status':'needs_spec','priority':0})[2]
         parent=mk(title='Parent with open child',priority=0)
         child=mk(title='Child P3',priority=3,parent_id=parent['id'])
         mk_ops=self.call('POST','/api/tasks',{'project_id':'ops','title':'Ops P0','status':'ready','priority':0})[2]
         status,_,q=self.call('GET','/api/tasks/ready-queue?project_id=app')
         self.assertEqual(status,200)
         ids=[t['id'] for t in q['items']]
-        # Pending dependency, backlog and parent-with-open-child are excluded; strictly priority then oldest
+        # Pending dependency, needs_spec and parent-with-open-child are excluded; strictly priority then oldest
         self.assertEqual(ids,[p1_old['id'],p1_new['id'],prereq['id'],low['id'],child['id']])
-        self.assertNotIn(blocked['id'],ids);self.assertNotIn(backlog['id'],ids);self.assertNotIn(parent['id'],ids)
+        self.assertNotIn(blocked['id'],ids);self.assertNotIn(needs_spec['id'],ids);self.assertNotIn(parent['id'],ids)
         # Filters
         self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],[p1_new['id']])
         self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=ops')[2]['items']],[mk_ops['id']])

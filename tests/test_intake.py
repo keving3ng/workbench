@@ -65,12 +65,12 @@ class IntakeTests(unittest.TestCase):
             return self.task
         raise AssertionError((method, path, data))
 
-    def test_import_creates_backlog_with_verbatim_request_and_verified_receipt(self):
+    def test_import_creates_needs_spec_with_verbatim_request_and_verified_receipt(self):
         result = process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'},
                                 self.request, self.github)
         self.assertEqual(result['status'], 'filed')
         self.assertEqual(result['task_id'], 'APP-12')
-        self.assertEqual(self.task['status'], 'backlog')
+        self.assertEqual(self.task['status'], 'needs_spec')
         self.assertIn('Keep this exact wording.', self.task['description'])
         self.assertEqual(self.task['source']['intake_key'], 'github:keving3ng/workbench-intake#64')
         self.assertEqual(self.task['source']['advisory_hints'], {'work_type': 'planned', 'priority_hint': '1'})

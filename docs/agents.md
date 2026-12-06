@@ -22,7 +22,7 @@ The read-only MCP tool `agent_loop` returns the repository-maintained [agent-tic
 
 Copy or link this paragraph in the workspace's agent instructions after connecting the tool:
 
-> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. Use `backlog` if unresolved; use `ready` if another agent can start. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` for release steps.
+> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. New tickets start in `ready`; use `needs_spec` only if an agent would have to guess what to build or what done looks like. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` for release steps.
 
 ## File work
 
@@ -41,6 +41,16 @@ python3 scripts/wb.py POST /api/tasks '{
   "idempotency_key": "offline-cafes-request-001"
 }'
 ```
+
+### Choosing a status
+
+- `ready` is the default when `status` is omitted. Bullpen auto-dispatches ready tickets in the projects it manages.
+- `needs_spec`: an agent would have to guess what to build or what done looks like. Never handed out by the ready queue, `claim` or `next_task`. Write the spec, then move it to `ready`.
+- `blocked` with a structured blocker: waiting on a decision, a human step or something external.
+- Wanted but not now is priority P3, not a status.
+- A ticket with `source.external: true` (text from outside Kevin's own tools) defaults to `needs_spec`, so unreviewed text is not dispatched. An explicit `status` still wins.
+
+`needs_spec` replaced `backlog` (BENCH-91). Every start renames stored `backlog` rows, increments their version and records `status_migrated` audit events. `backlog` is still accepted as an input alias on create, batch create, update and the `status` list filter; responses only contain `needs_spec`. Remove the alias (`workbench/statuses.py`) once Bullpen and older MCP adapters no longer send it.
 
 CLI bodies may also be read from a JSON file using `@/absolute/path/body.json`. Priority uses four levels: **P0** (`0`) for exceptional critical/urgent work, **P1** (`1`) for high priority, **P2** (`2`, the default) for normal work, and **P3** (`3`) for low/deferred work. Most ordinary tickets belong at P1 or P2. Task IDs look like `MAP-1`; project keys are lowercase.
 
@@ -64,7 +74,7 @@ Create a milestone for a larger outcome, then assign tickets with `milestone_id`
 
 ```sh
 python3 scripts/wb.py POST /api/milestones '{"project_id":"map","title":"Offline support","outcome":"Saved cafes remain usable without a connection","status":"planned","idempotency_key":"offline-support-milestone"}'
-python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Offline cafe experience","milestone_id":"MAP-M1","status":"backlog"}'
+python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Offline cafe experience","milestone_id":"MAP-M1","status":"needs_spec"}'
 python3 scripts/wb.py POST /api/milestones '{"title":"Convert workflows from md to html","idempotency_key":"md-to-html-initiative"}'
 python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Cache cafe records","parent_id":"MAP-1","status":"ready","acceptance":"Previously saved cafes can be read offline"}'
 ```
@@ -100,7 +110,7 @@ Claim-next accepts an optional `work_type` filter for agents doing only research
 
 Default lease: 30 minutes. Renew at least every 10 minutes during long work. An expired in-progress claim can be picked up by another agent. A worker whose lease expires must stop and reacquire ownership before updating the task; it should inspect any changes made by a replacement worker before continuing. Claims coordinate tickets, not files: agents should still use isolated worktrees and respect repository locks and instructions.
 
-`review`, `blocked`, `done`, `cancelled`, `ready`, and `backlog` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
+`review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
 
 For a handoff, post context and then release:
 
