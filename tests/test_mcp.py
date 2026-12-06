@@ -101,6 +101,17 @@ class MCP(unittest.TestCase):
             request.assert_called_with('POST','/api/documents/DOC-ABC/reviews',{'version':2,'revision':1,'action':'submit'},'private')
         self.assertFalse(any(t['name'] in ('approve_document','reject_document') for t in mcp.TOOLS))
 
+    def test_milestone_tools_allow_workspace_initiatives(self):
+        save_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'save_milestone')
+        self.assertEqual(save_schema['required'], ['title'])
+        list_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'milestones')
+        self.assertEqual(list_schema['properties']['scope']['enum'], ['project', 'workspace'])
+        with patch('workbench.mcp.request', return_value={}) as request:
+            mcp.call('save_milestone', {'title': 'Model factory'})
+            request.assert_called_with('POST', '/api/milestones', {'title': 'Model factory'})
+            mcp.call('milestones', {'scope': 'workspace'})
+            request.assert_called_with('GET', '/api/milestones?scope=workspace')
+
     def test_next_task_tool_definition_and_dispatch(self):
         next_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'next_task')
         self.assertIn('complete_current', next_schema['properties'])

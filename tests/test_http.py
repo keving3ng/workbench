@@ -442,6 +442,23 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/search?q=starvation&kind=invalid')[0],400)
         self.assertEqual(self.call('GET','/api/search?q=starvation&project_id=missing')[0],404)
 
+    def test_workspace_initiative_without_project_over_http(self):
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'api','name':'API'})
+        status,_,initiative=self.call('POST','/api/milestones',{'title':'Convert workflows from md to html'})
+        self.assertEqual(status,201)
+        self.assertIsNone(initiative['project_id'])
+        self.assertEqual(initiative['scope'],'workspace')
+        for project in ('app','api'):
+            self.assertEqual(self.call('POST','/api/tasks',{'project_id':project,'title':project+' work','status':'ready','milestone_id':initiative['id']})[0],201)
+        detail=self.call('GET','/api/milestones/'+initiative['id'])[2]
+        self.assertEqual({t['project_id'] for t in detail['tasks']},{'app','api'})
+        self.assertEqual(detail['progress']['work_items'],2)
+        self.assertIn(initiative['id'],{m['id'] for m in self.call('GET','/api/milestones')[2]['items']})
+        self.assertIn(initiative['id'],{m['id'] for m in self.call('GET','/api/milestones?project_id=api')[2]['items']})
+        self.assertEqual([m['id'] for m in self.call('GET','/api/milestones?scope=workspace')[2]['items']],[initiative['id']])
+        self.assertEqual(self.call('GET','/api/milestones?scope=other')[0],400)
+
     def test_batch_create_tasks_hierarchy_relative_dependencies_and_atomic_rollback(self):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         milestone=self.call('POST','/api/milestones',{'project_id':'app','title':'MVP Launch','status':'active'})[2]

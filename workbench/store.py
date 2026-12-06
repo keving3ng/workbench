@@ -235,16 +235,28 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute("ALTER TABLE tasks ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
             db.execute('''CREATE TABLE IF NOT EXISTS milestones (
-                id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),number INTEGER NOT NULL,
+                id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
                 title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
                 target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
                 created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
                 UNIQUE(project_id,number))''')
+            if any(r[1]=='project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')):
+                # BENCH-88: workspace-level initiatives have no owning project.
+                db.execute('''CREATE TABLE milestones_v2 (
+                    id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
+                    title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
+                    target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
+                    created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
+                    UNIQUE(project_id,number))''')
+                db.execute('''INSERT INTO milestones_v2(id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key)
+                    SELECT id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key FROM milestones''')
+                db.execute('DROP TABLE milestones')
+                db.execute('ALTER TABLE milestones_v2 RENAME TO milestones')
             db.execute('''CREATE TABLE IF NOT EXISTS milestone_projects (
                 milestone_id TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,
                 project_id TEXT NOT NULL REFERENCES projects(id),
                 PRIMARY KEY(milestone_id,project_id))''')
-            db.execute('INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM milestones')
+            db.execute('INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM milestones WHERE project_id IS NOT NULL')
             db.execute('CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,milestone_id)')
             columns={r[1] for r in db.execute('PRAGMA table_info(tasks)')}
             if 'parent_id' not in columns:db.execute('ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id)')

@@ -495,4 +495,83 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
+    def test_workspace_initiative_spans_projects_without_double_counting(self):
+        for key, name in [('api', 'API'), ('ops', 'Ops')]:
+            self.store.save_project({'id': key, 'name': name}, 'human')
+        project_milestone = self.store.save_milestone({'project_id': 'app', 'title': 'App only'}, 'human')
+        initiative = self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')
+        self.assertIsNone(initiative['project_id'])
+        self.assertEqual(initiative['scope'], 'workspace')
+        self.assertEqual(initiative['id'], 'I-M1')
+        self.assertEqual(initiative['project_ids'], [])
+        self.assertEqual(self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')['id'], initiative['id'])
+        self.assertEqual(self.store.save_milestone({'title': 'md to html workflows'}, 'human')['id'], 'I-M2')
+        with self.assertRaises(Problem):
+            self.store.save_milestone({'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human')
+        # A parent with two subtickets in one project, and a single ticket in another.
+        parent = self.store.create_task({'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human')
+        child_done = self.store.create_task({'project_id': 'app', 'title': 'Child one', 'status': 'ready', 'parent_id': parent['id']}, 'human')
+        self.store.create_task({'project_id': 'app', 'title': 'Child two', 'status': 'ready', 'parent_id': parent['id']}, 'human')
+        api_task = self.store.create_task({'project_id': 'api', 'title': 'API work', 'status': 'ready'}, 'human')
+        api_task = self.store.update_task(api_task['id'], {'version': api_task['version'], 'milestone_id': initiative['id']}, 'human', '')
+        self.store.update_task(child_done['id'], {'version': child_done['version'], 'status': 'done', 'result': 'shipped'}, 'human', '')
+        detail = self.store.milestone_detail(initiative['id'])
+        self.assertEqual({t['project_id'] for t in detail['tasks']}, {'app', 'api'})
+        self.assertEqual(detail['progress']['total_tickets'], 4)
+        self.assertEqual(detail['progress']['work_items'], 3)
+        self.assertEqual(detail['progress']['done'], 1)
+        self.assertEqual(detail['progress']['percent'], 33)
+        self.assertEqual(set(detail['project_ids']), {'app', 'api'})
+        self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
+        # Listing: unfiltered returns everything, project filter finds joined projects, scope narrows.
+        self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone['id'], 'I-M1', 'I-M2'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone['id'], 'I-M1'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'workspace'})}, {'I-M1', 'I-M2'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'project'})}, {project_milestone['id']})
+        self.assertEqual(self.store.milestones({'project_id': 'ops'}), [])
+        with self.assertRaises(Problem):
+            self.store.milestones({'scope': 'galaxy'})
+        # Updates keep the initiative unowned and protect projects that still hold tickets.
+        with self.assertRaises(Problem):
+            self.store.save_milestone({'version': detail['version'], 'project_id': 'app'}, 'human', initiative['id'])
+        with self.assertRaises(Problem):
+            self.store.save_milestone({'version': detail['version'], 'project_ids': ['app']}, 'human', initiative['id'])
+        updated = self.store.save_milestone({'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']}, 'human', initiative['id'])
+        self.assertIsNone(updated['project_id'])
+        self.assertEqual(set(updated['project_ids']), {'app', 'api', 'ops'})
+        self.assertEqual(updated['progress']['work_items'], 3)
+        self.assertEqual({t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})}, {t['id'] for t in detail['tasks']})
+
+    def test_existing_project_milestones_migrate_to_nullable_project(self):
+        import sqlite3
+        path = Path(self.directory.name) / 'legacy.db'
+        legacy = Store(path)
+        legacy.save_project({'id': 'app', 'name': 'App'}, 'human')
+        kept = legacy.save_milestone({'project_id': 'app', 'title': 'Before initiatives'}, 'human')
+        task = legacy.create_task({'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human')
+        # Recreate the pre-BENCH-88 NOT NULL table, as an older release left it.
+        with sqlite3.connect(path) as db:
+            db.execute('PRAGMA foreign_keys=OFF')
+            db.execute('''CREATE TABLE milestones_legacy (
+                id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),number INTEGER NOT NULL,
+                title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
+                target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
+                created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
+                UNIQUE(project_id,number))''')
+            db.execute('INSERT INTO milestones_legacy SELECT * FROM milestones')
+            db.execute('DROP TABLE milestones')
+            db.execute('ALTER TABLE milestones_legacy RENAME TO milestones')
+        with sqlite3.connect(path) as db:
+            self.assertTrue(any(r[1] == 'project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')))
+        migrated = Store(path)
+        with sqlite3.connect(path) as db:
+            self.assertFalse(any(r[1] == 'project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')))
+        detail = migrated.milestone_detail(kept['id'])
+        self.assertEqual(detail['project_id'], 'app')
+        self.assertEqual(detail['scope'], 'project')
+        self.assertEqual([t['id'] for t in detail['tasks']], [task['id']])
+        self.assertEqual(migrated.save_milestone({'title': 'Initiative after migration'}, 'human')['id'], 'I-M1')
+        self.assertEqual(migrated.save_milestone({'project_id': 'app', 'title': 'Next'}, 'human')['id'], 'APP-M2')
+
 if __name__=='__main__':unittest.main()

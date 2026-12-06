@@ -60,15 +60,16 @@ Task create and update accept an optional `model_selection` object:
 
 ## Group larger work
 
-Create a milestone for a larger outcome, then assign tickets with `milestone_id`. Milestone IDs use the project's key, such as `MAP-M1`. Updates require the current `version`; creation supports a stable `idempotency_key`. MCP exposes `milestones`, `milestone`, and `save_milestone`.
+Create a milestone for a larger outcome, then assign tickets with `milestone_id`. Milestone IDs use the project's key, such as `MAP-M1`. Omit `project_id` to create a workspace-level initiative for work that spans projects or has no project yet; its ID is `I-M1`, `I-M2`, and so on, its `project_id` is null and its `scope` is `workspace`. Tickets from any project can join an initiative, and each joining project is added to its `project_ids`. `GET /api/milestones` without a filter lists every milestone and initiative; `project_id=...` lists those that include the project, and `scope=workspace` or `scope=project` narrows by ownership. Updates require the current `version`; creation supports a stable `idempotency_key`. MCP exposes `milestones`, `milestone`, and `save_milestone`.
 
 ```sh
 python3 scripts/wb.py POST /api/milestones '{"project_id":"map","title":"Offline support","outcome":"Saved cafes remain usable without a connection","status":"planned","idempotency_key":"offline-support-milestone"}'
 python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Offline cafe experience","milestone_id":"MAP-M1","status":"backlog"}'
+python3 scripts/wb.py POST /api/milestones '{"title":"Convert workflows from md to html","idempotency_key":"md-to-html-initiative"}'
 python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Cache cafe records","parent_id":"MAP-1","status":"ready","acceptance":"Previously saved cafes can be read offline"}'
 ```
 
-Use actual returned IDs. `parent_id` and `milestone_id` accept an ID or null; null removes the explicit link. A child with no explicit milestone inherits its nearest ancestor's milestone. Parent/child and milestone membership stay within one project. Dependencies may cross projects and remain separate from grouping. Do not make a child depend on its parent: the parent already waits for its descendants to finish. Combined completion cycles are rejected transactionally.
+Use actual returned IDs. `parent_id` and `milestone_id` accept an ID or null; null removes the explicit link. A child with no explicit milestone inherits its nearest ancestor's milestone. Parent/child links stay within one project; project milestone membership stays within the milestone's `project_ids`, while workspace initiatives accept any project. Dependencies may cross projects and remain separate from grouping. Do not make a child depend on its parent: the parent already waits for its descendants to finish. Combined completion cycles are rejected transactionally.
 
 Task summaries include `parent_id`, `milestone_id`, `effective_milestone_id`, `child_ids`, and `subtask_progress`. Task detail also includes its parent, direct children, and effective milestone. Lists accept `parent_id`, `milestone_id` (including inherited membership), and `roots_only=true`. Milestone detail includes its tickets and progress: `total_tickets`, leaf `work_items`, `done`, `cancelled`, `remaining`, `percent`, and `by_status`. Cancelled leaves are excluded from the percentage denominator; empty/all-cancelled scopes report 0%.
 
@@ -129,7 +130,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | --- | --- | --- |
 | GET, POST | `/api/projects` | List or create project context |
 | PATCH | `/api/projects/{id}` | Edit project context |
-| GET, POST | `/api/milestones` | List/filter or create project milestones |
+| GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |
 | GET, POST | `/api/tasks` | Search/list or file tickets |
 | GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version` |
