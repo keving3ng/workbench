@@ -67,7 +67,7 @@ def require_current_version(sent, current):
         raise Problem(409, f'version is required (integer); the current version is {current}. Read the task and send its version.', 'version_required', {'field': 'version', 'current_version': current})
     if sent != current:
         raise Problem(409, f'version {sent} is stale; the current version is {current}. Re-read the task, reapply your change, and retry.', 'stale_version', {'field': 'version', 'sent_version': sent, 'current_version': current})
-TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','blocked_by','created_by','created_at','created_by_authenticated')
+TASK_SUMMARY_FIELDS = ('id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','updated_by','blocked_by','created_by','created_at','created_by_authenticated')
 
 def is_truthy(value):
     return value is True or str(value).strip().lower() in ('1','true','yes')
@@ -402,6 +402,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
         """BENCH-85 schema, additive only so the previous release still runs on a migrated database."""
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
+        if 'updated_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            # BENCH-95: who last changed the ticket. Nullable: existing rows stay unknown until their next change.
+            db.execute('ALTER TABLE tasks ADD COLUMN updated_by TEXT')
         db.execute('''CREATE TABLE IF NOT EXISTS agent_tokens (
             id TEXT PRIMARY KEY, agent TEXT NOT NULL, scope TEXT NOT NULL, label TEXT NOT NULL,
             token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at REAL NOT NULL,
@@ -547,6 +550,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     'author': row['author'],
                     'created_at': float(row['created_at']),
                 })
+                if kind == 'tasks':
+                    # BENCH-95: live last-change attribution; the index row only knows the creator.
+                    current = db.execute('SELECT * FROM tasks WHERE id=?', (entity_id,)).fetchone()
+                    current = dict(current) if current else {}
+                    items[-1]['updated_by'] = current.get('updated_by')
+                    items[-1]['updated_at'] = current.get('updated_at')
             return {
                 'query': q,
                 'project_id': project_id,
@@ -574,6 +583,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item.pop('claim_token')
         item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
         item.setdefault('completed_at',None)
+        item.setdefault('updated_by',None)
         item.setdefault('complexity',None)
         item['labels'] = json.loads(item['labels'])
         item['source'] = json.loads(item['source'])
@@ -754,7 +764,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.execute('''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                        (key,project,number,values['title'].strip(),values['description'],values['acceptance'],values['status'],values['priority'],json.dumps(values['labels']),values['result'],actor,now,now,idem,values['work_type'],json.dumps(source),scope['parent_id'],scope['milestone_id']))
-            db.execute('UPDATE tasks SET created_by_authenticated=? WHERE id=?',(1 if authenticated else 0,key))
+            db.execute('UPDATE tasks SET created_by_authenticated=?,updated_by=? WHERE id=?',(1 if authenticated else 0,actor,key))
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',(json.dumps(values['blocker']) if values['blocker'] else None,key))
             db.execute('UPDATE tasks SET model_selection=? WHERE id=?',(json.dumps(values['model_selection']) if values['model_selection'] is not None else None,key))
             db.execute('UPDATE tasks SET cancellation=? WHERE id=?',(json.dumps(values['cancellation']) if values['cancellation'] is not None else None,key))
@@ -921,7 +931,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute('''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                            (key, project, number, values['title'].strip(), values['description'], values['acceptance'], values['status'], values['priority'], json.dumps(values['labels']), values['result'], actor, now, now, idem, values['work_type'], json.dumps(source), None, None))
-                db.execute('UPDATE tasks SET created_by_authenticated=? WHERE id=?', (1 if authenticated else 0, key))
+                db.execute('UPDATE tasks SET created_by_authenticated=?, updated_by=? WHERE id=?', (1 if authenticated else 0, actor, key))
                 db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(values['blocker']) if values['blocker'] else None, key))
                 db.execute('UPDATE tasks SET model_selection=? WHERE id=?', (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key))
                 db.execute('UPDATE tasks SET cancellation=? WHERE id=?', (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key))
@@ -1018,8 +1028,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     self.require_completion_authority(db,key,actor,token,retroactive_reason)
             now=time.time()
             completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
-            db.execute('''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=? WHERE id=?''',
-                (values['title'].strip(),values['description'],values['acceptance'],values['status'],values['priority'],json.dumps(values['labels']),values['result'],values['work_type'],values['parent_id'],values['milestone_id'],now,key))
+            db.execute('''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
+                (values['title'].strip(),values['description'],values['acceptance'],values['status'],values['priority'],json.dumps(values['labels']),values['result'],values['work_type'],values['parent_id'],values['milestone_id'],now,actor,key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(completed_at,key))
             if retroactive_reason and values['status']=='done' and old['status']!='done':
                 self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
@@ -1066,7 +1076,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             elif action=='reject':status='cancelled';result='Rejected by human review: '+feedback
             else:status='ready';result=old['result']
             now=time.time()
-            db.execute('UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(status,result,now,key))
+            db.execute('UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(status,result,now,actor,key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if status=='done' else None,key))
             body_text = '\n'.join(part for part in (old['description'], old['acceptance'], result) if part and part.strip())
             self.index_search_item(db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, old['title'], body_text)
@@ -1126,15 +1136,15 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if to_status=='blocked':
                     blocker=validate_blocker(data.get('blocker'))
                     require(blocker is not None,'Releasing to blocked needs a structured blocker (cause, reason, resolution)')
-                    db.execute("UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(json.dumps(blocker),now,key))
+                    db.execute("UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",(json.dumps(blocker),now,actor,key))
                 else:
-                    db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=? WHERE id=?",(now,key))
+                    db.execute("UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",(now,actor,key))
             elif action=='transfer':
                 token = secrets.token_urlsafe(32)
-                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(new_owner,token,now+ttl,now,key))
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",(new_owner,token,now+ttl,now,actor,key))
             else:
                 token = token if action=='heartbeat' else secrets.token_urlsafe(32)
-                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",(actor,token,now+ttl,now,key))
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",(actor,token,now+ttl,now,actor,key))
             if resumed:
                 self.event(db,key,task['project_id'],'claim_resumed',actor,json.dumps({'owner':actor,'via':action,'reason':reason if action=='claim' else 'heartbeat after lease expiry'}))
             elif action=='transfer':
@@ -1193,8 +1203,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                             'complexity must be an integer from 1 to 10 or null')
                     db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
 
-                db.execute('''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
-                           (result, now, now, key))
+                db.execute('''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
+                           (result, now, actor, now, key))
                 changes = {'status': 'done', 'result': result}
                 if complexity is not None:
                     changes['complexity'] = complexity
@@ -1233,8 +1243,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if row is not None:
                 next_id = row[0]
                 token = secrets.token_urlsafe(32)
-                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=? WHERE id=?",
-                           (actor, token, now + ttl, now, next_id))
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                           (actor, token, now + ttl, now, actor, next_id))
                 task = self.task(db, next_id)
                 self.event(db, next_id, task['project_id'], 'claim', actor, 'claim')
                 task['claim_token'] = token
@@ -1258,7 +1268,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.guard_claim(db,key,actor,token,required=True)
             checkpoint={name:value for name,value in checkpoint.items() if value}
             now=time.time()
-            db.execute('UPDATE tasks SET recovery_checkpoint=?,version=version+1,updated_at=? WHERE id=?',(json.dumps(checkpoint),now,key))
+            db.execute('UPDATE tasks SET recovery_checkpoint=?,version=version+1,updated_at=?,updated_by=? WHERE id=?',(json.dumps(checkpoint),now,actor,key))
             self.event(db,key,task['project_id'],'checkpoint',actor,json.dumps(checkpoint))
             return self.task(db,key)
 

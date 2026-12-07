@@ -504,12 +504,12 @@ class Schedules:
         }
         db.execute('''INSERT INTO tasks(
             id, project_id, number, title, description, acceptance, status, priority,
-            labels, result, created_by, created_at, updated_at, idempotency_key,
+            labels, result, created_by, created_at, updated_at, updated_by, idempotency_key,
             work_type, source, parent_id, milestone_id, complexity
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
             task_id, project, number, sched['title'], sched['description'], sched['acceptance'],
             'ready', sched['priority'], json.dumps(sched['labels']), '',
-            actor, now, now, idempotency_key, sched['work_type'], json.dumps(source),
+            actor, now, now, actor, idempotency_key, sched['work_type'], json.dumps(source),
             None, None, sched['complexity']
         ))
         body_text = '\n'.join(part for part in (sched['description'], sched['acceptance']) if part and part.strip())

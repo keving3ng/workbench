@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -347,6 +348,38 @@ class Coordination(unittest.TestCase):
         migrated = Store(self.store.path)
         self.assertEqual(migrated.schema_version, 13)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
+
+    def test_bench95_every_change_records_updated_by(self):
+        ticket=self.task(title='Attributed work')
+        self.assertEqual(ticket['updated_by'],'human')
+        key=ticket['id']
+        def check(expected):
+            self.assertEqual(self.store.detail(key)['updated_by'],expected)
+            self.assertEqual(self.store.listing({'project_id':'app','compact':'true'})[0]['updated_by'],expected)
+            hit=self.store.search_content({'q':'Attributed','kind':'tasks'})['items'][0]
+            self.assertEqual((hit['updated_by'],hit['updated_at']),(expected,self.store.detail(key)['updated_at']))
+        steps=[
+            ('agent-a',lambda v:self.store.update_task(key,{'version':v,'description':'edited'},'agent-a','')),
+            ('kevin',lambda v:self.store.update_task(key,{'version':v,'priority':1},'kevin','')),
+            ('kevin',lambda v:self.store.update_task(key,{'version':v,'status':'blocked'},'kevin','')),
+            ('agent-b',lambda v:self.store.update_task(key,{'version':v,'status':'ready'},'agent-b','')),
+            ('bot',lambda v:self.store.claim({},'bot',key)),
+        ]
+        for actor,change in steps:
+            with self.subTest(actor=actor):
+                result=change(self.store.detail(key)['version'])
+                check(actor)
+        self.store.checkpoint(key,{'step':'halfway'},'bot',result['claim_token'])
+        check('bot')
+
+    def test_bench95_updated_by_migration_keeps_existing_rows_null(self):
+        ticket=self.task()
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('ALTER TABLE tasks DROP COLUMN updated_by')
+        migrated=Store(self.store.path)
+        self.assertIsNone(migrated.detail(ticket['id'])['updated_by'])
+        migrated.update_task(ticket['id'],{'version':ticket['version'],'title':'Renamed'},'kevin','')
+        self.assertEqual(migrated.detail(ticket['id'])['updated_by'],'kevin')
 
     def test_next_task_complete_current_atomic_with_unblocking(self):
         t1 = self.task(title='Prerequisite task')

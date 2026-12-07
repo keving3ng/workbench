@@ -234,8 +234,8 @@ class Documents:
                     VALUES(?,?,?,?,?,?,?,1,1,?,?,?,?,?)''',(key,project,task['id'] if task else None,title,content,kind,status,json.dumps(source),source_key,actor,now,now))
             db.execute('INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,?,?,?,?,?,?)',(key,revision,title,content,actor,now,json.dumps(source)))
             if task:
-                if task['status']=='review':db.execute("UPDATE tasks SET status='ready',version=version+1,updated_at=? WHERE id=?",(now,task['id']))
-                else:db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(now,task['id']))  # content-only writes do not invalidate the task version
+                if task['status']=='review':db.execute("UPDATE tasks SET status='ready',version=version+1,updated_at=?,updated_by=? WHERE id=?",(now,actor,task['id']))
+                else:db.execute('UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?',(now,actor,task['id']))  # content-only writes do not invalidate the task version
             self.index_search_item(db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content)
             self.event(db,task['id'] if task else None,project,'document_revised' if old else 'document_created',actor,json.dumps({'document_id':key,'title':title,'kind':kind,'revision':revision}))
             return self.document(db,key,True)
@@ -272,7 +272,7 @@ class Documents:
                 (doc['id'],doc['revision'],action,feedback,actor,now,json.dumps(request) if request else None,json.dumps(answers) if answers else None))
             if task:
                 task_status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
-                db.execute('UPDATE tasks SET status=?,version=version+1,updated_at=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(task_status,now,task['id']))
+                db.execute('UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(task_status,now,actor,task['id']))
             payload={'document_id':doc['id'],'revision':doc['revision'],'feedback':feedback}
             if answers:payload['answers']=answers
             self.event(db,doc['task_id'],doc['project_id'],'document_'+action,actor,json.dumps(payload))
