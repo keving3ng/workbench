@@ -1,0 +1,50 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const R=require('../workbench/static/reviewdecision.js');
+// BENCH-93: the review decision form shows only buttons until feedback is asked for.
+let focused=null;
+class Node{constructor(tag){this.tag=tag;this.children=[];this.className='';this.textContent='';this.attrs={};this.hidden=false;this.value='';}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}removeAttribute(k){delete this.attrs[k];}focus(){focused=this;}}
+const doc={createElement:t=>new Node(t)};
+const all=n=>[n,...n.children.flatMap(all)];
+const visible=n=>n.hidden?[]:[n,...n.children.flatMap(visible)];
+const button=(root,text)=>visible(root).find(n=>n.tag==='button'&&n.textContent===text);
+const textarea=root=>visible(root).find(n=>n.tag==='textarea');
+const text=root=>visible(root).map(n=>n.textContent).join('|');
+function setup(){const calls=[];const form=R.form(doc,{effects:R.effects({kind:'task',task:{id:'APP-1'}}),onDecide:async(action,feedback)=>{calls.push([action,feedback]);}});return {form,calls};}
+test('BENCH-93: approve needs no text and no text box shows until asked; each item says what approve does',async()=>{
+  const {form,calls}=setup();
+  assert.equal(textarea(form),undefined);
+  assert.match(text(form),/Approve marks APP-1 done/);
+  await button(form,'Approve').onclick();
+  assert.deepEqual(calls,[['approve','']]);
+  assert.match(R.effects({kind:'document',document:{revision:2,task_id:'APP-1'}}).approve,/revision 2\. It starts no work; APP-1 still needs its own decision/);
+  assert.match(R.effects({kind:'document',document:{revision:1}}).approve,/starts no work/);
+});
+test('BENCH-93: request changes and reject open a focused box that requires text; cancel closes it',async()=>{
+  for(const [name,action] of [['Request changes','request_changes'],['Reject','reject']]){
+    const {form,calls}=setup();
+    button(form,name).onclick();
+    const box=textarea(form);assert.ok(box,name);assert.equal(focused,box);
+    assert.equal(button(form,'Approve'),undefined,'decision buttons give way to Send and Cancel');
+    const send=visible(form).find(n=>n.tag==='button'&&n.textContent.startsWith('Send'));
+    await send.onclick();assert.deepEqual(calls,[]);assert.ok(visible(form).some(n=>n.attrs.role==='alert'),'empty feedback is refused');
+    box.value='Needs tests';await send.onclick();assert.deepEqual(calls,[[action,'Needs tests']]);
+    button(form,'Cancel').onclick();assert.equal(textarea(form),undefined);assert.ok(button(form,'Approve'));
+  }
+});
+test('BENCH-93: add a note approves with optional text; buttons are disabled while a decision is pending',async()=>{
+  const {form,calls}=setup();
+  button(form,'Add a note').onclick();textarea(form).value='Looks good';
+  await button(form,'Approve with note').onclick();
+  assert.deepEqual(calls,[['approve','Looks good']]);
+  let release;const pending=R.form(doc,{effects:R.effects({kind:'task',task:{id:'APP-1'}}),onDecide:()=>new Promise(resolve=>release=resolve)});
+  const run=button(pending,'Approve').onclick();
+  assert.ok(all(pending).filter(n=>n.tag==='button').every(n=>n.disabled));
+  release();await run;assert.equal(button(pending,'Approve').disabled,false);
+});
+test('BENCH-93: review queue and document page share the decision form; script is served',()=>{
+  assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/reviewdecision\.js.*app\.js/);
+  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/reviewdecision.js':'reviewdecision.js'/);
+  const app=fs.readFileSync('workbench/static/app.js','utf8');
+  assert.equal(app.split('WorkbenchReview.form(document').length-1,2);
+  assert.doesNotMatch(app,/document-feedback|review-form'/);
+});
