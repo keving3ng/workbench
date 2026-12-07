@@ -83,6 +83,90 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(listing[0]['id'],doc['id'])
         self.assertNotIn('content',listing[0])
 
+    def ask(self,decision,doc=None):
+        doc=doc or self.create()
+        return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'submit','decision':decision},'writer')
+
+    def test_bench94_decision_validation(self):
+        option=lambda i:{'id':'o%d'%i,'label':'Option %d'%i}
+        question=lambda **kw:{'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
+        invalid={
+            'not an object':['approve'],'unknown key':{'buttons':['approve']},'unknown action':{'actions':['deny']},
+            'repeated action':{'actions':['approve','approve']},'no way to answer':{'actions':[]},
+            'too many questions':{'questions':[question(id='q%d'%i) for i in range(11)]},
+            'duplicate question ids':{'questions':[question(),question()]},
+            'one option':{'questions':[question(options=[option(1)])]},
+            'too many options':{'questions':[question(options=[option(i) for i in range(13)])]},
+            'duplicate option ids':{'questions':[question(options=[option(1),option(1)])]},
+            'bad id':{'questions':[question(id='Has Space')]},
+            'bad type':{'questions':[question(type='ranked')]},
+            'long label':{'questions':[question(options=[option(1),{'id':'o2','label':'x'*81}])]},
+            'multi-line description':{'questions':[question(options=[option(1),{'id':'o2','label':'Two','description':'a\nb'}])]},
+            'missing prompt':{'questions':[question(prompt=' ')]},
+            'unknown recommended':{'questions':[question(recommended='o9')]},
+        }
+        for name,decision in invalid.items():
+            with self.subTest(name),self.assertRaises(Problem):self.ask(decision)
+        doc=self.create(title='Plain')
+        with self.assertRaises(Problem):self.decision(doc,'publish',decision={'actions':['approve']})
+        with self.assertRaises(Problem):self.decision(doc,'submit',answers=[])
+        asked=self.ask({'actions':['approve'],'questions':[question(recommended='o2')]},doc)
+        self.assertEqual(asked['review_request']['actions'],['approve','request_changes'],'request changes is always offered with questions')
+        self.assertEqual(asked['review_request']['questions'][0]['recommended'],'o2')
+
+    def test_bench94_answers_are_human_only_complete_and_bound_to_the_revision(self):
+        claim=self.store.claim({'project_id':'app'},'writer')
+        doc=self.store.save_document({'task_id':self.task['id'],'title':'Bot proposal','content':'Questions'},'writer',token=claim['claim_token'])
+        decision={'actions':['approve'],'questions':[
+            {'id':'transport','prompt':'Transport?','options':[{'id':'poll','label':'Long polling'},{'id':'hook','label':'Webhook','description':'Needs a public URL'}],'recommended':'poll'},
+            {'id':'alerts','prompt':'Alerts?','type':'multiple','options':[{'id':'review','label':'Reviews'},{'id':'blocked','label':'Blocked'},{'id':'done','label':'Done'}]}]}
+        submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit','decision':decision},'writer',claim['claim_token'])
+        complete=[{'question_id':'transport','option_ids':['poll']},{'question_id':'alerts','option_ids':['done','review'],'note':' Not blocked '}]
+        with self.assertRaises(Problem) as denied:
+            self.store.review_document(doc['id'],{'version':submitted['version'],'revision':1,'action':'approve','answers':complete},'writer')
+        self.assertEqual(denied.exception.status,403)
+        wrong={'incomplete':[complete[0]],'unknown question':[*complete,{'question_id':'other','option_ids':['x']}],
+               'unknown option':[complete[0],{'question_id':'alerts','option_ids':['never']}],
+               'two single choices':[{'question_id':'transport','option_ids':['poll','hook']},complete[1]],
+               'answered twice':[*complete,complete[0]]}
+        for name,answers in wrong.items():
+            with self.subTest(name),self.assertRaises(Problem):self.decision(submitted,'approve',answers=answers)
+        for action in ('reject','answer'):
+            with self.subTest(action),self.assertRaises(Problem) as offered:self.decision(submitted,action,feedback='No',answers=complete)
+            self.assertEqual(offered.exception.status,409)
+        approved=self.decision(submitted,'approve',answers=complete)
+        stored=[{'question_id':'transport','option_ids':['poll']},{'question_id':'alerts','option_ids':['review','done'],'note':'Not blocked'}]
+        self.assertEqual((approved['status'],approved['answers'],approved['reviews'][-1]['answers']),('approved',stored,stored))
+        self.assertEqual(self.store.detail(self.task['id'])['documents'][0]['answers'],stored)
+        revised=self.store.save_document({'version':approved['version'],'title':'Bot proposal','content':'Revised'},'human',doc['id'])
+        self.assertEqual((revised['review_request'],revised['answers']),(None,None),'a new revision needs a new answer')
+        plain=self.decision(revised,'submit')
+        self.assertIsNone(plain['review_request'])
+        with self.assertRaises(Problem):self.decision(plain,'approve',answers=complete)
+        self.assertEqual(self.decision(plain,'reject',feedback='No')['status'],'rejected')
+        self.assertEqual(plain['reviews'][0]['request']['questions'][0]['id'],'transport','revision 1 keeps its decision')
+
+    def test_bench94_questions_only_are_answered_or_sent_back(self):
+        decision={'questions':[{'id':'q','prompt':'Which?','options':[{'id':'a','label':'A'},{'id':'b','label':'B'}]}]}
+        asked=self.ask(decision)
+        for action in ('approve','reject'):
+            with self.subTest(action),self.assertRaises(Problem):self.decision(asked,action,feedback='x',answers=[{'question_id':'q','option_ids':['a']}])
+        changes=self.decision(asked,'request_changes',feedback='Neither',answers=[{'question_id':'q','option_ids':[],'note':'Want C'}])
+        self.assertEqual(changes['answers'],[{'question_id':'q','option_ids':[],'note':'Want C'}])
+        again=self.ask(decision,changes)
+        self.assertIsNone(again['answers'],'answers belong to the submission they replied to')
+        answered=self.decision(again,'answer',answers=[{'question_id':'q','option_ids':['b']}])
+        self.assertEqual(answered['status'],'answered')
+        task=self.store.detail(self.task['id'])
+        self.assertEqual(self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)['status'],'done')
+
+    def test_bench94_documents_in_review_before_migration_keep_default_decisions(self):
+        submitted=self.decision(self.create(),'submit')
+        with sqlite3.connect(self.path) as db:db.executescript('ALTER TABLE document_reviews DROP COLUMN request; ALTER TABLE document_reviews DROP COLUMN answers;')
+        self.store=Store(self.path)
+        self.assertIsNone(self.store.document_detail(submitted['id'])['review_request'])
+        self.assertEqual(self.decision(submitted,'approve')['status'],'approved')
+
     def test_v1_database_migration_preserves_tasks_and_is_repeatable(self):
         # Recreate the original schema shape without the new column/tables.
         with sqlite3.connect(self.path) as db:

@@ -26,7 +26,7 @@
       milestone: query.get('milestone') || '',
       workType: query.get('work_type') || '',
       query: query.get('q') || '',
-      documentStatus: ['in_review', 'draft', 'published', 'approved', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
+      documentStatus: ['in_review', 'draft', 'published', 'approved', 'answered', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
       documentRevision: /^[1-9]\d*$/.test(query.get('revision') || '') ? Number(query.get('revision')) : null,
       ...(requestedView === 'audit' ? { auditType: ['dispatch','claim','release','created','status','completed','review','delivery','slate','schedule'].includes(query.get('audit_type')) ? query.get('audit_type') : '' } : {}),
       ...(requestedView === 'reviews' ? {

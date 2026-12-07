@@ -48,3 +48,25 @@ test('BENCH-93: review queue and document page share the decision form; script i
   assert.equal(app.split('WorkbenchReview.form(document').length-1,2);
   assert.doesNotMatch(app,/document-feedback|review-form'/);
 });
+test('BENCH-94: a document chooses its buttons and asks single and multi-select questions as plain text, none preselected',async()=>{
+  const request={actions:['approve','request_changes'],questions:[
+    {id:'transport',prompt:'Transport?',type:'single',options:[{id:'poll',label:'<b>Poll</b>'},{id:'hook',label:'Webhook',description:'Needs a URL'}],recommended:'poll'},
+    {id:'alerts',prompt:'Alerts?',type:'multiple',options:[{id:'review',label:'Reviews'},{id:'done',label:'Done'}]}]};
+  const calls=[];const form=R.form(doc,{effects:R.effects({kind:'document',document:{revision:1}}),request,onDecide:async(...args)=>{calls.push(args);}});
+  const inputs=visible(form).filter(n=>n.tag==='input'&&n.type!=='text');
+  assert.deepEqual(inputs.map(n=>[n.type,n.checked]),[['radio',false],['radio',false],['checkbox',false],['checkbox',false]]);
+  assert.ok(all(form).some(n=>n.textContent==='<b>Poll</b>'),'option text is set as text');
+  assert.ok(all(form).some(n=>n.textContent==='Recommended'));
+  assert.equal(button(form,'Reject'),undefined);
+  await button(form,'Approve').onclick();
+  assert.deepEqual(calls,[]);assert.match(text(form),/Answer every question first: Transport\?; Alerts\?/);
+  inputs[1].checked=true;inputs[2].checked=inputs[3].checked=true;
+  await button(form,'Approve').onclick();
+  assert.deepEqual(calls,[['approve','',[{question_id:'transport',option_ids:['hook']},{question_id:'alerts',option_ids:['review','done']}]]]);
+  assert.deepEqual(R.describeAnswers(request,calls[0][2]),[{prompt:'Transport?',choices:['Webhook'],note:''},{prompt:'Alerts?',choices:['Reviews','Done'],note:''}]);
+  const asked=R.form(doc,{effects:R.effects({kind:'document',document:{revision:1}}),request:{actions:['request_changes'],questions:request.questions.slice(0,1)},onDecide:async(...args)=>{calls.push(args);}});
+  assert.deepEqual(visible(asked).filter(n=>n.tag==='button'&&!n.className.includes('text-button')).map(n=>n.textContent),['Send answers','Request changes']);
+  button(asked,'Request changes').onclick();textarea(asked).value='Neither';
+  await visible(asked).find(n=>n.textContent==='Send: request changes').onclick();
+  assert.deepEqual(calls.at(-1),['request_changes','Neither',[]],'request changes never forces a listed option');
+});

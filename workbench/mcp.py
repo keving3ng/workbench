@@ -29,6 +29,11 @@ MODEL_SELECTION = {'type':['object','null'],'additionalProperties':False,'proper
 CANCELLATION = {'type':['object','null'],'additionalProperties':False,'required':['resolution'],'properties':{
     'resolution':{'type':'string','enum':['wont_do','cancelled','duplicate','superseded','requester_withdrew']},
     'reason':TEXT}}
+DECISION = {'type':'object','description':'Decision this revision asks for. Omit for Approve, Request changes and Reject.','properties':{
+    'actions':{'type':'array','items':{'type':'string','enum':['approve','reject','request_changes']},'description':'Buttons to show. Defaults to all three without questions and none with questions; request_changes is always added when there are questions.'},
+    'questions':{'type':'array','maxItems':10,'items':{'type':'object','required':['id','prompt','options'],'properties':{
+        'id':TEXT,'prompt':TEXT,'type':{'type':'string','enum':['single','multiple']},'recommended':{'type':'string','description':'Option id to label as recommended; never preselected.'},
+        'options':{'type':'array','minItems':2,'maxItems':12,'items':{'type':'object','required':['id','label'],'properties':{'id':TEXT,'label':TEXT,'description':TEXT}}}}}}}}
 FIELDS = {
     'blocker':BLOCKER,
     'model_selection':MODEL_SELECTION,
@@ -111,8 +116,8 @@ TOOLS = [
     tool('diff_document','Unified diff between two revisions of a document with added/removed/modified line counts plus title and metadata changes. Defaults to previous revision -> latest revision.',{'id':TEXT,'from_revision':{'type':'integer','minimum':1},'to_revision':{'type':'integer','minimum':1}},['id'],True),
     tool('save_document','Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory stores durable project context. Provide title and Markdown content. Include claim_token when the task is claimed. New revisions reset approval to draft.',
          {'id':TEXT,'project_id':TEXT,'task_id':TEXT,'kind':{'type':'string','enum':['document','memory','proposal','research','decision']},'source':OBJECT,'source_key':TEXT,'title':TEXT,'content':TEXT,'version':{'type':'integer'},'claim_token':TEXT},['title','content']),
-    tool('submit_document','Submit a specific current document revision for human review. This moves the task to review and releases its claim. Human decisions happen in the web UI; requested changes requeue the task.',
-         {'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'},'feedback':TEXT,'claim_token':TEXT},['id','version','revision']),
+    tool('submit_document','Submit a specific current document revision for human review. This moves the task to review and releases its claim. Human decisions happen in the web UI; requested changes requeue the task. Optional decision asks for specific buttons and/or single-choice or multi-select questions (see docs/documents.md); it is fixed for this revision. Read the human answers from the document tool (answers, reviews[].answers).',
+         {'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'},'feedback':TEXT,'claim_token':TEXT,'decision':DECISION},['id','version','revision']),
     tool('publish_document','Publish standalone project documentation or memory after editing. Task deliverables and proposals must be submitted for review instead.',{'id':TEXT,'version':{'type':'integer'},'revision':{'type':'integer'}},['id','version','revision']),
     tool('artifacts','List project/task/document artifacts. Use authenticated download endpoint for bytes.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'q':TEXT,'limit':{'type':'integer'},'offset':{'type':'integer'}},read=True),
     tool('save_artifact','Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',{'project_id':TEXT,'task_id':TEXT,'document_id':TEXT,'filename':TEXT,'mime_type':TEXT,'content_base64':TEXT,'source':OBJECT,'source_key':TEXT,'claim_token':TEXT},['project_id','filename','content_base64']),

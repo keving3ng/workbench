@@ -7,7 +7,7 @@ const cancellationResolutions={wont_do:"Won't do",cancelled:'Cancelled',duplicat
 const cancellationChoices=[['wont_do',"Won't do — intentionally not pursuing"],['cancelled','Cancelled — general cancellation'],['duplicate','Duplicate — tracked elsewhere'],['superseded','Superseded — replaced by another approach'],['requester_withdrew','Withdrawn — no longer requested'],['','Unspecified (legacy cancelled)']];
 function cancellationLabel(task){if(!task||task.status!=='cancelled')return names[task?.status]||task?.status||'';const r=task.cancellation?.resolution;return (r&&cancellationResolutions[r])||'Cancelled';}
 const workTypes={planned:'Planned',experimental:'Experimental',research:'Research',proposal:'Proposal'};
-const documentStates={published:'Published',draft:'Draft',in_review:'Awaiting review',approved:'Approved',changes_requested:'Changes requested',rejected:'Rejected'};
+const documentStates={published:'Published',draft:'Draft',in_review:'Awaiting review',approved:'Approved',answered:'Answered',changes_requested:'Changes requested',rejected:'Rejected'};
 let auditItems=[],auditBefore=null,loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
 let auditType=initialRoute.auditType||'';
@@ -555,7 +555,7 @@ $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
 
 function renderDocumentList(){
   const tabs=$('#tabs');tabs.replaceChildren();
-  [['in_review','Awaiting review'],['published','Published'],['changes_requested','Changes requested'],['draft','Drafts'],['approved','Approved'],['all','All docs']].forEach(([key,name])=>{
+  [['in_review','Awaiting review'],['published','Published'],['changes_requested','Changes requested'],['draft','Drafts'],['approved','Approved'],['answered','Answered'],['all','All docs']].forEach(([key,name])=>{
     const button=el('button',name,'tab'+(documentTab===key?' active':''));button.onclick=()=>{documentTab=key;resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};tabs.append(button);
   });
   const list=$('#task-list');list.replaceChildren();
@@ -629,12 +629,12 @@ async function loadReviewContent(doc,host){
 }
 function reviewDecisionForm({kind,task,document:doc,blocked=false}){
   const item=kind==='task'?{kind,task}:{kind,document:doc},title=kind==='task'?task.title:doc.title;
-  return WorkbenchReview.form(document,{effects:WorkbenchReview.effects(item),disabled:blocked,notice:blocked?'Resolve the attached submitted documents before deciding this task.':'',onDecide:async(action,feedback)=>{
+  return WorkbenchReview.form(document,{effects:WorkbenchReview.effects(item),request:kind==='document'?doc.review_request:null,disabled:blocked,notice:blocked?'Resolve the attached submitted documents before deciding this task.':'',onDecide:async(action,feedback,answers)=>{
     try{
       if(kind==='task')await api('/tasks/'+encodeURIComponent(task.id)+'/review','POST',{action,feedback,version:task.version});
-      else await api('/documents/'+encodeURIComponent(doc.id)+'/reviews','POST',{action,feedback,version:doc.version,revision:doc.revision});
+      else await api('/documents/'+encodeURIComponent(doc.id)+'/reviews','POST',{action,feedback,answers,version:doc.version,revision:doc.revision});
     }catch(error){toast(error.message);throw error;}
-    const verb={approve:'Approved',request_changes:'Changes requested on',reject:'Rejected'}[action];
+    const verb={approve:'Approved',answer:'Answered',request_changes:'Changes requested on',reject:'Rejected'}[action];
     const index=reviewIndex;reviewKey='';reviewIndex=index;await load(true).catch(error=>toast(error.message));
     reviewConfirmation=`✓ ${verb} “${title}”.${reviewEntries.length?' Showing the next item.':''}`;
     const nextItem=reviewEntries[Math.min(index,reviewEntries.length-1)];reviewKey=nextItem?.key||'';writeRoute('replace');renderReviewQueue();toast(`${verb} “${title}”.`);
@@ -645,7 +645,7 @@ function selectReview(index,mode='push'){
 }
 function taskDocuments(task){
   const box=el('section',undefined,'detail-section');box.append(el('h3','Documents & decisions'));
-  (task.documents||[]).forEach(doc=>{const button=el('button',undefined,'task-document');button.append(el('span',doc.title),el('span',`${documentStates[doc.status]} · r${doc.revision}`,'muted'));button.onclick=()=>openDocument(doc.id);box.append(button);});
+  (task.documents||[]).forEach(doc=>{const button=el('button',undefined,'task-document');button.append(el('span',doc.title),el('span',`${documentStates[doc.status]} · r${doc.revision}`,'muted'));button.onclick=()=>openDocument(doc.id);box.append(button);if(doc.answers)box.append(answerList(doc.review_request,doc.answers));});
   if(!(task.documents||[]).length)box.append(el('p',`${workTypes[task.work_type||'planned']} work can include a proposal, research report, or experiment findings.`,'muted'));
   const create=el('button','+ Write document','secondary');create.disabled=task.claim_active||['done','cancelled'].includes(task.status);create.onclick=()=>editDocument(null,task.id);box.append(create);return box;
 }
@@ -687,7 +687,7 @@ function renderDocument(revisionNumber){
   if(revision.source?.path||doc.source?.path){const source=revision.source?.path?revision.source:doc.source;root.append(el('p',`Imported from ${source.path}${source.git_revision?' · Git '+source.git_revision.slice(0,12):''}${source.working_tree_modified?' · working copy had changes':''}. Historical context; verify before acting.`,'review-notice'));}
   if(revisionNumber>1){const toggle=el('button','Show changes from revision '+(revisionNumber-1),'secondary');toggle.setAttribute('aria-expanded','false');const diffHost=el('div');toggle.onclick=async()=>{if(diffHost.childNodes.length){diffHost.replaceChildren();toggle.setAttribute('aria-expanded','false');toggle.textContent='Show changes from revision '+(revisionNumber-1);return;}try{const diff=await api('/documents/'+encodeURIComponent(doc.id)+'/diff?from_revision='+(revisionNumber-1)+'&to_revision='+revisionNumber);diffHost.append(WorkbenchDiff.render(document,diff));toggle.setAttribute('aria-expanded','true');toggle.textContent='Hide changes';}catch(error){toast(error.message);}};root.append(toggle,diffHost);}
   root.append(markdown(revision.content));
-  const reviews=doc.reviews.filter(review=>review.revision===revisionNumber);const decisions=el('section',undefined,'detail-section');decisions.append(el('h3','Review history · revision '+revisionNumber));reviews.forEach(review=>{const entry=el('div',undefined,'event');entry.append(el('div',`${review.actor} · ${review.action.replaceAll('_',' ')} · ${time(review.created_at)}`,'event-header'));if(review.feedback)entry.append(el('div',review.feedback,'prose'));decisions.append(entry);});if(!reviews.length)decisions.append(el('p','No review decisions on this revision.','muted'));root.append(decisions);
+  const reviews=doc.reviews.filter(review=>review.revision===revisionNumber);const decisions=el('section',undefined,'detail-section');decisions.append(el('h3','Review history · revision '+revisionNumber));reviews.forEach(review=>{const entry=el('div',undefined,'event');entry.append(el('div',`${review.actor} · ${review.action.replaceAll('_',' ')} · ${time(review.created_at)}`,'event-header'));if(review.feedback)entry.append(el('div',review.feedback,'prose'));if(review.answers)entry.append(answerList(askedBefore(doc.reviews,review),review.answers));decisions.append(entry);});if(!reviews.length)decisions.append(el('p','No review decisions on this revision.','muted'));root.append(decisions);
   if(!latest)return;
   const closed=['done','cancelled'].includes(doc.task_status),busy=doc.task_status==='in_progress';
   if(busy)root.append(el('p','An agent is working on this task. Ask it to submit its documents before editing or reviewing here. Requeue the task first if its claim has expired.','review-notice'));
@@ -696,23 +696,30 @@ function renderDocument(revisionNumber){
   if(!doc.task_id&&['draft','changes_requested'].includes(doc.status)&&!['proposal','research'].includes(doc.kind)){const publish=el('button','Publish document','primary');publish.onclick=()=>documentDecision('publish');actions.append(publish);}
   root.append(actions);
   if(doc.status==='in_review'&&!closed){
-    root.append(WorkbenchReview.form(document,{effects:WorkbenchReview.effects({kind:'document',document:doc}),disabled:busy,onDecide:(action,feedback)=>documentDecision(action,feedback)}));
+    root.append(WorkbenchReview.form(document,{effects:WorkbenchReview.effects({kind:'document',document:doc}),request:doc.review_request,disabled:busy,onDecide:(action,feedback,answers)=>documentDecision(action,feedback,answers)}));
   }
-  if(doc.task_id&&doc.status==='approved'&&!closed){
+  if(doc.task_id&&['approved','answered'].includes(doc.status)&&!closed){
     if(doc.task_status==='review'){
       const review=el('button','Review task in queue','primary');review.onclick=()=>{resource='';selected=doc.project_id;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey=doc.task_id;writeRoute('push');$('#document-dialog').close();closeOpenResource();load(true).catch(error=>toast(error.message));};
-      root.append(el('p','This document is approved. The task still needs its own explicit review decision.','review-notice'),review);
+      root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. The task still needs its own explicit review decision.`,'review-notice'),review);
     }else{
-      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{const task=await api('/tasks/'+doc.task_id);await api('/tasks/'+doc.task_id,'PATCH',{version:task.version,status:'done',result:`Reviewed and approved ${doc.id} revision ${doc.revision}: ${doc.title}`});await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p','This document is approved. You can complete the task after all its documents have been reviewed.','review-notice'),complete);
+      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{const task=await api('/tasks/'+doc.task_id);await api('/tasks/'+doc.task_id,'PATCH',{version:task.version,status:'done',result:`Reviewed and approved ${doc.id} revision ${doc.revision}: ${doc.title}`});await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. You can complete the task after all its documents have been reviewed.`,'review-notice'),complete);
     }
   }
 }
 async function refreshDocument(){
   currentDocument=await api('/documents/'+currentDocument.id);documentRevision=null;writeRoute('replace');renderDocument(currentDocument.revision);await load();if($('#task-dialog').open&&detail?.id===currentDocument.task_id){detail=await api('/tasks/'+detail.id);renderDetail();}
 }
-async function documentDecision(action,feedback=''){
+// BENCH-94: answers are shown as plain text alongside the question that asked for them.
+function askedBefore(reviews,review){return reviews.filter(item=>item.action==='submit'&&item.revision===review.revision&&item.id<review.id).pop()?.request||null;}
+function answerList(request,answers){
+  const list=el('dl',undefined,'review-answers');
+  WorkbenchReview.describeAnswers(request,answers).forEach(answer=>{list.append(el('dt',answer.prompt),el('dd',answer.choices.join(', ')||'No option chosen'));if(answer.note)list.append(el('dd',`Note: ${answer.note}`,'muted'));});
+  return list;
+}
+async function documentDecision(action,feedback='',answers){
   const buttons=Array.from($('#document-detail').querySelectorAll('button')).map(button=>[button,button.disabled]);buttons.forEach(([button])=>button.disabled=true);
-  try{await api('/documents/'+currentDocument.id+'/reviews','POST',{action,feedback,version:currentDocument.version,revision:currentDocument.revision});await refreshDocument();toast(action==='request_changes'?(currentDocument.task_id?'Changes requested. The task is ready for an agent.':'Changes requested on this project document.'):action==='submit'?'Submitted for human review.':action==='publish'?'Project knowledge published.':'Decision recorded.');}catch(error){toast(error.message);buttons.forEach(([button,disabled])=>button.disabled=disabled);}
+  try{await api('/documents/'+currentDocument.id+'/reviews','POST',{action,feedback,answers,version:currentDocument.version,revision:currentDocument.revision});await refreshDocument();toast(action==='request_changes'?(currentDocument.task_id?'Changes requested. The task is ready for an agent.':'Changes requested on this project document.'):action==='submit'?'Submitted for human review.':action==='publish'?'Project knowledge published.':'Decision recorded.');}catch(error){toast(error.message);buttons.forEach(([button,disabled])=>button.disabled=disabled);}
 }
 const proposalPlaceholder='# Executive summary\n- Recommended approach: ...\n- Main benefit: ...\n- Main risk: ...\n\n# Key decision summary\n- Decision needed: ...\n- Recommendation: ...\n- Key tradeoff: ...\n\n# Supporting detail\n## Context\n- ...\n\n## Alternatives\n- ...\n\n## Risks and open questions\n- ...\n\n## Proposed next steps\n- ...';
 function updateDocumentAuthoringGuidance(){
@@ -988,7 +995,7 @@ function renderAudit(){
         title.append(tlink);
       });
     }
-    else if(event.kind.startsWith('document_')){title.append(link);title.append(document.createTextNode(' · document '+(meta.document_id||'')+' '+({document_approve:'approved',document_reject:'rejected',document_request_changes:'changes requested'}[event.kind]||event.kind)));}
+    else if(event.kind.startsWith('document_')){title.append(link);title.append(document.createTextNode(' · document '+(meta.document_id||'')+' '+({document_approve:'approved',document_answer:'answered',document_reject:'rejected',document_request_changes:'changes requested'}[event.kind]||event.kind)));}
     else if(event.kind==='review_decided'){title.append(link);title.append(document.createTextNode(` ${meta.action==='approve'?'approved':meta.action==='reject'?'rejected':'requested changes for'} · moved to ${names[meta.to]||meta.to}`));}
     else if(event.kind==='task_delivered'){title.append(link);title.append(document.createTextNode(` · delivered commit ${meta.commit_sha?.slice(0,7)||'commit'}${meta.live_url?' to '+meta.live_url:''}`));}
     else if(event.kind==='schedule_triggered'){title.append(document.createTextNode(`Schedule ${meta.schedule_id||'schedule'} triggered `),link,document.createTextNode(meta.trigger==='manual'?' (manual)':' (scheduled)'));}

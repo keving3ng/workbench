@@ -97,8 +97,8 @@ class MCP(unittest.TestCase):
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('save_document',{'task_id':'APP-1','title':'Proposal','content':'Options','claim_token':'private'})
             request.assert_called_with('POST','/api/documents',{'task_id':'APP-1','title':'Proposal','content':'Options'},'private')
-            mcp.call('submit_document',{'id':'DOC-ABC','version':2,'revision':1,'claim_token':'private'})
-            request.assert_called_with('POST','/api/documents/DOC-ABC/reviews',{'version':2,'revision':1,'action':'submit'},'private')
+            mcp.call('submit_document',{'id':'DOC-ABC','version':2,'revision':1,'claim_token':'private','decision':{'actions':['approve']}})
+            request.assert_called_with('POST','/api/documents/DOC-ABC/reviews',{'version':2,'revision':1,'decision':{'actions':['approve']},'action':'submit'},'private')
         self.assertFalse(any(t['name'] in ('approve_document','reject_document') for t in mcp.TOOLS))
 
     def test_milestone_tools_allow_workspace_initiatives(self):

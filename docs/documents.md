@@ -17,12 +17,12 @@ The task's existing status remains independent. A proposal can be ready to write
 2. Use **Write document** in the task, or **New document** in Documents & reviews. A document belongs to a project and may link a task. Use a project memory or general document when there is no ticket. See [project knowledge](project-knowledge.md).
 3. Write Markdown and save a draft. For proposals, start with **Executive summary**, then **Key decision summary**, followed by supporting detail. Use concise, plain-language bullets wherever practical; keep paragraphs for context that needs a fuller explanation. The reader formats headings, paragraphs, lists, tables, quotes, links, and code blocks. Raw HTML displays as text.
 4. **Submit for review** moves the task to review and releases the agent's claim. The document appears under **Documents & reviews → Awaiting review**.
-5. Read it and choose **Approve**, **Request changes**, or **Reject**. Change requests and rejection require feedback. Requesting changes sets the task to ready for an agent to claim and revise.
+5. Read it and choose **Approve**, **Request changes**, or **Reject**. Change requests and rejection require feedback. Requesting changes sets the task to ready for an agent to claim and revise. If the submitting agent attached a decision, the page shows the buttons it chose and its questions instead (see [Asking for a specific decision](#asking-for-a-specific-decision)).
 6. A revision selector lets you read earlier versions with the decisions and feedback that applied to each one. Decisions cannot be applied to a historical revision.
 
 Saving edited content always creates a new immutable revision and resets the document to draft. If its task was in review, the task returns to ready. Existing approved content remains in the history, but its approval does not carry forward to the new content. Concurrent editors and reviewers must supply the latest document version and revision; stale writes or decisions receive HTTP 409.
 
-Approval records a decision about the document. It does not start implementation or silently complete the task. The reader offers **Complete this task** after approval; completion is allowed only after all documents on that task have final decisions (`approved` or `rejected`). Create a separate planned task if you want the proposal implemented. A rejected document remains readable with the rejection rationale; you can revise it, or cancel the task from its task editor.
+Approval records a decision about the document. It does not start implementation or silently complete the task. The reader offers **Complete this task** after approval; completion is allowed only after all documents on that task have final decisions (`approved`, `answered` or `rejected`). Create a separate planned task if you want the proposal implemented. A rejected document remains readable with the rejection rationale; you can revise it, or cancel the task from its task editor.
 
 Agents may draft, revise, and submit documents. Review decisions use the browser workflow (no `X-Agent` header, with `X-Workbench-Request: 1`). This is a human workflow convention in the trusted local workspace. Agents must not impersonate browser requests to approve their own work.
 
@@ -66,11 +66,66 @@ The response includes a document ID such as `DOC-8A6EF123ABCD`, `version`, `revi
 }
 ```
 
-Or use MCP `submit_document` with `id`, `version`, `revision`, optional `feedback`, and your `claim_token`. Submission releases ownership of the task, so stop the old heartbeat loop. Submit other finished draft documents separately; the task remains in review.
+Or use MCP `submit_document` with `id`, `version`, `revision`, optional `feedback`, optional `decision`, and your `claim_token`. Submission releases ownership of the task, so stop the old heartbeat loop. Submit other finished draft documents separately; the task remains in review.
+
+### Asking for a specific decision
+
+A submission may attach the decision it needs. Without one, the reviewer gets **Approve**, **Request changes** and **Reject**, as before. With one, it chooses which of those buttons appear and can ask questions:
+
+```json
+{
+  "version": 3,
+  "revision": 2,
+  "action": "submit",
+  "decision": {
+    "actions": ["approve"],
+    "questions": [
+      {
+        "id": "transport",
+        "prompt": "How should the bot receive Telegram updates?",
+        "type": "single",
+        "recommended": "poll",
+        "options": [
+          {"id": "poll", "label": "Long polling", "description": "No public URL needed"},
+          {"id": "hook", "label": "Webhook", "description": "Needs a public HTTPS endpoint"}
+        ]
+      },
+      {
+        "id": "alerts",
+        "prompt": "Which events should send a message?",
+        "type": "multiple",
+        "options": [
+          {"id": "review", "label": "Review waiting"},
+          {"id": "blocked", "label": "Task blocked"},
+          {"id": "done", "label": "Task done"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `actions` lists any of `approve`, `reject` and `request_changes`. It defaults to all three without questions and to none with questions. `request_changes` is always added when there are questions, so the reviewer is never forced into a listed option.
+- `questions`: at most 10. Each has an `id`, a one-line `prompt` (300 characters), `type` `single` (default) or `multiple`, 2 to 12 `options` and an optional `recommended` option id. Options have an `id`, a `label` (80 characters) and an optional one-line `description` (200 characters). Ids are 1-40 lowercase letters, digits, `_` or `-`, unique within their list.
+- When questions are asked but `approve` is not offered, the page shows **Send answers** (action `answer`, document state `answered`). `answered` is a final decision like `approved`; it starts no work.
+- The reviewer must answer every question to approve or send answers. Request changes and reject may carry partial answers or none.
+- Option text is shown as plain text. Nothing is preselected; the recommended option is only labelled.
+- The decision belongs to that submission of that revision and cannot be changed. A new revision, or a new submission after requested changes, asks again and needs a new answer.
+
+Read the result from `GET /api/documents/{id}` (MCP `document`). `review_request` is the decision asked of the current revision and `answers` the reviewer's reply to it, for example:
+
+```json
+"answers": [
+  {"question_id": "transport", "option_ids": ["poll"]},
+  {"question_id": "alerts", "option_ids": ["review", "done"], "note": "Not for blocked tasks yet"}
+]
+```
+
+Every entry in `reviews` also carries its own `request` (on submissions) and `answers` (on decisions), so earlier revisions keep theirs. Task document summaries include `review_request` and `answers` once a document has been answered.
 
 To revise, read `GET /api/documents/{id}` (MCP `document`) for the content, immutable `revisions`, and `reviews`. Claim the requeued task first, then `PATCH /api/documents/{id}` with the current `version`, a `title`, and updated `content`. Changes create a new content revision; review actions increment `version` without changing `revision`.
 
-The review endpoint also accepts `approve`, `request_changes`, and `reject` with the current `version` and `revision`. Those actions require a browser session and the browser write header. They are deliberately absent from the agent MCP tools. Change requests and rejection require nonempty `feedback`.
+The review endpoint also accepts `approve`, `answer`, `request_changes`, and `reject` with the current `version` and `revision`, plus `answers` when the revision asks questions. Those actions require a browser session and the browser write header. They are deliberately absent from the agent MCP tools. Change requests and rejection require nonempty `feedback`.
 
 A reviewer must wait for active work to be submitted before deciding; a decision never steals an agent's live claim. Requeue an expired in-progress task from the task editor if needed. Terminal tasks must be reopened before editing or reviewing their documents.
 

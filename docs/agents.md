@@ -132,7 +132,7 @@ python3 scripts/wb.py GET '/api/events?after=0&project_id=map'
 
 For an infrastructure request, create a ticket under `infra` with a clear requested outcome, the app's requirements, acceptance criteria, and label `infrastructure`. Add its task ID to an application ticket's `depends_on` only when implementation truly needs to wait. Keep conversation and handoff evidence on those tickets. Workbench does not query or mirror deployment state from Keg in this version.
 
-For document creation, revisions, and submitting work for human review, see [document workflow](documents.md).
+For document creation, revisions, and submitting work for human review, see [document workflow](documents.md). A submission can attach a `decision` with chosen buttons and single-choice or multi-select questions; read the human answers from the `document` tool.
 
 ## HTTP reference
 

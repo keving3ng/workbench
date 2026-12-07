@@ -138,6 +138,15 @@ class HTTP(unittest.TestCase):
         self.assertEqual(exported_doc2['revisions'][0]['content'],doc2['content'])
         detail=self.call('GET','/api/tasks/'+task['id'])[2]
         self.assertEqual(len(detail['documents']),2)
+        # BENCH-94: an agent asks a question over REST, a human answers in the browser, the agent reads the answer.
+        doc3=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options v3','content':'Pick one'})[2]
+        decision={'questions':[{'id':'pick','prompt':'Which?','options':[{'id':'a','label':'A'},{'id':'b','label':'B'}]}]}
+        asked=self.call('POST','/api/documents/'+doc3['id']+'/reviews',{'version':1,'revision':1,'action':'submit','decision':decision})[2]
+        self.assertEqual(self.call('GET','/api/reviews',auth=False)[2]['items'][0]['documents'][0]['review_request']['actions'],['request_changes'])
+        answer={'version':asked['version'],'revision':1,'action':'answer','answers':[{'question_id':'pick','option_ids':['b']}]}
+        self.assertEqual(self.call('POST','/api/documents/'+doc3['id']+'/reviews',answer)[0],403)
+        self.assertEqual(self.call('POST','/api/documents/'+doc3['id']+'/reviews',answer,auth=False,extra=BROWSER)[0],200)
+        self.assertEqual(self.call('GET','/api/documents/'+doc3['id'])[2]['answers'],[{'question_id':'pick','option_ids':['b']}])
 
     def test_project_memory_and_binary_download_routes(self):
         import base64

@@ -254,6 +254,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute('ALTER TABLE documents_v3 RENAME TO documents')
             if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(document_revisions)')}:
                 db.execute("ALTER TABLE document_revisions ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
+            review_columns={r[1] for r in db.execute('PRAGMA table_info(document_reviews)')}
+            # BENCH-94: a submission may carry the decision it asks for; a human decision may carry answers.
+            if 'request' not in review_columns:db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
+            if 'answers' not in review_columns:db.execute('ALTER TABLE document_reviews ADD COLUMN answers TEXT')
             db.execute('CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at)')
             db.execute('CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at)')
             db.execute('CREATE INDEX IF NOT EXISTS project_knowledge ON documents(project_id,kind,updated_at)')
@@ -1450,7 +1454,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             'created': "e.kind='created'",
             'status': "e.kind IN ('updated','review_decided')",
             'completed': "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR (e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))",
-            'review': "e.kind IN ('review_decided','document_approve','document_reject','document_request_changes')",
+            'review': "e.kind IN ('review_decided','document_approve','document_answer','document_reject','document_request_changes')",
             'delivery': "e.kind='task_delivered'",
             'slate': "e.kind='slate'",
             'schedule': "e.kind='schedule_triggered'",
@@ -1466,7 +1470,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_project(db,query.get('project_id'))
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
+                AND (e.kind IN ('dispatch','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_answer','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
