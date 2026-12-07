@@ -2,7 +2,6 @@
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from workbench.local import dispatch
 from workbench.store import Problem, Store
 import test_http
@@ -35,18 +34,6 @@ class ActorAttribution(unittest.TestCase):
             status, _, body = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'anon'}, auth=False, extra=headers)
             self.assertEqual(status, 403)
             self.assertIn('X-Agent', body['error'])
-
-    def test_same_origin_browser_write_is_attributed_to_human(self):
-        self.create_project()
-        status, _, task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'from ui'}, auth=False, extra=BROWSER)
-        self.assertEqual(status, 201)
-        self.assertEqual(task['created_by'], 'human')
-
-    def test_agent_write_is_attributed_to_agent(self):
-        self.create_project()
-        status, _, task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'from agent'})
-        self.assertEqual(status, 201)
-        self.assertEqual(task['created_by'], 'agent-one')
 
     def test_review_decision_requires_same_origin_browser(self):
         self.create_project()

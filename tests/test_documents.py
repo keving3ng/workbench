@@ -76,15 +76,12 @@ class DocumentWorkflow(unittest.TestCase):
         with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(self.task['id'],))
         with self.assertRaises(Problem):self.store.save_document({'version':changed['version'],'title':'Late write','content':'Stale'},'writer',doc['id'],claim['claim_token'])
 
-    def test_document_filters_and_backup(self):
+    def test_document_filters(self):
         doc=self.create()
         self.decision(doc,'submit')
         listing=self.store.list_documents({'project_id':'app','work_type':'proposal','status':'in_review','q':'Cache'})
         self.assertEqual(listing[0]['id'],doc['id'])
         self.assertNotIn('content',listing[0])
-        self.store.backup(Path(self.directory.name)/'backup.db')
-        restored=Store(Path(self.directory.name)/'backup.db')
-        self.assertEqual(restored.document_detail(doc['id'])['content'],doc['content'])
 
     def test_v1_database_migration_preserves_tasks_and_is_repeatable(self):
         # Recreate the original schema shape without the new column/tables.

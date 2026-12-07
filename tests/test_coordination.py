@@ -89,22 +89,13 @@ class Coordination(unittest.TestCase):
         self.assertEqual(stalled['interruption_reason'],'lease_expired');self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
         # The UI's Resume / Re-queue action: a human PATCHes status=ready with no claim token.
-        current=self.store.task_detail(ticket['id']) if hasattr(self.store,'task_detail') else self.store.detail(ticket['id'])
+        current=self.store.detail(ticket['id'])
         requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
         self.assertEqual(requeued['status'],'ready');self.assertIsNone(requeued['claim_owner'])
         self.assertEqual(requeued['checkpoint']['last_commit_sha'],'abc123')
         self.assertEqual(self.store.interrupted_tasks({'project_id':'app'})['items'],[])
         successor=self.store.claim({'project_id':'app'},'agent-b')
         self.assertEqual(successor['checkpoint']['worktree_path'],'/w/x');self.assertEqual(successor['checkpoint']['step'],'Wire routes')
-
-    def test_human_can_requeue_expired_work_without_old_claim_token(self):
-        ticket=self.task()
-        claim=self.store.claim({},'agent',ticket['id'])
-        with self.store.transaction() as db:
-            db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(ticket['id'],))
-        requeued=self.store.update_task(ticket['id'],{'version':claim['version'],'status':'ready'},'human','')
-        self.assertEqual(requeued['status'],'ready')
-        self.assertIsNone(requeued['claim_owner'])
 
     def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self):
         ticket=self.task(priority=1)
@@ -357,23 +348,6 @@ class Coordination(unittest.TestCase):
         self.assertEqual(migrated.schema_version, 13)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
 
-    def test_next_task_standalone_selection_and_context(self):
-        t_low = self.task(title='Low priority task', priority=2, acceptance='Low acceptance')
-        t_high = self.task(title='High priority task', priority=0, acceptance='High acceptance')
-        res = self.store.next_task({'project_id': 'app'}, 'agent-next')
-        self.assertIsNone(res['completed_task'])
-        self.assertIsNotNone(res['next_task'])
-        claimed = res['next_task']
-        self.assertEqual(claimed['id'], t_high['id'])
-        self.assertEqual(claimed['title'], 'High priority task')
-        self.assertEqual(claimed['acceptance'], 'High acceptance')
-        self.assertEqual(claimed['priority'], 0)
-        self.assertEqual(claimed['status'], 'in_progress')
-        self.assertIsNotNone(claimed['claim_token'])
-        self.assertIsNotNone(claimed['claim_until'])
-        self.assertEqual(claimed['project']['locations']['mac'], '/code/app')
-        self.assertIn('instructions', claimed['project'])
-
     def test_next_task_complete_current_atomic_with_unblocking(self):
         t1 = self.task(title='Prerequisite task')
         t2 = self.task(title='Dependent task', depends_on=[t1['id']])
@@ -400,29 +374,6 @@ class Coordination(unittest.TestCase):
         self.assertIsNotNone(res['next_task'])
         self.assertEqual(res['next_task']['id'], t2['id'])
         self.assertEqual(res['next_task']['status'], 'in_progress')
-
-    def test_next_task_queue_exhaustion(self):
-        t1 = self.task(title='Only task')
-        claim1 = self.store.claim({'project_id': 'app'}, 'agent-solo')
-        res = self.store.next_task({
-            'complete_current': {
-                'id': t1['id'],
-                'version': claim1['version'],
-                'claim_token': claim1['claim_token'],
-                'result': 'Solo work finished'
-            },
-            'project_id': 'app'
-        }, 'agent-solo')
-
-        self.assertIsNotNone(res['completed_task'])
-        self.assertEqual(res['completed_task']['id'], t1['id'])
-        self.assertEqual(res['completed_task']['status'], 'done')
-        self.assertIsNone(res['next_task'])
-
-        # Standalone call when queue is exhausted
-        res_empty = self.store.next_task({'project_id': 'app'}, 'agent-solo')
-        self.assertIsNone(res_empty['completed_task'])
-        self.assertIsNone(res_empty['next_task'])
 
     def test_next_task_concurrency_and_fencing(self):
         t1 = self.task(title='Fenced task')

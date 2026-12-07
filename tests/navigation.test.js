@@ -50,12 +50,6 @@ test('keeps existing audit and milestone fragment links compatible', () => {
   assert.equal(navigation.parse('/?view=unknown&status=unknown#%E0%A4%A').view, 'tasks');
 });
 
-test('maps legacy combined attention links to the review filter', () => {
-  assert.equal(navigation.parse('/?status=attention').status, 'review');
-  assert.equal(navigation.parse('/?status=blocked').status, 'blocked');
-  assert.notEqual(navigation.build({ view: 'tasks', status: 'blocked' }), navigation.build({ view: 'tasks', status: 'review' }));
-});
-
 test('uses push entries for navigation and replace entries for in-place refinements', () => {
   const calls = [];
   const history = {

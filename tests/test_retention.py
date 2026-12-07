@@ -1,7 +1,9 @@
 import json
 import os
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from scripts.cleanup_artifacts import SECONDS_PER_DAY, main, run_cleanup
@@ -109,9 +111,12 @@ class RetentionPolicyTests(unittest.TestCase):
             old = 1_000_000.0
             os.utime(target, (old, old))
 
-            rc = main(["--root", str(root), "--max-age-days", "30", "--dry-run", "--json"])
+            output = io.StringIO()
+            with redirect_stdout(output):
+                rc = main(["--root", str(root), "--max-age-days", "30", "--dry-run", "--json"])
             self.assertEqual(rc, 0)
             self.assertTrue(target.exists())
+            self.assertEqual(len(json.loads(output.getvalue())["candidates"]), 1)
 
 
 if __name__ == "__main__":

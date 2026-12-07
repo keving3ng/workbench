@@ -80,9 +80,6 @@ class HTTP(unittest.TestCase):
         self.assertEqual(s_svg,200);self.assertIn('image/svg+xml',h_svg);self.assertIn(b'<svg',b_svg)
         s_ico,h_ico,b_ico=self.call('GET','/favicon.ico',auth=False)
         self.assertEqual(s_ico,200);self.assertIn('image/x-icon',h_ico);self.assertTrue(b_ico.startswith(b'\x00\x00\x01\x00'))
-        app=self.call('GET','/app.js',auth=False)[2]
-        self.assertIn(b'Needs attention (reviews)',app)
-        self.assertIn(b'Waiting on tasks or prerequisites',app)
 
     def test_mixed_review_queue_and_task_review_decisions(self):
         self.call('POST','/api/projects',{'id':'app','name':'App'})

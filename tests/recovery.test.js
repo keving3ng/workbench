@@ -31,9 +31,4 @@ test('scripts, routes and UI hooks are wired',()=>{
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/recovery.js':'recovery.js'/);
   const app=fs.readFileSync('workbench/static/app.js','utf8');
   for(const hook of ['WorkbenchRecovery.badge(document,task)','WorkbenchRecovery.panel(document,task)','WorkbenchRecovery.requeueButton'])assert.ok(app.includes(hook),hook);
-  const css=fs.readFileSync('workbench/static/style.css','utf8');assert.match(css,/\.stalled-badge/);assert.match(css,/@media\(max-width:720px\)\{\.stalled-banner/);
-});
-test('coordinator docs include the interrupted-agent sweep and resume procedure',()=>{
-  const loop=fs.readFileSync('docs/agent-loop.md','utf8');
-  for(const phrase of ['Interrupted-agent sweep','interrupted_tasks','last_commit_sha','Resume / Re-queue task','Inspect the on-disk worktree'])assert.ok(loop.includes(phrase),phrase);
 });

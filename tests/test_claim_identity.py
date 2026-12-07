@@ -152,7 +152,6 @@ class AdapterTokenCache(unittest.TestCase):
 
     def test_leaving_in_progress_forgets_token(self):
         mcp.call('claim', {'id': 'APP-1'})
-        self.original = self.fake_request
         mcp.request = lambda *args, **kwargs: {'id': 'APP-1', 'status': 'review'}
         mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'status': 'review'})
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))

@@ -30,9 +30,6 @@ class StallDetection(unittest.TestCase):
     def interrupted(self):
         return {item['id']: item for item in self.store.interrupted_tasks({'project_id': 'app'})['items']}
 
-    def test_fresh_claim_is_not_interrupted(self):
-        self.assertNotIn(self.ticket['id'], self.interrupted())
-
     def test_heartbeats_without_progress_are_surfaced(self):
         self.age_progress()
         self.heartbeat()

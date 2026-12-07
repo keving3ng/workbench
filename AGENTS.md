@@ -28,6 +28,16 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Keep data, generated keys, and client credentials out of Git and container build contexts.
 - HTTP tests use an in-memory socket stub. Local environment restrictions may prevent starting a real server or reaching Jonas; report those limitations honestly.
 
+## Testing
+
+- Test behaviour through public interfaces (HTTP routes, MCP tools, `Store` methods), not private helpers, mocks or exact markup/CSS/copy.
+- One test per behaviour or branch. Before adding one, check that no existing test already covers it; extend that test or use `subTest`/a table instead of copy-paste.
+- No tests for trivial getters, constants, or framework/library behaviour.
+- Regression tests name their bug or ticket (for example a `BENCH-91:` docstring or test name).
+- A new test must fail without the change it guards; check that before committing.
+- Contract tests stay: MCP tool contracts, claims and leases, auth, idempotency, migrations, and claim-token redaction.
+- `scripts/check_tests.py` runs first in `npm test`. It rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
+
 ## Using Workbench itself
 
 Follow `config/agent-instructions.md` for task capture and project memory. Knowledge API/model: `docs/project-knowledge.md`. Global Codex setup and repo-doc cutover: `docs/codex-setup.md`. NAS onboarding with the populated database is priority one (BENCH-1 / INFRA-2). Never report the intended hostname as deployed without live Keg/health evidence.

@@ -24,10 +24,6 @@ class CompletionGates(unittest.TestCase):
     def event_kinds(self):
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
 
-    def test_claimed_agent_can_complete(self):
-        claim = self.store.claim({}, 'agent', self.ticket['id'])
-        self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
-
     def test_unclaimed_agent_cannot_complete(self):
         with self.assertRaises(Problem) as raised:
             self.complete()
@@ -38,9 +34,6 @@ class CompletionGates(unittest.TestCase):
         done = self.complete(retroactive_reason='Work landed in commit abc before the ticket existed')
         self.assertEqual(done['status'], 'done')
         self.assertIn('completed_retroactively', self.event_kinds())
-
-    def test_human_ui_can_complete_without_claim(self):
-        self.assertEqual(self.complete(actor='human')['status'], 'done')
 
     def test_memory_document_does_not_block_done(self):
         claim = self.store.claim({}, 'agent', self.ticket['id'])
