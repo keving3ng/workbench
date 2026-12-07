@@ -10,7 +10,7 @@ from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template,
 from .schema_version import MCP_SCHEMA_VERSION
 from .statuses import STATES
 from .waiting import wait_for_work
-from .store import Problem, Store, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
+from .store import Problem, Store, is_truthy, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':list(STATES),'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':self.auth_settings().mode})
             if path=='/api' and method=='GET':
                 return self.send(200,{'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
-                    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
+                    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
                     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/wait?project_id=...&timeout_s=60','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
                     'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
                     'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
@@ -146,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
                     'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
                     'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'})
             if path=='/api/projects':
-                if method=='GET': return self.send(200,{'items':store.projects()})
+                if method=='GET': return self.send(200,{'items':store.projects(compact=is_truthy(query.get('compact')))})
                 if method=='POST': return self.send(201,store.save_project(self.body(),actor))
             if len(parts)==3 and parts[:2]==['api','projects'] and method=='PATCH':
                 return self.send(200,store.save_project(self.body(),actor,parts[2]))

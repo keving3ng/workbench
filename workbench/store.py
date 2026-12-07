@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from difflib import SequenceMatcher
 from pathlib import Path
 from .documents import Documents
 from .artifacts import Artifacts
@@ -100,6 +101,36 @@ def agent_name(raw_name):
 def require(ok, message, status=400):
     if not ok:
         raise Problem(status, message)
+
+def closest_project(rows, key):
+    """Best (id, name) match for a mistyped project ID, compared against IDs and names."""
+    needle = str(key or '').strip().lower()
+    best, best_score = None, 0.0
+    for row in rows:
+        pid, name = row['id'], row['name'] or ''
+        score = 0.0
+        for candidate in (pid.lower(), name.strip().lower()):
+            if not candidate or not needle:
+                continue
+            if needle == candidate:
+                score = max(score, 1.0)
+            elif len(needle) >= 3 and len(candidate) >= 3 and (needle in candidate or candidate in needle):
+                score = max(score, 0.85)
+            else:
+                score = max(score, SequenceMatcher(None, needle, candidate).ratio())
+        if score > best_score:
+            best, best_score = (pid, name), score
+    return best if best_score >= 0.6 else None
+
+def project_not_found(db, key):
+    """404 naming the closest project so a wrong ID is never mistaken for an empty result."""
+    match = closest_project(db.execute('SELECT id,name FROM projects ORDER BY id').fetchall(), key)
+    message = f'Project "{key}" not found'
+    message += f'; did you mean "{match[0]}" ({match[1]})?' if match else '; call projects to list valid IDs'
+    return Problem(404, message, 'project_not_found', {'project_id': key, 'suggestion': match[0] if match else None})
+
+def project_summary(project):
+    return {'id': project['id'], 'name': project['name'], 'active_tasks': project['active_tasks']}
 
 def string(data, key, default='', required=False, limit=50000):
     value = data.get(key, default)
@@ -523,7 +554,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
     def project(self, db, key):
         row = db.execute('SELECT * FROM projects WHERE id=?', (key,)).fetchone()
-        require(row is not None, 'Project not found', 404)
+        if row is None:
+            raise project_not_found(db, key)
         item = dict(row)
         item['locations'] = json.loads(item['locations'])
         active_count = db.execute("SELECT count(*) FROM tasks WHERE project_id=? AND status NOT IN ('done','cancelled')", (key,)).fetchone()[0]
@@ -552,9 +584,21 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
         return self.hierarchy(db,item)
 
-    def projects(self):
+    def require_project(self, db, key):
+        """Reject an unknown project filter instead of silently matching nothing."""
+        if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
+            raise project_not_found(db, key)
+
+    def check_project_filter(self, filters):
+        key = (filters or {}).get('project_id')
+        if key:
+            with self.connect() as db:
+                self.require_project(db, key)
+
+    def projects(self, compact=False):
         with self.connect() as db:
-            return [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects ORDER BY name')]
+            items = [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects ORDER BY name')]
+        return [project_summary(p) for p in items] if compact else items
 
     def save_project(self, data, actor, key=None):
         key = key or string(data, 'id', required=True, limit=16).lower()
@@ -577,6 +621,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
     def listing(self, filters):
         with self.connect() as db:
+            self.require_project(db, filters.get('project_id'))
             sql, args = 'SELECT id FROM tasks WHERE 1=1', []
             status=canonical_status(filters.get('status'))
             if status=='active':sql+=" AND status NOT IN ('done','cancelled')"
@@ -637,6 +682,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
     def status_counts(self, filters):
         """Return exact task counts by status using the task-list filters."""
         with self.connect() as db:
+            self.require_project(db, filters.get('project_id'))
             sql, args = 'SELECT status, count(*) AS total FROM tasks WHERE 1=1', []
             if filters.get('project_id'):
                 sql += ' AND project_id=?'; args.append(filters['project_id'])
@@ -1120,6 +1166,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(type(ttl) is int and 60 <= ttl <= 86400, 'lease_seconds must be 60–86400')
 
         with self.transaction() as db:
+            self.require_project(db, project_id)
             now = time.time()
             completed_task = None
             if complete_current is not None:
@@ -1253,6 +1300,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             raise Problem(400,'limit and offset must be integers')
         project=filters.get('project_id') or None
         with self.connect() as db:
+            self.require_project(db,project)
             now=time.time(); stale_after=now-300; no_progress_after=now-NO_PROGRESS_SECONDS
             progress="coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ("+PROGRESS_EVENT_SQL+")),updated_at)"
             rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity,
@@ -1378,7 +1426,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 else:
                     project_id = None
             elif project_id:
-                require(db.execute('SELECT 1 FROM projects WHERE id=?', (project_id,)).fetchone() is not None, f'Project not found: {project_id}', 404)
+                self.require_project(db, project_id)
 
             payload = {
                 'task_ids': clean_task_ids,
@@ -1421,6 +1469,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         except (TypeError,ValueError):
             raise Problem(400,'before and limit must be integers')
         with self.connect() as db:
+            self.require_project(db,query.get('project_id'))
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
                 AND (e.kind IN ('dispatch','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
@@ -1588,6 +1637,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         except (TypeError,ValueError):
             raise Problem(400,'after must be an event ID')
         with self.connect() as db:
+            self.require_project(db,project)
             return [dict(r) for r in db.execute('SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT 500',(after,project,project))]
 
     def export(self):

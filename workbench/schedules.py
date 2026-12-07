@@ -303,6 +303,7 @@ class Schedules:
         except (ValueError, TypeError):
             raise Problem(400, 'limit and offset must be integers')
         with self.connect() as db:
+            self.require_project(db, str(filters.get('project_id') or '').strip())
             rows = db.execute(
                 sql + ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? OFFSET ?',
                 args + [limit, offset]

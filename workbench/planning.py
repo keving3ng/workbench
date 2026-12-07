@@ -128,6 +128,7 @@ class Planning:
         try:limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
         except (ValueError,TypeError):raise Problem(400,'limit and offset must be integers')
         with self.connect() as db:
+            self.require_project(db,filters.get('project_id'))
             return [self.milestone(db,r[0]) for r in db.execute(sql+' ORDER BY target_date IS NULL,target_date,created_at,id LIMIT ? OFFSET ?',args+[limit,offset])]
 
     def milestone_detail(self,key):

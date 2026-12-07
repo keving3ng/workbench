@@ -69,12 +69,15 @@ class Documents:
             sql+=' AND (d.title LIKE ? OR d.content LIKE ? OR d.task_id LIKE ?)';args.extend(['%'+filters['q']+'%']*3)
         try:limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
         except (ValueError,TypeError):raise Problem(400,'limit and offset must be integers')
-        with self.connect() as db:return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
+        with self.connect() as db:
+            self.require_project(db,filters.get('project_id'))
+            return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
 
     def review_queue(self,filters=None):
         """Return every pending human review, grouping submitted documents with their task."""
         filters=filters or {};project=filters.get('project_id')
         with self.connect() as db:
+            self.require_project(db,project)
             projects={row['id']:row['name'] for row in db.execute('SELECT id,name FROM projects')}
             task_ids=[row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",(project,project))]
             items=[];by_task={}

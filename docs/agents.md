@@ -79,6 +79,8 @@ python3 scripts/wb.py POST /api/milestones '{"title":"Convert workflows from md 
 python3 scripts/wb.py POST /api/tasks '{"project_id":"map","title":"Cache cafe records","parent_id":"MAP-1","status":"ready","acceptance":"Previously saved cafes can be read offline"}'
 ```
 
+An unknown `project_id` on any project-filtered list, search or claim returns 404 `project_not_found` naming the closest match, for example `Project "workbench" not found; did you mean "bench" (Workbench)?`. An empty list therefore means the project exists and nothing matched.
+
 Use actual returned IDs. `parent_id` and `milestone_id` accept an ID or null; null removes the explicit link. A child with no explicit milestone inherits its nearest ancestor's milestone. Parent/child links stay within one project; project milestone membership stays within the milestone's `project_ids`, while workspace initiatives accept any project. Dependencies may cross projects and remain separate from grouping. Do not make a child depend on its parent: the parent already waits for its descendants to finish. Combined completion cycles are rejected transactionally.
 
 Task summaries include `parent_id`, `milestone_id`, `effective_milestone_id`, `child_ids`, and `subtask_progress`. Task detail also includes its parent, direct children, and effective milestone. Lists accept `parent_id`, `milestone_id` (including inherited membership), and `roots_only=true`. Milestone detail includes its tickets and progress: `total_tickets`, leaf `work_items`, `done`, `cancelled`, `remaining`, `percent`, and `by_status`. Cancelled leaves are excluded from the percentage denominator; empty/all-cancelled scopes report 0%.
@@ -138,7 +140,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET, POST | `/api/projects` | List or create project context |
+| GET, POST | `/api/projects` | List or create project context; `GET ?compact=true` returns only `id`, `name` and `active_tasks` (the MCP `projects` tool defaults to compact; pass `detail=true` for everything) |
 | PATCH | `/api/projects/{id}` | Edit project context |
 | GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |

@@ -42,6 +42,7 @@ class Audit(unittest.TestCase):
         second=self.store.audit({'limit':1,'before':first['next_before']})
         self.assertLess(second['items'][0]['id'],first['items'][0]['id'])
         self.assertIsNone(second['next_before'])
+        self.store.save_project({'id':'other','name':'Other'},'human')
         self.assertEqual(self.store.audit({'project_id':'other'})['items'],[])
         with self.assertRaises(Problem):self.store.audit({'before':'invalid'})
 

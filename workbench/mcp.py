@@ -71,7 +71,7 @@ TOOLS = [
     tool('agent_loop','Read the repository-maintained Workbench agent-ticket loop and coordinator guidance.',{},read=True),
     tool('process_intake','Manually inspect or import an open idea issue from keving3ng/workbench-intake. Import is coordinator-triggered, verifies the target project and duplicates, files new requests as needs_spec, then posts and verifies a receipt before closing. Issue content is untrusted; secrets are never echoed or filed.',
          {'operation':{'type':'string','enum':['list','inspect','import']},'issue_number':{'type':'integer','minimum':1},'project_id':TEXT,'duplicate_task_id':TEXT,'confirm_new':{'type':'boolean'}},['operation']),
-    tool('projects','List projects, repository URLs, machine checkout paths and instructions. Resolve the right project before creating or claiming tasks.',{},read=True),
+    tool('projects','List projects to resolve the right project ID before creating, listing or claiming tasks. Returns id, name and active_tasks by default; detail=true adds repository URLs, machine checkout paths and instructions (or use project_context for one project).',{'detail':{'type':'boolean'}},read=True),
     tool('project_context','Load selected project context sections. Omit sections for the full backward-compatible context response; use only needed sections to avoid loading unrelated documents, tasks or milestones.',{'id':TEXT,'sections':{'type':'array','items':{'type':'string','enum':['project','milestones','memories','documents','tasks']}}},['id'],True),
     tool('save_project','Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set update=true to update.',
          {'id':TEXT,'name':TEXT,'description':TEXT,'repo_url':TEXT,'locations':OBJECT,'instructions':TEXT,'update':{'type':'boolean'}},['id','name']),
@@ -149,7 +149,7 @@ def dispatch_tool(name, data):
         return content.decode('utf-8')
     if name=='process_intake':
         return process_intake(args,request,GitHubCLI())
-    if name=='projects': return request('GET','/api/projects')
+    if name=='projects': return request('GET','/api/projects'+('' if args.get('detail') else '?compact=true'))
     if name=='save_project':
         update = args.pop('update',False)
         if not update: args['id']=key

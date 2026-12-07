@@ -1,13 +1,13 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
 from urllib.parse import parse_qs,unquote,urlsplit
 from .actors import agent_actor
-from .store import Problem,Store
+from .store import Problem,Store,is_truthy
 
 def dispatch(database,method,path,data,actor,token=''):
     actor=agent_actor(actor);store=Store(database);url=urlsplit(path);parts=[unquote(p) for p in url.path.strip('/').split('/')];query={k:v[-1] for k,v in parse_qs(url.query).items()};body=data or {}
     try:
         if url.path=='/api/projects':
-            return {'items':store.projects()} if method=='GET' else store.save_project(body,actor)
+            return {'items':store.projects(compact=is_truthy(query.get('compact')))} if method=='GET' else store.save_project(body,actor)
         if len(parts)==4 and parts[:2]==['api','projects'] and parts[3]=='context' and method=='GET':return store.project_context(parts[2],query.get('sections').split(',') if query.get('sections') is not None else None)
         if len(parts)==3 and parts[:2]==['api','projects'] and method=='PATCH':return store.save_project(body,actor,parts[2])
         if url.path=='/api/milestones':return {'items':store.milestones(query)} if method=='GET' else store.save_milestone(body,actor)
