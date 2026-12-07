@@ -414,14 +414,7 @@ class Schedules:
                 validated['complexity'], json.dumps(validated['recurrence']), status, enabled_int,
                 next_run_at, None, None, 1, actor, now, now, idem
             ))
-            self.event(db, None, project, 'schedule_created', actor, json.dumps({
-                'schedule_id': key,
-                'title': validated['title'],
-                'priority': validated['priority'],
-                'recurrence': validated['recurrence'],
-                'status': status,
-                'next_run_at': next_run_at,
-            }))
+            self._schedule_event(db, project, 'schedule_created', actor, key, validated, status, next_run_at)
             return self.schedule(db, key)
 
     def update_schedule(self, key, data, actor='human'):
@@ -470,15 +463,30 @@ class Schedules:
                 validated['complexity'], json.dumps(validated['recurrence']),
                 status, enabled_int, next_run_at, now, key
             ))
-            self.event(db, None, old['project_id'], 'schedule_updated', actor, json.dumps({
-                'schedule_id': key,
-                'title': validated['title'],
-                'priority': validated['priority'],
-                'recurrence': validated['recurrence'],
-                'status': status,
-                'next_run_at': next_run_at,
-            }))
+            self._schedule_event(db, old['project_id'], 'schedule_updated', actor, key, validated, status, next_run_at)
             return self.schedule(db, key)
+
+    def _schedule_event(self, db, project, kind, actor, key, validated, status, next_run_at):
+        self.event(db, None, project, kind, actor, json.dumps({
+            'schedule_id': key,
+            'title': validated['title'],
+            'priority': validated['priority'],
+            'recurrence': validated['recurrence'],
+            'status': status,
+            'next_run_at': next_run_at,
+        }))
+
+    def _record_schedule_run(self, db, sched, task, trigger, scheduled_for, next_run, now, actor):
+        db.execute('''UPDATE schedules SET
+            last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
+            WHERE id=?''', (now, task['id'], next_run, now, sched['id']))
+        self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
+            'schedule_id': sched['id'],
+            'task_id': task['id'],
+            'trigger': trigger,
+            'scheduled_for': scheduled_for,
+            'next_run_at': next_run,
+        }))
 
     def _spawn_scheduled_task(self, db, sched, now, actor, trigger_kind='scheduled', due_at=None, idempotency_key=None):
         project = sched['project_id']
@@ -543,16 +551,7 @@ class Schedules:
                 )
                 base_time = max(now_ts, due_at)
                 next_run = compute_next_run(sched['recurrence'], base_time)
-                db.execute('''UPDATE schedules SET
-                    last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
-                    WHERE id=?''', (now_ts, task['id'], next_run, now_ts, sched['id']))
-                self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
-                    'schedule_id': sched['id'],
-                    'task_id': task['id'],
-                    'trigger': 'scheduled',
-                    'scheduled_for': due_at,
-                    'next_run_at': next_run,
-                }))
+                self._record_schedule_run(db, sched, task, 'scheduled', due_at, next_run, now_ts, actor)
                 spawned.append(task)
         return spawned
 
@@ -567,16 +566,7 @@ class Schedules:
             next_run = sched['next_run_at']
             if sched['enabled'] and (next_run is None or next_run <= now_ts):
                 next_run = compute_next_run(sched['recurrence'], now_ts)
-            db.execute('''UPDATE schedules SET
-                last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
-                WHERE id=?''', (now_ts, task['id'], next_run, now_ts, sched['id']))
-            self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
-                'schedule_id': sched['id'],
-                'task_id': task['id'],
-                'trigger': 'manual',
-                'scheduled_for': now_ts,
-                'next_run_at': next_run,
-            }))
+            self._record_schedule_run(db, sched, task, 'manual', now_ts, next_run, now_ts, actor)
             return {
                 'schedule': self.schedule(db, sched['id']),
                 'task': task,
