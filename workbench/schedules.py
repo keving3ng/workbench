@@ -44,8 +44,6 @@ def _parse_cron_field(field, minimum, maximum, is_dow=False):
             lo_str, hi_str = base.split('-', 1)
             require(lo_str.isdigit() and hi_str.isdigit(), f'Invalid cron range: {part}')
             start, end = int(lo_str), int(hi_str)
-            if is_dow and end == 7:
-                end = 7
         else:
             require(base.isdigit(), f'Invalid cron value: {part}')
             val = int(base)

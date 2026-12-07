@@ -589,12 +589,6 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
             raise project_not_found(db, key)
 
-    def check_project_filter(self, filters):
-        key = (filters or {}).get('project_id')
-        if key:
-            with self.connect() as db:
-                self.require_project(db, key)
-
     def projects(self, compact=False):
         with self.connect() as db:
             items = [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects ORDER BY name')]
