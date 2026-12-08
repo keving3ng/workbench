@@ -37,6 +37,8 @@ UNAUTHENTICATED_WRITE_ROWS_LIMIT = 1000
 ROUTE_TEMPLATE_LIMIT = 120
 
 SESSION_COOKIE = 'wb_session'
+# Browsers accept this prefix only on a Secure, Path=/, Domain-less cookie, so a sibling subdomain cannot plant it.
+HOST_ONLY_PREFIX = '__Host-'
 SESSION_BYTES = 32
 SESSION_TTL_SECONDS = 30 * 86400
 
@@ -163,17 +165,23 @@ def bearer_token(headers) -> str:
     return credential.strip() if scheme.lower() == 'bearer' else ''
 
 
-def session_cookie(headers) -> str:
+def session_cookie_name(settings) -> str:
+    # Plain HTTP development cannot set Secure cookies, which the prefix requires.
+    return HOST_ONLY_PREFIX + SESSION_COOKIE if settings.cookie_secure else SESSION_COOKIE
+
+
+def session_cookie(headers, settings) -> str:
+    expected = session_cookie_name(settings)
     for part in (headers.get('Cookie') or '').split(';'):
         name, _, value = part.strip().partition('=')
-        if name == SESSION_COOKIE:
+        if name == expected:
             return value.strip()
     return ''
 
 
 def session_cookie_header(value, settings, max_age=SESSION_TTL_SECONDS) -> str:
     secure = '; Secure' if settings.cookie_secure else ''
-    return f'{SESSION_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}'
+    return f'{session_cookie_name(settings)}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}'
 
 
 def token_allows(token, claimed) -> bool:
@@ -390,7 +398,7 @@ def _token_identity(token, claimed) -> Identity:
 def _browser_identity(headers, is_write, settings, auth) -> Identity:
     if is_write:
         require_browser_origin(headers)
-    if settings.login_configured and auth.session_valid(session_cookie(headers), settings.password_hash):
+    if settings.login_configured and auth.session_valid(session_cookie(headers, settings), settings.password_hash):
         return Identity(actor=HUMAN_ACTOR, authenticated=True, human=True, human_session=True)
     if is_write and settings.mode == 'enforce':
         raise Problem(401, 'Sign in to Workbench to make changes', 'login_required')

@@ -6,6 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, quote
+from .actors import require_own_origin
 from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
 from .schema_version import MCP_SCHEMA_VERSION
 from .statuses import STATES
@@ -72,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200,{'signed_in':True},headers={'Set-Cookie':session_cookie_header(session,settings)})
             return True
         if path=='/api/auth/logout' and method=='POST':
-            auth.end_session(session_cookie(self.headers))
+            auth.end_session(session_cookie(self.headers,settings))
             self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
             return True
         if path=='/api/auth/info' and method=='GET':
@@ -109,6 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             path = urlsplit(self.path).path.rstrip('/') or '/'
             query = {k:v[-1] for k,v in parse_qs(urlsplit(self.path).query).items()}
+            require_own_origin(self.headers,self.command)
             if self.command=='GET' and path in ('/healthz','/readyz'):
                 with self.server.store.connect() as db:
                     db.execute('SELECT 1').fetchone()

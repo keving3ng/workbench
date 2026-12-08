@@ -49,6 +49,48 @@ class Credentials(unittest.TestCase):
         self.assertIn('SameSite=Strict', cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
 
+    # --- other origins (BENCH-96) --------------------------------------------------------------
+
+    def test_other_origin_browser_writes_and_upgrades_are_refused(self):
+        """BENCH-96: sibling subdomains are same-site, so SameSite cookies alone do not stop them."""
+        agent = {'X-Agent': 'claude-mac'}
+        writes = [('/api/auth/login', {'password': PASSWORD}, {}), ('/api/auth/logout', None, {}),
+                  ('/api/tasks', {'project_id': 'tst', 'title': 't'}, agent)]
+        for origin in ('https://x.protos.keglab.dev', 'https://keglab.dev', 'http://localhost:9000', 'null'):
+            for path, body, extra in writes:
+                with self.subTest(origin=origin, path=path):
+                    status, head, error = self.call('POST', path, body, auth=False, extra={**extra, 'Origin': origin})
+                    self.assertEqual((status, error['code']), (403, 'cross_origin'))
+                    self.assertNotIn('Set-Cookie', head)
+            with self.subTest(origin=origin, path='upgrade'):
+                self.assertEqual(self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403)
+        for method in ('GET', 'OPTIONS'):
+            head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.keglab.dev'})[1]
+            self.assertNotIn('access-control-', head.lower())
+
+    def test_own_origin_and_originless_writes_are_allowed(self):
+        cases = [('localhost', None), ('localhost', 'http://localhost'),
+                 ('workbench.keglab.dev', 'https://workbench.keglab.dev'),
+                 ('workbench.keglab.dev:443', 'https://Workbench.keglab.dev'),
+                 ('127.0.0.1:8402', 'http://127.0.0.1:8402'), ('[::1]:8402', 'http://[::1]:8402')]
+        for host, origin in cases:
+            with self.subTest(host=host, origin=origin):
+                headers = {'X-Agent': 'claude-mac', 'Host': host, **({'Origin': origin} if origin else {})}
+                self.assertEqual(self.create(headers)[0], 201)
+
+    def test_secure_login_cookie_is_host_only_and_prefixed(self):
+        """BENCH-96: a sibling subdomain can plant a plain cookie name, never a __Host- one."""
+        self.server.auth_settings = AuthSettings(mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True)
+        cookie = self.login()['Cookie']
+        head = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)[1]
+        header = next(line for line in head.split('\r\n') if line.startswith('Set-Cookie:'))
+        self.assertTrue(header.startswith('Set-Cookie: __Host-wb_session='), header)
+        self.assertIn('; Path=/;', header)
+        self.assertIn('; Secure', header)
+        self.assertNotIn('Domain', header)
+        self.assertEqual(self.create({**BROWSER, 'Cookie': cookie})[0], 201)
+        self.assertEqual(self.create({**BROWSER, 'Cookie': cookie.removeprefix('__Host-')})[0], 401)
+
     # --- spoofing ------------------------------------------------------------------------------
 
     def test_spoofed_trusted_agent_is_never_authenticated(self):
