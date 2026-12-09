@@ -170,8 +170,8 @@ class Documents:
             old_lines=old['content'].splitlines()
             new_lines=new['content'].splitlines()
             lines=list(difflib.unified_diff(old_lines,new_lines,'revision %d'%from_rev,'revision %d'%to_rev,lineterm='',n=3))
-            added=sum(1 for l in lines if l.startswith('+') and not l.startswith('+++'))
-            removed=sum(1 for l in lines if l.startswith('-') and not l.startswith('---'))
+            added=sum(1 for line in lines if line.startswith('+') and not line.startswith('+++'))
+            removed=sum(1 for line in lines if line.startswith('-') and not line.startswith('---'))
             # A modified line is counted as one removal paired with one addition.
             modified=0
             for tag,i1,i2,j1,j2 in difflib.SequenceMatcher(None,old_lines,new_lines).get_opcodes():

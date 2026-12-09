@@ -10,14 +10,10 @@
   },
   "scripts/cutover_sources.py": {
     "B007": 3,
-    "C901": 1,
-    "F401": 1
+    "C901": 1
   },
   "scripts/import_knowledge.py": {
     "C901": 1
-  },
-  "scripts/prepare_onboarding.py": {
-    "F401": 1
   },
   "tests/test_audit.py": {
     "E701": 2,
@@ -60,16 +56,9 @@
   "tests/test_mcp.py": {
     "E701": 3
   },
-  "workbench/artifacts.py": {
-    "B904": 1
-  },
   "workbench/discovery.py": {
     "B007": 2,
     "C901": 1
-  },
-  "workbench/documents.py": {
-    "B904": 2,
-    "E741": 2
   },
   "workbench/intake.py": {
     "C901": 1
@@ -77,26 +66,15 @@
   "workbench/mcp.py": {
     "C901": 2
   },
-  "workbench/planning.py": {
-    "B904": 1
-  },
   "workbench/schedules.py": {
-    "B904": 1,
     "C901": 2
   },
   "workbench/server.py": {
-    "B904": 1,
-    "BLE001": 2,
     "C901": 1
   },
   "workbench/store.py": {
     "B007": 2,
-    "B904": 8,
     "B905": 3,
-    "C901": 7,
-    "F841": 1
-  },
-  "workbench/tool_arguments.py": {
-    "BLE001": 1
+    "C901": 7
   }
 }

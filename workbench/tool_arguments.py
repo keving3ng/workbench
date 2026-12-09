@@ -1,8 +1,13 @@
 """Validate MCP tool arguments with actionable, field-named errors and detect a stale adapter."""
+import http.client
+import sqlite3
 import time
 from .schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60
+# What fetching /api/meta can raise: network (OSError), HTTP status (RuntimeError), bad JSON (ValueError),
+# a broken HTTP exchange, or a local WORKBENCH_DB error.
+META_FETCH_ERRORS = (OSError, RuntimeError, ValueError, http.client.HTTPException, sqlite3.Error)
 RELOAD_HINT = ('Ask the user to reload the Workbench MCP server (restart the client or reconnect the MCP); '
                'do not route around it with curl, wb.py or the web UI.')
 
@@ -24,7 +29,7 @@ class ServerSchemaProbe:
             meta = self.fetch_meta()
             reported = meta.get('mcp_schema_version') if isinstance(meta, dict) else None
             self.cached_version = reported if isinstance(reported, int) else None
-        except Exception:  # an unreachable server must never mask the original argument error
+        except META_FETCH_ERRORS:  # an unreachable server must never mask the original argument error
             self.cached_version = None
         self.fetched_at = now
         return self.cached_version

@@ -1,6 +1,7 @@
 """Dependency-free HTTP API and human interface."""
 import argparse
 import json
+import logging
 import mimetypes
 import os
 import threading
@@ -13,6 +14,7 @@ from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template,
 from .errors import Problem, string
 from .store import Store
 
+LOG = logging.getLogger('workbench.server')
 STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/reviewdecision.js':'reviewdecision.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico'}
 STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon'}
@@ -116,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError,BrokenPipeError):
             pass
         except Exception as error:
-            print(f'Request failed: {type(error).__name__}',flush=True)
+            LOG.exception('Request failed: %s %s %s',type(error).__name__,self.command,route_template(urlsplit(self.path).path))
             self.send(500,{'error':'Internal error; inspect service logs'})
 
     def route_request(self):
@@ -187,7 +189,7 @@ class ScheduleTicker:
                 if not self.store.frozen():
                     self.store.tick_schedules()
             except Exception as error:
-                print(f'Scheduler tick error: {type(error).__name__}: {error}', flush=True)
+                LOG.exception('Scheduler tick error: %s: %s', type(error).__name__, error)
             self._stop_event.wait(self.interval)
 
 
