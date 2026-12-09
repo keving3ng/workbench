@@ -31,7 +31,8 @@ def main():
     catalog['projects']=[p for p in catalog['projects'] if p['relative_path'] in allowed]
     for project in catalog['projects']:
         rule=allowed[project['relative_path']]
-        if type(rule.get('migration')) is not bool:raise ValueError('Each policy entry needs a boolean migration decision')
+        if type(rule.get('migration')) is not bool:
+            raise ValueError('Each policy entry needs a boolean migration decision')
         project['catalog_policy']=rule
     catalog['discovered_at']=datetime.now(timezone.utc).isoformat()
     store=Store(args.database) if args.database and args.apply else None
@@ -42,21 +43,24 @@ def main():
     by_key={p['id']:p for p in existing}
     for project in catalog['projects']:
         match=next((p for p in existing if project['path'] in p['locations'].values()),None)
-        if match:project['key']=match['id']
+        if match:
+            project['key']=match['id']
         old=by_key.get(project['key'])
         if old and not match and project['path'] not in old['locations'].values():
             # Never silently route a different repository to an existing key.
             import hashlib
             project['key']=project['key'][:11]+'_'+hashlib.sha256(project['relative_path'].encode()).hexdigest()[:4]
             old=by_key.get(project['key'])
-            if old and project['path'] not in old['locations'].values():raise RuntimeError('Project key collision: '+project['key'])
+            if old and project['path'] not in old['locations'].values():
+                raise RuntimeError('Project key collision: '+project['key'])
         data={'id':project['key'],'name':project['name'],'description':project['description'],'repo_url':project['repo_url'],
               'locations':{args.machine:project['path']},
               'instructions':f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg contract: ~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."+
                 (' Related Git worktrees (same project): '+', '.join(project['related_checkouts']) if project['related_checkouts'] else '')}
         if args.apply and not old:
             registered=store.save_project(data,'project-discovery') if store else request('POST','/api/projects',data)
-            by_key[registered['id']]=registered;existing.append(registered)
+            by_key[registered['id']]=registered
+            existing.append(registered)
         if args.apply and args.migration_tasks and project['catalog_policy']['migration']:
             body=migration_task(project)
             ticket=store.create_task(body,'project-discovery') if store else request('POST','/api/tasks',body)
@@ -68,4 +72,5 @@ def main():
         args.report.write_text(json.dumps(catalog,indent=2)+'\n')
     print(f"{len(catalog['projects'])} canonical projects; {len(catalog['aliases'])} related worktrees; {len(catalog['excluded_roots'])} non-project roots accounted for; {len(catalog['excluded_projects'])} unselected project candidates excluded.")
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()
