@@ -150,19 +150,23 @@ def dispatch_tool(name, data):
     if name=='agent_loop':
         with AGENT_LOOP_PATH.open('rb') as source:
             content = source.read(AGENT_LOOP_MAX_BYTES + 1)
-        if len(content) > AGENT_LOOP_MAX_BYTES: raise ValueError('Agent loop guidance exceeds the size limit')
+        if len(content) > AGENT_LOOP_MAX_BYTES:
+            raise ValueError('Agent loop guidance exceeds the size limit')
         return content.decode('utf-8')
     if name=='process_intake':
         return process_intake(args,request,GitHubCLI())
-    if name=='projects': return request('GET','/api/projects'+('' if args.get('detail') else '?compact=true'))
+    if name=='projects':
+        return request('GET','/api/projects'+('' if args.get('detail') else '?compact=true'))
     if name=='save_project':
         update = args.pop('update',False)
-        if not update: args['id']=key
+        if not update:
+            args['id']=key
         return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
     if name=='tasks':
         args['compact']='false' if args.get('compact') is False else 'true'
         return request('GET','/api/tasks?'+urlencode(args))
-    if name in ('tasks','events','documents','artifacts','milestones','audit'): return request('GET','/api/'+name+'?'+urlencode(args))
+    if name in ('tasks','events','documents','artifacts','milestones','audit'):
+        return request('GET','/api/'+name+'?'+urlencode(args))
     if name=='search_content':
         if 'query' in args and 'q' not in args:
             args['q'] = args.pop('query')
@@ -171,45 +175,69 @@ def dispatch_tool(name, data):
         if 'kind' in args and isinstance(args['kind'], list):
             args['kind'] = ','.join(str(k) for k in args['kind'])
         return request('GET','/api/search?'+urlencode(args))
-    if name=='ready_queue': return request('GET','/api/tasks/ready-queue'+(('?'+urlencode(args)) if args else ''))
-    if name=='interrupted_tasks': return request('GET','/api/tasks/interrupted?'+urlencode(args))
+    if name=='ready_queue':
+        return request('GET','/api/tasks/ready-queue'+(('?'+urlencode(args)) if args else ''))
+    if name=='interrupted_tasks':
+        return request('GET','/api/tasks/interrupted?'+urlencode(args))
     if name=='project_context':
         sections=args.get('sections')
         return request('GET','/api/projects/'+key+'/context'+(('?'+urlencode({'sections':','.join(sections)})) if sections is not None else ''))
-    if name=='save_artifact': return request('POST','/api/artifacts',args,token)
-    if name=='publish_document':return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'publish'},token)
-    if name=='milestone':return request('GET','/api/milestones/'+key)
-    if name=='save_milestone':return request('PATCH' if key else 'POST','/api/milestones'+('/'+key if key else ''),args)
-    if name=='document': return request('GET','/api/documents/'+key)
-    if name=='diff_document': return request('GET','/api/documents/'+key+'/diff'+(('?'+urlencode(args)) if args else ''))
-    if name=='save_document': return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
-    if name=='submit_document': return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
-    if name=='record_dispatch':return request('POST','/api/tasks/'+key+'/dispatches',args)
-    if name=='record_delivery':return request('POST','/api/tasks/'+key+'/delivery',args,token)
-    if name=='record_slate':return request('POST','/api/slates',args)
+    if name=='save_artifact':
+        return request('POST','/api/artifacts',args,token)
+    if name=='publish_document':
+        return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'publish'},token)
+    if name=='milestone':
+        return request('GET','/api/milestones/'+key)
+    if name=='save_milestone':
+        return request('PATCH' if key else 'POST','/api/milestones'+('/'+key if key else ''),args)
+    if name=='document':
+        return request('GET','/api/documents/'+key)
+    if name=='diff_document':
+        return request('GET','/api/documents/'+key+'/diff'+(('?'+urlencode(args)) if args else ''))
+    if name=='save_document':
+        return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
+    if name=='submit_document':
+        return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
+    if name=='record_dispatch':
+        return request('POST','/api/tasks/'+key+'/dispatches',args)
+    if name=='record_delivery':
+        return request('POST','/api/tasks/'+key+'/delivery',args,token)
+    if name=='record_slate':
+        return request('POST','/api/slates',args)
     if name=='schedules':
-        if key: return request('GET','/api/schedules/'+key)
+        if key:
+            return request('GET','/api/schedules/'+key)
         if 'enabled' in args and isinstance(args['enabled'],bool):
             args['enabled']='true' if args['enabled'] else 'false'
         return request('GET','/api/schedules'+(('?'+urlencode(args)) if args else ''))
-    if name=='create_schedule':return request('POST','/api/schedules',args)
+    if name=='create_schedule':
+        return request('POST','/api/schedules',args)
     if name=='update_schedule':
         trigger = args.pop('trigger',False)
         if trigger:
-            if args: request('PATCH','/api/schedules/'+key,args)
+            if args:
+                request('PATCH','/api/schedules/'+key,args)
             return request('POST','/api/schedules/'+key+'/trigger',{})
         return request('PATCH','/api/schedules/'+key,args)
-    if name=='checkpoint':return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
-    if name=='task': return request('GET','/api/tasks/'+key)
-    if name=='create_task': return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
-    if name=='batch_create_tasks': return request('POST','/api/tasks/batch',args,token) if token else request('POST','/api/tasks/batch',args)
-    if name=='update_task': return request('PATCH','/api/tasks/'+key,args,token)
-    if name=='claim': return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
-    if name=='next_task': return request('POST','/api/tasks/next',dict(data))
+    if name=='checkpoint':
+        return request('POST','/api/tasks/'+key+'/checkpoint',args,token)
+    if name=='task':
+        return request('GET','/api/tasks/'+key)
+    if name=='create_task':
+        return request('POST','/api/tasks',args,token) if token else request('POST','/api/tasks',args)
+    if name=='batch_create_tasks':
+        return request('POST','/api/tasks/batch',args,token) if token else request('POST','/api/tasks/batch',args)
+    if name=='update_task':
+        return request('PATCH','/api/tasks/'+key,args,token)
+    if name=='claim':
+        return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
+    if name=='next_task':
+        return request('POST','/api/tasks/next',dict(data))
     if name=='wait_for_work':
         wait=int(args.get('timeout_s',60))
         return request('GET','/api/tasks/wait?'+urlencode(args),timeout=wait+15)
-    if name=='transfer_claim': return request('POST','/api/tasks/'+key+'/transfer',args,token)
+    if name=='transfer_claim':
+        return request('POST','/api/tasks/'+key+'/transfer',args,token)
     if name in ('heartbeat','release','comment'):
         suffix = 'comments' if name=='comment' else name
         return request('POST','/api/tasks/'+key+'/'+suffix,args,token)
@@ -239,9 +267,11 @@ def remember_claim_tokens(name, data, result):
         CLAIM_CACHE.forget(result['id'])
     elif name=='next_task':
         completed = result.get('completed_task') or {}
-        if completed.get('id'): CLAIM_CACHE.forget(completed['id'])
+        if completed.get('id'):
+            CLAIM_CACHE.forget(completed['id'])
         upcoming = result.get('next_task') or {}
-        if upcoming.get('claim_token') and upcoming.get('id'): CLAIM_CACHE.remember(upcoming['id'], upcoming['claim_token'])
+        if upcoming.get('claim_token') and upcoming.get('id'):
+            CLAIM_CACHE.remember(upcoming['id'], upcoming['claim_token'])
 
 
 STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
@@ -293,9 +323,11 @@ def call_tool(params, probe):
     """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than this adapter."""
     name = params.get('name')
     definition = next((t for t in TOOLS if t['name']==name),None)
-    if not definition: raise ValueError(unknown_tool_message(name, probe))
+    if not definition:
+        raise ValueError(unknown_tool_message(name, probe))
     args = params.get('arguments',{})
-    if not isinstance(args,dict): raise ValueError('arguments must be an object')
+    if not isinstance(args,dict):
+        raise ValueError('arguments must be an object')
     schema = definition['inputSchema']
     args = apply_argument_aliases(name, schema, args)
     unknown, missing = argument_problems(schema, args)
@@ -333,7 +365,8 @@ def main():
             identifier = message['id']
             method = message.get('method')
             params = message.get('params',{})
-            if not isinstance(params,dict): raise ValueError('params must be an object')
+            if not isinstance(params,dict):
+                raise ValueError('params must be an object')
             if method=='initialize':
                 supported = ('2024-11-05','2025-03-26','2025-06-18','2025-11-25')
                 version = params.get('protocolVersion')
@@ -342,10 +375,12 @@ def main():
                 result = {'protocolVersion':version if version in supported else supported[-1],
                           'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'workbench','version':'1.0.0'},
                           'instructions':'At session start resolve projects and load project_context, then read relevant memories/documents. Save durable project facts with save_document kind=memory and project_id. Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group larger outcomes with milestones and divide tickets with parent_id; children inherit milestone membership. Dependencies express ordering and must not conflict with the parent completion order. Then create detailed tickets with work_type planned, experimental, research or proposal. Publish research/proposals as versioned documents and submit for human review. Approval does not authorize implementation. Claim before coding. Read project instructions, renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute code.'}
-            elif method=='ping': result={}
+            elif method=='ping':
+                result={}
             elif not ready:
                 raise ValueError('Initialize and send notifications/initialized first')
-            elif method=='tools/list': result={'tools':TOOLS}
+            elif method=='tools/list':
+                result={'tools':TOOLS}
             elif method=='tools/call':
                 result = call_tool(params, SCHEMA_PROBE)
             else:
@@ -357,4 +392,5 @@ def main():
         except (ValueError,TypeError,KeyError) as error:
             print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32602,'message':str(error)}}),flush=True)
 
-if __name__=='__main__': main()
+if __name__=='__main__':
+    main()
