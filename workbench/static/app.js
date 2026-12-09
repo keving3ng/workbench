@@ -42,7 +42,13 @@ async function api(path,method='GET',body) {
 // BENCH-85: web sign-in. The session cookie is HttpOnly; the page only learns whether it is signed in.
 async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
 function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
-function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{ if(document.hidden)return; if(view==='audit'||document.querySelector('dialog[open]'))updateReviewBadge();else load().catch(()=>{}); },15000); }
+function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{ if(document.hidden)return; if(view==='audit'||document.querySelector('dialog[open]')||isWritingReview())updateReviewBadge();else load().catch(()=>{}); },15000); }
+// True while the review queue has a field in focus or typed-in feedback: a redraw would throw that text away.
+function isWritingReview(){
+  if(view!=='reviews')return false;
+  const fields=[...document.querySelectorAll('#task-list textarea, #task-list input[type=text]')];
+  return fields.some(field=>field===document.activeElement||field.value.trim()!=='');
+}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
 function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType,reviewFilter,reviewIndex,reviewKey,resource};}
 function writeRoute(mode='push'){WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);resourceHistory=Boolean(resource);}
@@ -594,7 +600,7 @@ function renderReviewQueue(){
     box.append(el('p',`Task review · ${item.project_name||task.project_id}`,'review-kind-line'),el('h2',task.title));
     box.append(el('p',`Submitted by ${task.claim_owner||task.created_by} · ${time(task.updated_at)}`,'review-who'));
     box.append(el('p',`${task.id} · ${workTypes[task.work_type||'planned']}`,'review-meta'));
-    if(task.result){box.append(el('h3','What was done','review-section-title'));box.append(collapsible(markdown(task.result),task.result.length));}
+    if(task.result){box.append(el('h3','What was done','review-section-title'));box.append(collapsible(markdown(task.result),task.result.length,'task:'+task.id));}
     if(task.acceptance){box.append(el('h3','Acceptance criteria','review-section-title'));box.append(el('div',task.acceptance,'review-acceptance'));}
     if(task.description){const details=el('details','','review-description');details.append(el('summary','Task description'),el('div',task.description,'review-copy'));box.append(details);}
     if(item.documents.length){box.append(el('p','Decide the attached documents first; they are in this queue.','review-notice'));item.documents.forEach(doc=>{const link=el('button',`${doc.title} · revision ${doc.revision}`,'task-document');link.onclick=()=>{const index=reviewEntries.findIndex(entry=>entry.key===doc.id);if(index>=0)selectReview(index,'push');else{documentRevision=doc.revision;openDocument(doc.id);}};box.append(link);});}
@@ -613,10 +619,16 @@ function renderReviewQueue(){
   card.append(box);list.append(card);
 }
 function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
-function collapsible(node,length){
+// Review text the reader expanded, by key, so the 15-second refresh redraw keeps it open.
+const expandedReviewText=new Set();
+function showCollapsed(box,toggle,collapsed){
+  box.classList.toggle('collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.textContent=collapsed?'Show the full text':'Show less';
+}
+function collapsible(node,length,key){
   const box=el('div',undefined,'review-content');box.append(node);if(length<1200)return box;
-  box.classList.add('collapsed');const wrap=el('div');const toggle=el('button','Show the full text','secondary review-expand');toggle.type='button';toggle.setAttribute('aria-expanded','false');
-  toggle.onclick=()=>{const collapsed=box.classList.toggle('collapsed');toggle.setAttribute('aria-expanded',String(!collapsed));toggle.textContent=collapsed?'Show the full text':'Show less';};
+  const wrap=el('div');const toggle=el('button','Show the full text','secondary review-expand');toggle.type='button';
+  showCollapsed(box,toggle,!expandedReviewText.has(key));
+  toggle.onclick=()=>{const collapsed=!box.classList.contains('collapsed');showCollapsed(box,toggle,collapsed);if(collapsed)expandedReviewText.delete(key);else expandedReviewText.add(key);};
   wrap.append(box,toggle);return wrap;
 }
 async function loadReviewContent(doc,host){
@@ -624,7 +636,7 @@ async function loadReviewContent(doc,host){
   const key=doc.id+'@'+doc.revision;
   try{
     if(!reviewContentCache.has(key)){const full=await api('/documents/'+encodeURIComponent(doc.id));const revision=full.revisions.find(r=>r.revision===doc.revision);if(!revision)throw Error('Submitted revision is no longer available; refresh the queue.');reviewContentCache.set(key,revision.content);}
-    const text=reviewContentCache.get(key);host.replaceChildren(collapsible(markdown(text),text.length));
+    const text=reviewContentCache.get(key);host.replaceChildren(collapsible(markdown(text),text.length,'document:'+key));
   }catch(error){host.replaceChildren(el('p',error.message,'review-notice'));}
 }
 function reviewDecisionForm({kind,task,document:doc,blocked=false}){
