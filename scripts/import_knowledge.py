@@ -32,15 +32,21 @@ def git(root,*args):
 
 def candidates(root):
     tracked=git(root,'ls-files','-z')
-    if (root/'.git').exists():paths=[Path(p.decode()) for p in tracked.split(b'\0') if p]
-    else:paths=[p.relative_to(root) for p in root.rglob('*') if p.is_file() and not p.is_symlink()]
+    if (root/'.git').exists():
+        paths=[Path(p.decode()) for p in tracked.split(b'\0') if p]
+    else:
+        paths=[p.relative_to(root) for p in root.rglob('*') if p.is_file() and not p.is_symlink()]
     selected=[]
     for rel in sorted(paths):
-        if any(p in EXCLUDE for p in rel.parts) or any(p.startswith('.env') for p in rel.parts):continue
-        if rel.suffix.lower() not in TEXT and not (rel.parts[0] in ('docs','notes','research','.planning') and rel.suffix.lower() in ARTIFACT):continue
+        if any(p in EXCLUDE for p in rel.parts) or any(p.startswith('.env') for p in rel.parts):
+            continue
+        if rel.suffix.lower() not in TEXT and not (rel.parts[0] in ('docs','notes','research','.planning') and rel.suffix.lower() in ARTIFACT):
+            continue
         path=root/rel
-        if not path.is_file() or path.is_symlink():continue
-        if not path.resolve().is_relative_to(root.resolve()):continue
+        if not path.is_file() or path.is_symlink():
+            continue
+        if not path.resolve().is_relative_to(root.resolve()):
+            continue
         selected.append(rel)
     return selected
 
@@ -51,48 +57,70 @@ def main():
     parser.add_argument('--inventory',type=Path,default=Path('docs/project-inventory.json'))
     parser.add_argument('--report',type=Path,default=Path('data/knowledge-import.json'))
     parser.add_argument('--apply',action='store_true')
-    args=parser.parse_args();store=Store(args.database)
-    if args.apply:store.backup(args.database.parent/'backups'/('before-knowledge-import-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.db'))
+    args=parser.parse_args()
+    store=Store(args.database)
+    if args.apply:
+        store.backup(args.database.parent/'backups'/('before-knowledge-import-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.db'))
     report={'created_at':datetime.now(timezone.utc).isoformat(),'applied':args.apply,'documents':[],'artifacts':[],'tasks':[],'skipped':[]}
     for project in json.loads(args.inventory.read_text())['projects']:
-        root=Path(project['path']);key=project['key'];commit=git(root,'rev-parse','HEAD').decode().strip() or None
+        root=Path(project['path'])
+        key=project['key']
+        commit=git(root,'rev-parse','HEAD').decode().strip() or None
         for rel in candidates(root):
-            raw=(root/rel).read_bytes();name=str(rel);digest=hashlib.sha256(raw).hexdigest()
-            if SECRET.search(raw):report['skipped'].append({'project_id':key,'path':name,'reason':'Possible credential material; content not imported.'});continue
-            if not raw:continue
+            raw=(root/rel).read_bytes()
+            name=str(rel)
+            digest=hashlib.sha256(raw).hexdigest()
+            if SECRET.search(raw):
+                report['skipped'].append({'project_id':key,'path':name,'reason':'Possible credential material; content not imported.'})
+                continue
+            if not raw:
+                continue
             source={'repository':str(root),'path':name,'git_revision':commit,'sha256':digest,'working_tree_modified':bool(git(root,'status','--porcelain','--',name)),'imported_at':report['created_at'],'historical':True}
             record={'project_id':key,'repository':str(root),'path':name,'sha256':digest,'git_revision':commit}
             source_key=hashlib.sha256((str(root)+':'+name).encode()).hexdigest()
             if rel.suffix.lower() in TEXT:
-                try:content=raw.decode('utf-8')
-                except UnicodeDecodeError:report['skipped'].append({**record,'reason':'Non UTF-8 text'});continue
-                if len(content)>1000000:report['skipped'].append({**record,'reason':'Document exceeds 1 million characters'});continue
+                try:
+                    content=raw.decode('utf-8')
+                except UnicodeDecodeError:
+                    report['skipped'].append({**record,'reason':'Non UTF-8 text'})
+                    continue
+                if len(content)>1000000:
+                    report['skipped'].append({**record,'reason':'Document exceeds 1 million characters'})
+                    continue
                 kind='memory' if rel.name in ROOT_MEMORY or 'memory' in rel.stem.lower() else 'document'
                 title=(project['name']+' · '+name)[-300:]
                 payload={'project_id':key,'title':title,'content':content,'kind':kind,'source':source,'source_key':'repo-doc:'+source_key}
                 doc=None
                 if args.apply:
-                    with store.connect() as db:existing=db.execute('SELECT id,version,content,title,kind,source FROM documents WHERE source_key=?',(payload['source_key'],)).fetchone()
+                    with store.connect() as db:
+                        existing=db.execute('SELECT id,version,content,title,kind,source FROM documents WHERE source_key=?',(payload['source_key'],)).fetchone()
                     if existing:
-                        if existing['content']==content and existing['title']==title and existing['kind']==kind:doc=store.document_detail(existing['id'])
+                        if existing['content']==content and existing['title']==title and existing['kind']==kind:
+                            doc=store.document_detail(existing['id'])
                         else:
                             # Do not overwrite a document edited in Workbench after import.
                             old_source=json.loads(existing['source'])
                             if hashlib.sha256(existing['content'].encode()).hexdigest()!=old_source.get('sha256'):
-                                report['skipped'].append({**record,'reason':'Workbench document changed independently; resolve conflict manually.'});continue
+                                report['skipped'].append({**record,'reason':'Workbench document changed independently; resolve conflict manually.'})
+                                continue
                             doc=store.save_document({**payload,'version':existing['version']},'knowledge-import',existing['id'])
-                    else:doc=store.save_document(payload,'knowledge-import')
+                    else:
+                        doc=store.save_document(payload,'knowledge-import')
                     assert hashlib.sha256(doc['content'].encode()).hexdigest()==digest
-                    record['id']=doc['id'];record['revision']=doc['revision']
+                    record['id']=doc['id']
+                    record['revision']=doc['revision']
                 # Machine bootstrap/consumer READMEs remain local; other prose can become pointers after service verification.
                 record['cutover_eligible']=rel.name not in ROOT_MEMORY and rel.name.lower() not in ('readme.md','license.md','changelog.md') and rel.parts[0] not in ('templates','skills','runbooks')
                 report['documents'].append(record)
                 if TRACKING.search(name):
                     for line_number,line in enumerate(content.splitlines(),1):
                         item=re.match(r'^\s*[-*+]\s+\[([ xX])\]\s+(.+)$',line)
-                        if not item:continue
-                        done=item[1].lower()=='x';title=re.sub(r'[*`]+','',item[2]).strip()[:280]
-                        if not title:continue
+                        if not item:
+                            continue
+                        done=item[1].lower()=='x'
+                        title=re.sub(r'[*`]+','',item[2]).strip()[:280]
+                        if not title:
+                            continue
                         task_source={**source,'document_id':doc['id'] if doc else None,'document_revision':doc['revision'] if doc else None,'line':line_number,'imported_checkbox':item[1]}
                         ticket={'project_id':key,'work_type':'planned','title':title,'status':'done' if done else 'needs_spec',
                             'description':f'Imported task tracking from {root/rel}:{line_number}. Source document: '+(doc['id'] if doc else 'pending import')+'\n\n'+line.strip()+'\n\nHistorical source state only. Verify current code and user intent before starting; this import does not authorize deployment or revive old work.',
@@ -101,16 +129,21 @@ def main():
                             'labels':['imported','historical']+([] if done else ['needs-triage']),
                             'source':task_source,'idempotency_key':'repo-task:'+source_key+':'+str(line_number)+':'+hashlib.sha256(title.encode()).hexdigest()[:16]}
                         entry={'project_id':key,'path':name,'line':line_number,'status':ticket['status']}
-                        if args.apply:entry['id']=store.create_task(ticket,'knowledge-import')['id']
+                        if args.apply:
+                            entry['id']=store.create_task(ticket,'knowledge-import')['id']
                         report['tasks'].append(entry)
             else:
-                if len(raw)>10*1024*1024:report['skipped'].append({**record,'reason':'Artifact exceeds 10 MiB'});continue
+                if len(raw)>10*1024*1024:
+                    report['skipped'].append({**record,'reason':'Artifact exceeds 10 MiB'})
+                    continue
                 if args.apply:
                     artifact=store.save_artifact({'project_id':key,'filename':rel.name,'mime_type':mimetypes.guess_type(name)[0] or 'application/octet-stream','content_base64':base64.b64encode(raw).decode(),'source':source,'source_key':'repo-artifact:'+source_key+':'+digest},'knowledge-import')
                     record['id']=artifact['id']
                 report['artifacts'].append(record)
-    args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(json.dumps(report,indent=2)+'\n')
+    args.report.parent.mkdir(parents=True,exist_ok=True)
+    args.report.write_text(json.dumps(report,indent=2)+'\n')
     print(('Imported' if args.apply else 'Preview')+': '+', '.join(f'{len(report[k])} {k}' for k in ('documents','artifacts','tasks','skipped')))
     print('Manifest:',args.report)
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()
