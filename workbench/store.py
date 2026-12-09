@@ -470,7 +470,6 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
         raw_kind = filters.get('kind')
-        valid_kinds = {'comments', 'documents', 'tasks'}
         selected_kinds = None
         if raw_kind and raw_kind != 'all':
             if isinstance(raw_kind, list):

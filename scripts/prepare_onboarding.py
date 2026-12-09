@@ -7,7 +7,6 @@ deployment, data restore, routing and release management.
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import sqlite3
 import sys
