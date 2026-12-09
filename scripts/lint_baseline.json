@@ -93,11 +93,6 @@
   "workbench/intake.py": {
     "C901": 1
   },
-  "workbench/local.py": {
-    "C901": 1,
-    "E701": 23,
-    "E702": 6
-  },
   "workbench/mcp.py": {
     "C901": 2,
     "E701": 36
@@ -114,8 +109,7 @@
   "workbench/server.py": {
     "B904": 1,
     "BLE001": 2,
-    "C901": 2,
-    "E701": 29
+    "C901": 1
   },
   "workbench/store.py": {
     "B007": 2,

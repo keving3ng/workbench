@@ -1,0 +1,407 @@
+"""The one API route table, shared by the HTTP server and local (WORKBENCH_DB) mode.
+
+Each route maps (method, path pattern) to a handler(context) -> Response. server.py wraps the
+table with origin checks, auth, static files and the /api/auth/* endpoints; local.py calls it
+directly. Routes marked server_only (binary downloads, human review and UI-only views) are not
+offered in local mode.
+"""
+from dataclasses import dataclass, field
+from typing import Callable
+from urllib.parse import quote
+
+from .errors import Problem
+from .schema_version import MCP_SCHEMA_VERSION
+from .statuses import STATES
+from .store import CANCELLATION_RESOLUTIONS, is_truthy
+from .waiting import wait_for_work
+from .work_types import WORK_TYPES
+
+JSON = 'application/json'
+ARTIFACT_BODY_BYTES = 15 * 1024 * 1024
+DEFAULT_LIST_LIMIT = 100
+MAX_LIST_LIMIT = 500
+CLAIM_ACTIONS = ('claim', 'heartbeat', 'release', 'transfer')
+
+API_INDEX = {'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
+    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
+    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/wait?project_id=...&timeout_s=60','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
+    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
+    'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
+    'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
+    'GET /api/stats?project_id=...',
+    'GET /api/search?q=...&project_id=...&kind=...',
+    'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
+    'auth':['GET /api/auth/info (mode, authenticated_since cutover)','POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET /api/auth/tokens (session, claude-mac, codex-mac: all; other tokens: own rows)','POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
+    'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
+    'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'}
+
+
+@dataclass
+class Response:
+    status: int
+    data: object
+    content_type: str = JSON
+    headers: dict | None = None
+
+
+@dataclass
+class RouteContext:
+    """Everything a handler may use. read_body(maximum) parses the request body on demand."""
+    store: object
+    actor: str
+    query: dict
+    read_body: Callable[..., dict]
+    has_body: Callable[[], bool]
+    token: str = ''
+    authenticated: bool = False
+    human: bool = False
+    auth_mode: str = 'off'
+    params: dict = field(default_factory=dict)
+
+    def body(self, maximum=None):
+        if maximum is None:
+            return self.read_body()
+        return self.read_body(maximum)
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    pattern: tuple
+    handler: Callable[[RouteContext], Response]
+    server_only: bool = False
+
+    def match(self, method, parts):
+        """Path parameters when this route serves the request, else None."""
+        if method != self.method or len(parts) != len(self.pattern):
+            return None
+        params = {}
+        for segment, part in zip(self.pattern, parts, strict=True):
+            if segment.startswith('{'):
+                params[segment[1:-1]] = part
+            elif segment != part:
+                return None
+        return params
+
+    def literal_count(self):
+        return sum(1 for segment in self.pattern if not segment.startswith('{'))
+
+
+def ok(data):
+    return Response(200, data)
+
+
+def created(data):
+    return Response(201, data)
+
+
+# --- meta -------------------------------------------------------------------------------------
+
+def api_meta(c):
+    return ok({'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':list(STATES),'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','answered','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':c.auth_mode})
+
+
+def api_index(c):
+    return ok(API_INDEX)
+
+
+# --- projects ---------------------------------------------------------------------------------
+
+def list_projects(c):
+    return ok({'items': c.store.projects(compact=is_truthy(c.query.get('compact')))})
+
+
+def create_project(c):
+    return created(c.store.save_project(c.body(), c.actor))
+
+
+def update_project(c):
+    return ok(c.store.save_project(c.body(), c.actor, c.params['id']))
+
+
+def project_context(c):
+    sections = c.query.get('sections')
+    return ok(c.store.project_context(c.params['id'], sections.split(',') if sections is not None else None))
+
+
+# --- artifacts --------------------------------------------------------------------------------
+
+def list_artifacts(c):
+    return ok({'items': c.store.list_artifacts(c.query)})
+
+
+def save_artifact(c):
+    return created(c.store.save_artifact(c.body(ARTIFACT_BODY_BYTES), c.actor, c.token))
+
+
+def artifact_detail(c):
+    return ok(c.store.artifact_detail(c.params['id']))
+
+
+def download_artifact(c):
+    item = c.store.artifact_detail(c.params['id'], True)
+    disposition = "attachment; filename*=UTF-8''" + quote(item['filename'], safe='')
+    return Response(200, item['content'], 'application/octet-stream', {'Content-Disposition': disposition})
+
+
+# --- milestones -------------------------------------------------------------------------------
+
+def list_milestones(c):
+    return ok({'items': c.store.milestones(c.query)})
+
+
+def create_milestone(c):
+    return created(c.store.save_milestone(c.body(), c.actor))
+
+
+def milestone_detail(c):
+    return ok(c.store.milestone_detail(c.params['id']))
+
+
+def update_milestone(c):
+    return ok(c.store.save_milestone(c.body(), c.actor, c.params['id']))
+
+
+# --- schedules --------------------------------------------------------------------------------
+
+def list_schedules(c):
+    return ok({'items': c.store.list_schedules(c.query)})
+
+
+def create_schedule(c):
+    return created(c.store.create_schedule(c.body(), c.actor))
+
+
+def schedule_detail(c):
+    return ok(c.store.get_schedule(c.params['id']))
+
+
+def update_schedule(c):
+    return ok(c.store.update_schedule(c.params['id'], c.body(), c.actor))
+
+
+def trigger_schedule(c):
+    payload = c.body() if c.has_body() else {}
+    return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now')))
+
+
+# --- review queue and UI views ----------------------------------------------------------------
+
+def review_count(c):
+    return ok({'count': c.store.review_count()})
+
+
+def review_queue(c):
+    return ok({'items': c.store.review_queue(c.query)})
+
+
+def task_counts(c):
+    return ok({'counts': c.store.status_counts(c.query)})
+
+
+def stats(c):
+    return ok(c.store.stats(c.query))
+
+
+def search(c):
+    return ok(c.store.search_content(c.query))
+
+
+# --- tasks ------------------------------------------------------------------------------------
+
+def list_tasks(c):
+    limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
+    offset = max(0, int(c.query.get('offset', 0)))
+    return ok({'items': c.store.listing(c.query), 'limit': limit, 'offset': offset})
+
+
+def create_task(c):
+    return created(c.store.create_task(c.body(), c.actor, c.token, authenticated=c.authenticated))
+
+
+def batch_create_tasks(c):
+    return created(c.store.batch_create_tasks(c.body(), c.actor, c.token, authenticated=c.authenticated))
+
+
+def claim_next(c):
+    return ok(c.store.claim(c.body(), c.actor))
+
+
+def next_task(c):
+    return ok(c.store.next_task(c.body(), c.actor))
+
+
+def wait_for_tasks(c):
+    return ok(wait_for_work(c.store, c.query))
+
+
+def ready_queue(c):
+    return ok(c.store.ready_queue(c.query))
+
+
+def interrupted_tasks(c):
+    return ok(c.store.interrupted_tasks(c.query))
+
+
+def task_detail(c):
+    return ok(c.store.detail(c.params['id']))
+
+
+def update_task(c):
+    return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token))
+
+
+def review_task(c):
+    return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human))
+
+
+def record_dispatch(c):
+    return created(c.store.record_dispatch(c.params['id'], c.body(), c.actor))
+
+
+def record_delivery(c):
+    return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
+
+
+def checkpoint(c):
+    return ok(c.store.checkpoint(c.params['id'], c.body(), c.actor, c.token))
+
+
+def comment(c):
+    return created(c.store.comment(c.params['id'], c.body(), c.actor))
+
+
+def claim_action(action):
+    def handler(c):
+        return ok(c.store.claim(c.body(), c.actor, c.params['id'], c.token, action))
+    handler.__name__ = f'{action}_task'
+    return handler
+
+
+def record_slate(c):
+    return created(c.store.record_slate(c.body(), c.actor))
+
+
+# --- documents --------------------------------------------------------------------------------
+
+def list_documents(c):
+    return ok({'items': c.store.list_documents(c.query)})
+
+
+def create_document(c):
+    return created(c.store.save_document(c.body(), c.actor, token=c.token))
+
+
+def document_detail(c):
+    return ok(c.store.document_detail(c.params['id']))
+
+
+def update_document(c):
+    return ok(c.store.save_document(c.body(), c.actor, c.params['id'], c.token))
+
+
+def diff_document(c):
+    return ok(c.store.diff_document(c.params['id'], c.query))
+
+
+def review_document(c):
+    return ok(c.store.review_document(c.params['id'], c.body(), c.actor, c.token, human=c.human))
+
+
+# --- history ----------------------------------------------------------------------------------
+
+def audit(c):
+    return ok(c.store.audit(c.query))
+
+
+def events(c):
+    items = c.store.events(c.query.get('after', 0), c.query.get('project_id'))
+    return ok({'items': items, 'next_cursor': items[-1]['id'] if items else int(c.query.get('after', 0))})
+
+
+def export(c):
+    return ok(c.store.export())
+
+
+def route(method, path, handler, server_only=False):
+    return Route(method, tuple(path.strip('/').split('/')), handler, server_only)
+
+
+ROUTES = (
+    route('GET', '/api', api_index, server_only=True),
+    route('GET', '/api/meta', api_meta),
+    route('GET', '/api/projects', list_projects),
+    route('POST', '/api/projects', create_project),
+    route('PATCH', '/api/projects/{id}', update_project),
+    route('GET', '/api/projects/{id}/context', project_context),
+    route('GET', '/api/artifacts', list_artifacts),
+    route('POST', '/api/artifacts', save_artifact),
+    route('GET', '/api/artifacts/{id}', artifact_detail),
+    route('GET', '/api/artifacts/{id}/download', download_artifact, server_only=True),
+    route('GET', '/api/milestones', list_milestones),
+    route('POST', '/api/milestones', create_milestone),
+    route('GET', '/api/milestones/{id}', milestone_detail),
+    route('PATCH', '/api/milestones/{id}', update_milestone),
+    route('GET', '/api/schedules', list_schedules),
+    route('POST', '/api/schedules', create_schedule),
+    route('GET', '/api/schedules/{id}', schedule_detail),
+    route('PATCH', '/api/schedules/{id}', update_schedule),
+    route('POST', '/api/schedules/{id}/trigger', trigger_schedule),
+    route('GET', '/api/review-count', review_count, server_only=True),
+    route('GET', '/api/reviews', review_queue, server_only=True),
+    route('GET', '/api/task-counts', task_counts, server_only=True),
+    route('GET', '/api/stats', stats, server_only=True),
+    route('GET', '/api/search', search),
+    route('GET', '/api/tasks', list_tasks),
+    route('POST', '/api/tasks', create_task),
+    route('POST', '/api/claim-next', claim_next),
+    route('POST', '/api/tasks/next', next_task),
+    route('POST', '/api/tasks/batch', batch_create_tasks),
+    route('GET', '/api/tasks/wait', wait_for_tasks),
+    route('GET', '/api/tasks/ready-queue', ready_queue),
+    route('GET', '/api/tasks/interrupted', interrupted_tasks),
+    route('GET', '/api/tasks/{id}', task_detail),
+    route('PATCH', '/api/tasks/{id}', update_task),
+    route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
+    route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
+    route('POST', '/api/tasks/{id}/delivery', record_delivery),
+    route('POST', '/api/tasks/{id}/checkpoint', checkpoint),
+    route('POST', '/api/tasks/{id}/comments', comment),
+    *(route('POST', f'/api/tasks/{{id}}/{action}', claim_action(action)) for action in CLAIM_ACTIONS),
+    route('POST', '/api/slates', record_slate),
+    route('GET', '/api/documents', list_documents),
+    route('POST', '/api/documents', create_document),
+    route('GET', '/api/documents/{id}', document_detail),
+    route('PATCH', '/api/documents/{id}', update_document),
+    route('GET', '/api/documents/{id}/diff', diff_document),
+    route('POST', '/api/documents/{id}/reviews', review_document),
+    route('GET', '/api/audit', audit),
+    route('GET', '/api/events', events),
+    route('GET', '/api/export', export),
+)
+
+
+def resolve(method, parts, local=False):
+    """The most specific route serving method and path parts (literal segments beat {id}), or None."""
+    best, best_params = None, None
+    for candidate in ROUTES:
+        if local and candidate.server_only:
+            continue
+        params = candidate.match(method, parts)
+        if params is None:
+            continue
+        if best is None or candidate.literal_count() > best.literal_count():
+            best, best_params = candidate, params
+    if best is None:
+        return None
+    return best, best_params
+
+
+def handle(method, parts, context, local=False, not_found='Endpoint not found'):
+    """Run the matching handler, or raise a 404 Problem."""
+    found = resolve(method, parts, local)
+    if found is None:
+        raise Problem(404, not_found)
+    selected, params = found
+    context.params = params
+    return selected.handler(context)
