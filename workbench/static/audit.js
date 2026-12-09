@@ -53,6 +53,7 @@
 
     async function changeType(value) {
       state.type = value;
+      reset();
       await deps.onTypeChange();
       $('#audit-event-type')?.focus();
     }

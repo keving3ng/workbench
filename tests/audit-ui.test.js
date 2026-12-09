@@ -20,7 +20,7 @@ function harness(){
 function find(node,tag){return node.tag===tag?node:node.children?.map(child=>find(child,tag)).find(Boolean);}
 test('audit control is accessible and changing type resets cursor before requesting fresh data',async()=>{
   const {context:c,nodes,audit}=harness();audit.state.items=[{id:20}];audit.state.before=10;
-  c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:audit.state.type});audit.reset();c.request=String(audit.query());};
+  c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:audit.state.type});c.request=String(audit.query());};
   audit.state.items=[];audit.render();const select=find(nodes['#task-list'],'select');nodes['#audit-event-type']=select;
   assert.equal(select.attrs['aria-label'],'Filter audit activity type');assert.equal(select.value,'review');
   select.value='completed';await select.onchange();
