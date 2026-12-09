@@ -1,0 +1,78 @@
+{
+  "exceptions": [
+    {
+      "file": "workbench/static/app.js",
+      "rule": "empty-catch",
+      "owner": "showWorkspace",
+      "count": 1,
+      "ticket": "BENCH-106",
+      "note": "15 s refresh swallows load() errors"
+    },
+    {
+      "file": "workbench/static/app.js",
+      "rule": "empty-catch",
+      "owner": "#task-dialog close",
+      "count": 1,
+      "ticket": "BENCH-106",
+      "note": "refresh after closing a dialog swallows load() errors"
+    },
+    {
+      "file": "workbench/static/app.js",
+      "rule": "empty-catch",
+      "owner": "#document-dialog close",
+      "count": 1,
+      "ticket": "BENCH-106",
+      "note": "refresh after closing a dialog swallows load() errors"
+    },
+    {
+      "file": "workbench/static/app.js",
+      "rule": "empty-catch",
+      "owner": "#milestone-dialog close",
+      "count": 1,
+      "ticket": "BENCH-106",
+      "note": "refresh after closing a dialog swallows load() errors"
+    },
+    {
+      "file": "workbench/static/app.js",
+      "rule": "empty-catch",
+      "owner": "openOmnibox",
+      "count": 1,
+      "ticket": "BENCH-105",
+      "note": "omnibox preload failure is silent; fix when the omnibox moves to its own module"
+    },
+    {
+      "file": "workbench/static/reviewdecision.js",
+      "rule": "empty-catch",
+      "owner": "<top level>",
+      "count": 1,
+      "ticket": "BENCH-105",
+      "note": "reviewdecision decide(): onDecide reports its own error; make that contract explicit when app.js modules are extracted"
+    }
+  ],
+  "layout": {
+    "workbench/static/app.js": {
+      "long_lines": 233,
+      "multi_statement_lines": 329
+    },
+    "workbench/static/blockers.js": {
+      "long_lines": 5,
+      "multi_statement_lines": 11
+    },
+    "workbench/static/diffview.js": {
+      "long_lines": 2,
+      "multi_statement_lines": 9
+    },
+    "workbench/static/navigation.js": {
+      "long_lines": 2,
+      "multi_statement_lines": 0
+    },
+    "workbench/static/recovery.js": {
+      "long_lines": 2,
+      "multi_statement_lines": 14
+    },
+    "workbench/static/reviewdecision.js": {
+      "long_lines": 13,
+      "multi_statement_lines": 21
+    }
+  }
+}

@@ -555,7 +555,8 @@ function bindDialogBackdropClose(dialog){
 }
 $('#task-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===detail?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
 document.querySelectorAll('dialog').forEach(bindDialogBackdropClose);
-$('#search').oninput=()=>{clearTimeout(window.searchTimer);window.searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
+let searchTimer;
+$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
 $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
 (async()=>{try{await api('/meta');showWorkspace();refreshAuth();await load();if(!new URLSearchParams(location.search).has('sort')&&projectSort==='name'){history.replaceState({workbenchResource:false},'',WorkbenchNavigation.build(routeState(),location.pathname));resourceHistory=false;}await openRouteResource();}catch(error){toast(error.message);}})();
 
@@ -661,10 +662,17 @@ function taskDocuments(task){
   if(!(task.documents||[]).length)box.append(el('p',`${workTypes[task.work_type||'planned']} work can include a proposal, research report, or experiment findings.`,'muted'));
   const create=el('button','+ Write document','secondary');create.disabled=task.claim_active||['done','cancelled'].includes(task.status);create.onclick=()=>editDocument(null,task.id);box.append(create);return box;
 }
+function isHttpUrl(text){
+  try{
+    return ['http:','https:'].includes(new URL(text).protocol);
+  }catch{
+    return false;
+  }
+}
 function inlineMarkdown(node,text){
   const pattern=/(\[([^\]]+)\]\(([^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*)/g;
   let end=0,match;
-  while((match=pattern.exec(text))){node.append(document.createTextNode(text.slice(end,match.index)));if(match[2]){let safe=false;try{const url=new URL(match[3]);safe=['http:','https:'].includes(url.protocol);}catch{}if(safe){const link=el('a',match[2]);link.href=match[3];link.target='_blank';link.rel='noreferrer noopener';node.append(link);}else if(!/^[a-z][a-z0-9+.-]*:/i.test(match[3])&&currentDocument?.source?.path){
+  while((match=pattern.exec(text))){node.append(document.createTextNode(text.slice(end,match.index)));if(match[2]){if(isHttpUrl(match[3])){const link=el('a',match[2]);link.href=match[3];link.target='_blank';link.rel='noreferrer noopener';node.append(link);}else if(!/^[a-z][a-z0-9+.-]*:/i.test(match[3])&&currentDocument?.source?.path){
       const source=currentDocument.source.path,project=currentDocument.project_id;
       const target=new URL(match[3],'https://workbench.invalid/'+source).pathname.slice(1);
       const link=el('button',match[2],'document-link');link.onclick=async()=>{try{const result=await api('/documents?'+new URLSearchParams({project_id:project,q:target.split('/').pop(),limit:'500'}));const doc=result.items.find(d=>d.source_path===decodeURIComponent(target));if(doc)await openDocument(doc.id);else toast('That referenced file has not been imported as a document.');}catch(error){toast(error.message);}};node.append(link);

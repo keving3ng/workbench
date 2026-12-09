@@ -9,13 +9,20 @@
     return status === 'attention' ? 'review' : status;
   }
 
+  function decodeOrKeep(fragment) {
+    try {
+      return decodeURIComponent(fragment);
+    } catch {
+      return fragment;
+    }
+  }
+
   function parse(urlLike) {
     const url = new URL(urlLike, 'http://workbench.local');
     const query = url.searchParams;
     const requestedView = query.get('view');
     const requestedStatus = canonicalStatus(query.get('status'));
-    let hash = url.hash.slice(1);
-    try { hash = decodeURIComponent(hash); } catch { /* Keep malformed external fragments inert. */ }
+    const hash = decodeOrKeep(url.hash.slice(1));
     return {
       view: views.has(requestedView) ? requestedView : 'tasks',
       project: query.get('project') || '',
