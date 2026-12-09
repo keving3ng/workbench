@@ -4,7 +4,7 @@
 Stdlib only (the repo has no npm dependencies). Each rule prints file:line and fix guidance:
 
 1. raw-fetch: `fetch(` only inside api() in app.js.
-2. window-global: no `window.<name> =` assignments.
+2. window-global: no `window.<name> =` (or globalThis/self, dot or bracket) assignments.
 3. empty-catch: no `.catch(() => {})` or `catch {}`.
 4. timer: setTimeout/setInterval only inside the named helpers in TIMER_OWNERS.
 5. layout: per-file counts of lines over 160 characters and lines holding more than one
@@ -49,7 +49,7 @@ REGEX_PRECEDERS = set('(,=:[!&|?{};+-*%<>~^')
 REGEX_KEYWORDS = ('return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new')
 
 FETCH = re.compile(r'(?<![\w.$])fetch\s*\(')
-WINDOW_ASSIGN = re.compile(r'\bwindow\.([A-Za-z_$][\w$]*)\s*=(?!=)')
+WINDOW_ASSIGN = re.compile(r'(?<![\w.$])(?:window|globalThis|self)(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)')
 EMPTY_CATCH = re.compile(
     r'\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*\{\s*\}\s*\)'
     r'|\bcatch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}'

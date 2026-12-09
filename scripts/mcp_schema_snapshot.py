@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Snapshot of the MCP tool surface, checked by tests/test_mcp.py.
 
-The surface is every tool name with its argument names, types and accepted values (descriptions
-excluded). Running adapters compare MCP_SCHEMA_VERSION with the server to tell agents to reload,
+The surface is every tool's input schema without descriptions: argument names, types, accepted
+values, required arguments and size limits. Running adapters compare MCP_SCHEMA_VERSION with the server to tell agents to reload,
 so any surface change needs a version bump.
 
     python3 scripts/mcp_schema_snapshot.py --write
@@ -23,7 +23,7 @@ from workbench.schema_version import MCP_SCHEMA_VERSION
 
 SNAPSHOT = ROOT / 'tests' / 'mcp_schema_snapshot.json'
 REGENERATE_COMMAND = 'python3 scripts/mcp_schema_snapshot.py --write'
-KEPT_KEYS = ('type', 'enum')
+KEPT_KEYS = ('type', 'enum', 'required', 'additionalProperties', 'minItems', 'maxItems')
 
 
 def argument_shape(schema):
@@ -38,8 +38,7 @@ def argument_shape(schema):
 def live_surface():
     surface = {}
     for definition in TOOLS:
-        properties = definition['inputSchema']['properties']
-        surface[definition['name']] = {name: argument_shape(value) for name, value in sorted(properties.items())}
+        surface[definition['name']] = argument_shape(definition['inputSchema'])
     return dict(sorted(surface.items()))
 
 
