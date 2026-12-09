@@ -21,7 +21,8 @@ def agent_name():
 def token_file_candidates(agent):
     """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>."""
     candidates=[]
-    if os.getenv('WORKBENCH_TOKEN_FILE'):candidates.append(Path(os.environ['WORKBENCH_TOKEN_FILE']).expanduser())
+    if os.getenv('WORKBENCH_TOKEN_FILE'):
+        candidates.append(Path(os.environ['WORKBENCH_TOKEN_FILE']).expanduser())
     candidates.append(DEFAULT_TOKEN_DIRECTORY.expanduser()/agent)
     return candidates
 
@@ -36,20 +37,24 @@ def read_agent_token(agent):
             value=path.read_text().strip()
         except OSError:
             continue
-        if value.startswith(TOKEN_PREFIX):return value
+        if value.startswith(TOKEN_PREFIX):
+            return value
     return ''
 
 def open_api(req,timeout=DEFAULT_TIMEOUT_SECONDS):
     connect_ip=os.getenv('WORKBENCH_CONNECT_IP')
-    if not connect_ip:return urlopen(req,timeout=timeout)
+    if not connect_ip:
+        return urlopen(req,timeout=timeout)
     ipaddress.ip_address(connect_ip)
-    if not req.full_url.startswith('https://'):raise ValueError('WORKBENCH_CONNECT_IP requires HTTPS')
+    if not req.full_url.startswith('https://'):
+        raise ValueError('WORKBENCH_CONNECT_IP requires HTTPS')
     class Connection(http.client.HTTPSConnection):
         def __init__(self,*args,**kwargs):
             super().__init__(*args,**kwargs)
             self._create_connection=lambda address,timeout,source_address=None:socket.create_connection((connect_ip,address[1]),timeout,source_address)
     class Handler(HTTPSHandler):
-        def https_open(self,request):return self.do_open(Connection,request,context=self._context)
+        def https_open(self,request):
+            return self.do_open(Connection,request,context=self._context)
     return build_opener(ProxyHandler({}),Handler()).open(req,timeout=timeout)
 
 def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECONDS):
@@ -87,4 +92,5 @@ def main():
         print(str(error),file=sys.stderr)
         sys.exit(1)
 
-if __name__=='__main__': main()
+if __name__=='__main__':
+    main()
