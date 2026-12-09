@@ -1,5 +1,11 @@
 # Workbench
 
+Workbench is a ticket ledger and MCP server that coding agents claim work from. It tracks projects, tickets, claims with renewable leases, review gates, documents, and milestones in a single SQLite file. Agents reach it through an MCP adapter, a CLI, or a JSON HTTP API; a small web UI covers reading and reviewing.
+
+It is written in Python 3.11+ using only the standard library, with no runtime packages and no build step. To try it, run `python3 -m workbench` from the repository root and open `http://127.0.0.1:8402` (details under "Run locally" below).
+
+This is a personal homelab project, built for one person's agents and servers. It is shared as-is under the MIT license. Expect rough edges, and some docs refer to the author's own deployment.
+
 A small, self-hosted task coordinator for personal coding projects and agents. Tell an agent what you want done; it records actionable tickets in the right project. A working agent claims a ticket, reads its project context, leaves questions and handoffs on the ticket, and records the outcome.
 
 **Workbench is deployed at https://workbench.keglab.dev through Keg. The NAS database is authoritative; local staging remains frozen.** Workbench has no deployment client, service registry, port allocator, networking manager, release manager, or agent executor. The Keg integration contract is available at `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`; onboarding and release execution are separate tracked work.
@@ -38,7 +44,7 @@ See [natural Codex setup](docs/codex-setup.md), [project knowledge and artifacts
 2. CLI: `python3 /absolute/path/to/workbench/scripts/wb.py GET /api/projects`.
 3. HTTP: `Authorization: Bearer <agent token>` plus `X-Agent`.
 
-Set `WORKBENCH_URL` and a useful `WORKBENCH_AGENT` name in the agent's environment. The shared Codex MCP is configured against the NAS URL. `WORKBENCH_CONNECT_IP=192.168.0.126` optionally supplies the private connection address while TLS still verifies the hostname. Explicit local database mode never becomes an automatic fallback.
+Set `WORKBENCH_URL` and a useful `WORKBENCH_AGENT` name in the agent's environment. The shared Codex MCP is configured against the NAS URL. `WORKBENCH_CONNECT_IP=<your-server>` optionally supplies the private connection address while TLS still verifies the hostname. Explicit local database mode never becomes an automatic fallback.
 
 To discover all projects under `~/code`, including nested repositories and source projects without Git:
 

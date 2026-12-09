@@ -295,7 +295,7 @@ Under `off` and `warn`, review decisions still accept the legacy same-origin bro
 
 ### Administration
 
-- `WORKBENCH_ADMIN_PASSWORD_HASH` (Keg required secret, from OpenBao `kv/services/workbench/WORKBENCH_ADMIN_PASSWORD_HASH`, field `value`) enables sign-in. Make one with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
+- `WORKBENCH_ADMIN_PASSWORD_HASH` (Keg required secret, stored in the secret store) enables sign-in. Make one with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
 - `GET /api/auth/tokens` lists token metadata (id, agent, scope, label, created/used/revoked times; never the token, a prefix of it, or its hash) and unauthenticated writes (actor, method, route, count, first/last seen; no payloads), to check readiness for `enforce`. Kevin's session and the exact-scope `claude-mac` and `codex-mac` tokens see every client (`scope: all`); any other token sees only its own tokens and the unauthenticated writes inside its own name scope (`scope: own`).
 - With a signed-in session: `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`.
 - Against a database file (local development, recovery): `python3 -m workbench.admin list|mint|revoke --db PATH`. `mint` prints only the token on stdout.

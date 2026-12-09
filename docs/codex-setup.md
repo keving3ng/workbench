@@ -20,7 +20,7 @@ Once Keg has deployed and verified the authoritative service, switch clients to 
 ```sh
 python3 scripts/configure_codex.py --apply \
   --url https://workbench.keglab.dev \
-  --connect-ip 192.168.0.126
+  --connect-ip <your-server>
 ```
 
 The NAS hostname is live and its HTTPS API, direct browser access and restored data have been verified. Remote mode removes the local DB setting. It never silently falls back to a local database when the service is unavailable. Other agents can use the same MCP adapter, CLI or HTTP API.
