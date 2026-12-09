@@ -242,8 +242,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute("ALTER TABLE document_revisions ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
             review_columns={r[1] for r in db.execute('PRAGMA table_info(document_reviews)')}
             # BENCH-94: a submission may carry the decision it asks for; a human decision may carry answers.
-            if 'request' not in review_columns:db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
-            if 'answers' not in review_columns:db.execute('ALTER TABLE document_reviews ADD COLUMN answers TEXT')
+            if 'request' not in review_columns:
+                db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
+            if 'answers' not in review_columns:
+                db.execute('ALTER TABLE document_reviews ADD COLUMN answers TEXT')
             db.execute('CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at)')
             db.execute('CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at)')
             db.execute('CREATE INDEX IF NOT EXISTS project_knowledge ON documents(project_id,kind,updated_at)')
@@ -280,8 +282,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.execute('INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM milestones WHERE project_id IS NOT NULL')
             db.execute('CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,milestone_id)')
             columns={r[1] for r in db.execute('PRAGMA table_info(tasks)')}
-            if 'parent_id' not in columns:db.execute('ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id)')
-            if 'milestone_id' not in columns:db.execute('ALTER TABLE tasks ADD COLUMN milestone_id TEXT REFERENCES milestones(id)')
+            if 'parent_id' not in columns:
+                db.execute('ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id)')
+            if 'milestone_id' not in columns:
+                db.execute('ALTER TABLE tasks ADD COLUMN milestone_id TEXT REFERENCES milestones(id)')
             db.execute('CREATE INDEX IF NOT EXISTS task_parent ON tasks(parent_id,status)')
             db.execute('CREATE INDEX IF NOT EXISTS task_milestone ON tasks(milestone_id,status)')
             if 'blocker' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
@@ -618,10 +622,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_project(db, filters.get('project_id'))
             sql, args = 'SELECT id FROM tasks WHERE 1=1', []
             status=canonical_status(filters.get('status'))
-            if status=='active':sql+=" AND status NOT IN ('done','cancelled')"
+            if status=='active':
+                sql+=" AND status NOT IN ('done','cancelled')"
             elif status and status!='all':
                 require(status in STATES,'Invalid task status')
-                sql+=' AND status=?';args.append(status)
+                sql+=' AND status=?'
+                args.append(status)
             for key in ('project_id', 'claim_owner', 'work_type', *(['parent_id'] if self.schema_version>=4 else [])):
                 if filters.get(key):
                     sql += f' AND {key}=?'
@@ -637,7 +643,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if self.schema_version>=4 and str(filters.get('roots_only','')).lower() in ('1','true'):
                 sql+=' AND parent_id IS NULL'
             if filters.get('milestone_id'):
-                if self.schema_version<4:return []
+                if self.schema_version<4:
+                    return []
                 sql+=''' AND id IN (WITH RECURSIVE scope(id,milestone_id) AS (
                     SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
                     SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
@@ -679,9 +686,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_project(db, filters.get('project_id'))
             sql, args = 'SELECT status, count(*) AS total FROM tasks WHERE 1=1', []
             if filters.get('project_id'):
-                sql += ' AND project_id=?'; args.append(filters['project_id'])
+                sql += ' AND project_id=?'
+                args.append(filters['project_id'])
             if filters.get('work_type') and self.schema_version >= 4:
-                sql += ' AND work_type=?'; args.append(filters['work_type'])
+                sql += ' AND work_type=?'
+                args.append(filters['work_type'])
             if filters.get('q'):
                 sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
                 args.extend(['%' + filters['q'] + '%'] * 3)
@@ -725,7 +734,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             require(not cycle, 'Dependency would create a cycle', 409)
         db.execute('DELETE FROM dependencies WHERE task_id=?', (key,))
         db.executemany('INSERT INTO dependencies VALUES(?,?)', [(key,v) for v in values])
-        if validate_graph:self.validate_work_graph(db)
+        if validate_graph:
+            self.validate_work_graph(db)
 
     def create_task(self, data, actor, token='', authenticated=False):
         data = status_input(priority_input(data))
@@ -1003,7 +1013,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     require(parent['status'] not in TERMINAL,'Reopen the parent hierarchy before reopening a subticket',409)
                     ancestor=parent['parent_id']
                 milestone=values.get('milestone_id') or (self.task(db,values['parent_id'])['effective_milestone_id'] if values.get('parent_id') else None)
-                if milestone:require(self.milestone(db,milestone)['status'] not in TERMINAL,'Reopen the milestone before reopening its work',409)
+                if milestone:
+                    require(self.milestone(db,milestone)['status'] not in TERMINAL,'Reopen the milestone before reopening its work',409)
             if 'depends_on' in data:
                 self.dependencies(db,key,old['project_id'],data['depends_on'],validate_graph=False)
             if values['status'] in ('in_progress','review','done'):
@@ -1049,7 +1060,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(action in ('approve','reject','request_changes'),'Invalid task review action')
         feedback=string(data,'feedback',required=action in ('reject','request_changes'))
         with self.transaction() as db:
-            old=self.task(db,key);key=old['id']
+            old=self.task(db,key)
+            key=old['id']
             require(type(data.get('version')) is int and data['version']==old['version'],'Task changed; refresh it before deciding',409)
             require(old['status']=='review','Only a task awaiting review can receive a decision',409)
             require(not old['claim_active'],'Wait for the active agent claim to finish before reviewing',409)
@@ -1058,9 +1070,14 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if action=='approve':
                 require(not old['blocked_by'],'Finish task dependencies before approval',409)
                 require(not db.execute("SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')",(key,)).fetchone(),'Review or request changes on every attached document first',409)
-                status='done';result='Approved by human review.'
-            elif action=='reject':status='cancelled';result='Rejected by human review: '+feedback
-            else:status='ready';result=old['result']
+                status='done'
+                result='Approved by human review.'
+            elif action=='reject':
+                status='cancelled'
+                result='Rejected by human review: '+feedback
+            else:
+                status='ready'
+                result=old['result']
             now=time.time()
             db.execute('UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(status,result,now,actor,key))
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if status=='done' else None,key))
@@ -1250,7 +1267,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         checkpoint={name:string(data,name,default='',limit=4000 if name in ('progress_summary','step') else 1000) for name in fields}
         require(any(checkpoint.values()),'At least one checkpoint field is required')
         with self.transaction() as db:
-            task=self.task(db,key); key=task['id']
+            task=self.task(db,key)
+            key=task['id']
             self.guard_claim(db,key,actor,token,required=True)
             checkpoint={name:value for name,value in checkpoint.items() if value}
             now=time.time()
@@ -1262,7 +1280,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets."""
         filters=filters or {}
         try:
-            limit=max(1,min(500,int(filters.get('limit',100))));offset=max(0,int(filters.get('offset',0)))
+            limit=max(1,min(500,int(filters.get('limit',100))))
+            offset=max(0,int(filters.get('offset',0)))
         except (TypeError,ValueError):
             raise Problem(400,'limit and offset must be integers')
         work_type=filters.get('work_type') or None
@@ -1282,7 +1301,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         sql+=' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?'
         args+=[limit,offset]
         with self.connect() as db:
-            if project:self.project(db,project)
+            if project:
+                self.project(db,project)
             return {'items':[self.task(db,r['id']) for r in db.execute(sql,args)],'limit':limit,'offset':offset}
 
     def interrupted_tasks(self,filters=None):
@@ -1295,7 +1315,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
         project=filters.get('project_id') or None
         with self.connect() as db:
             self.require_project(db,project)
-            now=time.time(); stale_after=now-300; no_progress_after=now-NO_PROGRESS_SECONDS
+            now=time.time()
+            stale_after=now-300
+            no_progress_after=now-NO_PROGRESS_SECONDS
             progress="coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ("+PROGRESS_EVENT_SQL+")),updated_at)"
             rows=db.execute('''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity,
                 '''+progress+''' AS last_progress
@@ -1472,9 +1494,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             items=[]
             for row in rows[:limit]:
                 item=dict(row)
-                try:metadata=json.loads(item['body'])
-                except (ValueError,TypeError):metadata={}
-                if not isinstance(metadata,dict):metadata={}
+                try:
+                    metadata=json.loads(item['body'])
+                except (ValueError,TypeError):
+                    metadata={}
+                if not isinstance(metadata,dict):
+                    metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
                 item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale','schedule_id','task_id','trigger','scheduled_for','next_run_at') if k in metadata}
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
@@ -1487,7 +1512,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                         AND id>coalesce((SELECT max(id) FROM events WHERE task_id=? AND id<? AND kind='updated'
                         AND json_valid(body) AND json_extract(body,'$.status')='done'),0)
                         ORDER BY id DESC LIMIT 1""",(item['task_id'],item['id'],item['task_id'],item['id'])).fetchone()
-                    if start:item['elapsed_seconds']=max(0,item['created_at']-start['created_at'])
+                    if start:
+                        item['elapsed_seconds']=max(0,item['created_at']-start['created_at'])
                 items.append(item)
             return {'items':items,'next_before':items[-1]['id'] if len(rows)>limit else None}
 
