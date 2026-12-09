@@ -153,8 +153,8 @@ class Documents:
                 return None
             try:
                 return int(value)
-            except (TypeError,ValueError):
-                raise Problem(400,name+' must be an integer revision')
+            except (TypeError,ValueError) as parse_error:
+                raise Problem(400,name+' must be an integer revision') from parse_error
         with self.connect() as db:
             doc=self.document(db,key)
             revisions={r['revision']:dict(r) for r in db.execute('SELECT * FROM document_revisions WHERE document_id=?',(doc['id'],))}
@@ -200,8 +200,8 @@ class Documents:
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
             offset=max(0,int(filters.get('offset',0)))
-        except (ValueError,TypeError):
-            raise Problem(400,'limit and offset must be integers')
+        except (ValueError,TypeError) as parse_error:
+            raise Problem(400,'limit and offset must be integers') from parse_error
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
             return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]

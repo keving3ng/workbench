@@ -492,8 +492,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         try:
             limit = max(1, min(200, int(filters.get('limit', 50))))
             offset = max(0, int(filters.get('offset', 0)))
-        except (TypeError, ValueError):
-            raise Problem(400, 'limit and offset must be integers')
+        except (TypeError, ValueError) as parse_error:
+            raise Problem(400, 'limit and offset must be integers') from parse_error
 
         with self.connect() as db:
             if project_id:
@@ -638,8 +638,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     require(1 <= c <= 10, 'complexity must be an integer from 1 to 10')
                     sql += ' AND complexity=?'
                     args.append(c)
-                except (ValueError, TypeError):
-                    raise Problem(400, 'complexity must be an integer from 1 to 10')
+                except (ValueError, TypeError) as parse_error:
+                    raise Problem(400, 'complexity must be an integer from 1 to 10') from parse_error
             if self.schema_version>=4 and str(filters.get('roots_only','')).lower() in ('1','true'):
                 sql+=' AND parent_id IS NULL'
             if filters.get('milestone_id'):
@@ -659,8 +659,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             try:
                 limit = max(1, min(500, int(filters.get('limit', 100))))
                 offset = max(0, int(filters.get('offset', 0)))
-            except (ValueError, TypeError):
-                raise Problem(400, 'limit and offset must be integers')
+            except (ValueError, TypeError) as parse_error:
+                raise Problem(400, 'limit and offset must be integers') from parse_error
             sort_by=filters.get('sort_by') or ('completed' if status=='done' else '')
             direction=filters.get('sort_direction') or ('desc' if sort_by in ('updated','completed') else 'asc')
             require(direction in ('asc','desc'),'sort_direction must be asc or desc')
@@ -984,7 +984,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         try:
             self.guard_claim(db,key,actor,token,required=True)
         except Problem as error:
-            raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details)
+            raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details) from error
 
     def update_task(self,key,data,actor,token):
         data = status_input(priority_input(data))
@@ -1282,8 +1282,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
             offset=max(0,int(filters.get('offset',0)))
-        except (TypeError,ValueError):
-            raise Problem(400,'limit and offset must be integers')
+        except (TypeError,ValueError) as parse_error:
+            raise Problem(400,'limit and offset must be integers') from parse_error
         work_type=filters.get('work_type') or None
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
         project=filters.get('project_id') or None
@@ -1310,8 +1310,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
             offset=max(0,int(filters.get('offset',0)))
-        except (TypeError,ValueError):
-            raise Problem(400,'limit and offset must be integers')
+        except (TypeError,ValueError) as parse_error:
+            raise Problem(400,'limit and offset must be integers') from parse_error
         project=filters.get('project_id') or None
         with self.connect() as db:
             self.require_project(db,project)
@@ -1482,8 +1482,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             before=int(query.get('before',0))
             limit=min(100,max(1,int(query.get('limit',50))))
             require(before>=0,'before must be a nonnegative event ID')
-        except (TypeError,ValueError):
-            raise Problem(400,'before and limit must be integers')
+        except (TypeError,ValueError) as parse_error:
+            raise Problem(400,'before and limit must be integers') from parse_error
         with self.connect() as db:
             self.require_project(db,query.get('project_id'))
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
@@ -1654,8 +1654,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
     def events(self,after,project=None):
         try:
             after = int(after)
-        except (TypeError,ValueError):
-            raise Problem(400,'after must be an event ID')
+        except (TypeError,ValueError) as parse_error:
+            raise Problem(400,'after must be an event ID') from parse_error
         with self.connect() as db:
             self.require_project(db,project)
             return [dict(r) for r in db.execute('SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT 500',(after,project,project))]

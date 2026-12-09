@@ -47,8 +47,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data,dict):
                 raise ValueError()
             return data
-        except (ValueError, UnicodeError):
-            raise Problem(400,'Body must be a JSON object')
+        except (ValueError, UnicodeError) as parse_error:
+            raise Problem(400,'Body must be a JSON object') from parse_error
 
     def auth_settings(self):
         # Tests build the server without settings; they get the legacy-compatible default (mode off, no login).
