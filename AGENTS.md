@@ -23,7 +23,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Agents submit documents for human review. Do not expose agent approval tools or automatically launch implementation on approval. Requesting changes requeues the task.
 - Preserve optimistic version checks and claim-token fencing. Do not expose claim tokens in list/detail/event/export responses.
 - Agent comments are permitted on tasks owned by other agents; task edits require ownership while claimed.
-- Bump `MCP_SCHEMA_VERSION` in `workbench/schema_version.py` whenever an MCP tool or tool argument is added, removed or renamed; running adapters use it to tell agents to reload.
+- MCP tool surface changes need a `MCP_SCHEMA_VERSION` bump; `tests/test_mcp.py` (snapshot test) enforces it.
 - Avoid runtime dependencies unless a concrete need warrants one.
 - Keep data, generated keys, and client credentials out of Git and container build contexts.
 - HTTP tests use an in-memory socket stub. Local environment restrictions may prevent starting a real server or reaching Jonas; report those limitations honestly.

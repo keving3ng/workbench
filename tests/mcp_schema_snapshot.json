@@ -1,0 +1,1621 @@
+{
+  "mcp_schema_version": 11,
+  "tools": {
+    "agent_loop": {},
+    "artifacts": {
+      "document_id": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      }
+    },
+    "audit": {
+      "before": {
+        "type": "integer"
+      },
+      "event_type": {
+        "enum": [
+          "dispatch",
+          "claim",
+          "release",
+          "created",
+          "status",
+          "completed",
+          "review",
+          "delivery",
+          "slate",
+          "schedule"
+        ],
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "batch_create_tasks": {
+      "claim_token": {
+        "type": "string"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "milestone_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "tasks": {
+        "items": {
+          "properties": {
+            "acceptance": {
+              "type": "string"
+            },
+            "blocker": {
+              "properties": {
+                "cause": {
+                  "enum": [
+                    "dependency",
+                    "external_system",
+                    "access_environment",
+                    "user_input",
+                    "verification",
+                    "missing_information",
+                    "resource",
+                    "custom"
+                  ],
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "resolution": {
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "enum": [
+                        "agent",
+                        "user",
+                        "dependency_owner",
+                        "external_party",
+                        "shared"
+                      ],
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "user_action": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "cancellation": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "resolution": {
+                  "enum": [
+                    "wont_do",
+                    "cancelled",
+                    "duplicate",
+                    "superseded",
+                    "requester_withdrew"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "claim_token": {
+              "type": "string"
+            },
+            "complexity": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "depends_on": {
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "type": "array"
+            },
+            "description": {
+              "type": "string"
+            },
+            "idempotency_key": {
+              "type": "string"
+            },
+            "labels": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "legacy_priority": {
+              "type": "integer"
+            },
+            "local_id": {
+              "type": "string"
+            },
+            "milestone_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model_selection": {
+              "properties": {
+                "complexity": {
+                  "enum": [
+                    "bounded",
+                    "moderate",
+                    "complex",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "implementation_model": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "planning_model": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "rationale": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "separate_plan": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "parent_id": {
+              "type": [
+                "string",
+                "integer",
+                "null"
+              ]
+            },
+            "priority": {
+              "type": "integer"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "ref_id": {
+              "type": "string"
+            },
+            "result": {
+              "type": "string"
+            },
+            "source": {
+              "type": "object"
+            },
+            "status": {
+              "enum": [
+                "needs_spec",
+                "ready",
+                "blocked",
+                "review",
+                "done",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "work_type": {
+              "enum": [
+                "planned",
+                "experimental",
+                "research",
+                "proposal"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "checkpoint": {
+      "claim_token": {
+        "type": "string"
+      },
+      "git_branch": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "last_commit_sha": {
+        "type": "string"
+      },
+      "progress_summary": {
+        "type": "string"
+      },
+      "step": {
+        "type": "string"
+      },
+      "worktree_path": {
+        "type": "string"
+      }
+    },
+    "claim": {
+      "id": {
+        "type": "string"
+      },
+      "lease_seconds": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "comment": {
+      "body": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "reply_to": {
+        "type": "integer"
+      }
+    },
+    "create_schedule": {
+      "acceptance": {
+        "type": "string"
+      },
+      "complexity": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "cron": {
+        "type": "string"
+      },
+      "daily_time": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "interval_hours": {
+        "type": "number"
+      },
+      "interval_minutes": {
+        "type": "number"
+      },
+      "labels": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "next_run_at": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "priority": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "recurrence": {
+        "type": [
+          "object",
+          "string"
+        ]
+      },
+      "status": {
+        "enum": [
+          "enabled",
+          "paused"
+        ],
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "create_task": {
+      "acceptance": {
+        "type": "string"
+      },
+      "blocker": {
+        "properties": {
+          "cause": {
+            "enum": [
+              "dependency",
+              "external_system",
+              "access_environment",
+              "user_input",
+              "verification",
+              "missing_information",
+              "resource",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "owner": {
+                "enum": [
+                  "agent",
+                  "user",
+                  "dependency_owner",
+                  "external_party",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "user_action": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "cancellation": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "enum": [
+              "wont_do",
+              "cancelled",
+              "duplicate",
+              "superseded",
+              "requester_withdrew"
+            ],
+            "type": "string"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "claim_token": {
+        "type": "string"
+      },
+      "complexity": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "depends_on": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "type": "string"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "labels": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "legacy_priority": {
+        "type": "integer"
+      },
+      "milestone_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "model_selection": {
+        "properties": {
+          "complexity": {
+            "enum": [
+              "bounded",
+              "moderate",
+              "complex",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "implementation_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planning_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "separate_plan": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "parent_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "priority": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "result": {
+        "type": "string"
+      },
+      "source": {
+        "type": "object"
+      },
+      "status": {
+        "enum": [
+          "needs_spec",
+          "ready",
+          "blocked",
+          "review",
+          "done",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "integer"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "diff_document": {
+      "from_revision": {
+        "type": "integer"
+      },
+      "id": {
+        "type": "string"
+      },
+      "to_revision": {
+        "type": "integer"
+      }
+    },
+    "document": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "documents": {
+      "kind": {
+        "enum": [
+          "document",
+          "memory",
+          "proposal",
+          "research",
+          "decision"
+        ],
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "events": {
+      "after": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "heartbeat": {
+      "claim_token": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "lease_seconds": {
+        "type": "integer"
+      }
+    },
+    "interrupted_tasks": {
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "milestone": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "milestones": {
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "scope": {
+        "enum": [
+          "project",
+          "workspace"
+        ],
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "next_task": {
+      "complete_current": {
+        "properties": {
+          "claim_token": {
+            "type": "string"
+          },
+          "complexity": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "lease_seconds": {
+        "type": "integer"
+      },
+      "milestone_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "process_intake": {
+      "confirm_new": {
+        "type": "boolean"
+      },
+      "duplicate_task_id": {
+        "type": "string"
+      },
+      "issue_number": {
+        "type": "integer"
+      },
+      "operation": {
+        "enum": [
+          "list",
+          "inspect",
+          "import"
+        ],
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "project_context": {
+      "id": {
+        "type": "string"
+      },
+      "sections": {
+        "items": {
+          "enum": [
+            "project",
+            "milestones",
+            "memories",
+            "documents",
+            "tasks"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "projects": {
+      "detail": {
+        "type": "boolean"
+      }
+    },
+    "publish_document": {
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "ready_queue": {
+      "limit": {
+        "type": "integer"
+      },
+      "milestone_id": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "record_delivery": {
+      "branch": {
+        "type": "string"
+      },
+      "claim_token": {
+        "type": "string"
+      },
+      "commit_sha": {
+        "type": "string"
+      },
+      "evidence": {
+        "type": "string"
+      },
+      "health_status": {
+        "enum": [
+          "healthy",
+          "unhealthy",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "keg_job_id": {
+        "type": "string"
+      },
+      "live_url": {
+        "type": "string"
+      },
+      "non_default_branch_reason": {
+        "type": "string"
+      },
+      "release_id": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "worktree": {
+        "type": "string"
+      }
+    },
+    "record_dispatch": {
+      "coordinator": {
+        "type": "string"
+      },
+      "effort": {
+        "enum": [
+          "medium"
+        ],
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "machine": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "phase": {
+        "enum": [
+          "planning",
+          "implementation"
+        ],
+        "type": "string"
+      }
+    },
+    "record_slate": {
+      "project_id": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string"
+      },
+      "task_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "time_budget_hours": {
+        "type": "number"
+      },
+      "total_complexity": {
+        "type": "integer"
+      }
+    },
+    "release": {
+      "blocker": {
+        "properties": {
+          "cause": {
+            "enum": [
+              "dependency",
+              "external_system",
+              "access_environment",
+              "user_input",
+              "verification",
+              "missing_information",
+              "resource",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "owner": {
+                "enum": [
+                  "agent",
+                  "user",
+                  "dependency_owner",
+                  "external_party",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "user_action": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "claim_token": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "to_status": {
+        "enum": [
+          "ready",
+          "blocked"
+        ],
+        "type": "string"
+      }
+    },
+    "save_artifact": {
+      "claim_token": {
+        "type": "string"
+      },
+      "content_base64": {
+        "type": "string"
+      },
+      "document_id": {
+        "type": "string"
+      },
+      "filename": {
+        "type": "string"
+      },
+      "mime_type": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "source": {
+        "type": "object"
+      },
+      "source_key": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      }
+    },
+    "save_document": {
+      "claim_token": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "document",
+          "memory",
+          "proposal",
+          "research",
+          "decision"
+        ],
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "source": {
+        "type": "object"
+      },
+      "source_key": {
+        "type": "string"
+      },
+      "task_id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "save_milestone": {
+      "description": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "outcome": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "project_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "status": {
+        "enum": [
+          "planned",
+          "active",
+          "done",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "target_date": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "save_project": {
+      "description": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "locations": {
+        "type": "object"
+      },
+      "name": {
+        "type": "string"
+      },
+      "repo_url": {
+        "type": "string"
+      },
+      "update": {
+        "type": "boolean"
+      }
+    },
+    "schedules": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "enabled",
+          "paused",
+          "all"
+        ],
+        "type": "string"
+      }
+    },
+    "search_content": {
+      "kind": {
+        "type": [
+          "string",
+          "array"
+        ]
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string"
+      }
+    },
+    "submit_document": {
+      "claim_token": {
+        "type": "string"
+      },
+      "decision": {
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "approve",
+                "reject",
+                "request_changes"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "properties": {
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "recommended": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "single",
+                    "multiple"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "feedback": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "task": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "claim_owner": {
+        "type": "string"
+      },
+      "compact": {
+        "type": "boolean"
+      },
+      "complexity": {
+        "type": "integer"
+      },
+      "label": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "milestone_id": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "parent_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "roots_only": {
+        "type": "boolean"
+      },
+      "status": {
+        "type": "string"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "transfer_claim": {
+      "claim_token": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "lease_seconds": {
+        "type": "integer"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "to_owner": {
+        "type": "string"
+      }
+    },
+    "update_schedule": {
+      "acceptance": {
+        "type": "string"
+      },
+      "complexity": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "cron": {
+        "type": "string"
+      },
+      "daily_time": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "interval_hours": {
+        "type": "number"
+      },
+      "interval_minutes": {
+        "type": "number"
+      },
+      "labels": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "next_run_at": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "priority": {
+        "type": "integer"
+      },
+      "recurrence": {
+        "type": [
+          "object",
+          "string"
+        ]
+      },
+      "status": {
+        "enum": [
+          "enabled",
+          "paused"
+        ],
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "boolean"
+      },
+      "version": {
+        "type": "integer"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "update_task": {
+      "acceptance": {
+        "type": "string"
+      },
+      "blocker": {
+        "properties": {
+          "cause": {
+            "enum": [
+              "dependency",
+              "external_system",
+              "access_environment",
+              "user_input",
+              "verification",
+              "missing_information",
+              "resource",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "owner": {
+                "enum": [
+                  "agent",
+                  "user",
+                  "dependency_owner",
+                  "external_party",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "user_action": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "cancellation": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "enum": [
+              "wont_do",
+              "cancelled",
+              "duplicate",
+              "superseded",
+              "requester_withdrew"
+            ],
+            "type": "string"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "claim_token": {
+        "type": "string"
+      },
+      "complexity": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "depends_on": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "labels": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "legacy_priority": {
+        "type": "integer"
+      },
+      "milestone_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "model_selection": {
+        "properties": {
+          "complexity": {
+            "enum": [
+              "bounded",
+              "moderate",
+              "complex",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "implementation_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planning_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rationale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "separate_plan": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "parent_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "priority": {
+        "type": "integer"
+      },
+      "result": {
+        "type": "string"
+      },
+      "retroactive_reason": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "needs_spec",
+          "ready",
+          "blocked",
+          "review",
+          "done",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "integer"
+      },
+      "work_type": {
+        "enum": [
+          "planned",
+          "experimental",
+          "research",
+          "proposal"
+        ],
+        "type": "string"
+      }
+    },
+    "wait_for_work": {
+      "project_id": {
+        "type": "string"
+      },
+      "timeout_s": {
+        "type": "integer"
+      }
+    }
+  }
+}

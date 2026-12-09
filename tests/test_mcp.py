@@ -6,6 +6,8 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 from workbench import mcp
 from workbench.client import request as client_request
+from workbench.schema_version import MCP_SCHEMA_VERSION
+from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 
 class MCP(unittest.TestCase):
     def messages(self,requests):
@@ -238,5 +240,11 @@ class MCP(unittest.TestCase):
             request.assert_called_with('GET','/api/tasks/ready-queue?project_id=app&work_type=planned&limit=5')
             mcp.call('ready_queue',{})
             request.assert_called_with('GET','/api/tasks/ready-queue')
+
+    def test_tool_surface_matches_snapshot_for_schema_version(self):
+        """BENCH-101: any tool/argument change must bump MCP_SCHEMA_VERSION so adapters tell agents to reload."""
+        problem=surface_problem(load_snapshot(),live_surface(),MCP_SCHEMA_VERSION)
+        if problem:
+            self.fail(problem)
 
 if __name__=='__main__':unittest.main()
