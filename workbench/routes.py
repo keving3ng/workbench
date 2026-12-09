@@ -210,9 +210,10 @@ def search(c):
 # --- tasks ------------------------------------------------------------------------------------
 
 def list_tasks(c):
+    items = c.store.listing(c.query)  # validates limit/offset first, so bad values are a 400, not a 500
     limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
     offset = max(0, int(c.query.get('offset', 0)))
-    return ok({'items': c.store.listing(c.query), 'limit': limit, 'offset': offset})
+    return ok({'items': items, 'limit': limit, 'offset': offset})
 
 
 def create_task(c):
