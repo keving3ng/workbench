@@ -1,32 +1,22 @@
 {
   "scripts/catalog.py": {
-    "C901": 1,
-    "E701": 4,
-    "E702": 1
+    "C901": 1
   },
   "scripts/cleanup_artifacts.py": {
     "C901": 1
   },
   "scripts/configure_codex.py": {
-    "B007": 1,
-    "E701": 10,
-    "E702": 3
+    "B007": 1
   },
   "scripts/cutover_sources.py": {
     "B007": 3,
     "C901": 1,
-    "E701": 9,
-    "E702": 9,
     "F401": 1
   },
   "scripts/import_knowledge.py": {
-    "C901": 1,
-    "E701": 20,
-    "E702": 13
+    "C901": 1
   },
   "scripts/prepare_onboarding.py": {
-    "E701": 1,
-    "E702": 8,
     "F401": 1
   },
   "tests/test_audit.py": {
@@ -71,36 +61,24 @@
     "E701": 3
   },
   "workbench/artifacts.py": {
-    "B904": 1,
-    "E701": 12,
-    "E702": 12
-  },
-  "workbench/client.py": {
-    "E701": 5
+    "B904": 1
   },
   "workbench/discovery.py": {
     "B007": 2,
-    "C901": 1,
-    "E701": 19,
-    "E702": 4
+    "C901": 1
   },
   "workbench/documents.py": {
     "B904": 2,
-    "E701": 30,
-    "E702": 31,
     "E741": 2
   },
   "workbench/intake.py": {
     "C901": 1
   },
   "workbench/mcp.py": {
-    "C901": 2,
-    "E701": 36
+    "C901": 2
   },
   "workbench/planning.py": {
-    "B904": 1,
-    "E701": 19,
-    "E702": 15
+    "B904": 1
   },
   "workbench/schedules.py": {
     "B904": 1,
@@ -116,8 +94,6 @@
     "B904": 8,
     "B905": 3,
     "C901": 7,
-    "E701": 15,
-    "E702": 11,
     "F841": 1
   },
   "workbench/tool_arguments.py": {
