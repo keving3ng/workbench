@@ -38,16 +38,20 @@ def remote_url(path):
     value=git(path,'remote','get-url','origin')
     if '://' in value:
         authority=value.split('://',1)[1].split('/',1)[0]
-        if '@' in authority:return ''
-    if any(c in value for c in '\r\n') or re.search(r'(token|password|secret)=',value,re.I):return ''
+        if '@' in authority:
+            return ''
+    if any(c in value for c in '\r\n') or re.search(r'(token|password|secret)=',value,re.I):
+        return ''
     return value
 
 
 def key_for(relative):
-    if relative in KEYS:return KEYS[relative]
+    if relative in KEYS:
+        return KEYS[relative]
     value=relative.replace('brokeraide/','br_').replace('askbots/askprofbruce/','ap_').replace('askbots/asklen/','al_').replace('askbots/','ab_')
     value=re.sub('[^a-z0-9_]','_',value.lower()).strip('_')
-    if not value or not value[0].isalpha():value='p_'+value
+    if not value or not value[0].isalpha():
+        value='p_'+value
     return value if 2<=len(value)<=16 else value[:11]+'_'+hashlib.sha256(relative.encode()).hexdigest()[:4]
 
 
@@ -60,7 +64,8 @@ def source_at(path):
 def evidence(path,repository_roots):
     files=[]
     for current,dirs,names in os.walk(path,followlinks=False):
-        current=Path(current);depth=len(current.relative_to(path).parts)
+        current=Path(current)
+        depth=len(current.relative_to(path).parts)
         dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<4 and
                        not (current/d).is_symlink() and (current/d) not in repository_roots)
         for name in sorted(names):
@@ -69,7 +74,8 @@ def evidence(path,repository_roots):
                 files.append(str(rel))
         # GitHub workflows are useful deployment evidence, without reading secrets or values.
     workflows=path/'.github/workflows'
-    if workflows.is_dir():files.extend(str(p.relative_to(path)) for p in sorted(workflows.iterdir()) if p.suffix in ('.yml','.yaml') and p.is_file())
+    if workflows.is_dir():
+        files.extend(str(p.relative_to(path)) for p in sorted(workflows.iterdir()) if p.suffix in ('.yml','.yaml') and p.is_file())
     return sorted(set(files))
 
 
@@ -77,13 +83,16 @@ def discover(root):
     root=Path(root).resolve()
     candidates=set()
     for current,dirs,names in os.walk(root,followlinks=False):
-        path=Path(current);depth=len(path.relative_to(root).parts)
+        path=Path(current)
+        depth=len(path.relative_to(root).parts)
         dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<6 and not (path/d).is_symlink())
-        if depth and (path/'.git').exists():candidates.add(path)
+        if depth and (path/'.git').exists():
+            candidates.add(path)
     git_roots=set(candidates)
     # Nongit projects are included only outside an existing repository; nested packages stay with their repository.
     for current,dirs,names in os.walk(root,followlinks=False):
-        path=Path(current);depth=len(path.relative_to(root).parts)
+        path=Path(current)
+        depth=len(path.relative_to(root).parts)
         dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<4 and not (path/d).is_symlink() and (path/d) not in git_roots)
         if depth and not any(parent in git_roots for parent in (path,*path.parents)) and source_at(path):
             candidates.add(path)
@@ -100,7 +109,8 @@ def discover(root):
         path=sorted(paths,key=lambda p:(not (p/'.git').is_dir(),len(p.parts),str(p)))[0]
         rel=str(path.relative_to(root))
         for alias in paths:
-            if alias!=path:aliases.append({'path':str(alias.relative_to(root)),'canonical':rel,'reason':'linked Git worktree'})
+            if alias!=path:
+                aliases.append({'path':str(alias.relative_to(root)),'canonical':rel,'reason':'linked Git worktree'})
         files=evidence(path,git_roots-{path})
         instructions=[name for name in ('AGENTS.md','CLAUDE.md','README.md') if (path/name).is_file()]
         metadata=[]
@@ -109,8 +119,10 @@ def discover(root):
             try:
                 package=json.loads((path/name).read_text())
                 description=package.get('description','')
-                if isinstance(description,str) and description and not re.search(r'(token|password|secret|api.key)',description,re.I):metadata.append(description[:200])
-            except (ValueError,OSError):pass
+                if isinstance(description,str) and description and not re.search(r'(token|password|secret|api.key)',description,re.I):
+                    metadata.append(description[:200])
+            except (ValueError,OSError):
+                pass
         root_text=''
         for name in instructions:
             root_text+=(path/name).read_text(errors='replace')[:12000]+'\n'
@@ -118,12 +130,18 @@ def discover(root):
         container=any('Dockerfile' in Path(f).name or 'compose' in Path(f).name for f in files)
         library=rel in NON_SERVICE or (rel.startswith(('pine/','stripe-onsite/')) and not container)
         legacy=rel.startswith(('askbots/','brokeraide/'))
-        if rel=='jonas-config':strategy='infrastructure'
-        elif rel=='keg-watch':strategy='device-and-web'
-        elif library:strategy='non-service'
-        elif cloud:strategy='external-host'
-        elif container:strategy='container'
-        else:strategy='application-assessment'
+        if rel=='jonas-config':
+            strategy='infrastructure'
+        elif rel=='keg-watch':
+            strategy='device-and-web'
+        elif library:
+            strategy='non-service'
+        elif cloud:
+            strategy='external-host'
+        elif container:
+            strategy='container'
+        else:
+            strategy='application-assessment'
         phase='legacy' if legacy else 'archived' if rel in ARCHIVED else 'current' if rel in ACTIVE or rel=='tv-but-better' else 'prototype-or-unconfirmed'
         name=rel if '/' in rel else 'Scoretable' if rel=='projects' else path.name
         results.append({'key':key_for(rel),'name':name,'relative_path':rel,'path':str(path),
@@ -135,14 +153,16 @@ def discover(root):
     covered={Path(p['path']).relative_to(root).parts[0] for p in results}|{Path(a['path']).parts[0] for a in aliases}
     excluded=[]
     for path in sorted(root.iterdir()):
-        if not path.is_dir() or path.name.startswith('.') or path.name in covered:continue
+        if not path.is_dir() or path.name.startswith('.') or path.name in covered:
+            continue
         reason='No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories.'
         excluded.append({'path':path.name,'reason':reason})
     return {'root':str(root),'projects':results,'aliases':aliases,'excluded_roots':excluded}
 
 
 def migration_task(project):
-    rel=project['relative_path'];strategy=project['strategy']
+    rel=project['relative_path']
+    strategy=project['strategy']
     verify=rel=='overpour'
     title=('Verify and complete the Keg deployment migration' if verify else
            'Adopt Keg for infrastructure-managed service migrations' if strategy=='infrastructure' else
@@ -157,9 +177,12 @@ def migration_task(project):
         'device-and-web':'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
         'application-assessment':'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before creating infrastructure.',
     }[strategy]
-    if rel=='workbench':notes+=' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, /readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg → Workbench delivery through the administrator integration endpoint, without recording the access key in tickets.'
-    if rel=='overpour':notes+=' This repo already has keg.json and Keg owns the running container according to current source documentation. Reconcile live context/releases and finish missing documentation or provenance only; do not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
-    if project['phase'] in ('legacy','archived'):notes+=' This project is legacy/archived. Confirm its current ownership and whether it should be revived; otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal infrastructure.'
+    if rel=='workbench':
+        notes+=' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, /readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg → Workbench delivery through the administrator integration endpoint, without recording the access key in tickets.'
+    if rel=='overpour':
+        notes+=' This repo already has keg.json and Keg owns the running container according to current source documentation. Reconcile live context/releases and finish missing documentation or provenance only; do not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
+    if project['phase'] in ('legacy','archived'):
+        notes+=' This project is legacy/archived. Confirm its current ownership and whether it should be revived; otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal infrastructure.'
     description=f'''Source checkout: {project['path']}
 Project classification: {project['strategy']}; {project['phase']}.
 Read root instructions: {', '.join(project['instructions']) or 'none found; inspect repository conventions'}.
