@@ -36,7 +36,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Regression tests name their bug or ticket (for example a `BENCH-91:` docstring or test name).
 - A new test must fail without the change it guards; check that before committing.
 - Contract tests stay: MCP tool contracts, claims and leases, auth, idempotency, migrations, and claim-token redaction.
-- `scripts/check_tests.py` runs first in `npm test`. It rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
+- `scripts/check_lint.py` (ruff ratchet against `scripts/lint_baseline.json`; install with `pip install -r scripts/requirements-dev.txt`) runs first in `npm test`, then `scripts/check_tests.py`, which rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
 
 ## Using Workbench itself
 
