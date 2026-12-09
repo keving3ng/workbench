@@ -21,17 +21,22 @@ def main():
     parser.add_argument('--database',type=Path,default=Path('data/workbench.db'))
     parser.add_argument('--output',type=Path,default=Path('data/onboarding'))
     parser.add_argument('--url',default='https://workbench.keglab.dev')
-    args=parser.parse_args();store=Store(args.database)
-    stamp=datetime.now(timezone.utc).isoformat();state=args.database.with_name('agent-backend.json')
+    args=parser.parse_args()
+    store=Store(args.database)
+    stamp=datetime.now(timezone.utc).isoformat()
+    state=args.database.with_name('agent-backend.json')
     # Take the write lock before creating the freeze. Store transactions recheck it
     # after acquiring this lock, so queued agent writes cannot cross the freeze.
     with store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         temporary=state.with_suffix('.tmp')
         temporary.write_text(json.dumps({'mode':'frozen','frozen_at':stamp,'intended_url':args.url,'reason':'Priority-one NAS onboarding; authoritative cutover pending.'},indent=2)+'\n')
-        temporary.chmod(0o600);temporary.replace(state)
-    args.output.mkdir(parents=True,exist_ok=True);args.output.chmod(0o700)
-    destination=args.output/'workbench.db';store.backup(destination)
+        temporary.chmod(0o600)
+        temporary.replace(state)
+    args.output.mkdir(parents=True,exist_ok=True)
+    args.output.chmod(0o700)
+    destination=args.output/'workbench.db'
+    store.backup(destination)
     manifest={'created_at':stamp,'source_db':str(args.database.resolve()),'snapshot':'workbench.db',
               'sha256':hashlib.sha256(destination.read_bytes()).hexdigest(),'size':destination.stat().st_size,
               'intended_url':args.url,'deployed':False,'source_writes_frozen':True,
@@ -47,7 +52,8 @@ def main():
             assert hashlib.sha256(content).hexdigest()==digest,'Artifact integrity check failed'
     key=args.database.parent/'access-key'
     if key.exists():
-        shutil.copyfile(key,args.output/'access-key');(args.output/'access-key').chmod(0o600)
+        shutil.copyfile(key,args.output/'access-key')
+        (args.output/'access-key').chmod(0o600)
         manifest['private_credential_file']='access-key'
     manifest['restore_instructions']=[
         'Verify snapshot SHA-256, integrity, foreign keys, row counts and artifact digests before restore.',
@@ -58,11 +64,14 @@ def main():
         'Switch Codex/MCP clients to URL/token-file mode; leave the local staging source frozen. Do not silently fall back.',
         'Record job/release/config IDs and health/data evidence; only then complete INFRA-2 and resume BENCH-1.'
     ]
-    file=args.output/'manifest.json';file.write_text(json.dumps(manifest,indent=2)+'\n');file.chmod(0o600)
+    file=args.output/'manifest.json'
+    file.write_text(json.dumps(manifest,indent=2)+'\n')
+    file.chmod(0o600)
     args.database.chmod(0o600)
     print('Prepared private onboarding handoff:',args.output)
     print('Source writes frozen. Data counts:',json.dumps(manifest['counts'],sort_keys=True))
     print('Snapshot SHA-256:',manifest['sha256'])
     print('Not deployed. Restore and URL verification must be performed through Keg from a network-enabled worker.')
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()
