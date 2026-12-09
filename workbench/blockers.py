@@ -1,12 +1,12 @@
 """Validation for optional structured task blockers; legacy callers may omit them."""
 from urllib.parse import urlsplit
+from .errors import require, string
 
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 
 def validate_blocker(value):
-    from .store import require, string
     if value is None:
         return None
     require(isinstance(value, dict), 'blocker must be an object or null')

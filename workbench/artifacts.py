@@ -6,12 +6,12 @@ import json
 import secrets
 import time
 from pathlib import PurePath
+from .errors import Problem, require, string
 
 MAX_ARTIFACT=10*1024*1024
 
 class Artifacts:
     def artifact(self,db,key,content=False):
-        from .store import require
         fields='*' if content else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Artifact not found',404)
@@ -19,7 +19,6 @@ class Artifacts:
         return value
 
     def list_artifacts(self,filters):
-        from .store import Problem
         sql='SELECT id FROM artifacts WHERE 1=1';args=[]
         for name in ('project_id','task_id','document_id'):
             if filters.get(name):sql+=f' AND {name}=?';args.append(filters[name])
@@ -31,7 +30,6 @@ class Artifacts:
             return [self.artifact(db,r[0]) for r in db.execute(sql+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',args+[limit,offset])]
 
     def save_artifact(self,data,actor,token=''):
-        from .store import require,string
         filename=string(data,'filename',required=True,limit=240)
         require(filename==PurePath(filename).name and filename not in ('.','..') and not any(ord(c)<32 for c in filename) and '\\' not in filename,'Use a simple artifact filename')
         encoded=string(data,'content_base64',required=True,limit=14*1024*1024)
@@ -72,7 +70,6 @@ class Artifacts:
     def project_context(self,key,sections=None):
         allowed={'project','milestones','memories','documents','tasks'}
         if sections is not None:
-            from .store import require
             require(isinstance(sections,(list,tuple,set)) and all(s in allowed for s in sections),'sections must contain only: '+', '.join(sorted(allowed)))
             sections=set(sections)
         else:

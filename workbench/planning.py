@@ -3,6 +3,8 @@ import json
 import time
 from datetime import date
 from .statuses import STATES
+from .errors import Problem, require, string
+from .statuses import TERMINAL
 
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')
@@ -23,7 +25,6 @@ def progress(rows):
 class Planning:
     def validate_work_graph(self,db):
         """Both dependency waits and parent completion waits must stay acyclic."""
-        from .store import require
         edges={r[0]:set() for r in db.execute('SELECT id FROM tasks')}
         for row in db.execute('SELECT task_id,depends_on FROM dependencies'):
             edges[row[0]].add(row[1])
@@ -60,7 +61,6 @@ class Planning:
         return item
 
     def task_scope(self,db,key,project,data,actor,token=''):
-        from .store import require,TERMINAL
         for field in ('parent_id','milestone_id'):
             value=data.get(field)
             require(value is None or isinstance(value,str),f'{field} must be an ID or null')
@@ -86,7 +86,6 @@ class Planning:
             if inherited:require(self.milestone(db,inherited)['status'] not in TERMINAL,'Reopen the inherited milestone before assigning tickets',409)
 
     def milestone(self,db,key,with_tasks=False):
-        from .store import require
         require(self.schema_version>=4,'No milestones in this frozen legacy snapshot',404)
         row=db.execute('SELECT * FROM milestones WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Milestone not found',404)
@@ -116,7 +115,6 @@ class Planning:
 
     def milestones(self,filters):
         if self.schema_version<4:return []
-        from .store import Problem,require
         sql='SELECT id FROM milestones WHERE 1=1';args=[]
         if filters.get('project_id'):
             sql+=' AND id IN (SELECT milestone_id FROM milestone_projects WHERE project_id=?)';args.append(filters['project_id'])
@@ -135,7 +133,6 @@ class Planning:
         with self.connect() as db:return self.milestone(db,key,True)
 
     def save_milestone(self,data,actor,key=None):
-        from .store import require,string,TERMINAL
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
             # Without project_id a new milestone is a workspace-level initiative open to every project.

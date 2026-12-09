@@ -3,6 +3,8 @@ import json
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from .errors import Problem, require, string
+from .work_types import WORK_TYPES
 
 SCHEDULE_STATES = ('enabled', 'paused')
 SCHEDULE_PRIORITIES = (1, 2)
@@ -16,7 +18,6 @@ CRON_ALIASES = {
 
 
 def _parse_hhmm(value):
-    from .store import require
     require(isinstance(value, str), 'Daily recurrence time must be HH:MM')
     match = re.fullmatch(r'(\d{1,2}):(\d{2})', value.strip())
     require(match is not None, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
@@ -26,7 +27,6 @@ def _parse_hhmm(value):
 
 
 def _parse_cron_field(field, minimum, maximum, is_dow=False):
-    from .store import require
     values = set()
     for part in field.split(','):
         part = part.strip()
@@ -61,7 +61,6 @@ def _parse_cron_field(field, minimum, maximum, is_dow=False):
 
 def parse_cron(expression):
     """Validate and parse a 5-field cron expression (or standard @alias)."""
-    from .store import require
     require(isinstance(expression, str) and bool(expression.strip()), 'Cron expression must be a non-empty string')
     raw = expression.strip()
     normalized = CRON_ALIASES.get(raw.lower(), raw)
@@ -85,7 +84,6 @@ def parse_cron(expression):
 
 def normalize_recurrence(raw):
     """Normalize flexible recurrence input (dict or string) into a canonical dictionary."""
-    from .store import require
     if isinstance(raw, str):
         text = raw.strip()
         require(bool(text), 'recurrence is required')
@@ -225,13 +223,11 @@ def compute_next_run(recurrence, now=None):
 
         return dt.timestamp()
 
-    from .store import Problem
     raise Problem(400, 'Cron expression does not match any date within the next 5 years')
 
 
 class Schedules:
     def schedule(self, db, key, include_history=False):
-        from .store import require
         row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
         require(row is not None, 'Schedule not found', 404)
         item = dict(row)
@@ -268,7 +264,6 @@ class Schedules:
             return self.schedule(db, key, include_history=True)
 
     def list_schedules(self, filters=None):
-        from .store import Problem, require
         filters = filters or {}
         sql = 'SELECT id FROM schedules WHERE 1=1'
         args = []
@@ -309,7 +304,6 @@ class Schedules:
             return [self.schedule(db, r[0]) for r in rows]
 
     def _resolve_schedule_status(self, data, default_status='enabled'):
-        from .store import require
         has_status = 'status' in data and data['status'] is not None
         has_enabled = 'enabled' in data and data['enabled'] is not None
         if has_status and has_enabled:
@@ -329,7 +323,6 @@ class Schedules:
         return default_status, (1 if default_status == 'enabled' else 0)
 
     def _validate_schedule_values(self, values):
-        from .store import require, string, WORK_TYPES
         title = string(values, 'title', required=True, limit=300)
         description = string(values, 'description', default='', limit=50000)
         acceptance = string(values, 'acceptance', default='', limit=50000)
@@ -371,7 +364,6 @@ class Schedules:
         }
 
     def create_schedule(self, data, actor='human'):
-        from .store import require, string
         require(isinstance(data, dict), 'Schedule payload must be a JSON object')
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
@@ -418,7 +410,6 @@ class Schedules:
             return self.schedule(db, key)
 
     def update_schedule(self, key, data, actor='human'):
-        from .store import require
         require(isinstance(data, dict), 'Schedule update payload must be a JSON object')
         now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
 

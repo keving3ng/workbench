@@ -4,6 +4,8 @@ import json
 import re
 import secrets
 import time
+from .errors import Problem, require, string
+from .statuses import TERMINAL
 
 KINDS=('document','memory','proposal','research','decision')
 DECISION_ACTIONS=('approve','reject','request_changes')
@@ -12,7 +14,6 @@ MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,30
 ANSWER_ID=re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
 
 def _text(value,name,limit,required=True):
-    from .store import require
     if value is None and not required:return ''
     require(isinstance(value,str) and value.strip()!='',name+' is required')
     value=value.strip();require(len(value)<=limit,'%s must be at most %d characters'%(name,limit))
@@ -20,13 +21,11 @@ def _text(value,name,limit,required=True):
     return value
 
 def _ident(value,name):
-    from .store import require
     require(isinstance(value,str) and ANSWER_ID.match(value) is not None,name+' must be 1-40 lowercase letters, digits, "_" or "-"')
     return value
 
 def review_request(data):
     """Validate the decision a document submission asks for (BENCH-94). None means the default buttons."""
-    from .store import require
     if data is None:return None
     require(isinstance(data,dict),'decision must be an object')
     require(not set(data)-{'actions','questions'},'decision accepts only actions and questions')
@@ -66,7 +65,6 @@ def allowed_actions(request):
 
 def review_answers(request,data,complete):
     """Validate a reviewer's answers against the submitted questions; complete requires every question."""
-    from .store import require
     questions={q['id']:q for q in (request or {}).get('questions',[])}
     if data is None:data=[]
     require(isinstance(data,list),'answers must be a list')
@@ -93,7 +91,6 @@ def _review_row(row):
 
 class Documents:
     def document(self,db,key,history=False):
-        from .store import require
         row=db.execute('''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
             LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id=?''',(key.upper(),)).fetchone()
         require(row is not None,'Document not found',404)
@@ -123,7 +120,6 @@ class Documents:
 
     def diff_document(self,key,filters=None):
         """Unified diff between two immutable revisions (defaults: previous -> latest)."""
-        from .store import Problem,require
         filters=filters or {}
         def rev(name):
             value=filters.get(name)
@@ -156,7 +152,6 @@ class Documents:
                 'actors':{'from':old['actor'],'to':new['actor']}}
 
     def list_documents(self,filters):
-        from .store import Problem
         sql='''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
             d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
         args=[]
@@ -199,7 +194,6 @@ class Documents:
             return items
 
     def save_document(self,data,actor,key=None,token=''):
-        from .store import require,string,TERMINAL
         with self.transaction() as db:
             old=self.document(db,key) if key else None
             source_key=string(data,'source_key',limit=500) or None
@@ -241,7 +235,6 @@ class Documents:
             return self.document(db,key,True)
 
     def review_document(self,key,data,actor,token='',human=False):
-        from .store import require,string,TERMINAL
         action=string(data,'action',required=True);require(action in ('submit','publish','approve','answer','request_changes','reject'),'Invalid document review action')
         feedback=string(data,'feedback',required=action in ('request_changes','reject'))
         require(action in ('submit','publish') or human,'Review decisions require a signed-in human in the web UI',403)

@@ -1,4 +1,5 @@
 """Dependency-free HTTP API and human interface."""
+import argparse
 import json
 import mimetypes
 import os
@@ -11,7 +12,9 @@ from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template,
 from .schema_version import MCP_SCHEMA_VERSION
 from .statuses import STATES
 from .waiting import wait_for_work
-from .store import Problem, Store, is_truthy, string, WORK_TYPES, CANCELLATION_RESOLUTIONS
+from .errors import Problem, string
+from .store import Store, is_truthy, CANCELLATION_RESOLUTIONS
+from .work_types import WORK_TYPES
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -279,7 +282,6 @@ def start_schedule_ticker(store, interval=None):
 
 
 def main():
-    import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--host',default=os.getenv('HOST','127.0.0.1'))
     parser.add_argument('--port',type=int,default=int(os.getenv('PORT','8402')))

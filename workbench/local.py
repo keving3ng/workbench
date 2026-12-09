@@ -1,7 +1,8 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
 from urllib.parse import parse_qs,unquote,urlsplit
 from .actors import agent_actor
-from .store import Problem,Store,is_truthy
+from .errors import Problem
+from .store import Store,is_truthy
 
 def dispatch(database,method,path,data,actor,token=''):
     actor=agent_actor(actor);store=Store(database);url=urlsplit(path);parts=[unquote(p) for p in url.path.strip('/').split('/')];query={k:v[-1] for k,v in parse_qs(url.query).items()};body=data or {}

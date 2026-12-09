@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass
 from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
-from .store import Problem
+from .errors import Problem
 
 AUTH_MODES = ('off', 'warn', 'enforce')
 AUTH_MODE_ENV = 'WORKBENCH_AUTH_MODE'

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
+from .local import dispatch
 
 DEFAULT_TIMEOUT_SECONDS=30
 TOKEN_PREFIX='wbt_'
@@ -56,7 +57,6 @@ def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECON
     if not path.startswith('/api/') or '\n' in path or '\r' in path:
         raise ValueError('Path must start with /api/')
     if os.getenv('WORKBENCH_DB'):
-        from .local import dispatch
         return dispatch(Path(os.environ['WORKBENCH_DB']).expanduser(),method,path,data,agent_name(),claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN',''))
     agent = agent_name()
     headers = {'X-Agent':agent,'Content-Type':'application/json'}

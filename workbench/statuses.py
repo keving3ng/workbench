@@ -6,6 +6,7 @@ only ever contain `needs_spec`. Remove the alias once no client sends `backlog`.
 """
 NEEDS_SPEC = 'needs_spec'
 STATES = (NEEDS_SPEC, 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled')
+TERMINAL = ('done', 'cancelled')
 DEFAULT_NEW_STATUS = 'ready'
 LEGACY_NEEDS_SPEC = 'backlog'
 

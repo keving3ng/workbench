@@ -1,4 +1,5 @@
 """SQLite domain layer. Every write, audit event and claim is one transaction."""
+import base64
 import json
 import re
 import secrets
@@ -12,10 +13,10 @@ from .artifacts import Artifacts
 from .planning import Planning
 from .schedules import Schedules
 from .blockers import validate_blocker
-from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, canonical_status, default_new_status, status_input
+from .errors import Problem, require, string
+from .work_types import WORK_TYPES
+from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
-TERMINAL = ('done', 'cancelled')
-WORK_TYPES = ('planned', 'experimental', 'research', 'proposal')
 LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
 MODEL_COMPLEXITIES = ('bounded', 'moderate', 'complex')
 MODEL_SELECTION_FIELDS = ('complexity', 'separate_plan', 'planning_model', 'implementation_model', 'rationale')
@@ -30,11 +31,6 @@ def priority_input(data):
         require(type(old) is int and 0 <= old <= 4, 'legacy_priority must be an integer from 0 through 4')
         values['priority'] = LEGACY_PRIORITIES[old]
     return values
-
-class Problem(Exception):
-    def __init__(self, status, message, code=None, details=None):
-        self.status, self.message = status, message
-        self.code, self.details = code, details or {}
 
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
@@ -98,10 +94,6 @@ def agent_name(raw_name):
     require(name.lower() not in RESERVED_AGENT_NAMES, f"Agent name '{name}' is reserved for the Workbench web UI; use a unique agent name")
     return name
 
-def require(ok, message, status=400):
-    if not ok:
-        raise Problem(status, message)
-
 def closest_project(rows, key):
     """Best (id, name) match for a mistyped project ID, compared against IDs and names."""
     needle = str(key or '').strip().lower()
@@ -131,12 +123,6 @@ def project_not_found(db, key):
 
 def project_summary(project):
     return {'id': project['id'], 'name': project['name'], 'active_tasks': project['active_tasks']}
-
-def string(data, key, default='', required=False, limit=50000):
-    value = data.get(key, default)
-    require(isinstance(value, str) and len(value) <= limit, f'{key} must be text (maximum {limit} characters)')
-    require(not required or bool(value.strip()), f'{key} is required')
-    return value.strip()
 
 def model_selection(value):
     """Normalize optional recommendations without turning them into dispatch facts."""
@@ -1649,7 +1635,6 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return [dict(r) for r in db.execute('SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT 500',(after,project,project))]
 
     def export(self):
-        import base64
         with self.connect() as db:
             db.execute('BEGIN')
             artifacts=[]

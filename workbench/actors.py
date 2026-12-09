@@ -1,6 +1,7 @@
 """Actor attribution rules shared by the HTTP server and the local CLI dispatcher."""
 from urllib.parse import urlsplit
-from .store import Problem, RESERVED_AGENT_NAMES
+from .errors import Problem
+from .store import RESERVED_AGENT_NAMES
 
 HUMAN_ACTOR = 'human'
 BROWSER_FETCH_SITES = frozenset({'same-origin'})
