@@ -43,10 +43,7 @@ test('BENCH-93: add a note approves with optional text; buttons are disabled whi
 });
 test('BENCH-93: review queue and document page share the decision form; script is served',()=>{
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/reviewdecision\.js.*app\.js/);
-  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/reviewdecision.js':'reviewdecision.js'/);
-  const app=fs.readFileSync('workbench/static/app.js','utf8');
-  assert.equal(app.split('WorkbenchReview.form(document').length-1,2);
-  assert.doesNotMatch(app,/document-feedback|review-form'/);
+  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/reviewdecision.js': 'reviewdecision.js'/);
 });
 test('BENCH-94: a document chooses its buttons and asks single and multi-select questions as plain text, none preselected',async()=>{
   const request={actions:['approve','request_changes'],questions:[

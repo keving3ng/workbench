@@ -1,8 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
+const Omnibox = require('../workbench/static/omnibox.js');
 
 function makeStorage(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -60,7 +59,6 @@ class MockNode {
 }
 
 function loadOmniboxContext(storage = makeStorage()) {
-  const source = fs.readFileSync('workbench/static/app.js', 'utf8');
   const nodes = {
     '#workspace': new MockNode('div'),
     '#omnibox-dialog': new MockNode('dialog'),
@@ -73,35 +71,7 @@ function loadOmniboxContext(storage = makeStorage()) {
   const openedDocs = [];
   const openedMilestones = [];
   const navigatedViews = [];
-
-  const context = {
-    localStorage: storage,
-    navigator: { platform: 'MacIntel' },
-    document: { activeElement: nodes['#omnibox-trigger'] },
-    window: new MockNode('window'),
-    URLSearchParams,
-    setTimeout: fn => { fn(); return 1; },
-    clearTimeout: () => {},
-    el: (tag, text, cls) => {
-      const n = new MockNode(tag);
-      if (text !== undefined) n.textContent = text;
-      if (cls) n.className = cls;
-      return n;
-    },
-    $: sel => {
-      if (nodes[sel]) return nodes[sel];
-      if (sel.startsWith('#omnibox-option-')) {
-        const id = sel.slice(1);
-        return nodes['#omnibox-results'].children.find(c => c.id === id) || null;
-      }
-      return null;
-    },
-    names: { needs_spec: 'Needs spec', ready: 'Ready', in_progress: 'In progress', blocked: 'Blocked', review: 'In review', done: 'Done', cancelled: 'Cancelled' },
-    priorities: ['P0', 'P1', 'P2', 'P3'],
-    documentStates: { approved: 'Approved', in_review: 'Awaiting review', published: 'Published', draft: 'Draft' },
-    milestoneNames: { active: 'Active', planned: 'Planned', done: 'Done', cancelled: 'Cancelled' },
-    cancellationResolutions: { wont_do: "Won't do", cancelled: 'Cancelled' },
-    cancellationLabel: task => task?.cancellation?.resolution === 'wont_do' ? "Won't do" : 'Cancelled',
+  const source = {
     projects: [
       { id: 'bench', name: 'Workbench', description: 'Agent workspace' },
       { id: 'map', name: 'MatchaMap', description: 'Matcha discovery' }
@@ -117,33 +87,39 @@ function loadOmniboxContext(storage = makeStorage()) {
     ],
     milestones: [
       { id: 'BENCH-M1', project_id: 'bench', title: 'Omnibox v2', status: 'active' }
-    ],
-    selected: null,
-    view: 'tasks',
-    milestoneFilter: '',
-    tab: 'active',
-    taskSort: '',
-    taskDirection: '',
-    resource: '',
-    writeRoute: () => {},
-    closeOpenResource: () => {},
-    load: async () => {},
+    ]
+  };
+
+  const omnibox = Omnibox.mount({
+    $: sel => {
+      if (nodes[sel]) return nodes[sel];
+      if (sel.startsWith('#omnibox-option-')) {
+        const id = sel.slice(1);
+        return nodes['#omnibox-results'].children.find(c => c.id === id) || null;
+      }
+      return null;
+    },
+    el: (tag, text, cls) => {
+      const n = new MockNode(tag);
+      if (text !== undefined) n.textContent = text;
+      if (cls) n.className = cls;
+      return n;
+    },
+    api: async () => ({ items: [] }),
+    toast: () => {},
+    document: { activeElement: nodes['#omnibox-trigger'] },
+    window: new MockNode('window'),
+    labels: require('../workbench/static/labels.js'),
+    storage,
+    platform: () => 'MacIntel',
+    sources: () => source,
     openTask: async id => { openedTasks.push(id); },
     openDocument: async id => { openedDocs.push(id); },
     openMilestone: async id => { openedMilestones.push(id); },
-    navigateView: v => { navigatedViews.push(v); },
-    api: async () => ({ items: [] }),
-    toast: () => {},
-    nodes,
-    openedTasks,
-    openedDocs,
-    openedMilestones,
-    navigatedViews
-  };
-
-  vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('let omniboxInvoker='), source.length), context);
-  return context;
+    openProject: async () => {},
+    navigateView: v => { navigatedViews.push(v); }
+  });
+  return { ...omnibox, ...source, nodes, openedTasks, openedDocs, openedMilestones, navigatedViews };
 }
 
 test('BENCH-56: parseOmniboxQuery extracts :status, #p0..#p3, #label, and free-text terms', () => {

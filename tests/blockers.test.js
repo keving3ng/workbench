@@ -1,5 +1,5 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
-const B=require('../workbench/static/blockers.js');
+const B=require('../workbench/static/blockers.js'),L=require('../workbench/static/labels.js'),Forms=require('../workbench/static/taskforms.js');
 class Node {constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.textContent='';this.className='';}append(...nodes){for(const n of nodes){if(n===null||n===undefined)continue;const node=typeof n==='string'?{tagName:'text',textContent:n,children:[],className:''}:n;node.parent=this;this.children.push(node);}}get firstChild(){return this.children[0];}querySelectorAll(){return this.children.flatMap(n=>[...(['input','select','textarea'].includes(n.tagName)?[n]:[]),...(n.querySelectorAll?n.querySelectorAll():[])]);}closest(tag){return this.tagName===tag?this:this.parent?.closest(tag);}setAttribute(k,v){this.attrs[k]=v;}}
 const doc={createElement:tag=>new Node(tag)};
 const text=n=>n.textContent+n.children.map(text).join(' ');
@@ -9,13 +9,17 @@ test('user actions never turn agent or external waits into user work',()=>{for(c
 test('legacy blockers surface missing reason and keep real dependencies',()=>{const m=B.describe({status:'blocked',blocked_by:['APP-1']});assert.equal(m.cause,'Block reason not recorded');assert.match(m.userAction,/not been recorded/);assert.deepEqual(m.taskIds,['APP-1']);});
 test('rendered panel exposes full reason, accessible controls, safe references and task navigation',()=>{let edit=0,opened;const b=blocker('user');b.resolution.task_id='APP-2';b.resolution.url='https://example.com/review';const panel=B.panel(doc,{status:'blocked',blocker:b,blocked_by:['APP-2']},()=>edit++,id=>opened=id);assert.equal(panel.attrs['aria-label'],'Why it’s blocked');assert.ok(text(panel).includes(b.reason));const buttons=panel.children.filter(n=>n.tagName==='button');assert.equal(buttons.length,2);buttons[0].onclick();assert.equal(opened,'APP-2');buttons[1].onclick();assert.equal(edit,1);const link=panel.children.find(n=>n.tagName==='a');assert.equal(link.rel,'noopener noreferrer');});
 test('legacy panel offers an add-details action, active owner disables edits',()=>{const panel=B.panel(doc,{status:'blocked',claim_active:true},()=>{},()=>{});const button=panel.children.find(n=>n.tagName==='button');assert.equal(button.textContent,'Add block details');assert.equal(button.disabled,true);});
-test('panel precedes description in task detail, script and route are wired',()=>{const app=fs.readFileSync('workbench/static/app.js','utf8');assert.ok(app.indexOf('const blockedPanel=')<app.indexOf("root.append(section('Description'"));assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/blockers\.js.*app\.js/);assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/blockers.js':'blockers.js'/);});
+test('every static script is loaded before app.js and served by the server',()=>{
+  const html=fs.readFileSync('workbench/static/index.html','utf8'),server=fs.readFileSync('workbench/server.py','utf8');
+  const scripts=[...html.matchAll(/<script src="\/([\w-]+\.js)"/g)].map(match=>match[1]);
+  assert.equal(scripts.at(-1),'app.js');assert.ok(scripts.includes('blockers.js'));
+  assert.deepEqual([...scripts].sort(),fs.readdirSync('workbench/static').filter(name=>name.endsWith('.js')).sort());
+  for(const name of scripts)assert.ok(server.includes(`'/${name}': '${name}'`),name);
+});
 
 test('browser blocker form guides structured/custom causes, shared user actions and serializes nested data',()=>{
-  const vm=require('node:vm'),source=fs.readFileSync('workbench/static/app.js','utf8');
   const el=(tag,text)=>{const n=new Node(tag);n.textContent=text||'';return n;};
-  const field=(form,label,name,value,type='input')=>{const wrap=el('label',label),input=el(type);input.name=name;input.value=value||'';wrap.append(input);form.append(wrap);return input;};
-  const context={el,field,WorkbenchBlockers:B};vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function blockerFields('),source.indexOf('function split(value)')),context);
+  const context=Forms.create({el,labels:L,blockers:B});
   const form=new Node('form'),state=new Node('select');state.value='ready';const box=context.blockerFields(form,state,{});form.append(box);
   Object.defineProperty(form,'elements',{get(){return Object.fromEntries(form.querySelectorAll().map(n=>[n.name,n]));}});
   assert.equal(box.hidden,true);assert.ok(form.querySelectorAll().every(n=>n.disabled));
@@ -57,28 +61,14 @@ test('BENCH-38: compact and detail dependency badges render clickable prerequisi
 });
 
 test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellation, modal backdrop close, omnibox search, priority actions and compact stats',()=>{
-  const vm=require('node:vm'),source=fs.readFileSync('workbench/static/app.js','utf8'),html=fs.readFileSync('workbench/static/index.html','utf8');
+  const html=fs.readFileSync('workbench/static/index.html','utf8');
   assert.match(html,/id="omnibox-dialog"/);
   assert.match(html,/id="omnibox-trigger"/);
   const el=(tag,text,cls)=>{const n=new Node(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
-  const field=(form,label,name,value,type='input')=>{const wrap=el('label',label),input=el(type);input.name=name;input.value=value||'';wrap.append(input);form.append(wrap);return input;};
   const workspaceNode={hidden:false};
-  const context={
-    el,field,
-    $:sel=>sel==='#workspace'?workspaceNode:null,
-    names:{needs_spec:'Needs spec',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'},
-    priorities:['P0','P1','P2','P3'],
-    priorityHelp:['Critical','High','Normal','Low'],
-    documentStates:{approved:'Approved',in_review:'Awaiting review'},
-    milestoneNames:{active:'Active',planned:'Planned'},
-    cancellationResolutions:{wont_do:"Won't do",cancelled:'Cancelled',duplicate:'Duplicate',superseded:'Superseded',requester_withdrew:'Withdrawn'},
-    cancellationChoices:[['wont_do',"Won't do"],['cancelled','Cancelled'],['duplicate','Duplicate'],['superseded','Superseded'],['requester_withdrew','Withdrawn'],['','Unspecified']]
-  };
-  vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('function cancellationLabel('),source.indexOf('const workTypes=')),context);
-  vm.runInContext(source.slice(source.indexOf('function cancellationFields('),source.indexOf('function editProject(')),context);
-  vm.runInContext(source.slice(source.indexOf('function isBackdropClick('),source.indexOf("$('#task-dialog').addEventListener('close'")),context);
-  vm.runInContext(source.slice(source.indexOf('const omniboxViews='),source.indexOf('function renderOmniboxResults(')),context);
+  const omnibox=require('../workbench/static/omnibox.js').mount({$:sel=>sel==='#workspace'?workspaceNode:null,el,labels:L,window:{addEventListener(){}}});
+  const context={...Forms.create({el,labels:L,blockers:B}),cancellationLabel:L.cancellationLabel,
+    isBackdropClick:require('../workbench/static/dialogs.js').isBackdropClick,isOmniboxShortcut:omnibox.isOmniboxShortcut};
 
   // BENCH-37: cancellation label & form fields
   assert.equal(context.cancellationLabel({status:'cancelled',cancellation:{resolution:'wont_do'}}),"Won't do");
@@ -112,16 +102,13 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
 });
 
 test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
-  const vm=require('node:vm'),source=fs.readFileSync('workbench/static/app.js','utf8');
   const el=(tag,text='',cls='')=>{const n=new Node(tag);n.textContent=text;n.className=cls;return n;};
-  const context={
-    el,dot:s=>el('span','','status-dot '+s),cancellationLabel:()=>'Cancelled',names:{ready:'Ready'},workTypes:{planned:'Planned'},
-    priorities:['P0','P1','P2','P3'],priorityHelp:['Critical','High','Normal','Low'],date:()=>'today',time:()=>'12:00',tab:'ready',
-    WorkbenchBlockers:{badges:()=>null},WorkbenchRecovery:require('../workbench/static/recovery.js'),routeState:()=>({}),WorkbenchNavigation:{build:()=>''},location:{pathname:'/'},
-    projects:[{id:'app',repo_url:'https://github.com/acme/app'}],document:{createTextNode:t=>new Node('text'),createElement:t=>new Node(t)}
-  };
-  vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('function taskRow('),source.indexOf('function projectTimestamp(')),context);
+  const projects=[{id:'app',repo_url:'https://github.com/acme/app'}];
+  const context=require('../workbench/static/taskrow.js').create({
+    el,dot:s=>el('span','','status-dot '+s),labels:L,date:()=>'today',time:()=>'12:00',isDoneTab:()=>false,
+    blockers:{badges:()=>null},recovery:require('../workbench/static/recovery.js'),openTask:()=>{},taskHref:()=>'',
+    findProject:id=>projects.find(project=>project.id===id),document:{createTextNode:t=>new Node('text'),createElement:t=>new Node(t)}
+  });
 
   const row=context.taskRow({
     id:'APP-1',title:'Release feature',status:'ready',priority:1,complexity:5,work_type:'planned',labels:[],depends_on:[],blocked_by:[],

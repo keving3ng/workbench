@@ -9,6 +9,8 @@ Stdlib only (the repo has no npm dependencies). Each rule prints file:line and f
 4. timer: setTimeout/setInterval only inside the named helpers in TIMER_OWNERS.
 5. layout: per-file counts of lines over 160 characters and lines holding more than one
    statement may only go down (scripts/js_baseline.json).
+6. test-slices-app: tests/*.js never read workbench/static/app.js; they require() the module that
+   holds the code under test (BENCH-105).
 
 Existing instances of rules 1-4 are listed in scripts/js_baseline.json under "exceptions" with the
 ticket that removes them; an exception is keyed by file, rule and the enclosing top-level owner
@@ -23,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'workbench' / 'static'
+TESTS = ROOT / 'tests'
 BASELINE = ROOT / 'scripts' / 'js_baseline.json'
 MAX_LINE_LENGTH = 160
 
@@ -33,6 +36,10 @@ GUIDANCE = {
     'timer': 'no timers as patches (DOC-785A5CB825D0 L7); fix the event/render ordering instead',
     'long_lines': f'keep lines at or under {MAX_LINE_LENGTH} characters; split the statement',
     'multi_statement_lines': 'put one statement per line; conventions.md: explicit over clever',
+    'test-slices-app': (
+        'tests must require modules, not slice app.js; move the code under test into its own '
+        'workbench/static module (see labels.js, audit.js) and require() it'
+    ),
 }
 
 FETCH_OWNERS = {'app.js': {'api'}}
@@ -42,6 +49,9 @@ TIMER_OWNERS = {
         '#search input': 'search debounce',
         '#omnibox-input input': 'omnibox debounce',
         'showWorkspace': 'refresh scheduler; BENCH-106 replaces the full redraw',
+    },
+    'omnibox.js': {
+        'scheduleRemoteSearch': 'omnibox debounce',
     },
 }
 
@@ -54,9 +64,12 @@ EMPTY_CATCH = re.compile(
     r'\.catch\(\s*(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*\{\s*\}\s*\)'
     r'|\bcatch\s*(?:\(\s*[\w$]*\s*\))?\s*\{\s*\}'
 )
+APP_SOURCE = re.compile(r'static/app\.js')
 TIMER = re.compile(r'(?<![\w.$])(?:window\.)?(setTimeout|setInterval)\s*\(')
 FOR_HEADER = re.compile(r'\bfor\s*\([^()]*(?:\([^()]*\)[^()]*)*\)')
 SECOND_STATEMENT = re.compile(r';\s*[^\s;})\]]')
+MODULE_WRAPPER = re.compile(r'^\(function\s*\(\s*root\s*\)\s*\{')
+MODULE_INDENT = '  '
 OWNER_PATTERNS = (
     re.compile(r'^(?:async\s+)?function\s*\*?\s*([\w$]+)'),
     re.compile(r'^(?:const|let|var)\s+([\w$]+)\s*='),
@@ -215,10 +228,26 @@ def owner_of(line):
     return None
 
 
+def is_module_wrapper(raw_lines):
+    """True for files whose code sits inside one `(function (root) { ... })` wrapper."""
+    code = [line for line in raw_lines if line.strip() and line.strip() not in ("'use strict';", '"use strict";')]
+    return bool(code) and bool(MODULE_WRAPPER.match(code[0]))
+
+
+def declaration_text(line, wrapped):
+    """The text to match owner patterns against: column 0, or the wrapper body's own indent."""
+    if not wrapped:
+        return line
+    if line.startswith(MODULE_INDENT) and not line.startswith(MODULE_INDENT + ' '):
+        return line[len(MODULE_INDENT):]
+    return ''
+
+
 def owners_by_line(raw_lines):
+    wrapped = is_module_wrapper(raw_lines)
     owners, current = [], '<top level>'
     for line in raw_lines:
-        found = owner_of(line)
+        found = owner_of(declaration_text(line, wrapped))
         if found:
             current = found
         owners.append(current)
@@ -309,11 +338,22 @@ def lowered_baseline(results, grouped, baseline):
     return {'exceptions': exceptions, 'layout': layout}
 
 
+def test_problems():
+    problems = []
+    for path in sorted(TESTS.glob('*.js')):
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            if APP_SOURCE.search(line):
+                location = f'{path.relative_to(ROOT).as_posix()}:{number}'
+                problems.append(f'test-slices-app ({location}): Fix: {GUIDANCE["test-slices-app"]}')
+    return problems
+
+
 def main(argv):
     results = {path.relative_to(ROOT).as_posix(): analyse(path) for path in sorted(STATIC.glob('*.js'))}
     baseline = load_baseline()
     problems, grouped = rule_problems(results, baseline)
     problems += layout_problems(results, baseline)
+    problems += test_problems()
     for problem in problems:
         print('check_js:', problem, file=sys.stderr)
     if problems:

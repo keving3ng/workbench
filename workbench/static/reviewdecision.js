@@ -88,7 +88,15 @@
       if(missing.length){mode=null;sync();error.textContent=`Answer every question first: ${missing.join('; ')}`;error.hidden=false;questions.find(({inputs})=>!inputs.some(input=>input.checked))?.inputs[0].focus();return;}
       if(!complete(action)&&!text.trim()){panelError.textContent=action==='reject'?'Say why you are rejecting this before sending.':'Say what should change before sending.';panelError.hidden=false;feedback.setAttribute('aria-invalid','true');feedback.focus();return;}
       feedback.removeAttribute?.('aria-invalid');error.hidden=true;busy=true;sync();
-      try{await (questions.length?onDecide(action,text,answers()):onDecide(action,text));}catch(_){/* caller reports the error */}finally{busy=false;sync();}
+      try{
+        await (questions.length?onDecide(action,text,answers()):onDecide(action,text));
+      }catch(failure){
+        error.textContent=failure.message||'The decision was not saved.';
+        error.hidden=false;
+      }finally{
+        busy=false;
+        sync();
+      }
     };
     offered.forEach(action=>{buttons[action].onclick=complete(action)?()=>decide(action,''):()=>open(action);});
     note.onclick=()=>open(positive);

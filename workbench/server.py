@@ -18,7 +18,26 @@ LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
 LOG_TRACEBACKS = os.getenv('WORKBENCH_LOG_TRACEBACKS', '').strip().lower() in ('1', 'true', 'yes')
 STATIC = Path(__file__).parent / 'static'
-STATIC_FILES = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/reviewdecision.js':'reviewdecision.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico'}
+STATIC_FILES = {
+    '/': 'index.html',
+    '/app.js': 'app.js',
+    '/navigation.js': 'navigation.js',
+    '/blockers.js': 'blockers.js',
+    '/diffview.js': 'diffview.js',
+    '/recovery.js': 'recovery.js',
+    '/reviewdecision.js': 'reviewdecision.js',
+    '/labels.js': 'labels.js',
+    '/dialogs.js': 'dialogs.js',
+    '/refresh.js': 'refresh.js',
+    '/reviewtext.js': 'reviewtext.js',
+    '/taskforms.js': 'taskforms.js',
+    '/taskrow.js': 'taskrow.js',
+    '/audit.js': 'audit.js',
+    '/omnibox.js': 'omnibox.js',
+    '/style.css': 'style.css',
+    '/favicon.svg': 'favicon.svg',
+    '/favicon.ico': 'favicon.ico',
+}
 STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon'}
 
 class Handler(BaseHTTPRequestHandler):

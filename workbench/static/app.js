@@ -1,22 +1,12 @@
 'use strict';
 const $ = (selector, root=document) => root.querySelector(selector);
 const el = (tag, text, cls) => { const node=document.createElement(tag); if(text!==undefined)node.textContent=text; if(cls)node.className=cls; return node; };
-const states=['needs_spec','ready','in_progress','blocked','review','done','cancelled'];
-const names={needs_spec:'Needs spec',ready:'Ready',in_progress:'In progress',blocked:'Blocked',review:'In review',done:'Done',cancelled:'Cancelled'};
-const cancellationResolutions={wont_do:"Won't do",cancelled:'Cancelled',duplicate:'Duplicate',superseded:'Superseded',requester_withdrew:'Withdrawn'};
-const cancellationChoices=[['wont_do',"Won't do — intentionally not pursuing"],['cancelled','Cancelled — general cancellation'],['duplicate','Duplicate — tracked elsewhere'],['superseded','Superseded — replaced by another approach'],['requester_withdrew','Withdrawn — no longer requested'],['','Unspecified (legacy cancelled)']];
-function cancellationLabel(task){if(!task||task.status!=='cancelled')return names[task?.status]||task?.status||'';const r=task.cancellation?.resolution;return (r&&cancellationResolutions[r])||'Cancelled';}
-const workTypes={planned:'Planned',experimental:'Experimental',research:'Research',proposal:'Proposal'};
-const documentStates={published:'Published',draft:'Draft',in_review:'Awaiting review',approved:'Approved',answered:'Answered',changes_requested:'Changes requested',rejected:'Rejected'};
-let auditItems=[],auditBefore=null,loadSequence=0;
+const {states,names,cancellationResolutions,cancellationChoices,cancellationLabel}=WorkbenchLabels;
+const {workTypes,documentStates,milestoneNames,priorities,priorityHelp}=WorkbenchLabels;
+let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
-let auditType=initialRoute.auditType||'';
-const auditTypes=[['','All activity'],['dispatch','Dispatches'],['claim','Starts / claims'],['release','Released claims'],['created','Task creations'],['status','Status changes'],['completed','Completions'],['review','Review decisions'],['delivery','Deliveries'],['slate','Slate announcements'],['schedule','Scheduled runs']];
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
-const milestoneNames={planned:'Planned',active:'Active',done:'Done',cancelled:'Cancelled'};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
-const priorities=['P0','P1','P2','P3'];
-const priorityHelp=['Exceptional critical or urgent work','High priority','Normal priority (default)','Low priority or deferred'];
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
@@ -39,32 +29,39 @@ async function api(path,method='GET',body) {
   if(!response.ok){if(response.status===401&&result.code==='login_required')openLogin();throw Error(result.error||'Request failed');}
   return result;
 }
+const audit=WorkbenchAudit.create({$,el,empty,api,toast,document,labels:WorkbenchLabels,time,duration,load,openTask,
+  selectedProject:()=>selected,currentSequence:()=>loadSequence,currentView:()=>view,onTypeChange:reloadAuditType});
+audit.state.type=initialRoute.auditType||'';
 // BENCH-85: web sign-in. The session cookie is HttpOnly; the page only learns whether it is signed in.
 async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
 function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
-function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{ if(document.hidden)return; if(view==='audit'||document.querySelector('dialog[open]')||isWritingReview())updateReviewBadge();else load().catch(()=>{}); },15000); }
-// True while the review queue has a field in focus or typed-in feedback: a redraw would throw that text away.
+function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{
+  const dialogOpen=Boolean(document.querySelector('dialog[open]'));
+  const next=WorkbenchRefresh.action({pageHidden:document.hidden,view,dialogOpen,writingReview:isWritingReview()});
+  if(next==='badge')updateReviewBadge();
+  else if(next==='load')load().catch(()=>{});
+},15000); }
 function isWritingReview(){
-  if(view!=='reviews')return false;
   const fields=[...document.querySelectorAll('#task-list textarea, #task-list input[type=text]')];
-  return fields.some(field=>field===document.activeElement||field.value.trim()!=='');
+  return WorkbenchRefresh.isWritingReview(view,fields,document.activeElement);
 }
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
-function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType,reviewFilter,reviewIndex,reviewKey,resource};}
+function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource};}
 function writeRoute(mode='push'){WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);resourceHistory=Boolean(resource);}
 function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog','milestone-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;currentMilestone=null;restoringLocation=wasRestoring;}
-function applyLocation(){const route=WorkbenchNavigation.parse(location.href);auditType=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(localStorage.getItem('workbench-project-sort'))?localStorage.getItem('workbench-project-sort'):'updated');localStorage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
+function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(localStorage.getItem('workbench-project-sort'))?localStorage.getItem('workbench-project-sort'):'updated');localStorage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
 async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(/-M\d+$/.test(id))await openMilestone(id,{writeHistory:false});else await openTask(id,{writeHistory:false});}
 window.addEventListener('popstate',applyLocation);window.addEventListener('hashchange',()=>{if(WorkbenchNavigation.parse(location.href).resource!==resource)applyLocation();});
+function resourceHref(id){return WorkbenchNavigation.build({...routeState(),resource:id},location.pathname);}
 function leaveResourceRoute(){if(resourceHistory){resourceHistory=false;history.back();return;}resource='';writeRoute('replace');}
 function navigateView(next){view=next==='memories'?'documents':next;if(next==='memories')docKind='memory';else if(next!=='documents')docKind='';if(next==='reviews'){reviewIndex=0;reviewKey='';}resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
 function dot(state){const node=el('span','','status-dot '+state);node.title=names[state]||state;return node;}
 function empty(title,text){const box=el('div',undefined,'empty');box.append(el('div','▤','empty-icon'),el('h3',title),el('p',text));return box;}
 async function load(reset=false){
   const sequence=++loadSequence;
-  if(reset){page=0;auditItems=[];auditBefore=null;}
+  if(reset){page=0;audit.reset();}
   updateReviewBadge();
-  if(view==='audit'&&!auditItems.length){const result=await api('/audit?'+auditQuery());if(sequence!==loadSequence)return;auditItems=result.items;auditBefore=result.next_before;}
+  if(view==='audit'&&!audit.state.items.length){const result=await api('/audit?'+audit.query());if(sequence!==loadSequence)return;audit.receive(result);}
   const query=new URLSearchParams({limit:String((page+1)*100)});
   if(selected)query.set('project_id',selected);
   if(search)query.set('q',search);
@@ -101,29 +98,8 @@ function renderTaskHeaders(){
     button.onclick=async()=>{taskSort=column;taskDirection=active&&order.direction==='asc'?'desc':'asc';resource='';writeRoute('push');try{await load(true);$(`.task-sort-button[data-sort="${column}"]`)?.focus();}catch(error){toast(error.message);}};wrap.append(button);head.append(wrap);
   });
 }
-function taskRow(task){
-  const review=task.status==='review',statusText=task.status==='cancelled'?cancellationLabel(task):names[task.status],row=el(review?'a':'button',undefined,'task-row');row.setAttribute('aria-label',task.id+': '+task.title+' · '+statusText+(task.status==='cancelled'&&task.cancellation?.reason?' ('+task.cancellation.reason+')':''));if(review){row.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);row.target='_blank';row.rel='noopener';}
-  const main=el('span',undefined,'task-main');main.append(dot(task.status),el('span',task.id,'ticket-key'),el('span',workTypes[task.work_type||'planned'],'work-type-badge '+(task.work_type||'planned')));
-  if(task.complexity!==null&&task.complexity!==undefined)main.append(el('span',`[C: ${task.complexity}]`,'complexity-badge'));
-  main.append(el('span',(task.parent_id?'↳ ':'')+task.title,'task-name'));
-  if(task.status==='cancelled'){const badge=el('span',cancellationLabel(task),'cancellation-badge '+(task.cancellation?.resolution||'cancelled'));if(task.cancellation?.reason){badge.title=task.cancellation.reason;main.append(badge,el('span',task.cancellation.reason,'cancellation-reason-inline'));}else main.append(badge);}
-  const stalledBadge=WorkbenchRecovery.badge(document,task);if(stalledBadge)main.append(stalledBadge);
-  const blockerBadges=WorkbenchBlockers.badges(document,task,id=>openTask(id),{compact:true,buildHref:id=>WorkbenchNavigation.build({...routeState(),resource:id},location.pathname)});if(blockerBadges)main.append(blockerBadges);
-  if(task.child_ids?.length)main.append(el('span',`${task.subtask_progress.done}/${task.subtask_progress.work_items}`,'subtask-count'));
-  const priority=el('span',(task.priority<2?'▴ ':'≡ ')+priorities[task.priority],'priority '+priorities[task.priority].toLowerCase());priority.title=priorityHelp[task.priority];
-  const assigned=task.claim_owner,expired=assigned&&!task.claim_active&&task.status==='in_progress',owner=el('span',undefined,'owner');owner.append(el('span',assigned?assigned.slice(0,2).toUpperCase():'·','avatar'),document.createTextNode(assigned?assigned+(expired?' · lease expired':''):'Unassigned'));owner.title=assigned||'Unassigned';
-  const completed=tab==='done',known=task.completed_at!==null&&task.completed_at!==undefined,stamp=el('span',completed?(known?date(task.completed_at):'Unknown'):date(task.updated_at),'updated');stamp.title=completed?(known?'Completed '+time(task.completed_at):'Completion date unknown; last updated ('+time(task.updated_at)+')'):'Updated '+time(task.updated_at);if(completed&&!known)stamp.append(el('small','Updated '+date(task.updated_at),'completion-fallback'));
-  row.append(main,priority,owner,stamp);if(!review)row.onclick=()=>openTask(task.id);
-  if(!task.delivery_receipt)return row;
-  const wrapper=el('div',undefined,'task-row-with-delivery');wrapper.append(row,deliveryPopover(task));return wrapper;
-}
-function deliveryPopover(task){
-  const receipt=task.delivery_receipt,details=el('details',undefined,'delivery-list-popover'),summary=el('summary','Delivery · '+receipt.health_status,'delivery-badge '+receipt.health_status);details.append(summary);
-  const content=el('div',undefined,'delivery-list-content');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Release',receipt.release_id],['Health',receipt.health_status]].filter(([,v])=>v).forEach(([label,value])=>content.append(el('div',label+': '+value)));
-  const project=task.project||projects.find(item=>item.id===task.project_id),repo=project?.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(receipt.commit_sha);link.target='_blank';link.rel='noreferrer';content.append(link);}
-  if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';content.append(link);}
-  details.append(content);return details;
-}
+const {taskRow}=WorkbenchTaskRow.create({document,el,dot,date,time,labels:WorkbenchLabels,blockers:WorkbenchBlockers,recovery:WorkbenchRecovery,
+  openTask,taskHref:resourceHref,isDoneTab:()=>tab==='done',findProject:id=>projects.find(item=>item.id===id)});
 function projectTimestamp(project){if(project.updated_at===null||project.updated_at===undefined||project.updated_at==='')return null;const value=Number(project.updated_at);return Number.isFinite(value)&&value>0?value:null;}
 function projectCreatedTimestamp(project){if(project.created_at===null||project.created_at===undefined||project.created_at==='')return null;const value=Number(project.created_at);return Number.isFinite(value)&&value>0?value:null;}
 function projectAgeSeconds(project){const timestamp=projectTimestamp(project);return timestamp===null?Infinity:Math.max(0,Date.now()/1000-timestamp);}
@@ -291,7 +267,7 @@ function render(){
     details.append(summary,body);
     context.append(details);
   }
-  if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));renderAudit();return;}
+  if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));audit.render();return;}
   if(view==='stats'){$('#stats-view-link')?.setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode(project?`${project.name} · Stats`:'Workspace stats'),el('span','.','title-dot'));renderStatsDashboard();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='milestones'){renderMilestoneList();return;}
@@ -438,9 +414,7 @@ function renderDetail(){
   sysBox.append(sysGrid);techPanel.append(sysBox);
   switchDetailTab(detailTab);
 }
-function field(form,label,name,value,type='input'){
-  const wrap=el('label',label);const input=el(type);input.name=name;input.value=value??'';if(type==='textarea')input.rows=4;wrap.append(input);form.append(wrap);return input;
-}
+const {field,blockerFields,readBlocker,cancellationFields,readCancellation}=WorkbenchTaskForms.create({el,labels:WorkbenchLabels,blockers:WorkbenchBlockers});
 function agentExecution(task){
   const box=el('details',undefined,'detail-section agent-execution');box.append(el('summary','Agent execution'));
   const recommendation=task.model_selection;
@@ -479,47 +453,7 @@ function readModelSelection(form,data){
 function renderEdit(){
   const task=detail,root=$('#task-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');const title=el('h2','Edit '+task.id);title.id='task-dialog-title';head.append(title);const cancel=el('button','Cancel','text-button');cancel.onclick=renderDetail;head.append(cancel);root.append(head);const form=el('form',undefined,'edit-form');field(form,'Title','title',task.title).required=true;const kind=field(form,'Work type','work_type','','select');Object.entries(workTypes).forEach(([key,name])=>{const option=el('option',name);option.value=key;kind.append(option);});kind.value=task.work_type||'planned';field(form,'Parent ticket (optional)','parent_id',task.parent_id||'');const milestoneSelect=field(form,'Milestone (optional)','milestone_id','','select');fillMilestoneOptions(milestoneSelect,task.project_id,task.milestone_id);field(form,'Description','description',task.description,'textarea');field(form,'Acceptance criteria','acceptance',task.acceptance,'textarea');const state=field(form,'Status','status','','select');states.filter(s=>s!=='in_progress').forEach(s=>{const option=el('option',names[s]);option.value=s;state.append(option);});state.value=task.status==='in_progress'?'ready':task.status;const priority=field(form,'Priority','priority','','select');priorities.forEach((name,i)=>{const option=el('option',name+' — '+priorityHelp[i]);option.value=i;priority.append(option);});priority.value=task.priority;const complexity=field(form,'Complexity (1–10, optional)','complexity',task.complexity??'');complexity.type='number';complexity.min='1';complexity.max='10';complexity.placeholder='1–10';field(form,'Dependencies (comma separated)','depends_on',task.depends_on.join(', '));field(form,'Labels (comma separated)','labels',task.labels.join(', '));field(form,'Result & evidence (required to mark done)','result',task.result,'textarea');const blockFields=blockerFields(form,state,task),cancelFields=cancellationFields(form,state,task);form.append(blockFields,cancelFields,modelSelectionFields(task));const button=el('button','Save changes ↗','primary');button.type='submit';form.append(button);form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));data.version=task.version;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.depends_on=split(data.depends_on);data.labels=split(data.labels);readBlocker(form,data);readCancellation(form,data);readModelSelection(form,data);button.disabled=true;try{await api('/tasks/'+task.id,'PATCH',data);await openTask(task.id);await load();}catch(error){toast(error.message);button.disabled=false;}};root.append(form);
 }
-function blockerFields(form,state,task){
-  const box=el('fieldset',undefined,'blocker-fields');box.append(el('legend','Why is this blocked?'),el('p','Choose a structured cause when it fits. Custom reasons can describe anything.','muted'));
-  const b=task.blocker,r=b?.resolution;
-  const cause=field(box,'Cause','blocker_cause','','select');cause.append(el('option','Choose a cause'));cause.firstChild.value='';Object.entries(WorkbenchBlockers.causes).forEach(([value,label])=>{const option=el('option',label);option.value=value;cause.append(option);});cause.value=b?.cause||'';
-  const reason=field(box,'Specific reason (including any custom details)','blocker_reason',b?.reason||'','textarea');
-  const owner=field(box,'Who can unblock?','blocker_owner','','select');owner.append(el('option','Choose an owner'));owner.firstChild.value='';Object.entries(WorkbenchBlockers.owners).forEach(([value,label])=>{const option=el('option',label);option.value=value;owner.append(option);});owner.value=r?.owner||'';
-  const action=field(box,'Exact next action','blocker_action',r?.action||'','textarea');
-  const userAction=field(box,'Your specific action (required for a shared resolution)','blocker_user_action',r?.user_action||'','textarea');
-  field(box,'Related task (optional)','blocker_task_id',r?.task_id||'');const url=field(box,'Resolution link (optional)','blocker_url',r?.url||'');url.type='url';
-  const sync=()=>{box.hidden=state.value!=='blocked';box.querySelectorAll('input,select,textarea').forEach(input=>input.disabled=box.hidden);[cause,reason,owner,action].forEach(input=>input.required=!box.hidden);userAction.closest('label').hidden=!['user','shared'].includes(owner.value);userAction.disabled=box.hidden||!['user','shared'].includes(owner.value);userAction.required=!box.hidden&&owner.value==='shared';};
-  state.onchange=sync;owner.onchange=sync;sync();return box;
-}
-function readBlocker(form,data){
-  if(data.status==='blocked')data.blocker={cause:form.elements.blocker_cause.value,reason:form.elements.blocker_reason.value,resolution:{owner:form.elements.blocker_owner.value,action:form.elements.blocker_action.value,user_action:['user','shared'].includes(form.elements.blocker_owner.value)?form.elements.blocker_user_action.value:'',task_id:form.elements.blocker_task_id.value,url:form.elements.blocker_url.value}};
-  Object.keys(data).filter(key=>key.startsWith('blocker_')).forEach(key=>delete data[key]);
-}
 function split(value){return value.split(',').map(v=>v.trim()).filter(Boolean);}
-function cancellationFields(form,state,task){
-  const box=el('fieldset',undefined,'cancellation-fields');box.append(el('legend','Cancellation outcome'),el('p',"Choose Won't do when this work is intentionally not being pursued, and record why so future agents and humans have context.",'muted'));
-  const current=task.cancellation;
-  const resolution=field(box,'Resolution','cancellation_resolution','','select');
-  cancellationChoices.forEach(([value,label])=>{const option=el('option',label);option.value=value;resolution.append(option);});
-  resolution.value=current?.resolution||(task.status==='cancelled'?'':'wont_do');
-  const reason=field(box,"Reason (required for Won't do)",'cancellation_reason',current?.reason||'','textarea');
-  reason.placeholder="Explain why this ticket won't be done, is duplicate/superseded, or was cancelled…";
-  const previousChange=state.onchange;
-  const sync=()=>{
-    box.hidden=state.value!=='cancelled';
-    box.querySelectorAll('input,select,textarea').forEach(input=>input.disabled=box.hidden);
-    reason.required=!box.hidden&&resolution.value==='wont_do';
-  };
-  state.onchange=()=>{if(previousChange)previousChange();sync();};
-  resolution.onchange=sync;sync();return box;
-}
-function readCancellation(form,data){
-  if(data.status==='cancelled'){
-    const res=form.elements.cancellation_resolution?.value||'',reason=(form.elements.cancellation_reason?.value||'').trim();
-    data.cancellation=res?{resolution:res,reason}:null;
-  }else if(data.status)data.cancellation=null;
-  Object.keys(data).filter(key=>key.startsWith('cancellation_')).forEach(key=>delete data[key]);
-}
 function editProject(project){const form=$('#project-form');form.reset();form.dataset.id=project.id;$('h2',form).textContent='Edit project';for(const name of ['name','id','description','repo_url','instructions'])form.elements[name].value=project[name];form.elements.id.disabled=true;const [machine,path]=Object.entries(project.locations)[0]||['mac',''];form.elements.machine.value=machine;form.elements.path.value=path;form.dataset.locations=JSON.stringify(project.locations);$('.primary',form).textContent='Save project ↗';$('#project-dialog').showModal();}
 const projectSortBtn=$('#project-sort');
 if(projectSortBtn){
@@ -541,20 +475,8 @@ $('#auth-button').onclick=async()=>{if($('#auth-button').dataset.signedIn){await
 $('#login-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;try{await api('/auth/login','POST',{password:form.elements.password.value});form.reset();$('#login-dialog').close();await refreshAuth();toast('Signed in');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.project_id=form.elements.project_id.value;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.labels=split(data.labels);data.depends_on=split(data.depends_on);readBlocker(form,data);try{const task=await api('/tasks','POST',data);$('#create-dialog').close();await load(true);await openTask(task.id);toast('Task created.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.locations={...JSON.parse(form.dataset.locations||'{}'),[data.machine]:data.path};delete data.machine;delete data.path;const id=form.dataset.id;try{const project=await api(id?'/projects/'+id:'/projects',id?'PATCH':'POST',data);selected=project.id;resource='';writeRoute('push');$('#project-dialog').close();await load(true);toast('Project saved.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
-function isBackdropClick(dialog,event){
-  if(!dialog||!dialog.open||event.target!==dialog||dialog.dataset?.submitting==='true')return false;
-  if(dialog.querySelector?.('button[type="submit"]:disabled'))return false;
-  if(typeof dialog.getBoundingClientRect!=='function')return true;
-  const bounds=dialog.getBoundingClientRect();
-  if(!bounds||(bounds.width===0&&bounds.height===0))return true;
-  return event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom;
-}
-function bindDialogBackdropClose(dialog){
-  if(!dialog)return;
-  dialog.addEventListener('click',event=>{if(isBackdropClick(dialog,event))dialog.close();});
-}
 $('#task-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===detail?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
-document.querySelectorAll('dialog').forEach(bindDialogBackdropClose);
+document.querySelectorAll('dialog').forEach(WorkbenchDialogs.bindBackdropClose);
 let searchTimer;
 $('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
 $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
@@ -620,18 +542,7 @@ function renderReviewQueue(){
   card.append(box);list.append(card);
 }
 function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
-// Review text the reader expanded, by key, so the 15-second refresh redraw keeps it open.
-const expandedReviewText=new Set();
-function showCollapsed(box,toggle,collapsed){
-  box.classList.toggle('collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.textContent=collapsed?'Show the full text':'Show less';
-}
-function collapsible(node,length,key){
-  const box=el('div',undefined,'review-content');box.append(node);if(length<1200)return box;
-  const wrap=el('div');const toggle=el('button','Show the full text','secondary review-expand');toggle.type='button';
-  showCollapsed(box,toggle,!expandedReviewText.has(key));
-  toggle.onclick=()=>{const collapsed=!box.classList.contains('collapsed');showCollapsed(box,toggle,collapsed);if(collapsed)expandedReviewText.delete(key);else expandedReviewText.add(key);};
-  wrap.append(box,toggle);return wrap;
-}
+const {collapsible}=WorkbenchReviewText.create({el});
 async function loadReviewContent(doc,host){
   // Show the exact submitted revision the decision is bound to, not whatever is newest.
   const key=doc.id+'@'+doc.revision;
@@ -985,55 +896,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeFilterM
 $('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentMilestone?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
 
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
-function auditQuery(before=null){const query=new URLSearchParams({limit:'50'});if(selected)query.set('project_id',selected);if(auditType)query.set('event_type',auditType);if(before)query.set('before',String(before));return query;}
-async function changeAuditType(value){auditType=value;resource='';writeRoute('push');closeOpenResource();await load(true);$('#audit-event-type')?.focus();}
-function renderAudit(){
-  const root=$('#task-list');root.replaceChildren();$('#load-more').hidden=true;
-  const controls=el('div',undefined,'audit-controls'),refresh=el('button','Refresh log','secondary');
-  const label=el('label','Activity type'),select=el('select');select.id='audit-event-type';select.setAttribute('aria-label','Filter audit activity type');for(const [value,text] of auditTypes){const option=el('option',text);option.value=value;select.append(option);}select.value=auditType;select.onchange=()=>changeAuditType(select.value).catch(e=>toast(e.message));label.append(select);controls.append(label);
-  refresh.onclick=()=>load(true).catch(e=>toast(e.message));controls.append(el('p','Newest first · times shown in your timezone. Durations measure the latest recorded claim through completion.','muted'),refresh);root.append(controls);
-  if(!auditItems.length){root.append(empty(auditType?'No matching activity':'No activity yet',auditType?'Try another activity type or project.':'Dispatches, starts and task outcomes will appear here.'));return;}
-  const list=el('ol',undefined,'audit-list');
-  auditItems.forEach(event=>{
-    const item=el('li',undefined,'audit-entry'),meta=event.metadata,title=el('div',undefined,'audit-title');
-    const link=el('a',event.task_id);link.href='/#'+encodeURIComponent(event.task_id);link.onclick=e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();openTask(event.task_id);}};
-    if(event.kind==='dispatch')title.append(document.createTextNode(meta.machine+' · '+meta.coordinator+' dispatched '+meta.model+(meta.phase?' for '+meta.phase:'')+' on '),link);
-    else if(event.kind==='slate'){
-      const hours = meta.time_budget_hours ? `${meta.time_budget_hours}h` : '3h';
-      title.append(document.createTextNode(`${event.actor} announced a ${meta.total_complexity ?? '?'}-point slate (${hours}): `));
-      const taskIds = Array.isArray(meta.task_ids) ? meta.task_ids : (event.task_id ? [event.task_id] : []);
-      taskIds.forEach((tid, idx)=>{
-        if(idx > 0) title.append(document.createTextNode(', '));
-        const tlink = el('a', tid);
-        tlink.href = '/#' + encodeURIComponent(tid);
-        tlink.onclick = e => {
-          if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
-            e.preventDefault();
-            openTask(tid);
-          }
-        };
-        title.append(tlink);
-      });
-    }
-    else if(event.kind.startsWith('document_')){title.append(link);title.append(document.createTextNode(' · document '+(meta.document_id||'')+' '+({document_approve:'approved',document_answer:'answered',document_reject:'rejected',document_request_changes:'changes requested'}[event.kind]||event.kind)));}
-    else if(event.kind==='review_decided'){title.append(link);title.append(document.createTextNode(` ${meta.action==='approve'?'approved':meta.action==='reject'?'rejected':'requested changes for'} · moved to ${names[meta.to]||meta.to}`));}
-    else if(event.kind==='task_delivered'){title.append(link);title.append(document.createTextNode(` · delivered commit ${meta.commit_sha?.slice(0,7)||'commit'}${meta.live_url?' to '+meta.live_url:''}`));}
-    else if(event.kind==='schedule_triggered'){title.append(document.createTextNode(`Schedule ${meta.schedule_id||'schedule'} triggered `),link,document.createTextNode(meta.trigger==='manual'?' (manual)':' (scheduled)'));}
-    else {const cancelOutcome=meta.status==='cancelled'&&meta.cancellation?.resolution?` (${cancellationResolutions[meta.cancellation.resolution]||meta.cancellation.resolution})`:'';title.append(link);title.append(document.createTextNode(event.kind==='claim'?' started':event.kind==='release'?' returned to ready':event.kind==='created'?' created':meta.status==='done'?(event.elapsed_seconds===null?' completed · duration unavailable':' completed in '+duration(event.elapsed_seconds)):' moved to '+(names[meta.status]||meta.status)+cancelOutcome));}
-    const stamp=el('time',time(event.created_at));stamp.dateTime=new Date(event.created_at*1000).toISOString();
-    const detail=el('div',undefined,'audit-meta');detail.append(stamp,el('span',event.actor),el('span',(event.project_id||'all')+' · #'+event.id));
-    item.append(title,el('div',event.task_title||(event.kind==='slate'?'Work slate announcement':''),'audit-task-title'),detail);
-    if(event.kind==='slate'&&meta.rationale)item.append(el('p','Rationale: '+meta.rationale,'audit-note'));
-    if(event.kind==='claim')item.append(el('p','Model and originating machine were not recorded for this start. See any separate dispatch entry.','audit-note'));
-    if(meta.effort)item.append(el('p','Reasoning effort: '+meta.effort,'audit-note'));
-    if(meta.cancellation?.reason)item.append(el('p',`${cancellationResolutions[meta.cancellation.resolution]||'Cancelled'}: ${meta.cancellation.reason}`,'audit-note'));
-    if(event.kind==='review_decided'&&meta.feedback)item.append(el('p',meta.feedback,'audit-note'));
-    if(meta.status==='done'){const result=el('a','View result & evidence →');result.href=link.href;result.onclick=async e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();await openTask(event.task_id);$('#task-result')?.scrollIntoView({block:'start'});}};item.append(result);}
-    list.append(item);
-  });root.append(list);
-  if(auditBefore){const older=el('button','Load older entries','secondary');older.onclick=async()=>{older.disabled=true;try{const sequence=loadSequence,query=auditQuery(auditBefore);const result=await api('/audit?'+query);if(sequence!==loadSequence||view!=='audit')return;auditItems.push(...result.items);auditBefore=result.next_before;renderAudit();}catch(e){toast(e.message);older.disabled=false;}};root.append(older);}
-}
-
+async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}
 $('#stats-view-link')?.addEventListener('click',event=>{
   if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
     event.preventDefault();
@@ -1171,313 +1034,11 @@ function renderStatsDashboard(){
   root.append(wrap);
 }
 
-let omniboxInvoker=null,omniboxNavigating=false,omniboxIndex=0,omniboxResults=[],omniboxRemoteTasks=[],omniboxRemoteDocs=[],omniboxTimer=null,omniboxSeq=0;
-const omniboxViews=[
-  ['tasks','Tasks','All tasks across projects'],
-  ['reviews','Review queue','Human review inbox'],
-  ['milestones','Milestones','Larger project outcomes'],
-  ['schedules','Schedules','Recurring and scheduled task templates'],
-  ['stats','Stats','Workspace metrics and distribution breakdowns'],
-  ['documents','Documents & reviews','Proposals, research, decisions, and docs'],
-  ['memories','Memories','Durable project context'],
-  ['artifacts','Artifacts','Saved project files and outputs'],
-  ['audit','Audit log','Agent dispatches and task outcomes']
-];
-const OMNIBOX_RECENT_KEY='workbench.omnibox.recent';
-const OMNIBOX_RECENT_MAX=10;
-const omniboxStatusAliases={
-  blocked:'blocked',
-  review:'review',
-  reviews:'review',
-  in_review:'review',
-  attention:'review',
-  ready:'ready',
-  in_progress:'in_progress',
-  active:'in_progress',
-  claimed:'in_progress',
-  needs_spec:'needs_spec',
-  backlog:'needs_spec',
-  done:'done',
-  completed:'done',
-  cancelled:'cancelled',
-  canceled:'cancelled',
-  wont_do:'cancelled'
-};
-function defaultOmniboxStorage(){
-  try{return typeof localStorage!=='undefined'&&localStorage?localStorage:null;}catch{return null;}
+function openProjectTasks(id){
+  selected=id;view='tasks';milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';
+  writeRoute('push');closeOpenResource();return load(true);
 }
-function loadOmniboxRecent(storage=defaultOmniboxStorage()){
-  try{
-    if(!storage||typeof storage.getItem!=='function')return [];
-    const raw=storage.getItem(OMNIBOX_RECENT_KEY);
-    if(!raw)return [];
-    const parsed=JSON.parse(raw);
-    if(!Array.isArray(parsed))return [];
-    return parsed.filter(item=>item&&typeof item==='object'&&item.targetType&&item.targetId&&item.title).slice(0,OMNIBOX_RECENT_MAX).map(item=>({
-      id:item.id||`${item.targetType}:${item.targetId}`,
-      kind:item.kind||(item.targetType==='project'?'Project':item.targetType==='task'?'Ticket':item.targetType==='document'?'Document':item.targetType==='milestone'?'Milestone':'View'),
-      code:item.code||item.targetId,
-      title:item.title,
-      status:item.status||'',
-      context:item.context||'',
-      targetType:item.targetType,
-      targetId:item.targetId,
-      visitedAt:Number(item.visitedAt)||0
-    }));
-  }catch{return [];}
-}
-function recordOmniboxRecent(item,storage=defaultOmniboxStorage()){
-  try{
-    if(!item||!item.targetType||!item.targetId)return [];
-    const normalized={
-      id:item.id||`${item.targetType}:${item.targetId}`,
-      kind:item.kind||(item.targetType==='project'?'Project':item.targetType==='task'?'Ticket':item.targetType==='document'?'Document':item.targetType==='milestone'?'Milestone':'View'),
-      code:item.code||item.targetId,
-      title:item.title||item.targetId,
-      status:item.status||'',
-      context:String(item.context||'').replace(/^Recent\s*·\s*/i,''),
-      targetType:item.targetType,
-      targetId:item.targetId,
-      visitedAt:Number.isFinite(item.visitedAt)?item.visitedAt:Date.now()
-    };
-    const next=[normalized,...loadOmniboxRecent(storage).filter(entry=>entry.id!==normalized.id)].slice(0,OMNIBOX_RECENT_MAX);
-    if(storage&&typeof storage.setItem==='function')storage.setItem(OMNIBOX_RECENT_KEY,JSON.stringify(next));
-    return next;
-  }catch{return [];}
-}
-function parseOmniboxQuery(rawQuery){
-  const tokens=String(rawQuery||'').trim().split(/\s+/).filter(Boolean);
-  const statuses=[],priorities=[],labels=[],textParts=[];
-  for(const token of tokens){
-    const lower=token.toLowerCase();
-    if(lower.startsWith(':')&&lower.length>1){
-      const status=omniboxStatusAliases[lower.slice(1)];
-      if(status){if(!statuses.includes(status))statuses.push(status);continue;}
-    }
-    if(lower.startsWith('#')&&lower.length>1){
-      const tag=lower.slice(1);
-      if(/^p[0-3]$/.test(tag)){
-        const prio=Number(tag.slice(1));
-        if(!priorities.includes(prio))priorities.push(prio);
-        continue;
-      }
-      if(!labels.includes(tag))labels.push(tag);
-      continue;
-    }
-    textParts.push(lower);
-  }
-  return {
-    statuses,
-    priorities,
-    labels,
-    text:textParts.join(' '),
-    hasTaskFilters:Boolean(statuses.length||priorities.length||labels.length)
-  };
-}
-function isOmniboxShortcut(event,platform){
-  if(!event||event.defaultPrevented||event.altKey||event.shiftKey||event.isComposing||(event.metaKey&&event.ctrlKey))return false;
-  if((event.key||'').toLowerCase()!=='k')return false;
-  if($('#workspace')?.hidden)return false;
-  const target=event.target,tag=target?.tagName?.toUpperCase();
-  if(tag==='SELECT')return false;
-  const isMac=/Mac|iPhone|iPad|iPod/i.test(platform??(typeof navigator!=='undefined'?navigator.platform||navigator.userAgent||'':''));
-  if(isMac){
-    if(event.metaKey)return true;
-    if(event.ctrlKey&&(tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable))return false;
-    return Boolean(event.ctrlKey);
-  }
-  return Boolean(event.ctrlKey||event.metaKey);
-}
-function mergeUniqueById(...lists){
-  const seen=new Set(),merged=[];
-  for(const list of lists)for(const item of (list||[]))if(item?.id&&!seen.has(item.id)){seen.add(item.id);merged.push(item);}
-  return merged;
-}
-function scoreOmniboxMatch(q,code,title,...extra){
-  if(!q)return 1;
-  const lcCode=(code||'').toLowerCase(),lcTitle=(title||'').toLowerCase();
-  if(lcCode===q)return 0;
-  if(lcCode.startsWith(q))return 1;
-  if(lcTitle.startsWith(q))return 2;
-  if(lcCode.includes(q)||lcTitle.includes(q))return 3;
-  if(extra.some(text=>(text||'').toLowerCase().includes(q)))return 4;
-  return -1;
-}
-function buildOmniboxResults(query,source={}){
-  const parsed=parseOmniboxQuery(query),q=parsed.text,matches=[];
-  (source.tasks||[]).forEach(task=>{
-    if(parsed.statuses.length&&!parsed.statuses.includes(task.status))return;
-    if(parsed.priorities.length&&!parsed.priorities.includes(Number(task.priority)))return;
-    if(parsed.labels.length&&!parsed.labels.every(lbl=>(task.labels||[]).some(t=>String(t).toLowerCase()===lbl)))return;
-    const statusLabel=task.status==='cancelled'?cancellationLabel(task):(names[task.status]||task.status);
-    const score=scoreOmniboxMatch(q,task.id,task.title,task.description,(task.labels||[]).join(' '),task.project_id,statusLabel,task.cancellation?.reason);
-    if(score>=0)matches.push({score,order:parsed.hasTaskFilters?(task.priority??2):(q?0:1),priority:task.priority??2,id:'task:'+task.id,kind:'Ticket',code:task.id,title:task.title,status:statusLabel,context:`${task.project_id} · ${priorities[task.priority]||'P2'} · ${statusLabel}`,targetType:'task',targetId:task.id});
-  });
-  if(parsed.hasTaskFilters){
-    matches.sort((a,b)=>a.score-b.score||a.order-b.order||a.code.localeCompare(b.code));
-    return matches.slice(0,30);
-  }
-  (source.projects||[]).forEach(project=>{
-    const score=scoreOmniboxMatch(q,project.id,project.name,project.description,project.repo_url);
-    if(score>=0)matches.push({score,order:q?1:0,id:'project:'+project.id,kind:'Project',code:project.id,title:project.name,status:'Project',context:project.description||project.repo_url||'Project workspace',targetType:'project',targetId:project.id});
-  });
-  (source.documents||[]).forEach(doc=>{
-    const statusLabel=documentStates[doc.status]||doc.status;
-    const score=scoreOmniboxMatch(q,doc.id,doc.title,doc.task_id,doc.project_id,doc.kind,statusLabel);
-    if(score>=0)matches.push({score,order:2,id:'document:'+doc.id,kind:'Document',code:doc.id,title:doc.title,status:statusLabel,context:`${doc.task_id||doc.project_id} · ${doc.kind||'document'} · r${doc.revision}`,targetType:'document',targetId:doc.id});
-  });
-  (source.milestones||[]).forEach(m=>{
-    const statusLabel=milestoneNames[m.status]||m.status;
-    const score=scoreOmniboxMatch(q,m.id,m.title,m.description,m.outcome,m.project_id,statusLabel);
-    if(score>=0)matches.push({score,order:3,id:'milestone:'+m.id,kind:'Milestone',code:m.id,title:m.title,status:statusLabel,context:`${m.project_id||'Workspace initiative'} · ${statusLabel}${m.progress?` · ${m.progress.done}/${m.progress.work_items} done`:''}`,targetType:'milestone',targetId:m.id});
-  });
-  omniboxViews.forEach(([key,label,desc])=>{
-    const score=scoreOmniboxMatch(q,key,label,desc);
-    if(score>=0)matches.push({score,order:4,id:'view:'+key,kind:'View',code:'View',title:label,status:'Jump',context:desc,targetType:'view',targetId:key});
-  });
-  matches.sort((a,b)=>a.score-b.score||a.order-b.order||a.code.localeCompare(b.code));
-  if(!q){
-    const recentItems=Array.isArray(source.recent)?source.recent:loadOmniboxRecent(source.storage);
-    if(recentItems.length){
-      const byId=new Map(matches.map(item=>[item.id,item]));
-      const recentMatches=[],seenRecent=new Set();
-      recentItems.forEach((rec,idx)=>{
-        const id=rec.id||`${rec.targetType}:${rec.targetId}`;
-        if(!id||seenRecent.has(id))return;
-        seenRecent.add(id);
-        const live=byId.get(id);
-        const base=live||rec;
-        const baseContext=String(base.context||'').replace(/^Recent\s*·\s*/i,'');
-        recentMatches.push({
-          ...base,
-          id,
-          score:-1,
-          order:idx,
-          recent:true,
-          context:baseContext?`Recent · ${baseContext}`:'Recent'
-        });
-      });
-      const rest=matches.filter(item=>!seenRecent.has(item.id));
-      return [...recentMatches,...rest].slice(0,30);
-    }
-  }
-  return matches.slice(0,30);
-}
-function renderOmniboxResults(){
-  const list=$('#omnibox-results'),input=$('#omnibox-input');if(!list||!input)return;
-  list.replaceChildren();
-  const query=input.value||'';
-  omniboxResults=buildOmniboxResults(query,{
-    projects,
-    tasks:mergeUniqueById(tasks,omniboxRemoteTasks),
-    documents:mergeUniqueById(documents,omniboxRemoteDocs),
-    milestones
-  });
-  if(!omniboxResults.length){
-    input.removeAttribute('aria-activedescendant');
-    const none=el('div',undefined,'omnibox-empty');
-    none.append(el('p','No matching tickets, projects, documents, or milestones.'),el('p','Try a ticket ID (like BENCH-28), quick filter (:blocked, :review, :ready, #p0), project key, or document title.','muted'));
-    list.append(none);
-    return;
-  }
-  omniboxIndex=Math.max(0,Math.min(omniboxIndex,omniboxResults.length-1));
-  omniboxResults.forEach((item,index)=>{
-    const option=el('button',undefined,'omnibox-item'+(index===omniboxIndex?' active':'')+(item.recent?' recent':''));
-    option.type='button';option.id='omnibox-option-'+index;option.setAttribute('role','option');
-    option.setAttribute('aria-selected',String(index===omniboxIndex));
-    option.setAttribute('aria-label',`${item.kind}: ${item.code} ${item.title} (${item.context})`);
-    const left=el('span',undefined,'omnibox-item-main');
-    left.append(el('span',item.kind,'omnibox-kind '+item.targetType),el('span',item.code,'omnibox-code'),el('span',item.title,'omnibox-title'));
-    const right=el('span',item.context,'omnibox-context');
-    option.append(left,right);
-    option.onclick=()=>selectOmniboxItem(item);
-    list.append(option);
-  });
-  input.setAttribute('aria-activedescendant','omnibox-option-'+omniboxIndex);
-  $('#omnibox-option-'+omniboxIndex)?.scrollIntoView?.({block:'nearest'});
-}
-async function selectOmniboxItem(item){
-  if(!item)return;
-  recordOmniboxRecent(item);
-  omniboxNavigating=true;
-  $('#omnibox-dialog')?.close();
-  if(item.targetType==='task')await openTask(item.targetId);
-  else if(item.targetType==='document')await openDocument(item.targetId);
-  else if(item.targetType==='milestone')await openMilestone(item.targetId);
-  else if(item.targetType==='project'){
-    selected=item.targetId;view='tasks';milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';
-    writeRoute('push');closeOpenResource();await load(true);
-  }else if(item.targetType==='view')navigateView(item.targetId);
-}
-function openOmnibox(invoker=document.activeElement){
-  const dialog=$('#omnibox-dialog'),input=$('#omnibox-input'),status=$('#omnibox-status');
-  if(!dialog||!input)return;
-  if(!dialog.open){omniboxInvoker=invoker;omniboxNavigating=false;dialog.showModal();}
-  input.value='';omniboxIndex=0;status.hidden=true;status.textContent='';
-  renderOmniboxResults();
-  input.focus();input.select?.();
-  if(!omniboxRemoteDocs.length||!omniboxRemoteTasks.length){
-    const seq=++omniboxSeq;
-    Promise.all([api('/tasks?status=all&limit=100'),api('/documents?limit=100')]).then(([t,d])=>{
-      if(seq!==omniboxSeq)return;
-      omniboxRemoteTasks=t.items||[];omniboxRemoteDocs=d.items||[];
-      if(dialog.open)renderOmniboxResults();
-    }).catch(()=>{});
-  }
-}
-$('#omnibox-trigger')?.addEventListener('click',e=>openOmnibox(e.currentTarget));
-$('#omnibox-input')?.addEventListener('input',()=>{
-  omniboxIndex=0;renderOmniboxResults();
-  clearTimeout(omniboxTimer);
-  const raw=($('#omnibox-input').value||'').trim(),status=$('#omnibox-status');
-  if(!raw){status.hidden=true;status.textContent='';return;}
-  const parsed=parseOmniboxQuery(raw);
-  omniboxTimer=setTimeout(async()=>{
-    const seq=++omniboxSeq;
-    status.textContent='Searching…';status.hidden=false;
-    try{
-      const taskParams=new URLSearchParams({
-        status:parsed.statuses.length===1?parsed.statuses[0]:'all',
-        limit:'50'
-      });
-      if(parsed.text)taskParams.set('q',parsed.text);
-      const requests=[api('/tasks?'+taskParams)];
-      if(!parsed.hasTaskFilters)requests.push(api('/documents?'+new URLSearchParams({q:parsed.text||raw,limit:'15'})));
-      const [t,d]=await Promise.all(requests);
-      if(seq!==omniboxSeq)return;
-      omniboxRemoteTasks=mergeUniqueById(t.items||[],omniboxRemoteTasks);
-      if(d)omniboxRemoteDocs=mergeUniqueById(d.items||[],omniboxRemoteDocs);
-      status.hidden=true;status.textContent='';
-      if($('#omnibox-dialog')?.open)renderOmniboxResults();
-    }catch(error){
-      if(seq!==omniboxSeq)return;
-      status.textContent=error.message||'Search failed';status.hidden=false;
-    }
-  },140);
-});
-$('#omnibox-input')?.addEventListener('keydown',event=>{
-  if(event.key==='ArrowDown'){
-    event.preventDefault();
-    if(omniboxResults.length){omniboxIndex=(omniboxIndex+1)%omniboxResults.length;renderOmniboxResults();}
-  }else if(event.key==='ArrowUp'){
-    event.preventDefault();
-    if(omniboxResults.length){omniboxIndex=(omniboxIndex-1+omniboxResults.length)%omniboxResults.length;renderOmniboxResults();}
-  }else if(event.key==='Enter'){
-    if(omniboxResults[omniboxIndex]){event.preventDefault();selectOmniboxItem(omniboxResults[omniboxIndex]).catch(e=>toast(e.message));}
-  }else if(event.key==='Escape'){
-    event.preventDefault();
-    $('#omnibox-dialog')?.close();
-  }
-});
-$('#omnibox-dialog')?.addEventListener('close',()=>{
-  clearTimeout(omniboxTimer);
-  const target=omniboxInvoker;omniboxInvoker=null;
-  if(!omniboxNavigating&&target&&typeof target.focus==='function')target.focus();
-});
-window.addEventListener('keydown',event=>{
-  if(!isOmniboxShortcut(event))return;
-  event.preventDefault();
-  const dialog=$('#omnibox-dialog');
-  if(dialog?.open)dialog.close();
-  else openOmnibox(document.activeElement);
-});
+function recordOmniboxRecent(item){return WorkbenchOmnibox.recordRecent(item,localStorage);}
+WorkbenchOmnibox.mount({$,el,api,toast,document,window,labels:WorkbenchLabels,storage:localStorage,
+  platform:()=>navigator.platform||navigator.userAgent||'',sources:()=>({projects,tasks,documents,milestones}),
+  openTask,openDocument,openMilestone,openProject:openProjectTasks,navigateView});

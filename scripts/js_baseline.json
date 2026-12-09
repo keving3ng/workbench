@@ -31,28 +31,12 @@
       "count": 1,
       "ticket": "BENCH-106",
       "note": "refresh after closing a dialog swallows load() errors"
-    },
-    {
-      "file": "workbench/static/app.js",
-      "rule": "empty-catch",
-      "owner": "openOmnibox",
-      "count": 1,
-      "ticket": "BENCH-105",
-      "note": "omnibox preload failure is silent; fix when the omnibox moves to its own module"
-    },
-    {
-      "file": "workbench/static/reviewdecision.js",
-      "rule": "empty-catch",
-      "owner": "<top level>",
-      "count": 1,
-      "ticket": "BENCH-105",
-      "note": "reviewdecision decide(): onDecide reports its own error; make that contract explicit when app.js modules are extracted"
     }
   ],
   "layout": {
     "workbench/static/app.js": {
-      "long_lines": 233,
-      "multi_statement_lines": 329
+      "long_lines": 185,
+      "multi_statement_lines": 265
     },
     "workbench/static/blockers.js": {
       "long_lines": 5,
@@ -72,7 +56,7 @@
     },
     "workbench/static/reviewdecision.js": {
       "long_lines": 13,
-      "multi_statement_lines": 21
+      "multi_statement_lines": 20
     }
   }
 }

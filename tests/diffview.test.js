@@ -11,4 +11,4 @@ test('render shows counts, title change and safe text rows; empty diff says no c
   const pre=box.children.find(c=>c.tag==='pre');assert.equal(pre.children.filter(c=>c.className.includes('diff-add')).length,2);
   assert.match(D.summary({changed:false,from_revision:1,to_revision:2}),/No changes/);
 });
-test('script and route are wired',()=>{assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/diffview\.js.*app\.js/);assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/diffview.js':'diffview.js'/);assert.match(fs.readFileSync('workbench/static/app.js','utf8'),/WorkbenchDiff\.render/);});
+test('script and route are wired',()=>{assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/diffview\.js.*app\.js/);assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/diffview.js': 'diffview.js'/);});
