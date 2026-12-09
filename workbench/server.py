@@ -15,6 +15,8 @@ from .errors import Problem, string
 from .store import Store
 
 LOG = logging.getLogger('workbench.server')
+# Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
+LOG_TRACEBACKS = os.getenv('WORKBENCH_LOG_TRACEBACKS', '').strip().lower() in ('1', 'true', 'yes')
 STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {'/':'index.html','/app.js':'app.js','/navigation.js':'navigation.js','/blockers.js':'blockers.js','/diffview.js':'diffview.js','/recovery.js':'recovery.js','/reviewdecision.js':'reviewdecision.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico'}
 STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon'}
@@ -118,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError,BrokenPipeError):
             pass
         except Exception as error:
-            LOG.exception('Request failed: %s %s %s',type(error).__name__,self.command,route_template(urlsplit(self.path).path))
+            LOG.error('Request failed: %s %s %s',type(error).__name__,self.command,route_template(urlsplit(self.path).path),exc_info=LOG_TRACEBACKS)
             self.send(500,{'error':'Internal error; inspect service logs'})
 
     def route_request(self):
@@ -189,7 +191,7 @@ class ScheduleTicker:
                 if not self.store.frozen():
                     self.store.tick_schedules()
             except Exception as error:
-                LOG.exception('Scheduler tick error: %s: %s', type(error).__name__, error)
+                LOG.error('Scheduler tick error: %s: %s', type(error).__name__, error, exc_info=LOG_TRACEBACKS)
             self._stop_event.wait(self.interval)
 
 

@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from workbench.server import Handler
 from workbench.store import Store
 
@@ -37,6 +38,15 @@ class HTTP(unittest.TestCase):
         head,content=bytes(socket.output).split(b'\r\n\r\n',1)
         status=int(head.split()[1])
         return status,head.decode(),json.loads(content) if b'application/json' in head else content
+
+    def test_internal_error_log_omits_exception_message_and_traceback(self):
+        """BENCH-103: a 500 logs only error type, method and route template; request data in the message stays out."""
+        secret='wbt_'+'s3cret-value'
+        with patch.object(Store,'stats',side_effect=RuntimeError(secret)),self.assertLogs('workbench.server','ERROR') as logs:
+            status,_,body=self.call('GET','/api/stats?project_id='+secret)
+        self.assertEqual((status,body),(500,{'error':'Internal error; inspect service logs'}))
+        self.assertEqual(logs.output,['ERROR:workbench.server:Request failed: RuntimeError GET /api/stats'])
+        self.assertFalse(logs.records[0].exc_info)
 
     def test_full_workflow_and_secret_redaction(self):
         self.assertEqual(self.call('GET','/api/projects',auth=False)[0],200)
