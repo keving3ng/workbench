@@ -50,6 +50,8 @@ def has_unreviewed_review_documents(db, task_id):
                       (task_id, *REVIEW_DOCUMENT_KINDS, *PENDING_REVIEW_STATES)).fetchone() is not None
 PRIORITY_STALL_SECONDS = 300
 NO_PROGRESS_SECONDS = 45 * 60
+NEXT_TASK_RECOVERY_REASON = 'Lease expired; taken over by next_task'
+CLAIM_START_KINDS = ('claim','claim_recovered','claim_resumed','claim_transferred')
 PROGRESS_EVENT_KINDS = ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred','task_delivered')
 PROGRESS_EVENT_SQL = ','.join(f"'{kind}'" for kind in PROGRESS_EVENT_KINDS)
 
@@ -1170,6 +1172,20 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 self.release_dependants(db,key,actor)
             return self.task(db,key)
 
+    def record_recovery(self,db,task,actor,reason):
+        """BENCH-119: log a takeover of another agent's expired or stalled claim, with the previous owner and reason."""
+        self.event(db,task['id'],task['project_id'],'claim',actor,'recovered')
+        self.event(db,task['id'],task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
+
+    def record_next_task_claim(self,db,previous,actor):
+        """BENCH-119: next_task logs a plain claim, a resume by the same owner, or a recovery from another owner."""
+        if previous['status'] != 'in_progress':
+            self.event(db,previous['id'],previous['project_id'],'claim',actor,'claim')
+        elif previous['claim_owner'] == actor:
+            self.event(db,previous['id'],previous['project_id'],'claim_resumed',actor,json.dumps({'owner':actor,'via':'next_task','reason':NEXT_TASK_RECOVERY_REASON}))
+        else:
+            self.record_recovery(db,previous,actor,NEXT_TASK_RECOVERY_REASON)
+
     def claim(self,data,actor,key=None,token=None,action='claim'):
         work_type = data.get('work_type')
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
@@ -1238,8 +1254,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':new_owner,'reason':string(data,'reason',limit=2000)}))
             elif action != 'heartbeat':
                 if action=='claim' and task['status']=='in_progress':
-                    self.event(db,key,task['project_id'],'claim',actor,'recovered')
-                    self.event(db,key,task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
+                    self.record_recovery(db,task,actor,reason)
                 else:
                     self.event(db,key,task['project_id'],action,actor,string(data,'reason') or action)
             result = self.task(db,key)
@@ -1329,11 +1344,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             next_task_result = None
             if row is not None:
                 next_id = row[0]
+                previous = self.task(db, next_id)
                 token = secrets.token_urlsafe(32)
                 db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",
                            (actor, token, now + ttl, now, actor, next_id))
                 task = self.task(db, next_id)
-                self.event(db, next_id, task['project_id'], 'claim', actor, 'claim')
+                self.record_next_task_claim(db, previous, actor)
                 task['claim_token'] = token
                 task['claim_until'] = now + ttl
                 task['lease_seconds'] = ttl
@@ -1509,7 +1525,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         clean_task_ids = [tid.strip().upper() for tid in task_ids]
 
         total_complexity = data.get('total_complexity')
-        require(isinstance(total_complexity, int) and total_complexity >= 0, 'total_complexity must be a non-negative integer')
+        require(type(total_complexity) is int and total_complexity >= 0, 'total_complexity must be a non-negative integer')
 
         time_budget = data.get('time_budget_hours', 3.0)
         require(isinstance(time_budget, (int, float)) and time_budget > 0, 'time_budget_hours must be a positive number')
@@ -1525,13 +1541,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require(row is not None, f'Task not found: {tid}', 404)
                 resolved_projects.add(row['project_id'])
 
-            if not project_id:
-                if len(resolved_projects) == 1:
-                    project_id = next(iter(resolved_projects))
-                else:
-                    project_id = None
-            elif project_id:
-                self.require_project(db, project_id)
+            require(len(resolved_projects) == 1, 'A slate must contain tasks from exactly one project', 400)
+            task_project = next(iter(resolved_projects))
+            require(project_id is None or project_id == task_project, f'project_id {project_id} does not match the slate tasks project {task_project}', 400)
+            project_id = task_project
 
             payload = {
                 'task_ids': clean_task_ids,
@@ -1597,7 +1610,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 item['elapsed_seconds']=None
                 if item['kind']=='updated' and metadata.get('status')=='done':
                     # Latest claim in this completion cycle. No claim means unknown duration.
-                    start=db.execute("""SELECT created_at FROM events WHERE task_id=? AND id<? AND kind='claim'
+                    start=db.execute("""SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')
                         AND id>coalesce((SELECT max(id) FROM events WHERE task_id=? AND id<? AND kind='updated'
                         AND json_valid(body) AND json_extract(body,'$.status')='done'),0)
                         ORDER BY id DESC LIMIT 1""",(item['task_id'],item['id'],item['task_id'],item['id'])).fetchone()
@@ -1653,7 +1666,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     if comp_ts >= now - 7 * 86400:
                         completed_last_7d += 1
                 claim_row = db.execute(
-                    "SELECT created_at FROM events WHERE task_id=? AND kind='claim' ORDER BY id DESC LIMIT 1",
+                    "SELECT created_at FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered','claim_resumed','claim_transferred') ORDER BY id DESC LIMIT 1",
                     (drow['id'],)
                 ).fetchone()
                 if claim_row and comp_ts is not None and comp_ts >= claim_row['created_at']:
