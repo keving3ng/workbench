@@ -93,7 +93,9 @@ def normalize_recurrence(raw: str | dict) -> dict:
         if daily_match:
             raw = {'kind': 'daily', 'time': daily_match.group(1)}
         else:
-            interval_match = re.fullmatch(r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)', lower)
+            interval_match = re.fullmatch(
+                r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)', lower
+            )
             if interval_match:
                 amount = float(interval_match.group(1))
                 unit = interval_match.group(2)[0]
@@ -109,7 +111,19 @@ def normalize_recurrence(raw: str | dict) -> dict:
     require(isinstance(raw, dict), 'recurrence must be an object or recurrence string')
     kind = (raw.get('kind') or raw.get('type') or '').strip().lower()
     if not kind:
-        if any(k in raw for k in ('hours', 'every_hours', 'interval_hours', 'minutes', 'every_minutes', 'interval_minutes', 'seconds', 'interval_seconds')):
+        if any(
+            k in raw
+            for k in (
+                'hours',
+                'every_hours',
+                'interval_hours',
+                'minutes',
+                'every_minutes',
+                'interval_minutes',
+                'seconds',
+                'interval_seconds',
+            )
+        ):
             kind = 'interval'
         elif any(k in raw for k in ('time', 'at')):
             kind = 'daily'
@@ -247,9 +261,12 @@ class Schedules:
         else:
             item['last_task'] = None
         if include_history:
-            history_rows = db.execute('''SELECT id, title, status, priority, created_at, updated_at, completed_at, source
+            history_rows = db.execute(
+                '''SELECT id, title, status, priority, created_at, updated_at, completed_at, source
                 FROM tasks WHERE project_id=? AND json_valid(source) AND json_extract(source, '$.schedule_id')=?
-                ORDER BY number DESC LIMIT 20''', (item['project_id'], item['id'])).fetchall()
+                ORDER BY number DESC LIMIT 20''',
+                (item['project_id'], item['id']),
+            ).fetchall()
             history = []
             for hrow in history_rows:
                 hitem = dict(hrow)
@@ -299,8 +316,9 @@ class Schedules:
         with self.connect() as db:
             self.require_project(db, str(filters.get('project_id') or '').strip())
             rows = db.execute(
-                sql + ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? OFFSET ?',
-                args + [limit, offset]
+                sql
+                + ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? OFFSET ?',
+                args + [limit, offset],
             ).fetchall()
             return [self.schedule(db, r[0]) for r in rows]
 
@@ -331,13 +349,20 @@ class Schedules:
         require(type(priority) is int and priority in SCHEDULE_PRIORITIES,
                 'Schedule priority must be 1 (P1) or 2 (P2)')
         labels = values.get('labels', [])
-        require(isinstance(labels, list) and len(labels) <= 30 and all(isinstance(v, str) and 0 < len(v) <= 100 for v in labels),
-                'labels must be a list of up to 30 short strings')
+        require(
+            isinstance(labels, list)
+            and len(labels) <= 30
+            and all(isinstance(v, str) and 0 < len(v) <= 100 for v in labels),
+            'labels must be a list of up to 30 short strings',
+        )
         work_type = values.get('work_type', 'planned')
         require(work_type in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
         complexity = values.get('complexity')
-        require(complexity is None or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
-                'complexity must be an integer from 1 to 10 or null')
+        require(
+            complexity is None
+            or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
+            'complexity must be an integer from 1 to 10 or null',
+        )
         raw_recurrence = values.get('recurrence')
         if raw_recurrence is None:
             for key in ('interval_hours', 'interval_minutes', 'cron', 'daily_time'):
@@ -374,7 +399,11 @@ class Schedules:
             if idem:
                 old = db.execute('SELECT id, project_id FROM schedules WHERE idempotency_key=?', (idem,)).fetchone()
                 if old:
-                    require(old['project_id'] == project, 'Schedule idempotency key already used in a different project', 409)
+                    require(
+                        old['project_id'] == project,
+                        'Schedule idempotency key already used in a different project',
+                        409,
+                    )
                     return self.schedule(db, old['id'])
             self.project(db, project)
             defaults = {
@@ -395,7 +424,9 @@ class Schedules:
             else:
                 next_run_at = compute_next_run(validated['recurrence'], now) if enabled_int else None
 
-            number = db.execute('SELECT coalesce(max(number),0)+1 FROM schedules WHERE project_id=?', (project,)).fetchone()[0]
+            number = db.execute(
+                'SELECT coalesce(max(number),0)+1 FROM schedules WHERE project_id=?', (project,)
+            ).fetchone()[0]
             key = f'{project.upper()}-S{number}'
             db.execute('''INSERT INTO schedules(
                 id, project_id, number, title, description, acceptance, priority, labels,
@@ -420,13 +451,18 @@ class Schedules:
         old = self.schedule(db, key)
         key = old['id']
         if 'version' in data and data['version'] is not None:
-            require(type(data['version']) is int and data['version'] == old['version'],
-                    'Send the current version to prevent overwriting another edit (read the schedule and resend its version)', 409)
+            require(
+                type(data['version']) is int and data['version'] == old['version'],
+                'Send the current version to prevent overwriting another edit (read the schedule and resend its version)',
+                409,
+            )
         require('project_id' not in data or data['project_id'] == old['project_id'],
                 'Schedule project_id cannot be changed')
 
         merged = {**old, **data}
-        if 'recurrence' not in data and any(k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')):
+        if 'recurrence' not in data and any(
+            k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')
+        ):
             merged.pop('recurrence', None)
         validated = self._validate_schedule_values(merged)
         status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])

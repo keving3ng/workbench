@@ -16,7 +16,9 @@ def validate_blocker(value: object) -> dict | None:
     reason = string(value, 'reason', required=True)
     resolution = value.get('resolution')
     require(isinstance(resolution, dict), 'blocker resolution must be an object')
-    require(not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url'}, 'Unknown blocker resolution field')
+    require(
+        not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url'}, 'Unknown blocker resolution field'
+    )
     owner = string(resolution, 'owner', required=True)
     require(owner in OWNERS, 'Invalid blocker resolution owner')
     action = string(resolution, 'action', required=True)
@@ -28,7 +30,12 @@ def validate_blocker(value: object) -> dict | None:
     if url:
         try:
             parsed = urlsplit(url)
-            safe = parsed.scheme in ('http', 'https') and bool(parsed.hostname) and not parsed.username and not parsed.password
+            safe = (
+                parsed.scheme in ('http', 'https')
+                and bool(parsed.hostname)
+                and not parsed.username
+                and not parsed.password
+            )
         except ValueError:
             safe = False
         require(safe, 'blocker resolution url must be an HTTP(S) URL without credentials')

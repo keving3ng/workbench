@@ -24,7 +24,10 @@ def _text(value: object, name: str, limit: int, required: bool = True) -> str:
     return value
 
 def _ident(value: object, name: str) -> str:
-    require(isinstance(value,str) and ANSWER_ID.match(value) is not None,name+' must be 1-40 lowercase letters, digits, "_" or "-"')
+    require(
+        isinstance(value, str) and ANSWER_ID.match(value) is not None,
+        name + ' must be 1-40 lowercase letters, digits, "_" or "-"',
+    )
     return value
 
 def review_request(data: object) -> dict | None:
@@ -37,7 +40,10 @@ def review_request(data: object) -> dict | None:
     require(isinstance(questions,list),'decision.questions must be a list')
     require(len(questions)<=MAX_QUESTIONS,'decision allows at most %d questions'%MAX_QUESTIONS)
     actions=data.get('actions',[] if questions else list(DECISION_ACTIONS))
-    require(isinstance(actions,list) and all(a in DECISION_ACTIONS for a in actions),'decision.actions must list approve, reject or request_changes')
+    require(
+        isinstance(actions, list) and all(a in DECISION_ACTIONS for a in actions),
+        'decision.actions must list approve, reject or request_changes',
+    )
     require(len(set(actions))==len(actions),'decision.actions must not repeat')
     require(actions or questions,'decision needs at least one action or question so the reviewer can answer')
     clean=[]
@@ -45,18 +51,27 @@ def review_request(data: object) -> dict | None:
     for index,question in enumerate(questions,1):
         where='question %d'%index
         require(isinstance(question,dict),where+' must be an object')
-        require(not set(question)-{'id','prompt','type','options','recommended'},where+' accepts only id, prompt, type, options and recommended')
+        require(
+            not set(question) - {'id', 'prompt', 'type', 'options', 'recommended'},
+            where + ' accepts only id, prompt, type, options and recommended',
+        )
         qid=_ident(question.get('id'),where+' id')
         require(qid not in seen,'Question ids must be unique')
         seen.add(qid)
         kind=question.get('type','single')
         require(kind in ('single','multiple'),where+' type must be single or multiple')
         options=question.get('options')
-        require(isinstance(options,list) and 2<=len(options)<=MAX_OPTIONS,'%s needs 2 to %d options'%(where,MAX_OPTIONS))
+        require(
+            isinstance(options, list) and 2 <= len(options) <= MAX_OPTIONS,
+            '%s needs 2 to %d options' % (where, MAX_OPTIONS),
+        )
         cleaned=[]
         ids=set()
         for option in options:
-            require(isinstance(option,dict) and not set(option)-{'id','label','description'},where+' options take id, label and an optional description')
+            require(
+                isinstance(option, dict) and not set(option) - {'id', 'label', 'description'},
+                where + ' options take id, label and an optional description',
+            )
             oid=_ident(option.get('id'),where+' option id')
             require(oid not in ids,where+' option ids must be unique')
             ids.add(oid)
@@ -67,7 +82,15 @@ def review_request(data: object) -> dict | None:
             cleaned.append(item)
         recommended=question.get('recommended')
         require(recommended is None or recommended in ids,where+' recommended must be one of its option ids')
-        clean.append({'id':qid,'prompt':_text(question.get('prompt'),where+' prompt',MAX_PROMPT),'type':kind,'options':cleaned,**({'recommended':recommended} if recommended else {})})
+        clean.append(
+            {
+                'id': qid,
+                'prompt': _text(question.get('prompt'), where + ' prompt', MAX_PROMPT),
+                'type': kind,
+                'options': cleaned,
+                **({'recommended': recommended} if recommended else {}),
+            }
+        )
     # Request changes is always offered with questions, so the reviewer is never forced into a listed option.
     if clean and 'request_changes' not in actions:
         actions=[*actions,'request_changes']
@@ -88,18 +111,28 @@ def review_answers(request: dict | None, data: list | None, complete: bool) -> l
     require(not data or questions,'This revision asks no questions; send no answers')
     answers={}
     for answer in data:
-        require(isinstance(answer,dict) and not set(answer)-{'question_id','option_ids','note'},'Each answer takes question_id, option_ids and an optional note')
+        require(
+            isinstance(answer, dict) and not set(answer) - {'question_id', 'option_ids', 'note'},
+            'Each answer takes question_id, option_ids and an optional note',
+        )
         question=questions.get(answer.get('question_id'))
         require(question is not None,'Unknown question_id %r'%answer.get('question_id'))
         require(question['id'] not in answers,'Answer each question once')
         chosen=answer.get('option_ids')
         valid={o['id'] for o in question['options']}
-        require(isinstance(chosen,list) and len(set(chosen))==len(chosen) and all(o in valid for o in chosen),'Answer %s with option ids from that question'%question['id'])
+        require(
+            isinstance(chosen, list) and len(set(chosen)) == len(chosen) and all(o in valid for o in chosen),
+            'Answer %s with option ids from that question' % question['id'],
+        )
         require(len(chosen)<=1 or question['type']=='multiple','%s takes a single choice'%question['id'])
         note=answer.get('note') or ''
         require(isinstance(note,str) and len(note)<=MAX_NOTE,'Answer notes must be at most %d characters'%MAX_NOTE)
         if chosen or note.strip():
-            answers[question['id']]={'question_id':question['id'],'option_ids':[o['id'] for o in question['options'] if o['id'] in chosen],**({'note':note.strip()} if note.strip() else {})}
+            answers[question['id']] = {
+                'question_id': question['id'],
+                'option_ids': [o['id'] for o in question['options'] if o['id'] in chosen],
+                **({'note': note.strip()} if note.strip() else {}),
+            }
     if complete:
         missing=[q for q in questions if not answers.get(q,{}).get('option_ids')]
         require(not missing,'Answer every question before sending: '+', '.join(missing))
@@ -120,21 +153,44 @@ class Documents:
         result['source']=json.loads(result['source'])
         result.pop('source_key',None)
         if history:
-            result['revisions']=[{**dict(r),'source':json.loads(r['source'])} for r in db.execute('SELECT * FROM document_revisions WHERE document_id=? ORDER BY revision DESC',(result['id'],))]
-            result['reviews']=[_review_row(r) for r in db.execute('SELECT * FROM document_reviews WHERE document_id=? ORDER BY id',(result['id'],))]
+            result['revisions'] = [
+                {**dict(r), 'source': json.loads(r['source'])}
+                for r in db.execute(
+                    'SELECT * FROM document_revisions WHERE document_id=? ORDER BY revision DESC', (result['id'],)
+                )
+            ]
+            result['reviews'] = [
+                _review_row(r)
+                for r in db.execute('SELECT * FROM document_reviews WHERE document_id=? ORDER BY id', (result['id'],))
+            ]
         result.update(self.revision_decision(db,result['id'],result['revision']))
         return result
 
     def revision_decision(self, db: sqlite3.Connection, doc_id: str, revision: int) -> dict:
         """The decision asked of a revision's latest submission and the answers recorded for it (BENCH-94)."""
-        submit=db.execute("SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY id DESC LIMIT 1",(doc_id,revision)).fetchone()
+        submit = db.execute(
+            "SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY id DESC LIMIT 1",
+            (doc_id, revision),
+        ).fetchone()
         if not submit:
             return {'review_request':None,'answers':None}
-        answered=db.execute("SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id DESC LIMIT 1",(doc_id,submit['id'])).fetchone()
-        return {'review_request':json.loads(submit['request']) if submit['request'] else None,'answers':json.loads(answered['answers']) if answered else None}
+        answered = db.execute(
+            "SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id DESC LIMIT 1",
+            (doc_id, submit['id']),
+        ).fetchone()
+        return {
+            'review_request': json.loads(submit['request']) if submit['request'] else None,
+            'answers': json.loads(answered['answers']) if answered else None,
+        }
 
     def document_summaries(self, db: sqlite3.Connection, task_id: str) -> list[dict]:
-        summaries=[dict(r) for r in db.execute('SELECT id,task_id,project_id,kind,title,status,revision,version,updated_at FROM documents WHERE task_id=? ORDER BY updated_at DESC,id',(task_id,))]
+        summaries = [
+            dict(r)
+            for r in db.execute(
+                'SELECT id,task_id,project_id,kind,title,status,revision,version,updated_at FROM documents WHERE task_id=? ORDER BY updated_at DESC,id',
+                (task_id,),
+            )
+        ]
         for summary in summaries:
             decision=self.revision_decision(db,summary['id'],summary['revision'])
             if decision['answers']:
@@ -158,7 +214,10 @@ class Documents:
                 raise Problem(400,name+' must be an integer revision') from parse_error
         with self.connect() as db:
             doc=self.document(db,key)
-            revisions={r['revision']:dict(r) for r in db.execute('SELECT * FROM document_revisions WHERE document_id=?',(doc['id'],))}
+            revisions = {
+                r['revision']: dict(r)
+                for r in db.execute('SELECT * FROM document_revisions WHERE document_id=?', (doc['id'],))
+            }
             to_rev=rev('to_revision')
             from_rev=rev('from_revision')
             if to_rev is None:
@@ -170,7 +229,11 @@ class Documents:
             old,new=revisions[from_rev],revisions[to_rev]
             old_lines=old['content'].splitlines()
             new_lines=new['content'].splitlines()
-            lines=list(difflib.unified_diff(old_lines,new_lines,'revision %d'%from_rev,'revision %d'%to_rev,lineterm='',n=3))
+            lines = list(
+                difflib.unified_diff(
+                    old_lines, new_lines, 'revision %d' % from_rev, 'revision %d' % to_rev, lineterm='', n=3
+                )
+            )
             added=sum(1 for line in lines if line.startswith('+') and not line.startswith('+++'))
             removed=sum(1 for line in lines if line.startswith('-') and not line.startswith('---'))
             # A modified line is counted as one removal paired with one addition.
@@ -180,18 +243,35 @@ class Documents:
                     modified+=min(i2-i1,j2-j1)
             old_source=json.loads(old['source'])
             new_source=json.loads(new['source'])
-            return {'document_id':doc['id'],'from_revision':from_rev,'to_revision':to_rev,'latest_revision':doc['revision'],
-                'unified_diff':'\n'.join(lines),'lines':lines,'stats':{'added':added,'removed':removed,'modified':modified},
-                'changed':bool(lines) or old['title']!=new['title'] or old_source!=new_source,
-                'title':{'from':old['title'],'to':new['title'],'changed':old['title']!=new['title']},
-                'metadata':{'status':doc['status'],'kind':doc['kind'],'source':{'from':old_source,'to':new_source,'changed':old_source!=new_source}},
-                'actors':{'from':old['actor'],'to':new['actor']}}
+            return {
+                'document_id': doc['id'],
+                'from_revision': from_rev,
+                'to_revision': to_rev,
+                'latest_revision': doc['revision'],
+                'unified_diff': '\n'.join(lines),
+                'lines': lines,
+                'stats': {'added': added, 'removed': removed, 'modified': modified},
+                'changed': bool(lines) or old['title'] != new['title'] or old_source != new_source,
+                'title': {'from': old['title'], 'to': new['title'], 'changed': old['title'] != new['title']},
+                'metadata': {
+                    'status': doc['status'],
+                    'kind': doc['kind'],
+                    'source': {'from': old_source, 'to': new_source, 'changed': old_source != new_source},
+                },
+                'actors': {'from': old['actor'], 'to': new['actor']},
+            }
 
     def list_documents(self, filters: dict) -> list[dict]:
-        sql='''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
+        sql = '''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
             d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
         args=[]
-        for key,column in [('project_id','d.project_id'),('task_id','d.task_id'),('kind','d.kind'),('status','d.status'),('work_type','t.work_type')]:
+        for key, column in [
+            ('project_id', 'd.project_id'),
+            ('task_id', 'd.task_id'),
+            ('kind', 'd.kind'),
+            ('status', 'd.status'),
+            ('work_type', 't.work_type'),
+        ]:
             if filters.get(key):
                 sql+=f' AND {column}=?'
                 args.append(filters[key])
@@ -205,7 +285,10 @@ class Documents:
             raise Problem(400,'limit and offset must be integers') from parse_error
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
-            return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
+            return [
+                dict(r)
+                for r in db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', args + [limit, offset])
+            ]
 
     def review_queue(self, filters: dict | None = None) -> list[dict]:
         """Return every pending human review, grouping submitted documents with their task.
@@ -217,8 +300,17 @@ class Documents:
 
     def review_waiting(self, filters: dict | None = None) -> list[dict]:
         """Tasks in review that cannot be decided yet, each with the reason."""
-        return [{'key':item['key'],'project_id':item['project_id'],'project_name':item['project_name'],'task':item['task'],'reason':item['task_blocked']}
-                for item in self.review_entries(filters) if item['waiting']]
+        return [
+            {
+                'key': item['key'],
+                'project_id': item['project_id'],
+                'project_name': item['project_name'],
+                'task': item['task'],
+                'reason': item['task_blocked'],
+            }
+            for item in self.review_entries(filters)
+            if item['waiting']
+        ]
 
     def review_entries(self, filters: dict | None = None) -> list[dict]:
         filters=filters or {}
@@ -226,18 +318,39 @@ class Documents:
         with self.connect() as db:
             self.require_project(db,project)
             projects={row['id']:row['name'] for row in db.execute('SELECT id,name FROM projects')}
-            task_ids=[row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",(project,project))]
+            task_ids = [
+                row['id']
+                for row in db.execute(
+                    "SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",
+                    (project, project),
+                )
+            ]
             items=[]
             by_task={}
-            drafts=db.execute("SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND task_id IS NOT NULL").fetchall()
+            drafts = db.execute(
+                "SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND task_id IS NOT NULL"
+            ).fetchall()
             for task_id in task_ids:
                 task=self.task(db,task_id)
                 blocked=self.approval_block_reason(db,task)
-                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[],'drafts':[dict(row) for row in drafts if row['task_id']==task_id],'task_blocked':blocked,'waiting':bool(blocked)}
+                item = {
+                    'key': task_id,
+                    'kind': 'task',
+                    'project_id': task['project_id'],
+                    'project_name': projects.get(task['project_id'], task['project_id']),
+                    'task': task,
+                    'documents': [],
+                    'drafts': [dict(row) for row in drafts if row['task_id'] == task_id],
+                    'task_blocked': blocked,
+                    'waiting': bool(blocked),
+                }
                 items.append(item)
                 by_task[task_id]=item
-            docs=db.execute("""SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
-                FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id""",(project,project)).fetchall()
+            docs = db.execute(
+                """SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
+                FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id""",
+                (project, project),
+            ).fetchall()
             for row in docs:
                 document=dict(row)
                 document['review_request']=self.revision_decision(db,document['id'],document['revision'])['review_request']
@@ -263,18 +376,32 @@ class Documents:
                 prior=db.execute('SELECT id FROM documents WHERE source_key=?',(source_key,)).fetchone()
                 if prior:
                     prior=self.document(db,prior[0],True)
-                    require(prior['project_id']==data.get('project_id') and prior['title']==data.get('title') and prior['content']==data.get('content'),'Source already imported; revise the existing document with its current version',409)
+                    require(
+                        prior['project_id'] == data.get('project_id')
+                        and prior['title'] == data.get('title')
+                        and prior['content'] == data.get('content'),
+                        'Source already imported; revise the existing document with its current version',
+                        409,
+                    )
                     return prior
             task_id=old['task_id'] if old else string(data,'task_id') or None
             task=self.task(db,task_id) if task_id else None
-            project=old['project_id'] if old else (task['project_id'] if task else string(data,'project_id',required=True))
+            project = (
+                old['project_id']
+                if old
+                else (task['project_id'] if task else string(data, 'project_id', required=True))
+            )
             self.project(db,project)
             require(not data.get('project_id') or data['project_id']==project,'Document scope cannot change')
             if task:
                 require(task['status'] not in TERMINAL,'Reopen the task before writing a document',409)
                 self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
             if old:
-                require(type(data.get('version')) is int and data['version']==old['version'],'Document changed; reread it and send its current version',409)
+                require(
+                    type(data.get('version')) is int and data['version'] == old['version'],
+                    'Document changed; reread it and send its current version',
+                    409,
+                )
             values={**(old or {}),**data}
             title=string(values,'title',required=True,limit=300)
             string(values,'content',required=True,limit=1000000)
@@ -286,62 +413,152 @@ class Documents:
             now=time.time()
             key=old['id'] if old else 'DOC-'+secrets.token_hex(6).upper()
             revision=old['revision']+1 if old else 1
-            status='draft' if task or kind in ('proposal','research') or (old and old['status'] in ('approved','answered','in_review','changes_requested','rejected','draft')) else 'published'
+            status = (
+                'draft'
+                if task
+                or kind in ('proposal', 'research')
+                or (
+                    old
+                    and old['status'] in ('approved', 'answered', 'in_review', 'changes_requested', 'rejected', 'draft')
+                )
+                else 'published'
+            )
             if old:
-                require(any(values.get(k)!=old[k] for k in ('title','content','kind','source')),'No document content changes')
-                db.execute('UPDATE documents SET title=?,content=?,kind=?,source=?,revision=?,version=version+1,status=?,updated_at=? WHERE id=?',(title,content,kind,json.dumps(source),revision,status,now,key))
+                require(
+                    any(values.get(k) != old[k] for k in ('title', 'content', 'kind', 'source')),
+                    'No document content changes',
+                )
+                db.execute(
+                    'UPDATE documents SET title=?,content=?,kind=?,source=?,revision=?,version=version+1,status=?,updated_at=? WHERE id=?',
+                    (title, content, kind, json.dumps(source), revision, status, now, key),
+                )
             else:
-                db.execute('''INSERT INTO documents(id,project_id,task_id,title,content,kind,status,revision,version,source,source_key,created_by,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,?,1,1,?,?,?,?,?)''',(key,project,task['id'] if task else None,title,content,kind,status,json.dumps(source),source_key,actor,now,now))
-            db.execute('INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,?,?,?,?,?,?)',(key,revision,title,content,actor,now,json.dumps(source)))
+                db.execute(
+                    '''INSERT INTO documents(id,project_id,task_id,title,content,kind,status,revision,version,source,source_key,created_by,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,1,1,?,?,?,?,?)''',
+                    (
+                        key,
+                        project,
+                        task['id'] if task else None,
+                        title,
+                        content,
+                        kind,
+                        status,
+                        json.dumps(source),
+                        source_key,
+                        actor,
+                        now,
+                        now,
+                    ),
+                )
+            db.execute(
+                'INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,?,?,?,?,?,?)',
+                (key, revision, title, content, actor, now, json.dumps(source)),
+            )
             if task:
                 if task['status']=='review':
-                    db.execute("UPDATE tasks SET status='ready',version=version+1,updated_at=?,updated_by=? WHERE id=?",(now,actor,task['id']))
+                    db.execute(
+                        "UPDATE tasks SET status='ready',version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                        (now, actor, task['id']),
+                    )
                 else:
-                    db.execute('UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?',(now,actor,task['id']))  # content-only writes do not invalidate the task version
-            self.index_search_item(db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content)
-            self.event(db,task['id'] if task else None,project,'document_revised' if old else 'document_created',actor,json.dumps({'document_id':key,'title':title,'kind':kind,'revision':revision}))
+                    db.execute(
+                        'UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?', (now, actor, task['id'])
+                    )  # content-only writes do not invalidate the task version
+            self.index_search_item(
+                db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content
+            )
+            self.event(
+                db,
+                task['id'] if task else None,
+                project,
+                'document_revised' if old else 'document_created',
+                actor,
+                json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
+            )
             return self.document(db,key,True)
 
     def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         action=string(data,'action',required=True)
-        require(action in ('submit','publish','approve','answer','request_changes','reject'),'Invalid document review action')
+        require(
+            action in ('submit', 'publish', 'approve', 'answer', 'request_changes', 'reject'),
+            'Invalid document review action',
+        )
         feedback=string(data,'feedback',required=action in ('request_changes','reject'))
         require(action in ('submit','publish') or human,'Review decisions require a signed-in human in the web UI',403)
         require(action=='submit' or data.get('decision') is None,'Only a submission can attach a decision')
-        require(action not in ('submit','publish') or data.get('answers') is None,'Only a human decision can carry answers')
+        require(
+            action not in ('submit', 'publish') or data.get('answers') is None,
+            'Only a human decision can carry answers',
+        )
         request=review_request(data.get('decision')) if action=='submit' else None
         with self.transaction() as db:
             doc=self.document(db,key)
             task=self.task(db,doc['task_id']) if doc['task_id'] else None
-            require(type(data.get('version')) is int and data['version']==doc['version'] and type(data.get('revision')) is int and data['revision']==doc['revision'],'Document changed; review its current revision before deciding',409)
+            require(
+                type(data.get('version')) is int
+                and data['version'] == doc['version']
+                and type(data.get('revision')) is int
+                and data['revision'] == doc['revision'],
+                'Document changed; review its current revision before deciding',
+                409,
+            )
             if task:
                 require(task['status'] not in TERMINAL,'Reopen the task before reviewing a document',409)
             answers=None
             if action in ('submit','publish'):
                 if task:
                     self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
-                require(doc['status'] in ('draft','changes_requested','published'),'Only drafts or requested revisions can be submitted',409)
+                require(
+                    doc['status'] in ('draft', 'changes_requested', 'published'),
+                    'Only drafts or requested revisions can be submitted',
+                    409,
+                )
                 if task:
                     require(not task['blocked_by'],'Resolve task dependencies before submitting review',409)
                 if action=='publish':
-                    require(not task and doc['kind'] not in ('proposal','research'),'Publish is for general project knowledge. This document belongs to a task: call submit_document so Kevin can approve it from the review screen')
+                    require(
+                        not task and doc['kind'] not in ('proposal', 'research'),
+                        'Publish is for general project knowledge. This document belongs to a task: call submit_document so Kevin can approve it from the review screen',
+                    )
                 status='published' if action=='publish' else 'in_review'
             else:
                 require(doc['status']=='in_review','Only a submitted document can receive a review decision',409)
                 if task:
-                    require(not task['claim_active'] and task['status']!='in_progress','Requeue expired work or ask the working agent to finish and submit its documents before reviewing',409)
+                    require(
+                        not task['claim_active'] and task['status'] != 'in_progress',
+                        'Requeue expired work or ask the working agent to finish and submit its documents before reviewing',
+                        409,
+                    )
                 asked=doc['review_request']
-                require(action in allowed_actions(asked),'This revision does not offer %s; choose one of: %s'%(action,', '.join(allowed_actions(asked))),409)
+                require(
+                    action in allowed_actions(asked),
+                    'This revision does not offer %s; choose one of: %s' % (action, ', '.join(allowed_actions(asked))),
+                    409,
+                )
                 answers=review_answers(asked,data.get('answers'),complete=action in ('approve','answer'))
                 status={'approve':'approved','answer':'answered','request_changes':'changes_requested','reject':'rejected'}[action]
             now=time.time()
             db.execute('UPDATE documents SET status=?,version=version+1,updated_at=? WHERE id=?',(status,now,doc['id']))
-            db.execute('INSERT INTO document_reviews(document_id,revision,action,feedback,actor,created_at,request,answers) VALUES(?,?,?,?,?,?,?,?)',
-                (doc['id'],doc['revision'],action,feedback,actor,now,json.dumps(request) if request else None,json.dumps(answers) if answers else None))
+            db.execute(
+                'INSERT INTO document_reviews(document_id,revision,action,feedback,actor,created_at,request,answers) VALUES(?,?,?,?,?,?,?,?)',
+                (
+                    doc['id'],
+                    doc['revision'],
+                    action,
+                    feedback,
+                    actor,
+                    now,
+                    json.dumps(request) if request else None,
+                    json.dumps(answers) if answers else None,
+                ),
+            )
             if task:
                 task_status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
-                db.execute('UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(task_status,now,actor,task['id']))
+                db.execute(
+                    'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',
+                    (task_status, now, actor, task['id']),
+                )
             payload={'document_id':doc['id'],'revision':doc['revision'],'feedback':feedback}
             if answers:
                 payload['answers']=answers

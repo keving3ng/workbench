@@ -22,7 +22,9 @@ _SECRET_PATTERNS = (
     re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
     re.compile(r'\bxox[baprs]-[A-Za-z0-9-]{10,}\b'),
     re.compile(r'\bAKIA[0-9A-Z]{16}\b'),
-    re.compile(r'\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*["\']?[^\s"\']{8,}', re.I),
+    re.compile(
+        r'\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*["\']?[^\s"\']{8,}', re.I
+    ),
     re.compile(r'\b(?:bearer|token)\s+[A-Za-z0-9._~+/=-]{20,}', re.I),
     re.compile(r'\b\d{3}-\d{2}-\d{4}\b'),
 )
@@ -53,7 +55,10 @@ def has_secret(value: object) -> bool:
             parsed = urlsplit(raw)
             if parsed.username or parsed.password:
                 return True
-            if any(key.casefold() in _SENSITIVE_QUERY_KEYS and item for key, item in parse_qsl(parsed.query, keep_blank_values=True)):
+            if any(
+                key.casefold() in _SENSITIVE_QUERY_KEYS and item
+                for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+            ):
                 return True
         except ValueError:
             # A malformed URL is still untrusted input, but not evidence of a secret.
@@ -230,8 +235,12 @@ def _ask_for_clarification(github: GitHubCLI, issue: dict, field: str, question:
         github.add_comment(number, question + '\n\n' + marker)
     # Keep the intake label so list_open still finds the issue once the submitter answers.
     github.edit_labels(number, add=[CLARIFICATION_LABEL])
-    return {'status': 'needs_clarification', 'issue_number': number, 'field': field,
-            'message': 'The issue remains open. A clarification request was recorded without creating a Workbench ticket.'}
+    return {
+        'status': 'needs_clarification',
+        'issue_number': number,
+        'field': field,
+        'message': 'The issue remains open. A clarification request was recorded without creating a Workbench ticket.',
+    }
 
 
 def _project_context(request: Request, project_id: str) -> dict | None:
@@ -371,9 +380,15 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
         for issue in github.list_open():
             parsed = parse_issue(issue)
             # Don't return any user-controlled strings when a secret is suspected.
-            result.append({'issue_number': parsed['number'], 'url': parsed['url'],
-                           'title': '[withheld: sensitive content detected]' if parsed['secret_detected'] else parsed['title'],
-                           'labels': parsed['labels'], 'secret_detected': parsed['secret_detected']})
+            result.append(
+                {
+                    'issue_number': parsed['number'],
+                    'url': parsed['url'],
+                    'title': '[withheld: sensitive content detected]' if parsed['secret_detected'] else parsed['title'],
+                    'labels': parsed['labels'],
+                    'secret_detected': parsed['secret_detected'],
+                }
+            )
         return {'status': 'ok', 'repository': REPOSITORY, 'issues': result}
 
     if operation not in {'inspect', 'import'}:
@@ -388,7 +403,12 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     state = str(issue.get('state', 'OPEN')).upper()
     labels = _labels(parsed)
     receipt_state, existing_receipt = _read_receipt(parsed)
-    if operation == 'import' and state == 'OPEN' and not ({INTAKE_LABEL, CLARIFICATION_LABEL} & labels) and receipt_state == 'missing':
+    if (
+        operation == 'import'
+        and state == 'OPEN'
+        and not ({INTAKE_LABEL, CLARIFICATION_LABEL} & labels)
+        and receipt_state == 'missing'
+    ):
         raise IntakeError('Issue is not an open intake issue and has no prior receipt; no action was taken.')
     if operation == 'inspect' and INTAKE_LABEL not in labels and CLARIFICATION_LABEL not in labels:
         raise IntakeError('Only labeled intake issues can be inspected.')
@@ -397,8 +417,11 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
         if operation == 'import':
             if INTAKE_LABEL in labels or CLARIFICATION_LABEL in labels:
                 github.edit_labels(number, add=[CLARIFICATION_LABEL], remove=[INTAKE_LABEL])
-        return {'status': 'secret_detected', 'issue_number': number,
-                'message': 'No issue content was copied or echoed. The issue must be remediated privately before filing.'}
+        return {
+            'status': 'secret_detected',
+            'issue_number': number,
+            'message': 'No issue content was copied or echoed. The issue must be remediated privately before filing.',
+        }
     if operation == 'inspect':
         return {'status': 'ok', **parsed}
 
@@ -449,28 +472,39 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     project_id = args.get('project_id')
     if not isinstance(project_id, str) or not project_id.strip():
         # Choosing the project is the coordinator's job; never ask the submitter.
-        raise IntakeError('project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass it. Nothing was posted to GitHub.')
+        raise IntakeError(
+            'project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass it. Nothing was posted to GitHub.'
+        )
     project_id = project_id.strip().lower()
     project = _project_context(request, project_id)
     if not project:
-        raise IntakeError(f"Workbench project '{project_id}' was not found; pass an existing project id (projects tool). Nothing was posted to GitHub.")
+        raise IntakeError(
+            f"Workbench project '{project_id}' was not found; pass an existing project id (projects tool). Nothing was posted to GitHub."
+        )
 
     key = f'github:{REPOSITORY}#{number}'
     exact, candidates = _duplicates(request, project_id, parsed, key)
     if INTAKE_LABEL not in labels and CLARIFICATION_LABEL not in labels and not exact:
-        raise IntakeError('Issue is not open with an intake label and has no previously filed intake key; no action was taken.')
+        raise IntakeError(
+            'Issue is not open with an intake label and has no previously filed intake key; no action was taken.'
+        )
     duplicate_reuse = False
     if exact:
         if len(exact) > 1:
-            raise IntakeError('Workbench contains multiple tickets with this intake key; manual reconciliation is required.')
+            raise IntakeError(
+                'Workbench contains multiple tickets with this intake key; manual reconciliation is required.'
+            )
         task = exact[0]
         filing_outcome = 'reused'
     else:
         selected_duplicate = args.get('duplicate_task_id')
         if candidates and selected_duplicate is None and args.get('confirm_new') is not True:
-            return {'status': 'possible_duplicate', 'issue_number': number,
-                    'candidates': [{'id': t['id'], 'title': t['title'], 'status': t['status']} for t in candidates[:10]],
-                    'message': 'Confirm one matching ticket for provenance or confirm_new=true before creating another ticket.'}
+            return {
+                'status': 'possible_duplicate',
+                'issue_number': number,
+                'candidates': [{'id': t['id'], 'title': t['title'], 'status': t['status']} for t in candidates[:10]],
+                'message': 'Confirm one matching ticket for provenance or confirm_new=true before creating another ticket.',
+            }
         if selected_duplicate is not None:
             task = next((t for t in candidates if t.get('id') == selected_duplicate), None)
             if not task:
@@ -520,7 +554,9 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
         task = _verify_task(request, task['id'], project_id, key, number, parsed['url'], parsed['original_request'])
     receipt_state, receipt = _read_receipt(parsed)
     if receipt_state == 'conflict':
-        raise IntakeError('Conflicting GitHub receipt comments require manual reconciliation; no new receipt was posted.')
+        raise IntakeError(
+            'Conflicting GitHub receipt comments require manual reconciliation; no new receipt was posted.'
+        )
     expected_url = _task_url(task)
     if receipt_state == 'valid':
         if receipt['key'] != key or receipt['task_id'] != task['id'] or receipt['url'] != expected_url:
@@ -534,11 +570,19 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
                     'message': 'Workbench filing is verified; issue state changed before the receipt could be posted.'}
         current_parsed = parse_issue(current_issue)
         if current_parsed['secret_detected']:
-            return {'status': 'receipt_pending', 'issue_number': number, 'task_id': task['id'],
-                    'message': 'Workbench filing is verified; new sensitive issue content requires private remediation before receipt.'}
+            return {
+                'status': 'receipt_pending',
+                'issue_number': number,
+                'task_id': task['id'],
+                'message': 'Workbench filing is verified; new sensitive issue content requires private remediation before receipt.',
+            }
         latest_state, latest_receipt = _read_receipt(current_parsed)
         if latest_state == 'valid':
-            if latest_receipt['key'] != key or latest_receipt['task_id'] != task['id'] or latest_receipt['url'] != expected_url:
+            if (
+                latest_receipt['key'] != key
+                or latest_receipt['task_id'] != task['id']
+                or latest_receipt['url'] != expected_url
+            ):
                 raise IntakeError('A conflicting receipt appeared during import; no issue was closed.')
         elif latest_state == 'conflict' or latest_state == 'invalid':
             raise IntakeError('A partial or conflicting receipt appeared during import; no issue was closed.')
@@ -551,8 +595,12 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
             verified_state, verified_receipt = _read_receipt(verified)
             if (verified_state != 'valid' or verified_receipt['key'] != key
                     or verified_receipt['task_id'] != task['id'] or verified_receipt['url'] != expected_url):
-                return {'status': 'receipt_pending', 'issue_number': number, 'task_id': task['id'],
-                        'message': 'Workbench filing is verified, but the GitHub receipt could not be read back exactly.'}
+                return {
+                    'status': 'receipt_pending',
+                    'issue_number': number,
+                    'task_id': task['id'],
+                    'message': 'Workbench filing is verified, but the GitHub receipt could not be read back exactly.',
+                }
             receipt_state, receipt = verified_state, verified_receipt
     # Labels are cleared only after the receipt has been read back. If this or
     # closing fails, the receipt branch above safely resumes the same ticket.
@@ -563,8 +611,12 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
             github.close(number)
             current = github.get_issue(number)
         if str(current.get('state', 'OPEN')).upper() != 'CLOSED':
-            return {'status': 'receipt_pending', 'issue_number': number, 'task_id': task['id'],
-                    'message': 'Receipt is verified; issue closure was not confirmed. Retry the same issue to reconcile.'}
+            return {
+                'status': 'receipt_pending',
+                'issue_number': number,
+                'task_id': task['id'],
+                'message': 'Receipt is verified; issue closure was not confirmed. Retry the same issue to reconcile.',
+            }
     return {'status': 'filed', 'issue_number': number, 'task_id': task['id'],
             'project_id': project_id, 'filing_outcome': receipt['outcome'] if receipt else filing_outcome,
             'key': key, 'workbench_ticket_url': expected_url, 'issue_state': 'CLOSED'}

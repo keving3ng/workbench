@@ -53,7 +53,10 @@ class ServerSchemaProbe:
         }
 
     def stale_message(self) -> str:
-        return f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). ' + RELOAD_HINT
+        return (
+            f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). '
+            + RELOAD_HINT
+        )
 
 
 ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version'}

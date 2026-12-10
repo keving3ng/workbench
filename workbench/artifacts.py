@@ -14,7 +14,11 @@ MAX_ARTIFACT=10*1024*1024
 
 class Artifacts:
     def artifact(self, db: sqlite3.Connection, key: str, content: bool = False) -> dict:
-        fields='*' if content else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
+        fields = (
+            '*'
+            if content
+            else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
+        )
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Artifact not found',404)
         value=dict(row)
@@ -39,11 +43,20 @@ class Artifacts:
             raise Problem(400,'limit and offset must be integers') from parse_error
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
-            return [self.artifact(db,r[0]) for r in db.execute(sql+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',args+[limit,offset])]
+            return [
+                self.artifact(db, r[0])
+                for r in db.execute(sql + ' ORDER BY created_at DESC,id LIMIT ? OFFSET ?', args + [limit, offset])
+            ]
 
     def save_artifact(self, data: dict, actor: str, token: str = '') -> dict:
         filename=string(data,'filename',required=True,limit=240)
-        require(filename==PurePath(filename).name and filename not in ('.','..') and not any(ord(c)<32 for c in filename) and '\\' not in filename,'Use a simple artifact filename')
+        require(
+            filename == PurePath(filename).name
+            and filename not in ('.', '..')
+            and not any(ord(c) < 32 for c in filename)
+            and '\\' not in filename,
+            'Use a simple artifact filename',
+        )
         encoded=string(data,'content_base64',required=True,limit=14*1024*1024)
         try:
             content=base64.b64decode(encoded,validate=True)
@@ -76,11 +89,32 @@ class Artifacts:
             if source_key:
                 old=db.execute('SELECT id,sha256,project_id FROM artifacts WHERE source_key=?',(source_key,)).fetchone()
                 if old:
-                    require(old['project_id']==project and old['sha256']==digest,'Artifact source key reused with different content',409)
+                    require(
+                        old['project_id'] == project and old['sha256'] == digest,
+                        'Artifact source key reused with different content',
+                        409,
+                    )
                     return self.artifact(db,old['id'])
             key='ART-'+secrets.token_hex(6).upper()
             mime=string(data,'mime_type',default='application/octet-stream',limit=150)
-            db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(key,project,task_id,doc_id,filename,mime,digest,len(content),content,json.dumps(source),source_key,actor,time.time()))
+            db.execute(
+                'INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (
+                    key,
+                    project,
+                    task_id,
+                    doc_id,
+                    filename,
+                    mime,
+                    digest,
+                    len(content),
+                    content,
+                    json.dumps(source),
+                    source_key,
+                    actor,
+                    time.time(),
+                ),
+            )
             self.event(db,task_id,project,'artifact_created',actor,json.dumps({'artifact_id':key,'filename':filename,'sha256':digest}))
             return self.artifact(db,key)
 
@@ -91,7 +125,10 @@ class Artifacts:
     def project_context(self, key: str, sections: Collection[str] | None = None) -> dict:
         allowed={'project','milestones','memories','documents','tasks'}
         if sections is not None:
-            require(isinstance(sections,(list,tuple,set)) and all(s in allowed for s in sections),'sections must contain only: '+', '.join(sorted(allowed)))
+            require(
+                isinstance(sections, (list, tuple, set)) and all(s in allowed for s in sections),
+                'sections must contain only: ' + ', '.join(sorted(allowed)),
+            )
             sections=set(sections)
         else:
             sections=allowed
@@ -104,10 +141,18 @@ class Artifacts:
             if 'milestones' in sections:
                 result['milestones']=self.milestones({'project_id':key})
             if 'memories' in sections:
-                result['memories']=[dict(r) for r in db.execute("SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",(key,))]
+                result['memories'] = [
+                    dict(r)
+                    for r in db.execute(
+                        "SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",
+                        (key,),
+                    )
+                ]
             if 'documents' in sections:
                 result['documents']=self.list_documents({'project_id':key,'limit':30})
             if 'tasks' in sections:
                 result['tasks']=self.listing({'project_id':key,'limit':30})
-            result['usage']='Read relevant memory/document IDs before work. Imported memory is historical context; verify against current code and live Keg configuration.'
+            result['usage'] = (
+                'Read relevant memory/document IDs before work. Imported memory is historical context; verify against current code and live Keg configuration.'
+            )
             return result

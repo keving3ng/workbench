@@ -23,18 +23,68 @@ DEFAULT_LIST_LIMIT = 100
 MAX_LIST_LIMIT = 500
 CLAIM_ACTIONS = ('claim', 'heartbeat', 'release', 'transfer')
 
-API_INDEX = {'documentation':'See README.md and docs/agents.md in the Workbench repository','endpoints':[
-    'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
-    'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/wait?project_id=...&timeout_s=60','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
-    'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
-    'GET /api/reviews?project_id=...','GET /api/review-count','GET /api/change-marker','POST /api/tasks/{id}/review',
-    'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
-    'GET /api/stats?project_id=...',
-    'GET /api/search?q=...&project_id=...&kind=...',
-    'GET /api/projects/{id}/context','GET/POST /api/artifacts','GET /api/artifacts/{id}/download','GET/POST /api/documents','GET/PATCH /api/documents/{id}','GET /api/documents/{id}/diff?from_revision=&to_revision=','POST /api/documents/{id}/reviews','GET /api/events?after=0&project_id=...','GET /api/export'],
-    'auth':['GET /api/auth/info (mode, authenticated_since cutover)','POST /api/auth/login','POST /api/auth/logout','GET /api/auth/session','GET /api/auth/tokens (session, claude-mac, codex-mac: all; other tokens: own rows)','POST /api/auth/tokens (signed-in human)','POST /api/auth/sign-out-everywhere (signed-in human)','POST /api/auth/tokens/{id}/revoke (signed-in human)'],
-    'headers':{'Authorization':'Bearer wbt_... agent token; the actor comes from the token','X-Agent':'agent name within the token scope','X-Claim-Token':'required for writes to claimed tasks'},
-    'concurrency':'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant'}
+API_INDEX = {
+    'documentation': 'See README.md and docs/agents.md in the Workbench repository',
+    'endpoints': [
+        'GET/POST /api/milestones',
+        'GET/PATCH /api/milestones/{id}',
+        'GET/POST /api/schedules',
+        'GET/PATCH /api/schedules/{id}',
+        'POST /api/schedules/{id}/trigger',
+        'GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)',
+        'PATCH /api/projects/{id}',
+        'GET/POST /api/tasks',
+        'POST /api/tasks/batch',
+        'GET/PATCH /api/tasks/{id}',
+        'POST /api/claim-next',
+        'POST /api/tasks/next',
+        'POST /api/tasks/{id}/claim',
+        'GET /api/tasks/interrupted',
+        'GET /api/tasks/wait?project_id=...&timeout_s=60',
+        'GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
+        'POST /api/tasks/{id}/heartbeat',
+        'POST /api/tasks/{id}/checkpoint',
+        'POST /api/tasks/{id}/release',
+        'POST /api/tasks/{id}/transfer',
+        'POST /api/tasks/{id}/comments',
+        'POST /api/tasks/{id}/dispatches',
+        'POST /api/tasks/{id}/delivery',
+        'POST /api/slates',
+        'GET /api/audit?before=0&project_id=...&event_type=dispatch',
+        'GET /api/reviews?project_id=...',
+        'GET /api/review-count',
+        'GET /api/change-marker',
+        'POST /api/tasks/{id}/review',
+        'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
+        'GET /api/stats?project_id=...',
+        'GET /api/search?q=...&project_id=...&kind=...',
+        'GET /api/projects/{id}/context',
+        'GET/POST /api/artifacts',
+        'GET /api/artifacts/{id}/download',
+        'GET/POST /api/documents',
+        'GET/PATCH /api/documents/{id}',
+        'GET /api/documents/{id}/diff?from_revision=&to_revision=',
+        'POST /api/documents/{id}/reviews',
+        'GET /api/events?after=0&project_id=...',
+        'GET /api/export',
+    ],
+    'auth': [
+        'GET /api/auth/info (mode, authenticated_since cutover)',
+        'POST /api/auth/login',
+        'POST /api/auth/logout',
+        'GET /api/auth/session',
+        'GET /api/auth/tokens (session, claude-mac, codex-mac: all; other tokens: own rows)',
+        'POST /api/auth/tokens (signed-in human)',
+        'POST /api/auth/sign-out-everywhere (signed-in human)',
+        'POST /api/auth/tokens/{id}/revoke (signed-in human)',
+    ],
+    'headers': {
+        'Authorization': 'Bearer wbt_... agent token; the actor comes from the token',
+        'X-Agent': 'agent name within the token scope',
+        'X-Claim-Token': 'required for writes to claimed tasks',
+    },
+    'concurrency': 'PATCH requires version; claim-next is atomic; claim tokens are returned only to the claimant',
+}
 
 
 @dataclass
@@ -99,7 +149,33 @@ def created(data: object) -> Response:
 # --- meta -------------------------------------------------------------------------------------
 
 def api_meta(c: RouteContext) -> Response:
-    return ok({'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':list(STATES),'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','answered','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':c.auth_mode})
+    return ok(
+        {
+            'name': 'Workbench',
+            'version': 1,
+            'mcp_schema_version': MCP_SCHEMA_VERSION,
+            'states': list(STATES),
+            'cancellation_resolutions': list(CANCELLATION_RESOLUTIONS),
+            'docs': '/api',
+            'milestone_states': ['planned', 'active', 'done', 'cancelled'],
+            'task_hierarchy': True,
+            'task_model_selection': True,
+            'dispatch_phases': ['planning', 'implementation'],
+            'work_types': WORK_TYPES,
+            'document_kinds': ['document', 'memory', 'proposal', 'research', 'decision'],
+            'document_states': [
+                'published',
+                'draft',
+                'in_review',
+                'approved',
+                'answered',
+                'changes_requested',
+                'rejected',
+            ],
+            'claim_lease_seconds': 1800,
+            'auth_mode': c.auth_mode,
+        }
+    )
 
 
 def api_index(c: RouteContext) -> Response:
@@ -198,7 +274,13 @@ def change_marker(c: RouteContext) -> Response:
 
 
 def review_queue(c: RouteContext) -> Response:
-    return ok({'items': c.store.review_queue(c.query), 'waiting': c.store.review_waiting(c.query), 'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id'))})
+    return ok(
+        {
+            'items': c.store.review_queue(c.query),
+            'waiting': c.store.review_waiting(c.query),
+            'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id')),
+        }
+    )
 
 
 def task_counts(c: RouteContext) -> Response:

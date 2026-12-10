@@ -61,7 +61,10 @@ def write_snapshot() -> int:
     if SNAPSHOT.exists():
         snapshot = load_snapshot()
         if snapshot['tools'] != surface and snapshot['mcp_schema_version'] == MCP_SCHEMA_VERSION:
-            print('mcp_schema_snapshot: the tool surface changed; bump MCP_SCHEMA_VERSION in workbench/schema_version.py first', file=sys.stderr)
+            print(
+                'mcp_schema_snapshot: the tool surface changed; bump MCP_SCHEMA_VERSION in workbench/schema_version.py first',
+                file=sys.stderr,
+            )
             return 1
     payload = {'mcp_schema_version': MCP_SCHEMA_VERSION, 'tools': surface}
     SNAPSHOT.write_text(json.dumps(payload, indent=2, sort_keys=True) + '\n', encoding='utf-8')

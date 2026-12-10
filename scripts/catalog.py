@@ -18,17 +18,41 @@ def main() -> None:
     parser.add_argument('--root',type=Path,default=Path.home()/'code')
     parser.add_argument('--machine',default=socket.gethostname())
     parser.add_argument('--apply',action='store_true')
-    parser.add_argument('--policy',type=Path,default=Path(os.environ.get('WORKBENCH_CATALOG_POLICY',Path(__file__).resolve().parents[1]/'data'/'catalog-policy.json')),help='Explicit curated project and migration allowlist (default: $WORKBENCH_CATALOG_POLICY or data/catalog-policy.json; see catalog-policy.example.json)')
+    parser.add_argument(
+        '--policy',
+        type=Path,
+        default=Path(
+            os.environ.get(
+                'WORKBENCH_CATALOG_POLICY', Path(__file__).resolve().parents[1] / 'data' / 'catalog-policy.json'
+            )
+        ),
+        help='Explicit curated project and migration allowlist (default: $WORKBENCH_CATALOG_POLICY or data/catalog-policy.json; see catalog-policy.example.json)',
+    )
     parser.add_argument('--migration-tasks',action='store_true')
     parser.add_argument('--database',type=Path,help='Explicit offline Workbench DB; otherwise use the API')
-    parser.add_argument('--report',type=Path,help='Write discovery/import results as JSON (no credentials); this is the inventory import_knowledge.py reads')
+    parser.add_argument(
+        '--report',
+        type=Path,
+        help='Write discovery/import results as JSON (no credentials); this is the inventory import_knowledge.py reads',
+    )
     args=parser.parse_args()
     catalog=discover(args.root)
     policy=json.loads(args.policy.read_text())
-    if policy.get('schema_version')!=1 or policy.get('default')!='exclude' or not isinstance(policy.get('projects'),dict):
+    if (
+        policy.get('schema_version') != 1
+        or policy.get('default') != 'exclude'
+        or not isinstance(policy.get('projects'), dict)
+    ):
         raise ValueError('Policy must explicitly list projects and default to exclude')
     allowed=policy['projects']
-    catalog['excluded_projects']=[{'path':p['relative_path'],'reason':'Outside the curated set of current personal projects; no registration or deployment task.'} for p in catalog['projects'] if p['relative_path'] not in allowed]
+    catalog['excluded_projects'] = [
+        {
+            'path': p['relative_path'],
+            'reason': 'Outside the curated set of current personal projects; no registration or deployment task.',
+        }
+        for p in catalog['projects']
+        if p['relative_path'] not in allowed
+    ]
     catalog['projects']=[p for p in catalog['projects'] if p['relative_path'] in allowed]
     for project in catalog['projects']:
         rule=allowed[project['relative_path']]
@@ -54,10 +78,19 @@ def main() -> None:
             old=by_key.get(project['key'])
             if old and project['path'] not in old['locations'].values():
                 raise RuntimeError('Project key collision: '+project['key'])
-        data={'id':project['key'],'name':project['name'],'description':project['description'],'repo_url':project['repo_url'],
-              'locations':{args.machine:project['path']},
-              'instructions':f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."+
-                (' Related Git worktrees (same project): '+', '.join(project['related_checkouts']) if project['related_checkouts'] else '')}
+        data = {
+            'id': project['key'],
+            'name': project['name'],
+            'description': project['description'],
+            'repo_url': project['repo_url'],
+            'locations': {args.machine: project['path']},
+            'instructions': f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."
+            + (
+                ' Related Git worktrees (same project): ' + ', '.join(project['related_checkouts'])
+                if project['related_checkouts']
+                else ''
+            ),
+        }
         if args.apply and not old:
             registered=store.save_project(data,'project-discovery') if store else request('POST','/api/projects',data)
             by_key[registered['id']]=registered
@@ -71,7 +104,9 @@ def main() -> None:
     if args.report:
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps(catalog,indent=2)+'\n')
-    print(f"{len(catalog['projects'])} canonical projects; {len(catalog['aliases'])} related worktrees; {len(catalog['excluded_roots'])} non-project roots accounted for; {len(catalog['excluded_projects'])} unselected project candidates excluded.")
+    print(
+        f"{len(catalog['projects'])} canonical projects; {len(catalog['aliases'])} related worktrees; {len(catalog['excluded_roots'])} non-project roots accounted for; {len(catalog['excluded_projects'])} unselected project candidates excluded."
+    )
 
 if __name__=='__main__':
     main()

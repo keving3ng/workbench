@@ -5,7 +5,7 @@
     },
     "scripts/catalog.py": {
       "C901": 1,
-      "E501": 7,
+      "E501": 3,
       "I001": 2,
       "PLR0915": 1
     },
@@ -13,18 +13,16 @@
       "E501": 1
     },
     "scripts/check_tests.py": {
-      "E501": 1,
       "PLR1702": 1
     },
     "scripts/cleanup_artifacts.py": {
       "C901": 1,
-      "E501": 1,
       "PLR0913": 1,
       "PLR1702": 3
     },
     "scripts/configure_codex.py": {
       "B007": 1,
-      "E501": 6,
+      "E501": 2,
       "I001": 1
     },
     "scripts/cutover_sources.py": {
@@ -36,7 +34,7 @@
     },
     "scripts/import_knowledge.py": {
       "C901": 1,
-      "E501": 15,
+      "E501": 7,
       "I001": 1,
       "PLR0915": 1,
       "PLR1702": 9,
@@ -51,12 +49,11 @@
       "E501": 3
     },
     "scripts/prepare_onboarding.py": {
-      "E501": 4,
+      "E501": 3,
       "I001": 2
     },
     "scripts/ui_fixtures.py": {
       "E402": 2,
-      "E501": 10,
       "PLR2004": 1,
       "SIM117": 1,
       "SLOP002": 2
@@ -265,38 +262,35 @@
       "I001": 1
     },
     "workbench/admin.py": {
-      "E501": 2,
       "I001": 1
     },
     "workbench/artifacts.py": {
-      "E501": 8,
+      "E501": 3,
       "I001": 1,
       "PLR2004": 2,
       "RUF005": 1
     },
     "workbench/auth.py": {
-      "E501": 14,
+      "E501": 2,
       "I001": 1,
       "PLR2004": 2
     },
     "workbench/blockers.py": {
-      "E501": 2,
       "I001": 1
     },
     "workbench/client.py": {
-      "E501": 2,
       "I001": 1
     },
     "workbench/discovery.py": {
       "B007": 2,
       "C901": 1,
-      "E501": 27,
+      "E501": 17,
       "PLR0915": 1,
       "PLR1702": 1,
       "PLR2004": 5
     },
     "workbench/documents.py": {
-      "E501": 49,
+      "E501": 13,
       "I001": 1,
       "PLR0915": 2,
       "PLR2004": 2,
@@ -308,7 +302,7 @@
     },
     "workbench/intake.py": {
       "C901": 1,
-      "E501": 17,
+      "E501": 4,
       "I001": 1,
       "PLR0913": 1,
       "PLR0915": 1,
@@ -322,13 +316,13 @@
     },
     "workbench/mcp.py": {
       "C901": 2,
-      "E501": 59,
+      "E501": 38,
       "I001": 1,
       "PLR0915": 2,
       "PLR1702": 1
     },
     "workbench/planning.py": {
-      "E501": 28,
+      "E501": 4,
       "I001": 1,
       "PLR0913": 1,
       "PLR0915": 1,
@@ -336,12 +330,11 @@
       "RUF005": 1
     },
     "workbench/routes.py": {
-      "E501": 8,
       "UP035": 1
     },
     "workbench/schedules.py": {
       "C901": 2,
-      "E501": 10,
+      "E501": 2,
       "I001": 1,
       "PLR0913": 3,
       "PLR0915": 2,
@@ -352,7 +345,7 @@
     },
     "workbench/server.py": {
       "C901": 1,
-      "E501": 5,
+      "E501": 2,
       "I001": 1,
       "PLR2004": 1,
       "RET502": 1,
@@ -362,7 +355,7 @@
       "B007": 2,
       "B905": 3,
       "C901": 7,
-      "E501": 220,
+      "E501": 71,
       "I001": 1,
       "PLR0913": 3,
       "PLR0915": 8,
@@ -373,15 +366,15 @@
       "RUF021": 4
     },
     "workbench/tool_arguments.py": {
-      "E501": 2,
+      "E501": 1,
       "I001": 1
     },
     "workbench/verified_done.py": {
-      "E501": 12,
+      "E501": 4,
       "RUF005": 1
     },
     "workbench/waiting.py": {
-      "E501": 2
+      "E501": 1
     }
   },
   "kit_version": "0.9.0",

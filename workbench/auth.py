@@ -236,8 +236,10 @@ class AuthStore:
         token_id = 'tok_' + secrets.token_hex(TOKEN_ID_BYTES)
         now = time.time()
         with self.store.transaction() as db:
-            db.execute('INSERT INTO agent_tokens(id,agent,scope,label,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
-                       (token_id, agent, scope, label, secret_digest(raw), actor, now))
+            db.execute(
+                'INSERT INTO agent_tokens(id,agent,scope,label,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
+                (token_id, agent, scope, label, secret_digest(raw), actor, now),
+            )
             self.store.event(db, None, None, 'auth_token_minted', actor, _event_body(token_id, agent, scope, label))
             row = self._token(db, token_id)
         return {**row, 'token': raw}
@@ -246,8 +248,17 @@ class AuthStore:
         with self.store.transaction() as db:
             row = self._token(db, token_id)
             if row['revoked_at'] is None:
-                db.execute('UPDATE agent_tokens SET revoked_at=?,revoked_by=? WHERE id=?', (time.time(), actor, token_id))
-                self.store.event(db, None, None, 'auth_token_revoked', actor, _event_body(token_id, row['agent'], row['scope'], row['label']))
+                db.execute(
+                    'UPDATE agent_tokens SET revoked_at=?,revoked_by=? WHERE id=?', (time.time(), actor, token_id)
+                )
+                self.store.event(
+                    db,
+                    None,
+                    None,
+                    'auth_token_revoked',
+                    actor,
+                    _event_body(token_id, row['agent'], row['scope'], row['label']),
+                )
             return self._token(db, token_id)
 
     def list_tokens(self) -> list:
@@ -259,7 +270,9 @@ class AuthStore:
         if not raw.startswith(TOKEN_PREFIX):
             return None
         with self.store.connect() as db:
-            row = db.execute('SELECT * FROM agent_tokens WHERE token_hash=? AND revoked_at IS NULL', (secret_digest(raw),)).fetchone()
+            row = db.execute(
+                'SELECT * FROM agent_tokens WHERE token_hash=? AND revoked_at IS NULL', (secret_digest(raw),)
+            ).fetchone()
             if row is None:
                 return None
             now = time.time()
@@ -274,8 +287,10 @@ class AuthStore:
         now = time.time()
         with self.store.transaction() as db:
             db.execute('DELETE FROM human_sessions WHERE expires_at<?', (now,))
-            db.execute('INSERT INTO human_sessions(session_hash,credential_digest,created_at,expires_at) VALUES(?,?,?,?)',
-                       (secret_digest(raw), secret_digest(password_hash), now, now + SESSION_TTL_SECONDS))
+            db.execute(
+                'INSERT INTO human_sessions(session_hash,credential_digest,created_at,expires_at) VALUES(?,?,?,?)',
+                (secret_digest(raw), secret_digest(password_hash), now, now + SESSION_TTL_SECONDS),
+            )
             self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, '{}')
         return raw
 
@@ -283,7 +298,9 @@ class AuthStore:
         if not raw or not password_hash:
             return False
         with self.store.connect() as db:
-            row = db.execute('SELECT credential_digest,expires_at FROM human_sessions WHERE session_hash=?', (secret_digest(raw),)).fetchone()
+            row = db.execute(
+                'SELECT credential_digest,expires_at FROM human_sessions WHERE session_hash=?', (secret_digest(raw),)
+            ).fetchone()
         return (row is not None and row['expires_at'] > time.time()
                 and hmac.compare_digest(row['credential_digest'], secret_digest(password_hash)))
 
@@ -313,7 +330,9 @@ class AuthStore:
                 return row['authenticated_since']
             now = time.time()
             db.execute('INSERT INTO auth_cutover(id,authenticated_since,mode) VALUES(1,?,?)', (now, mode))
-            self.store.event(db, None, None, 'auth_cutover', 'workbench', json.dumps({'authenticated_since': now, 'mode': mode}))
+            self.store.event(
+                db, None, None, 'auth_cutover', 'workbench', json.dumps({'authenticated_since': now, 'mode': mode})
+            )
             return now
 
     def authenticated_since(self) -> float | None:
@@ -327,13 +346,21 @@ class AuthStore:
         now = time.time()
         route = route[:ROUTE_TEMPLATE_LIMIT]
         with self.store.transaction() as db:
-            full = db.execute('SELECT count(*) FROM unauthenticated_writes').fetchone()[0] >= UNAUTHENTICATED_WRITE_ROWS_LIMIT
+            full = (
+                db.execute('SELECT count(*) FROM unauthenticated_writes').fetchone()[0]
+                >= UNAUTHENTICATED_WRITE_ROWS_LIMIT
+            )
             if full:
-                db.execute('UPDATE unauthenticated_writes SET count=count+1,last_seen=? WHERE actor=? AND method=? AND route=?', (now, actor, method, route))
+                db.execute(
+                    'UPDATE unauthenticated_writes SET count=count+1,last_seen=? WHERE actor=? AND method=? AND route=?',
+                    (now, actor, method, route),
+                )
                 return
-            db.execute('''INSERT INTO unauthenticated_writes(actor,method,route,count,first_seen,last_seen) VALUES(?,?,?,1,?,?)
+            db.execute(
+                '''INSERT INTO unauthenticated_writes(actor,method,route,count,first_seen,last_seen) VALUES(?,?,?,1,?,?)
                           ON CONFLICT(actor,method,route) DO UPDATE SET count=count+1,last_seen=excluded.last_seen''',
-                       (actor, method, route, now, now))
+                (actor, method, route, now, now),
+            )
 
     def unauthenticated_writes(self) -> list:
         with self.store.connect() as db:
@@ -371,7 +398,9 @@ def token_status_for(identity: Identity, tokens: list[dict], unauthenticated_wri
     if token['scope'] == 'exact' and token['agent'] in FULL_STATUS_AGENTS:
         return {'items': tokens, 'unauthenticated_writes': unauthenticated_writes, 'scope': 'all'}
     own_tokens = [row for row in tokens if row['agent'] == token['agent']]
-    own_writes = [row for row in unauthenticated_writes if row['actor'] != HUMAN_ACTOR and token_allows(token, row['actor'])]
+    own_writes = [
+        row for row in unauthenticated_writes if row['actor'] != HUMAN_ACTOR and token_allows(token, row['actor'])
+    ]
     return {'items': own_tokens, 'unauthenticated_writes': own_writes, 'scope': 'own'}
 
 
@@ -402,13 +431,19 @@ def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, au
         return _browser_identity(headers, is_write, settings, auth)
     actor = agent_actor(claimed)
     if is_write and settings.mode == 'enforce':
-        raise Problem(401, 'Workbench writes need a bearer token: set WORKBENCH_TOKEN_FILE (see docs/agents.md, Authentication)', 'token_required')
+        raise Problem(
+            401,
+            'Workbench writes need a bearer token: set WORKBENCH_TOKEN_FILE (see docs/agents.md, Authentication)',
+            'token_required',
+        )
     return Identity(actor=actor, authenticated=False, human=False, human_session=False)
 
 
 def _token_identity(token: dict, claimed: str) -> Identity:
     if not token_allows(token, claimed):
-        raise Problem(403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch')
+        raise Problem(
+            403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch'
+        )
     return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False, token=token)
 
 

@@ -51,7 +51,10 @@ def open_api(req: Request, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> http.cli
     class Connection(http.client.HTTPSConnection):
         def __init__(self,*args,**kwargs):
             super().__init__(*args,**kwargs)
-            self._create_connection=lambda address,timeout,source_address=None:socket.create_connection((connect_ip,address[1]),timeout,source_address)
+            self._create_connection = lambda address, timeout, source_address=None: socket.create_connection(
+                (connect_ip, address[1]), timeout, source_address
+            )
+
     class Handler(HTTPSHandler):
         def https_open(self, request: Request) -> http.client.HTTPResponse:
             return self.do_open(Connection,request,context=self._context)
@@ -65,7 +68,14 @@ def request(
     if not path.startswith('/api/') or '\n' in path or '\r' in path:
         raise ValueError('Path must start with /api/')
     if os.getenv('WORKBENCH_DB'):
-        return dispatch(Path(os.environ['WORKBENCH_DB']).expanduser(),method,path,data,agent_name(),claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN',''))
+        return dispatch(
+            Path(os.environ['WORKBENCH_DB']).expanduser(),
+            method,
+            path,
+            data,
+            agent_name(),
+            claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN', ''),
+        )
     agent = agent_name()
     headers = {'X-Agent':agent,'Content-Type':'application/json'}
     agent_token = read_agent_token(agent)

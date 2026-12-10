@@ -29,8 +29,12 @@ def main() -> None:
         raise SystemExit('Import the documents before cutting over source files')
     records=[r for r in manifest['documents'] if r.get('cutover_eligible')]
     if not args.apply:
-        print(f'{len(records)} imported prose files can become pointers after live verification. Bootstrap/README/instruction files remain local.')
-        print('Preview only. Use --apply --url https://workbench.example.test once that service is running with this imported database.')
+        print(
+            f'{len(records)} imported prose files can become pointers after live verification. Bootstrap/README/instruction files remain local.'
+        )
+        print(
+            'Preview only. Use --apply --url https://workbench.example.test once that service is running with this imported database.'
+        )
         return
     if not args.url:
         raise SystemExit('--url is required; source cutover must verify the live Workbench copy')
@@ -49,7 +53,7 @@ def main() -> None:
             raise SystemExit('Unsafe source path: '+str(path))
         content=path.read_bytes()
         digest=hashlib.sha256(content).hexdigest()
-        pointer=f"# Documentation moved to Workbench\n\nProject: `{record['project_id']}`\n\nCanonical document: [{record['id']}]({args.url.rstrip('/')}/#{record['id']})\n\nAgents: use Workbench's `document` tool with this ID. The original content, source revision and hash are retained in its revision history.\n"
+        pointer = f"# Documentation moved to Workbench\n\nProject: `{record['project_id']}`\n\nCanonical document: [{record['id']}]({args.url.rstrip('/')}/#{record['id']})\n\nAgents: use Workbench's `document` tool with this ID. The original content, source revision and hash are retained in its revision history.\n"
         if content==pointer.encode():
             continue
         if digest!=record['sha256']:
@@ -72,7 +76,10 @@ def main() -> None:
         path.write_text(pointer)
         changed.append(str(path))
     (backup/'cutover.json').write_text(json.dumps({'changed':changed,'url':args.url},indent=2)+'\n')
-    print(f'Cut over {len(changed)} verified source docs. Original bytes backed up under {backup}. No Git commit or push performed.')
+    print(
+        f'Cut over {len(changed)} verified source docs. Original bytes backed up under {backup}. No Git commit or push performed.'
+    )
+
 
 if __name__=='__main__':
     main()
