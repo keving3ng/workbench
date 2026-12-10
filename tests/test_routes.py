@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
+
 from workbench import mcp, routes
 
 NOT_ROUTED_TOOLS = {

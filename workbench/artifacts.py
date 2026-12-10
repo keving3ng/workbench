@@ -8,6 +8,7 @@ import sqlite3
 import time
 from collections.abc import Collection
 from pathlib import PurePath
+
 from workbench.errors import Problem, require, string
 
 MAX_ARTIFACT=10*1024*1024

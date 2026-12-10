@@ -3,6 +3,7 @@ import http.client
 import sqlite3
 import time
 from collections.abc import Callable
+
 from workbench.schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60

@@ -9,18 +9,19 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+
 from workbench import routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
+    LOGIN_GATE,
     AuthSettings,
     AuthStore,
-    LOGIN_GATE,
     identify,
     route_template,
-    token_status_for,
     session_cookie,
     session_cookie_header,
     settings_from_environment,
+    token_status_for,
 )
 from workbench.errors import Problem, string
 from workbench.store import Store
@@ -199,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and path != '/api' and not path.startswith('/api/'):
             return self.send_static(path)
         if self.handle_auth(path, self.command):
-            return
+            return None
         self.authorize(path)
         response = routes.handle(self.command, path.strip('/').split('/'), self.route_context())
         self.send(response.status, response.data, response.content_type, response.headers)

@@ -3,6 +3,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
 from workbench.store import NO_PROGRESS_SECONDS, Problem, Store
 from workbench.waiting import wait_for_work
 

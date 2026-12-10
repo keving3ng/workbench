@@ -1,5 +1,6 @@
 """BENCH-107: the API payload fixtures the node UI tests render must match what the API produces."""
 import unittest
+
 from scripts.ui_fixtures import REGENERATE_COMMAND, stale_fixtures
 
 

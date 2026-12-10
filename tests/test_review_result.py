@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store
 
 APPROVAL_TEXT = 'Approved by human review.'

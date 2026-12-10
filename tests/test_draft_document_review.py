@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store
+
 
 class DraftDocumentReview(unittest.TestCase):
     """BENCH-112: a draft attached document can never strand a task in review."""

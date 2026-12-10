@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import time
+
 from workbench.errors import Problem, require, string
 from workbench.statuses import TERMINAL
 

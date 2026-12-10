@@ -2,9 +2,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+
+import test_http
+
 from workbench.local import dispatch
 from workbench.store import Problem, Store
-import test_http
 
 BROWSER = test_http.BROWSER
 

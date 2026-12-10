@@ -4,9 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import test_http
+
 from workbench import mcp
 from workbench.store import Problem, Store
-import test_http
 
 
 class Delivery(unittest.TestCase):
@@ -38,15 +40,18 @@ class Delivery(unittest.TestCase):
 
     def test_validation_and_human_receipt(self) -> None:
         invalid={**self.receipt,'live_url':'file:///etc/passwd'}
-        with self.assertRaises(Problem): self.store.record_delivery(self.task['id'],invalid,'human',human=True)
+        with self.assertRaises(Problem):
+            self.store.record_delivery(self.task['id'], invalid, 'human', human=True)
         invalid={**self.receipt,'health_status':'green'}
-        with self.assertRaises(Problem): self.store.record_delivery(self.task['id'],invalid,'human',human=True)
+        with self.assertRaises(Problem):
+            self.store.record_delivery(self.task['id'], invalid, 'human', human=True)
         self.assertEqual(self.store.audit({'event_type':'delivery'})['items'],[])
         event=self.store.record_delivery(self.task['id'],self.receipt,'human',human=True)
         self.assertEqual(event['metadata']['release_id'],'release-1')
 
     def test_http_route_and_mcp_tool_contract(self) -> None:
-        client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
+        client = test_http.HTTP()
+        client.server = type('Server', (), {'store': self.store})()
         claim=self.store.claim({},'agent-one',self.task['id'])
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/delivery',self.receipt,
                                    extra={'X-Claim-Token':claim['claim_token']})
@@ -70,4 +75,5 @@ class Delivery(unittest.TestCase):
         self.assertNotIn('evidence',event['metadata'])
 
 
-if __name__=='__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

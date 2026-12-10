@@ -1,11 +1,11 @@
 """Manual, coordinator-triggered import of private GitHub idea issues."""
-from datetime import datetime, timezone
 import json
 import os
 import re
 import subprocess
 from collections.abc import Callable, Iterable
-from urllib.parse import quote, urlencode, urlsplit, parse_qsl
+from datetime import datetime, timezone
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 REPOSITORY = 'keving3ng/workbench-intake'
 INTAKE_LABEL = 'intake'
@@ -119,9 +119,9 @@ def _hints(context: str | None) -> tuple[dict, list[str]]:
             invalid.append(key)
             continue
         value = items[0]
-        if key == 'work_type' and value not in WORK_TYPES:
-            invalid.append(key)
-        elif key == 'priority_hint' and value not in {'0', '1', '2', '3'}:
+        invalid_work_type = key == 'work_type' and value not in WORK_TYPES
+        invalid_priority = key == 'priority_hint' and value not in {'0', '1', '2', '3'}
+        if invalid_work_type or invalid_priority:
             invalid.append(key)
         else:
             parsed[key] = value

@@ -11,12 +11,22 @@ from contextlib import contextmanager
 from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
-from workbench.documents import Documents
+
 from workbench.artifacts import Artifacts
+from workbench.blockers import validate_blocker
+from workbench.documents import Documents
+from workbench.errors import Problem, require, string
 from workbench.planning import Planning, listed_ids
 from workbench.schedules import Schedules
-from workbench.blockers import validate_blocker
-from workbench.errors import Problem, require, string
+from workbench.statuses import (
+    LEGACY_NEEDS_SPEC,
+    NEEDS_SPEC,
+    STATES,
+    TERMINAL,
+    canonical_status,
+    default_new_status,
+    status_input,
+)
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
@@ -27,15 +37,6 @@ from workbench.verified_done import (
     verification_problems,
 )
 from workbench.work_types import WORK_TYPES
-from workbench.statuses import (
-    LEGACY_NEEDS_SPEC,
-    NEEDS_SPEC,
-    STATES,
-    TERMINAL,
-    canonical_status,
-    default_new_status,
-    status_input,
-)
 
 # BENCH-117: default list order puts running work first, so a long list never cuts it off.
 STATUS_RANK_ORDER = (
@@ -226,13 +227,13 @@ def model_selection(value: object) -> dict | None:
     result = {'complexity': complexity, 'separate_plan': separate_plan}
     for key in ('planning_model', 'implementation_model'):
         model = value.get(key)
-        require(model is None or isinstance(model, str) and len(model) <= 120,
+        require(model is None or (isinstance(model, str) and len(model) <= 120),
                 f'model_selection.{key} must be text (maximum 120 characters) or null')
         result[key] = (model.strip() or None) if isinstance(model, str) else None
     require(separate_plan is not False or result['planning_model'] is None,
             'model_selection.planning_model must be unset when separate_plan is false')
     rationale = value.get('rationale')
-    require(rationale is None or isinstance(rationale, str) and len(rationale) <= 3000,
+    require(rationale is None or (isinstance(rationale, str) and len(rationale) <= 3000),
             'model_selection.rationale must be text (maximum 3000 characters) or null')
     result['rationale'] = (rationale.strip() or None) if isinstance(rationale, str) else None
     return result
@@ -441,10 +442,10 @@ idempotency_key FROM milestones''')
                         except (ValueError,TypeError):
                             continue
                         if isinstance(change, dict) and (
-                            event['kind'] == 'updated'
-                            and change.get('status') == 'done'
-                            or event['kind'] == 'review_decided'
-                            and change.get('to') == 'done'
+                            (event['kind'] == 'updated'
+                            and change.get('status') == 'done')
+                            or (event['kind'] == 'review_decided'
+                            and change.get('to') == 'done')
                         ):
                             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(event['created_at'],row['id']))
                             break

@@ -2,8 +2,9 @@
 import tempfile
 import unittest
 from pathlib import Path
-from workbench.store import Store
+
 from workbench.routes import RouteContext, list_tasks
+from workbench.store import Store
 
 ACTIVE_COUNT = 120
 PAGE = 100

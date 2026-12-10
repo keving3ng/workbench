@@ -8,7 +8,8 @@ import socket
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener, urlopen
+
 from workbench.local import dispatch
 
 DEFAULT_TIMEOUT_SECONDS=30

@@ -4,9 +4,9 @@ import sqlite3
 import time
 from collections.abc import Iterable
 from datetime import date
-from workbench.statuses import STATES
+
 from workbench.errors import Problem, require, string
-from workbench.statuses import TERMINAL
+from workbench.statuses import STATES, TERMINAL
 
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')

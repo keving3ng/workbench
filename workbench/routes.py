@@ -5,9 +5,8 @@ table with origin checks, auth, static files and the /api/auth/* endpoints; loca
 directly. Routes marked server_only (binary downloads, human review and UI-only views) are not
 offered in local mode.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Callable
 from urllib.parse import quote
 
 from workbench.errors import Problem

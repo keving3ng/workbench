@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Store
 
 LONG_AGO = 1_700_000_000.0

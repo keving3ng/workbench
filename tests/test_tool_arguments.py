@@ -1,6 +1,7 @@
 """BENCH-73: field-named argument errors, stale-adapter detection and pass-through."""
 import unittest
 from typing import NoReturn
+
 from workbench import mcp
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.tool_arguments import ServerSchemaProbe

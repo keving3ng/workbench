@@ -4,9 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from workbench.store import Store, Problem
-from workbench.blockers import CAUSES
+
 from workbench import mcp
+from workbench.blockers import CAUSES
+from workbench.store import Problem, Store
+
 
 class Blockers(unittest.TestCase):
     def setUp(self) -> None:
@@ -41,7 +43,8 @@ class Blockers(unittest.TestCase):
         self.assertIn('blocker',self.store.export()['tasks'][0])
     def test_legacy_migration_is_repeatable_and_does_not_guess(self) -> None:
         task=self.task()
-        with sqlite3.connect(self.path) as db:db.execute('ALTER TABLE tasks DROP COLUMN blocker')
+        with sqlite3.connect(self.path) as db:
+            db.execute('ALTER TABLE tasks DROP COLUMN blocker')
         migrated=Store(self.path)
         self.assertIsNone(migrated.detail(task['id'])['blocker'])
         self.assertIsNone(Store(self.path).detail(task['id'])['blocker'])
@@ -68,19 +71,22 @@ class Blockers(unittest.TestCase):
             self.blocker(user_action='misleading user ask'),
         ]
         for b in invalid:
-            with self.subTest(blocker=b),self.assertRaises(Problem):self.task(blocker=b)
+            with self.subTest(blocker=b), self.assertRaises(Problem):
+                self.task(blocker=b)
         self.assertEqual(self.store.listing({}),[])
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
         data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
-        with self.assertRaises(Problem):self.store.update_task(task['id'],data,'other','')
+        with self.assertRaises(Problem):
+            self.store.update_task(task['id'], data, 'other', '')
         result=self.store.update_task(task['id'],data,'worker',claim['claim_token'])
         self.assertFalse(result['claim_active'])
         self.assertNotIn('claim_token',result)
         event=self.store.detail(task['id'])['events'][-1]
         self.assertEqual(json.loads(event['body'])['blocker'],result['blocker'])
-        with self.assertRaises(Problem):self.store.update_task(task['id'],data,'worker','')
+        with self.assertRaises(Problem):
+            self.store.update_task(task['id'], data, 'worker', '')
         cleared=self.store.update_task(task['id'],{'version':result['version'],'blocker':None,'status':'ready'},'worker','')
         self.assertIsNone(cleared['blocker'])
     def test_mcp_schema_and_mapping(self) -> None:
@@ -94,7 +100,10 @@ class Blockers(unittest.TestCase):
 
     def test_http_create_update_and_static_delivery(self) -> None:
         from test_http import HTTP
-        http=HTTP();http.setUp();self.addCleanup(http.tearDown)
+
+        http = HTTP()
+        http.setUp()
+        self.addCleanup(http.tearDown)
         http.call('POST','/api/projects',{'id':'app','name':'App'})
         status,_,task=http.call('POST','/api/tasks',{'project_id':'app','title':'Blocked','status':'blocked','blocker':self.blocker(owner='user')})
         self.assertEqual(status,201)
