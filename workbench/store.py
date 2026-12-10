@@ -43,6 +43,7 @@ PROJECT_STATUSES = ('active', 'paused', 'archived')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
+ACTIVITY_SUMMARY_CHARS = 300
 REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
 PENDING_REVIEW_STATES = ('draft', 'in_review', 'changes_requested')
 
@@ -1696,10 +1697,21 @@ class Store(Documents, Artifacts, Planning, Schedules):
             phase=string(data,'phase',required=True,limit=30)
             require(phase in ('planning','implementation'),'Dispatch phase must be planning or implementation')
             metadata['phase']=phase
+        # BENCH-114: optional run context, and a failed start recorded as its own audit kind.
+        for field in ('run_id','directive'):
+            if data.get(field):
+                metadata[field]=string(data,field,limit=200)
+        if data.get('trigger'):
+            metadata['trigger']=string(data,'trigger',limit=10)
+            require(metadata['trigger'] in ('auto','tap'),'Dispatch trigger must be auto or tap')
+        outcome=data.get('outcome','started')
+        require(outcome in ('started','failed'),'Dispatch outcome must be started or failed')
+        if outcome=='failed':
+            metadata['reason']=string(data,'reason',required=True,limit=500)
         with self.transaction() as db:
             task=self.task(db,key)
             require(task['status'] not in TERMINAL,'Cannot dispatch a closed task',409)
-            event=self.event(db,task['id'],task['project_id'],'dispatch',actor,json.dumps(metadata))
+            event=self.event(db,task['id'],task['project_id'],'dispatch' if outcome=='started' else 'dispatch_failed',actor,json.dumps(metadata))
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def record_delivery(self,key,data,actor,token='',human=False):
@@ -1790,7 +1802,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         event_type=query.get('event_type','')
         filters={
             '': '1',
-            'dispatch': "e.kind='dispatch'",
+            'dispatch': "e.kind IN ('dispatch','dispatch_failed')",
+            'activity': "e.kind IN ('comment','checkpoint') AND NOT EXISTS (SELECT 1 FROM events n WHERE n.task_id=e.task_id AND n.kind IN ('comment','checkpoint') AND n.id>e.id)",
             'claim': "e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')",
             'release': "e.kind='release'",
             'created': "e.kind='created'",
@@ -1812,7 +1825,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_project(db,query.get('project_id'))
             rows=db.execute("""SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_answer','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
+                AND (e.kind IN ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_answer','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""+filters[event_type]+""") ORDER BY e.id DESC LIMIT ?""",(before,before,query.get('project_id'),query.get('project_id'),limit+1)).fetchall()
             items=[]
@@ -1825,7 +1838,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if not isinstance(metadata,dict):
                     metadata={}
                 # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale','schedule_id','task_id','trigger','scheduled_for','next_run_at') if k in metadata}
+                item['metadata']={k:metadata[k] for k in ('machine','coordinator','model','effort','phase','status','cancellation','action','to','document_id','commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','old_owner','new_owner','reason','task_ids','total_complexity','time_budget_hours','rationale','schedule_id','task_id','trigger','scheduled_for','next_run_at','run_id','directive') if k in metadata}
+                if item['kind']=='comment':
+                    item['metadata']['summary']=(item['body'] or '')[:ACTIVITY_SUMMARY_CHARS]
+                elif item['kind']=='checkpoint':
+                    item['metadata']['summary']=json.dumps(metadata)[:ACTIVITY_SUMMARY_CHARS]
                 if item['kind']=='updated' and item['metadata'].get('cancellation') and 'status' not in item['metadata']:
                     item['metadata']['status']='cancelled'
                 item.pop('body')

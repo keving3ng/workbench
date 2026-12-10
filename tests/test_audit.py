@@ -62,7 +62,7 @@ class Audit(unittest.TestCase):
             mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
             self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
         schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
-        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','claim','release','created','status','completed','review','delivery','slate','schedule'})
+        self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','activity','claim','release','created','status','completed','review','delivery','slate','schedule'})
 
     def test_event_type_filters_before_pagination_and_project_scope(self):
         self.store.save_project({'id':'other','name':'Other'},'human')

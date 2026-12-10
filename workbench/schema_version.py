@@ -7,4 +7,4 @@ regenerated (python3 scripts/mcp_schema_snapshot.py --write).
 The server reports it in /api/meta; a running MCP adapter compares it with its own copy to
 tell agents to reload a stale adapter instead of routing around it.
 """
-MCP_SCHEMA_VERSION = 15
+MCP_SCHEMA_VERSION = 16
