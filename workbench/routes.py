@@ -5,6 +5,7 @@ table with origin checks, auth, static files and the /api/auth/* endpoints; loca
 directly. Routes marked server_only (binary downloads, human review and UI-only views) are not
 offered in local mode.
 """
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote
@@ -58,7 +59,7 @@ class RouteContext:
     auth_mode: str = 'off'
     params: dict = field(default_factory=dict)
 
-    def body(self, maximum=None):
+    def body(self, maximum: int | None = None) -> dict:
         if maximum is None:
             return self.read_body()
         return self.read_body(maximum)
@@ -71,7 +72,7 @@ class Route:
     handler: Callable[[RouteContext], Response]
     server_only: bool = False
 
-    def match(self, method, parts):
+    def match(self, method: str, parts: Sequence[str]) -> dict | None:
         """Path parameters when this route serves the request, else None."""
         if method != self.method or len(parts) != len(self.pattern):
             return None
@@ -83,62 +84,62 @@ class Route:
                 return None
         return params
 
-    def literal_count(self):
+    def literal_count(self) -> int:
         return sum(1 for segment in self.pattern if not segment.startswith('{'))
 
 
-def ok(data):
+def ok(data: object) -> Response:
     return Response(200, data)
 
 
-def created(data):
+def created(data: object) -> Response:
     return Response(201, data)
 
 
 # --- meta -------------------------------------------------------------------------------------
 
-def api_meta(c):
+def api_meta(c: RouteContext) -> Response:
     return ok({'name':'Workbench','version':1,'mcp_schema_version':MCP_SCHEMA_VERSION,'states':list(STATES),'cancellation_resolutions':list(CANCELLATION_RESOLUTIONS),'docs':'/api','milestone_states':['planned','active','done','cancelled'],'task_hierarchy':True,'task_model_selection':True,'dispatch_phases':['planning','implementation'],'work_types':WORK_TYPES,'document_kinds':['document','memory','proposal','research','decision'],'document_states':['published','draft','in_review','approved','answered','changes_requested','rejected'],'claim_lease_seconds':1800,'auth_mode':c.auth_mode})
 
 
-def api_index(c):
+def api_index(c: RouteContext) -> Response:
     return ok(API_INDEX)
 
 
 # --- projects ---------------------------------------------------------------------------------
 
-def list_projects(c):
+def list_projects(c: RouteContext) -> Response:
     return ok({'items': c.store.projects(compact=is_truthy(c.query.get('compact')))})
 
 
-def create_project(c):
+def create_project(c: RouteContext) -> Response:
     return created(c.store.save_project(c.body(), c.actor))
 
 
-def update_project(c):
+def update_project(c: RouteContext) -> Response:
     return ok(c.store.save_project(c.body(), c.actor, c.params['id']))
 
 
-def project_context(c):
+def project_context(c: RouteContext) -> Response:
     sections = c.query.get('sections')
     return ok(c.store.project_context(c.params['id'], sections.split(',') if sections is not None else None))
 
 
 # --- artifacts --------------------------------------------------------------------------------
 
-def list_artifacts(c):
+def list_artifacts(c: RouteContext) -> Response:
     return ok({'items': c.store.list_artifacts(c.query)})
 
 
-def save_artifact(c):
+def save_artifact(c: RouteContext) -> Response:
     return created(c.store.save_artifact(c.body(ARTIFACT_BODY_BYTES), c.actor, c.token))
 
 
-def artifact_detail(c):
+def artifact_detail(c: RouteContext) -> Response:
     return ok(c.store.artifact_detail(c.params['id']))
 
 
-def download_artifact(c):
+def download_artifact(c: RouteContext) -> Response:
     item = c.store.artifact_detail(c.params['id'], True)
     disposition = "attachment; filename*=UTF-8''" + quote(item['filename'], safe='')
     return Response(200, item['content'], 'application/octet-stream', {'Content-Disposition': disposition})
@@ -146,41 +147,41 @@ def download_artifact(c):
 
 # --- milestones -------------------------------------------------------------------------------
 
-def list_milestones(c):
+def list_milestones(c: RouteContext) -> Response:
     return ok({'items': c.store.milestones(c.query)})
 
 
-def create_milestone(c):
+def create_milestone(c: RouteContext) -> Response:
     return created(c.store.save_milestone(c.body(), c.actor))
 
 
-def milestone_detail(c):
+def milestone_detail(c: RouteContext) -> Response:
     return ok(c.store.milestone_detail(c.params['id']))
 
 
-def update_milestone(c):
+def update_milestone(c: RouteContext) -> Response:
     return ok(c.store.save_milestone(c.body(), c.actor, c.params['id']))
 
 
 # --- schedules --------------------------------------------------------------------------------
 
-def list_schedules(c):
+def list_schedules(c: RouteContext) -> Response:
     return ok({'items': c.store.list_schedules(c.query)})
 
 
-def create_schedule(c):
+def create_schedule(c: RouteContext) -> Response:
     return created(c.store.create_schedule(c.body(), c.actor))
 
 
-def schedule_detail(c):
+def schedule_detail(c: RouteContext) -> Response:
     return ok(c.store.get_schedule(c.params['id']))
 
 
-def update_schedule(c):
+def update_schedule(c: RouteContext) -> Response:
     return ok(c.store.update_schedule(c.params['id'], c.body(), c.actor))
 
 
-def trigger_schedule(c):
+def trigger_schedule(c: RouteContext) -> Response:
     payload = c.body() if c.has_body() else {}
     changes = {k: v for k, v in payload.items() if k != 'now'}
     return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now'), changes=changes))
@@ -188,33 +189,33 @@ def trigger_schedule(c):
 
 # --- review queue and UI views ----------------------------------------------------------------
 
-def review_count(c):
+def review_count(c: RouteContext) -> Response:
     return ok({'count': c.store.review_count()})
 
 
-def change_marker(c):
+def change_marker(c: RouteContext) -> Response:
     return ok({'marker': c.store.change_marker()})
 
 
-def review_queue(c):
+def review_queue(c: RouteContext) -> Response:
     return ok({'items': c.store.review_queue(c.query), 'waiting': c.store.review_waiting(c.query), 'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id'))})
 
 
-def task_counts(c):
+def task_counts(c: RouteContext) -> Response:
     return ok({'counts': c.store.status_counts(c.query)})
 
 
-def stats(c):
+def stats(c: RouteContext) -> Response:
     return ok(c.store.stats(c.query))
 
 
-def search(c):
+def search(c: RouteContext) -> Response:
     return ok(c.store.search_content(c.query))
 
 
 # --- tasks ------------------------------------------------------------------------------------
 
-def list_tasks(c):
+def list_tasks(c: RouteContext) -> Response:
     page = c.store.listing_page(c.query)  # validates limit/offset first, so bad values are a 400, not a 500
     items = page['items']
     limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
@@ -223,119 +224,119 @@ def list_tasks(c):
     return ok({'items': items, 'limit': limit, 'offset': offset, 'total': page['total'], 'next_offset': next_offset})
 
 
-def create_task(c):
+def create_task(c: RouteContext) -> Response:
     return created(c.store.create_task(c.body(), c.actor, c.token, authenticated=c.authenticated))
 
 
-def batch_create_tasks(c):
+def batch_create_tasks(c: RouteContext) -> Response:
     return created(c.store.batch_create_tasks(c.body(), c.actor, c.token, authenticated=c.authenticated))
 
 
-def claim_next(c):
+def claim_next(c: RouteContext) -> Response:
     return ok(c.store.claim(c.body(), c.actor))
 
 
-def next_task(c):
+def next_task(c: RouteContext) -> Response:
     return ok(c.store.next_task(c.body(), c.actor))
 
 
-def wait_for_tasks(c):
+def wait_for_tasks(c: RouteContext) -> Response:
     return ok(wait_for_work(c.store, c.query))
 
 
-def ready_queue(c):
+def ready_queue(c: RouteContext) -> Response:
     return ok(c.store.ready_queue(c.query))
 
 
-def interrupted_tasks(c):
+def interrupted_tasks(c: RouteContext) -> Response:
     return ok(c.store.interrupted_tasks(c.query))
 
 
-def task_detail(c):
+def task_detail(c: RouteContext) -> Response:
     return ok(c.store.detail(c.params['id']))
 
 
-def update_task(c):
+def update_task(c: RouteContext) -> Response:
     return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token))
 
 
-def validate_proof(c):
+def validate_proof(c: RouteContext) -> Response:
     return ok(c.store.validate_proof(c.params['id'], c.body()))
 
 
-def review_task(c):
+def review_task(c: RouteContext) -> Response:
     return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human))
 
 
-def record_dispatch(c):
+def record_dispatch(c: RouteContext) -> Response:
     return created(c.store.record_dispatch(c.params['id'], c.body(), c.actor))
 
 
-def record_delivery(c):
+def record_delivery(c: RouteContext) -> Response:
     return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
 
 
-def checkpoint(c):
+def checkpoint(c: RouteContext) -> Response:
     return ok(c.store.checkpoint(c.params['id'], c.body(), c.actor, c.token))
 
 
-def comment(c):
+def comment(c: RouteContext) -> Response:
     return created(c.store.comment(c.params['id'], c.body(), c.actor))
 
 
-def claim_action(action):
-    def handler(c):
+def claim_action(action: str) -> Callable[[RouteContext], Response]:
+    def handler(c: RouteContext) -> Response:
         return ok(c.store.claim(c.body(), c.actor, c.params['id'], c.token, action))
     handler.__name__ = f'{action}_task'
     return handler
 
 
-def record_slate(c):
+def record_slate(c: RouteContext) -> Response:
     return created(c.store.record_slate(c.body(), c.actor))
 
 
 # --- documents --------------------------------------------------------------------------------
 
-def list_documents(c):
+def list_documents(c: RouteContext) -> Response:
     return ok({'items': c.store.list_documents(c.query)})
 
 
-def create_document(c):
+def create_document(c: RouteContext) -> Response:
     return created(c.store.save_document(c.body(), c.actor, token=c.token))
 
 
-def document_detail(c):
+def document_detail(c: RouteContext) -> Response:
     return ok(c.store.document_detail(c.params['id']))
 
 
-def update_document(c):
+def update_document(c: RouteContext) -> Response:
     return ok(c.store.save_document(c.body(), c.actor, c.params['id'], c.token))
 
 
-def diff_document(c):
+def diff_document(c: RouteContext) -> Response:
     return ok(c.store.diff_document(c.params['id'], c.query))
 
 
-def review_document(c):
+def review_document(c: RouteContext) -> Response:
     return ok(c.store.review_document(c.params['id'], c.body(), c.actor, c.token, human=c.human))
 
 
 # --- history ----------------------------------------------------------------------------------
 
-def audit(c):
+def audit(c: RouteContext) -> Response:
     return ok(c.store.audit(c.query))
 
 
-def events(c):
+def events(c: RouteContext) -> Response:
     items = c.store.events(c.query.get('after', 0), c.query.get('project_id'))
     return ok({'items': items, 'next_cursor': items[-1]['id'] if items else int(c.query.get('after', 0))})
 
 
-def export(c):
+def export(c: RouteContext) -> Response:
     return ok(c.store.export())
 
 
-def route(method, path, handler, server_only=False):
+def route(method: str, path: str, handler: Callable[[RouteContext], Response], server_only: bool = False) -> Route:
     return Route(method, tuple(path.strip('/').split('/')), handler, server_only)
 
 
@@ -395,7 +396,7 @@ ROUTES = (
 )
 
 
-def resolve(method, parts, local=False):
+def resolve(method: str, parts: Sequence[str], local: bool = False) -> tuple[Route, dict] | None:
     """The most specific route serving method and path parts (literal segments beat {id}), or None."""
     best, best_params = None, None
     for candidate in ROUTES:
@@ -411,7 +412,8 @@ def resolve(method, parts, local=False):
     return best, best_params
 
 
-def handle(method, parts, context, local=False, not_found='Endpoint not found'):
+def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool = False,
+           not_found: str = 'Endpoint not found') -> Response:
     """Run the matching handler, or raise a 404 Problem."""
     found = resolve(method, parts, local)
     if found is None:
