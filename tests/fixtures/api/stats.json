@@ -1,0 +1,46 @@
+{
+  "active_tasks": 5,
+  "blockers": {
+    "by_cause": {},
+    "total_blocked": 0
+  },
+  "by_priority": {
+    "P0": 0,
+    "P1": 1,
+    "P2": 4,
+    "P3": 0
+  },
+  "by_status": {
+    "blocked": 0,
+    "cancelled": 0,
+    "done": 0,
+    "in_progress": 0,
+    "needs_spec": 0,
+    "ready": 2,
+    "review": 3
+  },
+  "by_work_type": {
+    "experimental": 0,
+    "planned": 4,
+    "proposal": 1,
+    "research": 0
+  },
+  "cancelled_tasks": 0,
+  "completed_tasks": 0,
+  "completion_percent": 0.0,
+  "dispatches": {
+    "by_coordinator": {},
+    "by_model": {},
+    "by_phase": {},
+    "total_dispatches": 0
+  },
+  "project_id": null,
+  "total_tasks": 5,
+  "turnaround": {
+    "average_seconds": null,
+    "completed_last_24h": 0,
+    "completed_last_7d": 0,
+    "completed_with_duration": 0,
+    "median_seconds": null
+  }
+}
