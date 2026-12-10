@@ -5,6 +5,7 @@
     ['', 'All activity'],
     ['dispatch', 'Dispatches'],
     ['claim', 'Starts / claims'],
+    ['activity', 'Progress (latest per task)'],
     ['release', 'Released claims'],
     ['created', 'Task creations'],
     ['status', 'Status changes'],
@@ -107,6 +108,10 @@
       if (event.kind === 'dispatch') {
         const phase = meta.phase ? ' for ' + meta.phase : '';
         title.append(text(meta.machine + ' · ' + meta.coordinator + ' dispatched ' + meta.model + phase + ' on '), link);
+      } else if (event.kind === 'dispatch_failed') {
+        title.append(text(`${meta.coordinator || 'Coordinator'} failed to start `), link, text(meta.reason ? ' · ' + meta.reason : ''));
+      } else if (event.kind === 'comment' || event.kind === 'checkpoint') {
+        title.append(link, text(` · ${event.kind} by ${event.actor}${meta.summary ? ': ' + meta.summary : ''}`));
       } else if (event.kind === 'slate') {
         appendSlateTitle(title, event, meta);
       } else if (event.kind.startsWith('document_')) {

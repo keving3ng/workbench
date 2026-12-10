@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 15,
+  "mcp_schema_version": 16,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -41,6 +41,7 @@
         "event_type": {
           "enum": [
             "dispatch",
+            "activity",
             "claim",
             "release",
             "created",
@@ -1093,6 +1094,9 @@
         "coordinator": {
           "type": "string"
         },
+        "directive": {
+          "type": "string"
+        },
         "effort": {
           "enum": [
             "medium"
@@ -1108,10 +1112,30 @@
         "model": {
           "type": "string"
         },
+        "outcome": {
+          "enum": [
+            "started",
+            "failed"
+          ],
+          "type": "string"
+        },
         "phase": {
           "enum": [
             "planning",
             "implementation"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "trigger": {
+          "enum": [
+            "auto",
+            "tap"
           ],
           "type": "string"
         }
