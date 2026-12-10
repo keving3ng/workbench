@@ -18,3 +18,10 @@ test('BENCH-121: no acceptance section when the item has no acceptance criteria'
   assert.deepEqual(Layout.acceptanceSection(el, ''), []);
   assert.deepEqual(Layout.acceptanceSection(el, undefined), []);
 });
+
+test('BENCH-122: review page lists the queue and open item above the auto-done section', () => {
+  const page = Layout.arrangePage({ queue: el('nav', 'queue'), card: el('article', 'card'), autoDone: el('section', 'auto-done') });
+  assert.deepEqual(names(page), ['queue', 'card', 'auto-done']);
+  assert.deepEqual(names(Layout.arrangePage({ autoDone: el('section', 'auto-done') })), ['auto-done']);
+  assert.deepEqual(names(Layout.arrangePage({ queue: el('nav', 'queue'), card: el('article', 'card'), autoDone: null })), ['queue', 'card']);
+});

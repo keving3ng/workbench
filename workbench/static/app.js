@@ -526,15 +526,15 @@ function autoDoneRow(entry){
   li.append(open,note,reopen);
   return li;
 }
-function renderAutoDone(list){
-  if(!reviewAutoDone.length)return;
+function buildAutoDone(){
+  if(!reviewAutoDone.length)return null;
   const section=el('section',undefined,'review-auto-done');
   section.setAttribute('aria-label','Recently auto-done');
   section.append(el('h3','Recently auto-done (verified by the server, no review needed)','review-section-title'));
   const ul=el('ul');
   reviewAutoDone.forEach(entry=>ul.append(autoDoneRow(entry)));
   section.append(ul);
-  list.append(section);
+  return section;
 }
 function renderReviewQueue(){
   const controls=$('#review-controls'),list=$('#task-list');controls.replaceChildren();list.replaceChildren();
@@ -555,14 +555,13 @@ function renderReviewQueue(){
   controls.append(previous,progress,next);
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
   if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
-    renderAutoDone(list);
+    list.append(...WorkbenchReviewLayout.arrangePage({autoDone:buildAutoDone()}));
     return;
   }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
   reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',entry.type==='task'?entry.task.title:entry.document.title,'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
-  queue.append(queueList);list.append(queue);
-  renderAutoDone(list);
-  const item=reviewEntries[reviewIndex];if(!item)return;
+  queue.append(queueList);
+  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,autoDone:buildAutoDone()}));return;}
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');
   if(item.type==='task'){
@@ -596,7 +595,8 @@ function renderReviewQueue(){
     const decision=reviewDecisionForm({kind:'document',document:doc});
     box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,item.task?.acceptance),rest}));
   }
-  card.append(box);list.append(card);
+  card.append(box);
+  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,autoDone:buildAutoDone()}));
 }
 function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
 const {collapsible}=WorkbenchReviewText.create({el});
