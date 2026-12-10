@@ -1,4 +1,5 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from . import routes
 from .actors import agent_actor
@@ -8,7 +9,7 @@ from .store import Store
 LOCAL_NOT_FOUND = 'Unsupported local agent operation'
 
 
-def local_context(database, query, data, actor, token):
+def local_context(database: str | Path, query: dict, data: dict, actor: str, token: str) -> routes.RouteContext:
     body = data or {}
     return routes.RouteContext(
         store=Store(database),
@@ -20,7 +21,7 @@ def local_context(database, query, data, actor, token):
     )
 
 
-def dispatch(database, method, path, data, actor, token=''):
+def dispatch(database: str | Path, method: str, path: str, data: dict, actor: str, token: str = '') -> object:
     actor = agent_actor(actor)
     url = urlsplit(path)
     parts = [unquote(part) for part in url.path.strip('/').split('/')]

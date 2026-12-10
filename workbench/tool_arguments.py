@@ -2,6 +2,7 @@
 import http.client
 import sqlite3
 import time
+from collections.abc import Callable
 from .schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60
@@ -16,13 +17,13 @@ RELOAD_HINT = ('Ask the user to reload the Workbench MCP server (restart the cli
 class ServerSchemaProbe:
     """Caches the server's reported MCP schema version for a short time."""
 
-    def __init__(self, fetch_meta, clock=time.monotonic):
+    def __init__(self, fetch_meta: Callable[[], object], clock: Callable[[], float] = time.monotonic) -> None:
         self.fetch_meta = fetch_meta
         self.clock = clock
         self.cached_version = None
         self.fetched_at = None
 
-    def server_version(self):
+    def server_version(self) -> int | None:
         now = self.clock()
         if self.fetched_at is not None and now - self.fetched_at < SERVER_VERSION_TTL_SECONDS:
             return self.cached_version
@@ -35,7 +36,7 @@ class ServerSchemaProbe:
         self.fetched_at = now
         return self.cached_version
 
-    def adapter_is_stale(self):
+    def adapter_is_stale(self) -> bool:
         reported = self.server_version()
         return reported is not None and reported > MCP_SCHEMA_VERSION
 
@@ -51,7 +52,7 @@ class ServerSchemaProbe:
             'action': RELOAD_HINT,
         }
 
-    def stale_message(self):
+    def stale_message(self) -> str:
         return f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). ' + RELOAD_HINT
 
 
@@ -59,7 +60,7 @@ ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version'}
 TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id'}}
 
 
-def apply_argument_aliases(tool_name, schema, args):
+def apply_argument_aliases(tool_name: str, schema: dict, args: dict) -> dict:
     """Map common alternative names (task_id, expected_version; project_id for project_context) onto the tool's own argument names.
 
     An alias is applied only when the tool does not itself define the alias name and the target is missing.
@@ -73,7 +74,7 @@ def apply_argument_aliases(tool_name, schema, args):
     return mapped
 
 
-def argument_problems(schema, args):
+def argument_problems(schema: dict, args: dict) -> tuple[list[str], list[str]]:
     """Return (unknown, missing) argument names for a tool call."""
     properties = schema['properties']
     unknown = sorted(set(args) - set(properties))
@@ -81,7 +82,7 @@ def argument_problems(schema, args):
     return unknown, missing
 
 
-def describe_argument_problems(tool_name, schema, unknown, missing):
+def describe_argument_problems(tool_name: str, schema: dict, unknown: list[str], missing: list[str]) -> str:
     parts = []
     if unknown:
         parts.append(f"unknown argument(s) {', '.join(unknown)}")
@@ -91,7 +92,7 @@ def describe_argument_problems(tool_name, schema, unknown, missing):
     return f"Tool {tool_name}: {'; '.join(parts)}. Accepted arguments: {accepted}."
 
 
-def unknown_tool_message(tool_name, probe):
+def unknown_tool_message(tool_name: str, probe: ServerSchemaProbe) -> str:
     if probe.adapter_is_stale():
         return f'Unknown tool {tool_name}. ' + probe.stale_message()
     return f'Unknown tool {tool_name}. Call tools/list for the available tools.'

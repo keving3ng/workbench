@@ -15,10 +15,10 @@ DEFAULT_TIMEOUT_SECONDS=30
 TOKEN_PREFIX='wbt_'
 DEFAULT_TOKEN_DIRECTORY=Path('~/.config/workbench/tokens')
 
-def agent_name():
+def agent_name() -> str:
     return os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename)
 
-def token_file_candidates(agent):
+def token_file_candidates(agent: str) -> list[Path]:
     """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>."""
     candidates=[]
     if os.getenv('WORKBENCH_TOKEN_FILE'):
@@ -26,7 +26,7 @@ def token_file_candidates(agent):
     candidates.append(DEFAULT_TOKEN_DIRECTORY.expanduser()/agent)
     return candidates
 
-def read_agent_token(agent):
+def read_agent_token(agent: str) -> str:
     """Return the first Workbench agent token (wbt_...) found, or ''.
 
     Files that hold something else, such as a legacy access key, are skipped. The file is read on every
@@ -41,7 +41,7 @@ def read_agent_token(agent):
             return value
     return ''
 
-def open_api(req,timeout=DEFAULT_TIMEOUT_SECONDS):
+def open_api(req: Request, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> http.client.HTTPResponse:
     connect_ip=os.getenv('WORKBENCH_CONNECT_IP')
     if not connect_ip:
         return urlopen(req,timeout=timeout)
@@ -53,11 +53,14 @@ def open_api(req,timeout=DEFAULT_TIMEOUT_SECONDS):
             super().__init__(*args,**kwargs)
             self._create_connection=lambda address,timeout,source_address=None:socket.create_connection((connect_ip,address[1]),timeout,source_address)
     class Handler(HTTPSHandler):
-        def https_open(self,request):
+        def https_open(self, request: Request) -> http.client.HTTPResponse:
             return self.do_open(Connection,request,context=self._context)
     return build_opener(ProxyHandler({}),Handler()).open(req,timeout=timeout)
 
-def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECONDS):
+def request(
+        method: str, path: str, data: dict | None = None, claim_token: str | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS
+) -> object:
     url = os.getenv('WORKBENCH_URL','http://127.0.0.1:8402').rstrip('/')
     if not path.startswith('/api/') or '\n' in path or '\r' in path:
         raise ValueError('Path must start with /api/')
@@ -78,7 +81,7 @@ def request(method,path,data=None,claim_token=None,timeout=DEFAULT_TIMEOUT_SECON
     except HTTPError as error:
         raise RuntimeError(f'HTTP {error.code}: {error.read().decode()}') from None
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('method',choices=['GET','POST','PATCH','DELETE'])
     parser.add_argument('path')

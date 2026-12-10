@@ -1,4 +1,5 @@
 """Actor attribution rules shared by the HTTP server and the local CLI dispatcher."""
+from typing import Protocol
 from urllib.parse import urlsplit
 from .errors import Problem
 from .store import RESERVED_AGENT_NAMES
@@ -9,7 +10,12 @@ SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 DEFAULT_PORTS = {'http': 80, 'https': 443}
 
 
-def agent_actor(raw_name):
+class Headers(Protocol):
+    """Request headers as http.server provides them."""
+    def get(self, name: str, default: str | None = None) -> str | None: ...
+
+
+def agent_actor(raw_name: str | None) -> str:
     """Return the agent name from X-Agent/WORKBENCH_AGENT, refusing names reserved for the web UI."""
     name = (raw_name or '').strip()
     if name.lower() in RESERVED_AGENT_NAMES:
@@ -17,7 +23,7 @@ def agent_actor(raw_name):
     return name
 
 
-def require_browser_origin(headers):
+def require_browser_origin(headers: Headers) -> None:
     """Browser (human) writes must carry the same-origin fetch metadata that browsers set and page scripts cannot."""
     if headers.get('X-Workbench-Request') != '1':
         raise Problem(403, 'X-Workbench-Request header required for browser writes')
@@ -25,7 +31,7 @@ def require_browser_origin(headers):
         raise Problem(403, 'Writes without X-Agent must come from the Workbench web UI (same-origin browser request); agents must send a unique X-Agent')
 
 
-def require_own_origin(headers, method):
+def require_own_origin(headers: Headers, method: str) -> None:
     """Refuse writes and WebSocket upgrades sent by another origin's page (BENCH-96).
 
     Sibling hosts on the same parent domain are same-site, so SameSite cookies do not keep them out. Browsers always
@@ -40,7 +46,7 @@ def require_own_origin(headers, method):
         raise Problem(403, 'Cross-origin requests are not allowed', 'cross_origin')
 
 
-def _is_own_origin(origin, host):
+def _is_own_origin(origin: str, host: str) -> bool:
     """True when Origin names the host and port this request was addressed to (proxies keep Host)."""
     try:
         source = urlsplit(origin.strip())

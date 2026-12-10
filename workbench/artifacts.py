@@ -4,14 +4,16 @@ import binascii
 import hashlib
 import json
 import secrets
+import sqlite3
 import time
+from collections.abc import Collection
 from pathlib import PurePath
 from .errors import Problem, require, string
 
 MAX_ARTIFACT=10*1024*1024
 
 class Artifacts:
-    def artifact(self,db,key,content=False):
+    def artifact(self, db: sqlite3.Connection, key: str, content: bool = False) -> dict:
         fields='*' if content else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Artifact not found',404)
@@ -20,7 +22,7 @@ class Artifacts:
         value.pop('source_key',None)
         return value
 
-    def list_artifacts(self,filters):
+    def list_artifacts(self, filters: dict) -> list[dict]:
         sql='SELECT id FROM artifacts WHERE 1=1'
         args=[]
         for name in ('project_id','task_id','document_id'):
@@ -39,7 +41,7 @@ class Artifacts:
             self.require_project(db,filters.get('project_id'))
             return [self.artifact(db,r[0]) for r in db.execute(sql+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',args+[limit,offset])]
 
-    def save_artifact(self,data,actor,token=''):
+    def save_artifact(self, data: dict, actor: str, token: str = '') -> dict:
         filename=string(data,'filename',required=True,limit=240)
         require(filename==PurePath(filename).name and filename not in ('.','..') and not any(ord(c)<32 for c in filename) and '\\' not in filename,'Use a simple artifact filename')
         encoded=string(data,'content_base64',required=True,limit=14*1024*1024)
@@ -82,11 +84,11 @@ class Artifacts:
             self.event(db,task_id,project,'artifact_created',actor,json.dumps({'artifact_id':key,'filename':filename,'sha256':digest}))
             return self.artifact(db,key)
 
-    def artifact_detail(self,key,content=False):
+    def artifact_detail(self, key: str, content: bool = False) -> dict:
         with self.connect() as db:
             return self.artifact(db,key,content)
 
-    def project_context(self,key,sections=None):
+    def project_context(self, key: str, sections: Collection[str] | None = None) -> dict:
         allowed={'project','milestones','memories','documents','tasks'}
         if sections is not None:
             require(isinstance(sections,(list,tuple,set)) and all(s in allowed for s in sections),'sections must contain only: '+', '.join(sorted(allowed)))

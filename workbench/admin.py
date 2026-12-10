@@ -21,31 +21,31 @@ from .store import Store
 ADMIN_ACTOR = 'workbench-admin-cli'
 
 
-def command_hash_password(_args):
+def command_hash_password(_args: argparse.Namespace) -> None:
     password = sys.stdin.readline().rstrip('\n')
     print(hash_password(password))
 
 
-def command_list(args):
+def command_list(args: argparse.Namespace) -> None:
     print(json.dumps(AuthStore(Store(args.db)).list_tokens(), indent=2))
 
 
-def command_mint(args):
+def command_mint(args: argparse.Namespace) -> None:
     minted = AuthStore(Store(args.db)).mint_token({'agent': args.agent, 'scope': args.scope, 'label': args.label}, ADMIN_ACTOR)
     print(minted['token'])
     print(f"minted {minted['id']} for {minted['agent']} ({minted['scope']})", file=sys.stderr)
 
 
-def command_revoke(args):
+def command_revoke(args: argparse.Namespace) -> None:
     print(json.dumps(AuthStore(Store(args.db)).revoke_token(args.id, ADMIN_ACTOR), indent=2))
 
 
-def command_reevaluate_reviews(args):
+def command_reevaluate_reviews(args: argparse.Namespace) -> None:
     moved = Store(args.db).reevaluate_reviews(ADMIN_ACTOR, dry_run=args.dry_run)
     print(json.dumps({'dry_run': args.dry_run, 'moved_to_done': moved}, indent=2))
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = root.add_subparsers(dest='command', required=True)
     commands.add_parser('hash-password').set_defaults(run=command_hash_password)
@@ -66,7 +66,7 @@ def parser():
     return root
 
 
-def main():
+def main() -> None:
     args = parser().parse_args()
     try:
         args.run(args)

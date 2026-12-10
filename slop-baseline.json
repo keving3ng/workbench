@@ -336,22 +336,16 @@
       "TID252": 1
     },
     "workbench/actors.py": {
-      "ANN001": 6,
-      "ANN201": 3,
       "E501": 1,
       "I001": 1,
       "TID252": 2
     },
     "workbench/admin.py": {
-      "ANN001": 5,
-      "ANN201": 7,
       "E501": 2,
       "I001": 1,
       "TID252": 5
     },
     "workbench/artifacts.py": {
-      "ANN001": 11,
-      "ANN201": 5,
       "E501": 8,
       "I001": 1,
       "PLR2004": 2,
@@ -365,19 +359,11 @@
       "TID252": 4
     },
     "workbench/blockers.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 2,
       "I001": 1,
       "TID252": 2
     },
-    "workbench/claim_cache.py": {
-      "ANN001": 6,
-      "ANN201": 4
-    },
     "workbench/client.py": {
-      "ANN001": 10,
-      "ANN201": 6,
       "E501": 2,
       "I001": 1,
       "TID252": 1
@@ -404,8 +390,6 @@
       "UP031": 13
     },
     "workbench/errors.py": {
-      "ANN001": 12,
-      "ANN201": 2,
       "N818": 1
     },
     "workbench/intake.py": {
@@ -419,8 +403,6 @@
       "SIM114": 1
     },
     "workbench/local.py": {
-      "ANN001": 11,
-      "ANN201": 2,
       "I001": 1,
       "PLR0913": 1,
       "TID252": 4
@@ -474,10 +456,6 @@
       "RET503": 1,
       "TID252": 14
     },
-    "workbench/statuses.py": {
-      "ANN001": 3,
-      "ANN201": 3
-    },
     "workbench/store.py": {
       "B007": 2,
       "B905": 3,
@@ -494,8 +472,6 @@
       "TID252": 24
     },
     "workbench/tool_arguments.py": {
-      "ANN001": 13,
-      "ANN201": 7,
       "E501": 2,
       "I001": 1,
       "TID252": 1
@@ -507,8 +483,6 @@
       "RUF005": 1
     },
     "workbench/waiting.py": {
-      "ANN001": 8,
-      "ANN201": 4,
       "E501": 2
     }
   },

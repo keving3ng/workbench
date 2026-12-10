@@ -6,7 +6,7 @@ CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 
-def validate_blocker(value):
+def validate_blocker(value: object) -> dict | None:
     if value is None:
         return None
     require(isinstance(value, dict), 'blocker must be an object or null')
