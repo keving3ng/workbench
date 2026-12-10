@@ -108,18 +108,18 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/task-counts?project_id=app')[2]['counts'],{'review':1})
         # Human-only review decisions and state transitions
         t2=self.call('POST','/api/tasks',{'project_id':'app','title':'Standalone review','status':'ready'})[2]
-        self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review'})
+        self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review','result':'Evidence'})
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra=BROWSER)[0],400)
         status,_,changed=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
-        self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review'})
+        self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review','result':'Evidence'})
         status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
-        self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review'})
+        self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review','result':'Evidence'})
         status,_,rejected=self.call('POST','/api/tasks/'+task3['id']+'/review',{'action':'reject','feedback':'Overwrites user data.','version':2},auth=False,extra=BROWSER)
-        self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertIn('user data',rejected['result'])
+        self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertEqual(rejected['result'],'Evidence')
         audit=self.call('GET','/api/audit?project_id=app',auth=False)[2]['items']
         self.assertTrue(any(item['kind']=='review_decided' for item in audit))
 

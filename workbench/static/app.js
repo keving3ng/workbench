@@ -284,7 +284,7 @@ function render(){
   if(taskSort||tab==='done')filtered.forEach(task=>list.append(taskRow(task)));
   else ['in_progress','ready','blocked','review','needs_spec','done','cancelled'].forEach(state=>{
     const rows=filtered.filter(t=>t.status===state);if(!rows.length)return;
-    const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(rows.length),'count'));list.append(heading);
+    const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(WorkbenchTaskGroups.headingCount(state,rows,taskCounts)),'count'));list.append(heading);
     rows.forEach(task=>list.append(taskRow(task)));
   });
   if(!filtered.length){const emptyCopy=tab==='blocked'?['No blocked tasks','Tasks waiting on another task or prerequisite will appear here.']:tab==='review'||tab==='attention'?['Nothing awaiting your review','When an agent submits work for review, it will appear here.']:['Room for your next idea','Create a task, give it context, and let an agent take it from here.'];list.append(empty(search?'No matching tasks':emptyCopy[0],search?'Try another search or project.':emptyCopy[1]));}

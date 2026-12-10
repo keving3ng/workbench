@@ -361,7 +361,7 @@ class Coordination(unittest.TestCase):
         steps=[
             ('agent-a',lambda v:self.store.update_task(key,{'version':v,'description':'edited'},'agent-a','')),
             ('kevin',lambda v:self.store.update_task(key,{'version':v,'priority':1},'kevin','')),
-            ('kevin',lambda v:self.store.update_task(key,{'version':v,'status':'blocked'},'kevin','')),
+            ('kevin',lambda v:self.store.update_task(key,{'version':v,'status':'blocked','blocker':{'cause':'user_input','reason':'Waiting','resolution':{'owner':'user','action':'Decide'}}},'kevin','')),
             ('agent-b',lambda v:self.store.update_task(key,{'version':v,'status':'ready'},'agent-b','')),
             ('bot',lambda v:self.store.claim({},'bot',key)),
         ]

@@ -38,7 +38,7 @@ class ActorAttribution(unittest.TestCase):
     def test_review_decision_requires_same_origin_browser(self):
         self.create_project()
         _, _, task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'needs review', 'status': 'ready'})
-        _, _, task = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review'})
+        _, _, task = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review', 'result': 'Evidence'})
         decision = {'action': 'approve', 'version': task['version']}
         self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=CURL_ANONYMOUS)[0], 403)
         self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={'X-Agent': 'human'})[0], 400)
