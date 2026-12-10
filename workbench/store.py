@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from difflib import SequenceMatcher
@@ -29,7 +30,7 @@ MODEL_COMPLEXITIES = ('bounded', 'moderate', 'complex')
 MODEL_SELECTION_FIELDS = ('complexity', 'separate_plan', 'planning_model', 'implementation_model', 'rationale')
 CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', 'requester_withdrew')
 
-def priority_input(data):
+def priority_input(data: dict) -> dict:
     """Canonical requests use P0–P3; old-scale callers must opt in explicitly."""
     values = dict(data)
     if 'legacy_priority' in values:
@@ -51,7 +52,7 @@ ACTIVITY_SUMMARY_CHARS = 300
 REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
 PENDING_REVIEW_STATES = ('draft', 'in_review', 'changes_requested')
 
-def has_unreviewed_review_documents(db, task_id):
+def has_unreviewed_review_documents(db: sqlite3.Connection, task_id: str) -> bool:
     """Only review-kind documents (proposal/research/decision) gate completion; memories and notes never do."""
     kinds = ','.join('?' * len(REVIEW_DOCUMENT_KINDS))
     states = ','.join('?' * len(PENDING_REVIEW_STATES))
@@ -64,7 +65,7 @@ CLAIM_START_KINDS = ('claim','claim_recovered','claim_resumed','claim_transferre
 PROGRESS_EVENT_KINDS = ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred','task_delivered')
 PROGRESS_EVENT_SQL = ','.join(f"'{kind}'" for kind in PROGRESS_EVENT_KINDS)
 
-def interruption_reason(task, last_activity, last_progress, now):
+def interruption_reason(task: dict, last_activity: float, last_progress: float, now: float) -> str:
     """Why interrupted_tasks lists a task: expired lease, a quiet P0/P1, or a lease kept alive with no recorded progress."""
     if not task['claim_until'] or task['claim_until'] <= now:
         return 'lease_expired'
@@ -73,7 +74,7 @@ def interruption_reason(task, last_activity, last_progress, now):
     return 'no_progress'
 RELEASE_STATUSES = ('ready', 'blocked')
 
-def require_current_version(sent, current):
+def require_current_version(sent: object, current: int) -> None:
     """Optimistic concurrency check with an error that says what was sent and what is current."""
     if type(sent) is not int:
         raise Problem(409, f'version is required (integer); the current version is {current}. Read the task and send its version.', 'version_required', {'field': 'version', 'current_version': current})
@@ -81,21 +82,21 @@ def require_current_version(sent, current):
         raise Problem(409, f'version {sent} is stale; the current version is {current}. Re-read the task, reapply your change, and retry.', 'stale_version', {'field': 'version', 'sent_version': sent, 'current_version': current})
 TASK_SUMMARY_FIELDS = ('dependencies_resolved','id','project_id','title','status','priority','complexity','work_type','labels','parent_id','milestone_id','claim_owner','claim_until','version','updated_at','updated_by','blocked_by','created_by','created_at','created_by_authenticated')
 
-def is_truthy(value):
+def is_truthy(value: object) -> bool:
     return value is True or str(value).strip().lower() in ('1','true','yes')
 
-def task_summary(task):
+def task_summary(task: dict) -> dict:
     """Small task shape for list views; read the full task with task/detail."""
     return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
 
-def lease_receipt(task, token):
+def lease_receipt(task: dict, token: str | None) -> dict:
     """Minimal heartbeat response: enough to keep working without re-reading the task."""
     return {'id': task['id'], 'version': task['version'], 'status': task['status'], 'claim_owner': task['claim_owner'],
             'claim_until': task['claim_until'], 'lease_expires_at': task['claim_until'], 'claim_token': token}
 DEFAULT_BRANCHES = ('main', 'master')
 BRANCH_PREFIXES = ('refs/heads/', 'origin/', 'refs/remotes/origin/')
 
-def is_default_branch(branch):
+def is_default_branch(branch: str | None) -> bool:
     """True when a delivery receipt names the default branch (main/master, with optional remote or ref prefix)."""
     name = (branch or '').strip()
     for prefix in sorted(BRANCH_PREFIXES, key=len, reverse=True):
@@ -104,13 +105,13 @@ def is_default_branch(branch):
             break
     return name in DEFAULT_BRANCHES
 
-def agent_name(raw_name):
+def agent_name(raw_name: str | None) -> str:
     """Return a stripped agent name, refusing names reserved for the Workbench web UI."""
     name = (raw_name or '').strip()
     require(name.lower() not in RESERVED_AGENT_NAMES, f"Agent name '{name}' is reserved for the Workbench web UI; use a unique agent name")
     return name
 
-def closest_project(rows, key):
+def closest_project(rows: list, key: str | None) -> tuple[str, str] | None:
     """Best (id, name) match for a mistyped project ID, compared against IDs and names."""
     needle = str(key or '').strip().lower()
     best, best_score = None, 0.0
@@ -130,17 +131,17 @@ def closest_project(rows, key):
             best, best_score = (pid, name), score
     return best if best_score >= 0.6 else None
 
-def project_not_found(db, key):
+def project_not_found(db: sqlite3.Connection, key: str | None) -> Problem:
     """404 naming the closest project so a wrong ID is never mistaken for an empty result."""
     match = closest_project(db.execute('SELECT id,name FROM projects ORDER BY id').fetchall(), key)
     message = f'Project "{key}" not found'
     message += f'; did you mean "{match[0]}" ({match[1]})?' if match else '; call projects to list valid IDs'
     return Problem(404, message, 'project_not_found', {'project_id': key, 'suggestion': match[0] if match else None})
 
-def project_summary(project):
+def project_summary(project: dict) -> dict:
     return {'id': project['id'], 'name': project['name'], 'active_tasks': project['active_tasks'], 'status': project['status']}
 
-def model_selection(value):
+def model_selection(value: object) -> dict | None:
     """Normalize optional recommendations without turning them into dispatch facts."""
     if value is None:
         return None
@@ -166,7 +167,7 @@ def model_selection(value):
     result['rationale'] = (rationale.strip() or None) if isinstance(rationale, str) else None
     return result
 
-def cancellation(value):
+def cancellation(value: object) -> dict | None:
     """Validate optional structured cancellation outcome and reason."""
     if value is None:
         return None
@@ -179,14 +180,14 @@ def cancellation(value):
     return {'resolution': resolution, 'reason': reason}
 
 class Connection(sqlite3.Connection):
-    def __exit__(self, *args):
+    def __exit__(self, *args: object) -> bool:
         try:
             return super().__exit__(*args)
         finally:
             self.close()
 
 class Store(Documents, Artifacts, Planning, Schedules):
-    def __init__(self, path):
+    def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
@@ -404,7 +405,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.migrate_reevaluate_reviews(db)
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
-    def migrate_backlog_status(self, db):
+    def migrate_backlog_status(self, db: sqlite3.Connection) -> None:
         """BENCH-91: rename backlog rows to needs_spec.
 
         Runs at every start rather than once per schema version, so rows written by the previous
@@ -416,7 +417,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db, row['id'], row['project_id'], 'status_migrated', 'schema-migration',
                        json.dumps({'previous_status': LEGACY_NEEDS_SPEC, 'status': NEEDS_SPEC}))
 
-    def migrate_missing_completion_times(self, db):
+    def migrate_missing_completion_times(self, db: sqlite3.Connection) -> None:
         """BENCH-120: annotate legacy done tasks that have no completed_at, once each.
 
         The value stays null because no event proves when they finished (see the schema 6 backfill);
@@ -427,7 +428,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db, row['id'], row['project_id'], 'completed_at_unknown', 'schema-migration',
                        json.dumps({'reason': 'BENCH-120', 'note': 'Legacy import with no completion event; lists use updated_at', 'updated_at': row['updated_at']}))
 
-    def migrate_overwritten_review_results(self, db):
+    def migrate_overwritten_review_results(self, db: sqlite3.Connection) -> None:
         """BENCH-116: put back results that a human approval replaced with the approval text.
 
         The agent's text survives in the latest 'updated' event that set a non-empty result. Runs at
@@ -452,7 +453,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db, row['id'], row['project_id'], 'result_restored', 'schema-migration', json.dumps({'reason': 'BENCH-116', 'replaced': APPROVAL_RESULT}))
             LOG.info('BENCH-116: restored result of %s', row['id'])
 
-    def migrate_credentials(self, db):
+    def migrate_credentials(self, db: sqlite3.Connection) -> None:
         """BENCH-85 schema, additive only so the previous release still runs on a migrated database."""
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
@@ -472,19 +473,19 @@ class Store(Documents, Artifacts, Planning, Schedules):
             actor TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, count INTEGER NOT NULL,
             first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(actor,method,route))''')
 
-    def connect(self):
+    def connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15, factory=Connection)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA busy_timeout=15000')
         return db
 
-    def frozen(self):
+    def frozen(self) -> bool:
         state=self.path.with_name('agent-backend.json')
         return state.exists() and json.loads(state.read_text()).get('mode') in ('frozen','retired')
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[sqlite3.Connection]:
         db = self.connect()
         try:
             db.execute('BEGIN IMMEDIATE')
@@ -497,7 +498,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
         finally:
             db.close()
 
-    def event(self, db, task, project, kind, actor, body, reply=None):
+    def event(
+            self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, actor: str, body: str,
+            reply: int | None = None
+    ) -> int:
         now = time.time()
         event_id = db.execute('INSERT INTO events(task_id,project_id,kind,actor,body,reply_to,created_at) VALUES(?,?,?,?,?,?,?)',
                           (task, project, kind, actor, body, reply, now)).lastrowid
@@ -506,7 +510,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.index_search_item(db, 'comments', f'comment:{event_id}', project, task, '', '', actor, now, t_row['title'] if t_row else task, body)
         return event_id
 
-    def index_search_item(self, db, kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title, body):
+    def index_search_item(
+            self, db: sqlite3.Connection, kind: str, entity_id: str, project_id: str | None, task_id: str,
+            document_id: str, doc_kind: str, author: str, created_at: float, title: str, body: str
+    ) -> None:
         db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
         if title or body:
             db.execute(
@@ -514,7 +521,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 (kind, str(entity_id), project_id or '', task_id or '', document_id or '', doc_kind or '', author or '', float(created_at or 0.0), title or '', body or '')
             )
 
-    def rebuild_search_index(self, db):
+    def rebuild_search_index(self, db: sqlite3.Connection) -> None:
         db.execute('DELETE FROM search_index')
         for row in db.execute('SELECT id, project_id, title, description, acceptance, result, created_by, updated_at FROM tasks').fetchall():
             body = '\n'.join(part for part in (row['description'], row['acceptance'], row['result']) if part and part.strip())
@@ -524,7 +531,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         for row in db.execute("SELECT e.id, e.project_id, e.task_id, e.actor, e.body, e.created_at, coalesce(t.title, e.task_id, '') AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='comment'").fetchall():
             self.index_search_item(db, 'comments', f"comment:{row['id']}", row['project_id'], row['task_id'] or '', '', '', row['actor'], row['created_at'], row['task_title'], row['body'])
 
-    def search_content(self, filters=None):
+    def search_content(self, filters: dict | None = None) -> dict:
         filters = filters or {}
         raw_q = filters.get('q') if 'q' in filters else filters.get('query', '')
         q = string({'q': raw_q if raw_q is not None else ''}, 'q', required=True, limit=500)
@@ -618,7 +625,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 'offset': offset,
             }
 
-    def project_activity(self, db, key=None):
+    def project_activity(self, db: sqlite3.Connection, key: str | None = None) -> dict:
         """BENCH-113: project id -> newest of its own update, its tasks, its events and its documents, in one query."""
         rows = db.execute('''SELECT p.id, max(p.updated_at,
                 coalesce((SELECT max(updated_at) FROM tasks WHERE project_id=p.id), 0),
@@ -627,7 +634,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             FROM projects p WHERE (? IS NULL OR p.id=?)''', (key, key))
         return {row[0]: row[1] for row in rows}
 
-    def project(self, db, key, activity=None):
+    def project(self, db: sqlite3.Connection, key: str, activity: dict | None = None) -> dict:
         row = db.execute('SELECT * FROM projects WHERE id=?', (key,)).fetchone()
         if row is None:
             raise project_not_found(db, key)
@@ -639,7 +646,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item['active_tasks'] = active_count
         return item
 
-    def task(self, db, key):
+    def task(self, db: sqlite3.Connection, key: str) -> dict:
         row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
         require(row is not None, 'Task not found', 404)
         item = dict(row)
@@ -663,25 +670,25 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
         return self.hierarchy(db,item)
 
-    def require_project_open(self, db, key):
+    def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
         """BENCH-124: claims on a paused or archived project are refused; heartbeat, release and transfer stay allowed."""
         project = self.project(db, key)
         if project['status'] != 'active':
             detail = f": {project['status_reason']}" if project['status_reason'] else ''
             raise Problem(409, f"Project {key} is {project['status']}{detail}", 'project_paused', {'project_id': key, 'status': project['status'], 'resume_on': project['resume_on']})
 
-    def require_project(self, db, key):
+    def require_project(self, db: sqlite3.Connection, key: str) -> None:
         """Reject an unknown project filter instead of silently matching nothing."""
         if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
             raise project_not_found(db, key)
 
-    def projects(self, compact=False):
+    def projects(self, compact: bool = False) -> list[dict]:
         with self.connect() as db:
             activity = self.project_activity(db)
             items = [self.project(db, r[0], activity) for r in db.execute('SELECT id FROM projects ORDER BY name')]
         return [project_summary(p) for p in items] if compact else items
 
-    def save_project(self, data, actor, key=None):
+    def save_project(self, data: dict, actor: str, key: str | None = None) -> dict:
         key = key or string(data, 'id', required=True, limit=16).lower()
         require(bool(re.fullmatch('[a-z][a-z0-9_]{1,15}', key)), 'Project id: 2–16 lowercase letters, digits or underscores; start with a letter')
         with self.transaction() as db:
@@ -717,10 +724,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 self.event(db, None, key, 'project_status_changed', actor, json.dumps({'from': previous['status'], 'to': status, 'reason': status_reason, 'resume_on': resume_on}))
             return self.project(db, key)
 
-    def listing(self, filters):
+    def listing(self, filters: dict) -> list[dict]:
         return self.listing_page(filters)['items']
 
-    def listing_page(self, filters):
+    def listing_page(self, filters: dict) -> dict:
         """Matching tasks for one page plus the total that match, so callers can tell when a list is cut."""
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
@@ -781,7 +788,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             tasks=[self.task(db, r[0]) for r in rows]
             return {'items':[task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks,'total':total}
 
-    def change_marker(self):
+    def change_marker(self) -> str:
         """BENCH-106: a short token that changes whenever anything the web UI shows may have changed.
 
         The newest event id catches task, document and review activity; the newest updated_at of each
@@ -791,11 +798,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
             stamps = [db.execute(f'SELECT coalesce(max(updated_at),0) FROM {table}').fetchone()[0] for table in CHANGE_MARKER_TABLES]
         return f"{newest_event}-{max(stamps):.6f}"
 
-    def review_count(self):
+    def review_count(self) -> int:
         """Return pending grouped items in the unified review queue."""
         return len(self.review_queue())
 
-    def status_counts(self, filters):
+    def status_counts(self, filters: dict) -> dict:
         """Return exact task counts by status using the task-list filters."""
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
@@ -819,7 +826,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 args.append(filters['milestone_id'].upper())
             return {row['status']: row['total'] for row in db.execute(sql + ' GROUP BY status', args)}
 
-    def validate_task(self, data):
+    def validate_task(self, data: dict) -> None:
         data['blocker'] = validate_blocker(data.get('blocker'))
         data['model_selection'] = model_selection(data.get('model_selection'))
         data['cancellation'] = cancellation(data.get('cancellation'))
@@ -837,13 +844,15 @@ class Store(Documents, Artifacts, Planning, Schedules):
             string(data, key, required=key=='title', limit=300 if key=='title' else 50000)
         require(data['status'] != 'done' or bool(data['result'].strip()), 'Completing a task requires a non-empty text result: ' + RESULT_HINT)
 
-    def require_blocker_to_block(self, values, old=None):
+    def require_blocker_to_block(self, values: dict, old: dict | None = None) -> None:
         """BENCH-118: a blocked task says why. Existing blocked tasks may be edited without gaining one."""
         if values['status'] != 'blocked' or values['blocker']:
             return
         require(old is not None and old['status'] == 'blocked', 'A blocked task needs a blocker (cause, reason and resolution)')
 
-    def dependencies(self, db, key, project, values, validate_graph=True):
+    def dependencies(
+            self, db: sqlite3.Connection, key: str, project: str, values: list, validate_graph: bool = True
+    ) -> None:
         require(isinstance(values,list) and len(values) <= 100 and all(isinstance(v,str) for v in values), 'depends_on must be a list of task IDs')
         values = list(dict.fromkeys(v.upper() for v in values))
         for dep in values:
@@ -859,7 +868,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if validate_graph:
             self.validate_work_graph(db)
 
-    def create_task(self, data, actor, token='', authenticated=False):
+    def create_task(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         data = status_input(priority_input(data))
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
@@ -898,7 +907,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db,key,project,'created',actor,json.dumps({**{k:values[k] for k in ('title','description','acceptance','status','priority','labels','result','work_type','complexity')},'depends_on':data.get('depends_on',[]),'blocker':values['blocker'],'model_selection':values['model_selection'],'cancellation':values['cancellation'],**scope}))
             return self.task(db,key)
 
-    def batch_create_tasks(self, data, actor, token='', authenticated=False):
+    def batch_create_tasks(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         require(isinstance(data, dict), 'Batch payload must be a JSON object')
         tasks_input = data.get('tasks')
         require(isinstance(tasks_input, list) and 1 <= len(tasks_input) <= 100,
@@ -907,7 +916,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         default_milestone = string(data, 'milestone_id', required=False, limit=64) if data.get('milestone_id') else None
         batch_idem = string(data, 'idempotency_key', required=False, limit=180) if data.get('idempotency_key') else None
 
-        def resolve_ref(ref, ref_map, count, field_name):
+        def resolve_ref(ref: object, ref_map: dict, count: int, field_name: str):
             if isinstance(ref, int) and not isinstance(ref, bool):
                 require(0 <= ref < count, f'{field_name} index {ref} out of range (0..{count - 1})')
                 return ref_map[f'#{ref}']
@@ -1084,7 +1093,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.validate_work_graph(db)
             return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
 
-    def guard_claim(self, db, key, actor, token, required=False, allow_expired_owner=False):
+    def guard_claim(
+            self, db: sqlite3.Connection, key: str, actor: str, token: str, required: bool = False,
+            allow_expired_owner: bool = False
+    ) -> None:
         """Fence writes on claimed tasks; raise a 409 whose code says exactly which check failed."""
         row = db.execute('SELECT status,claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(key,)).fetchone()
         active = bool(row['claim_until'] and row['claim_until'] > time.time())
@@ -1101,7 +1113,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if not active and not (allow_expired_owner and row['status'] == 'in_progress'):
             raise Problem(409, 'Active claim and its token required; your lease expired. Heartbeat or claim again to resume it.', 'lease_expired', details)
 
-    def require_completion_authority(self,db,key,actor,token,retroactive_reason):
+    def require_completion_authority(
+            self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
+    ) -> None:
         """Completing work needs the caller's active claim, the human web UI, or an explicit retroactive reason."""
         if actor==HUMAN_ACTOR or retroactive_reason:
             return
@@ -1110,12 +1124,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
         except Problem as error:
             raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details) from error
 
-    def require_no_draft_documents(self,db,key):
+    def require_no_draft_documents(self, db: sqlite3.Connection, key: str) -> None:
         """BENCH-112: refuse (rather than auto-submit) so the agent decides which revision goes to the human."""
         drafts=[row['id'] for row in db.execute("SELECT id FROM documents WHERE task_id=? AND status='draft' ORDER BY id",(key,))]
         require(not drafts,'Submit every attached draft document for review before moving this task to review: call submit_document on '+', '.join(drafts),409)
 
-    def update_task(self,key,data,actor,token):
+    def update_task(self, key: str, data: dict, actor: str, token: str) -> dict:
         data = status_input(priority_input(data))
         retroactive_reason = string(data,'retroactive_reason',limit=2000).strip() if data.get('retroactive_reason') is not None else ''
         with self.transaction() as db:
@@ -1213,7 +1227,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     result_task['warnings']=[warning]
             return result_task
 
-    def require_proof_block(self,db,old,values):
+    def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
         """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only with a valid block."""
         if values['status'] not in ('review','done') or old['status']==values['status'] or old['work_type'] in PROOF_EXEMPT_WORK_TYPES:
             return
@@ -1222,7 +1236,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         problems=proof_block_problems(values['result'])
         require(not problems,f"Project {old['project_id']} requires a valid Proof block before a ticket moves to {values['status']}: "+'; '.join(problems)+'. '+PROOF_COMMAND_HINT,400)
 
-    def check_review_exit(self,db,old,values,data,actor):
+    def check_review_exit(self, db: sqlite3.Connection, old: dict, values: dict, data: dict, actor: str) -> str | None:
         """BENCH-115: how a task may leave review through update_task. Humans decide with review_task instead.
 
         Returns 'withdrawn' (any agent, with a reason, back to ready or blocked), 'auto_done' (the server verified
@@ -1246,7 +1260,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return 'auto_done'
         raise Problem(403,'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. Approving, rejecting or requesting changes is a human decision',None)
 
-    def review_submitter(self,db,key):
+    def review_submitter(self, db: sqlite3.Connection, key: str) -> str:
         """The agent whose update last moved this task into review, read from its audit trail."""
         for event in db.execute("SELECT actor,body FROM events WHERE task_id=? AND kind='updated' ORDER BY id DESC",(key,)):
             try:
@@ -1256,7 +1270,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 continue
         return ''
 
-    def require_human_to_loosen_review(self,old,values,actor):
+    def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:
         """Only a human removes a human-only label, or retypes a task that is waiting in review."""
         if actor==HUMAN_ACTOR:
             return
@@ -1265,7 +1279,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403)
         require(old['status']!='review' or values['work_type']==old['work_type'],'A task waiting in review cannot be retyped by an agent',403)
 
-    def submit_auto_done_problems(self,db,old,values,actor):
+    def submit_auto_done_problems(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> list[str]:
         """BENCH-123: why a submission cannot skip review (empty when it can). Judged on the stored work_type and labels, plus the result being submitted."""
         if actor==HUMAN_ACTOR:
             return ['a human submission always waits for a human decision']
@@ -1273,7 +1287,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return ['this update also changes work_type or labels; save those first, then submit']
         return verification_problems(db,values)
 
-    def validate_proof(self,key,data):
+    def validate_proof(self, key: str, data: dict) -> dict:
         """BENCH-123: dry-run the auto-done gate on a task's stored result, or on a result supplied to check before submitting."""
         with self.connect() as db:
             task=self.task(db,key)
@@ -1282,7 +1296,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             problems=verification_problems(db,{**task,'result':result})
             return {'id':task['id'],'would_auto_done':not problems,'problems':problems,'proof_format':PROOF_FORMAT}
 
-    def recently_auto_done(self,project=None,days=14,limit=20):
+    def recently_auto_done(self, project: str | None = None, days: int = 14, limit: int = 20) -> list[dict]:
         """BENCH-115: tasks the server closed without review, newest first, so a human can reopen any of them."""
         since=time.time()-days*86400
         with self.connect() as db:
@@ -1295,13 +1309,13 @@ class Store(Documents, Artifacts, Planning, Schedules):
                               'actor':row['actor'],'note':json.loads(row['body']).get('note',AUTO_DONE_NOTE),'auto_done_at':row['created_at']})
             return items
 
-    def reevaluate_reviews(self,actor,dry_run=False):
+    def reevaluate_reviews(self, actor: str, dry_run: bool = False) -> list[str]:
         """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their ids."""
         with self.transaction() as db:
             moved=self.reevaluate_reviews_in(db,actor,dry_run)
             return moved
 
-    def reevaluate_reviews_in(self,db,actor,dry_run=False):
+    def reevaluate_reviews_in(self, db: sqlite3.Connection, actor: str, dry_run: bool = False) -> list[str]:
         moved=[]
         for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
             task=self.task(db,row['id'])
@@ -1316,7 +1330,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.release_dependants(db,task['id'],actor)
         return moved
 
-    def migrate_reevaluate_reviews(self,db):
+    def migrate_reevaluate_reviews(self, db: sqlite3.Connection) -> None:
         """BENCH-115: run the re-evaluation once, at the first start of the release that introduces the rule.
 
         The marker table is additive, so the previous release still starts on this database. A later start never
@@ -1330,7 +1344,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         db.execute('INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)',(name,time.time(),json.dumps({'moved':moved})))
         LOG.info('BENCH-115: auto-done %d reviewed tasks: %s',len(moved),', '.join(moved))
 
-    def release_dependants(self,db,key,actor):
+    def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         """BENCH-118: when a task finishes or is cancelled, ready every dependant that was only waiting on it.
 
         A dependant moves when its blocker cause is 'dependency' or its resolution names this task, and
@@ -1353,13 +1367,13 @@ class Store(Documents, Artifacts, Planning, Schedules):
             released.append(row['id'])
         return released
 
-    def cancelled_dependants_warning(self,db,key):
+    def cancelled_dependants_warning(self, db: sqlite3.Connection, key: str) -> str:
         open_dependants=[r[0] for r in db.execute("SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.task_id WHERE d.depends_on=? AND t.status NOT IN ('done','cancelled') ORDER BY t.id",(key,))]
         if not open_dependants:
             return ''
         return f"{key} was cancelled, which counts as finished for its dependants: {', '.join(open_dependants)}. Review whether they still make sense."
 
-    def review_task(self,key,data,actor,human=False):
+    def review_task(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         """Apply an explicit human decision to a task submitted for review."""
         require(human,'Task review decisions require a signed-in human in the web UI',403)
         action=string(data,'action',required=True)
@@ -1395,12 +1409,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 self.release_dependants(db,key,actor)
             return self.task(db,key)
 
-    def record_recovery(self,db,task,actor,reason):
+    def record_recovery(self, db: sqlite3.Connection, task: dict, actor: str, reason: str) -> None:
         """BENCH-119: log a takeover of another agent's expired or stalled claim, with the previous owner and reason."""
         self.event(db,task['id'],task['project_id'],'claim',actor,'recovered')
         self.event(db,task['id'],task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
 
-    def record_next_task_claim(self,db,previous,actor):
+    def record_next_task_claim(self, db: sqlite3.Connection, previous: dict, actor: str) -> None:
         """BENCH-119: next_task logs a plain claim, a resume by the same owner, or a recovery from another owner."""
         if previous['status'] != 'in_progress':
             self.event(db,previous['id'],previous['project_id'],'claim',actor,'claim')
@@ -1409,7 +1423,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
         else:
             self.record_recovery(db,previous,actor,NEXT_TASK_RECOVERY_REASON)
 
-    def claim(self,data,actor,key=None,token=None,action='claim'):
+    def claim(
+            self, data: dict, actor: str, key: str | None = None, token: str | None = None, action: str = 'claim'
+    ) -> dict:
         work_type = data.get('work_type')
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
         ttl = data.get('lease_seconds',1800)
@@ -1493,7 +1509,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             result['project'] = self.project(db,task['project_id'])
             return result
 
-    def next_task(self, data, actor):
+    def next_task(self, data: dict, actor: str) -> dict:
         complete_current = data.get('complete_current')
         project_id = string(data, 'project_id') if data.get('project_id') else None
         milestone_id = string(data, 'milestone_id').upper() if data.get('milestone_id') else None
@@ -1590,7 +1606,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 'completed_task': completed_task,
                 'next_task': next_task_result
             }
-    def checkpoint(self,key,data,actor,token):
+    def checkpoint(self, key: str, data: dict, actor: str, token: str) -> dict:
         fields=('worktree_path','git_branch','last_commit_sha','progress_summary','step')
         require(isinstance(data,dict) and not set(data).difference(fields),'Unknown checkpoint fields')
         checkpoint={name:string(data,name,default='',limit=4000 if name in ('progress_summary','step') else 1000) for name in fields}
@@ -1605,7 +1621,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.event(db,key,task['project_id'],'checkpoint',actor,json.dumps(checkpoint))
             return self.task(db,key)
 
-    def ready_queue(self,filters=None):
+    def ready_queue(self, filters: dict | None = None) -> dict:
         """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets."""
         filters=filters or {}
         try:
@@ -1640,7 +1656,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             resolved=[task_summary(self.task(db,r['id'])) for r in db.execute(resolved_sql,[project,project,work_type,work_type])]
             return {'items':items,'limit':limit,'offset':offset,'total':total,'next_offset':offset+len(items) if offset+len(items)<total else None,'dependencies_resolved':resolved}
 
-    def interrupted_tasks(self,filters=None):
+    def interrupted_tasks(self, filters: dict | None = None) -> dict:
         filters=filters or {}
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
@@ -1672,7 +1688,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 items.append(item)
             return {'items':items,'limit':limit,'offset':offset}
 
-    def detail(self,key):
+    def detail(self, key: str) -> dict:
         with self.connect() as db:
             task = self.task(db,key)
             task['parent'] = self.task(db,task['parent_id']) if task['parent_id'] else None
@@ -1685,7 +1701,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             task['authenticated_since'] = cutover['authenticated_since'] if cutover is not None else None
             return task
 
-    def comment(self,key,data,actor):
+    def comment(self, key: str, data: dict, actor: str) -> dict:
         body = string(data,'body',required=True)
         reply = data.get('reply_to')
         with self.transaction() as db:
@@ -1695,7 +1711,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             event = self.event(db,task['id'],task['project_id'],'comment',actor,body,reply)
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
-    def record_dispatch(self,key,data,actor):
+    def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
         # A coordinator reports a launch it performed. Workbench never starts agents.
         metadata={k:string(data,k,required=True,limit=200) for k in ('machine','coordinator','model')}
         metadata['effort']=string(data,'effort',required=True,limit=30)
@@ -1721,7 +1737,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             event=self.event(db,task['id'],task['project_id'],'dispatch' if outcome=='started' else 'dispatch_failed',actor,json.dumps(metadata))
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
-    def record_delivery(self,key,data,actor,token='',human=False):
+    def record_delivery(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         """Attach a structured, auditable release receipt to a task."""
         allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence','non_default_branch_reason'}
         require(isinstance(data,dict),'Delivery receipt must be a JSON object')
@@ -1755,7 +1771,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             event=self.event(db,task['id'],task['project_id'],'task_delivered',actor,json.dumps(receipt,sort_keys=True))
             return {'id':event,'task_id':task['id'],'project_id':task['project_id'],'kind':'task_delivered','actor':actor,'metadata':receipt,'created_at':time.time()}
 
-    def record_slate(self, data, actor):
+    def record_slate(self, data: dict, actor: str) -> dict:
         """Announce an implementer or coordinator work slate for a working period."""
         require(isinstance(data, dict), 'Slate payload must be a JSON object')
         task_ids = data.get('task_ids')
@@ -1805,7 +1821,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 'created_at': time.time()
             }
 
-    def audit(self,query):
+    def audit(self, query: dict) -> dict:
         event_type=query.get('event_type','')
         filters={
             '': '1',
@@ -1865,7 +1881,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 items.append(item)
             return {'items':items,'next_before':items[-1]['id'] if len(rows)>limit else None}
 
-    def stats(self, filters=None):
+    def stats(self, filters: dict | None = None) -> dict:
         filters = filters or {}
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
         now = time.time()
@@ -1999,7 +2015,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 },
             }
 
-    def events(self,after,project=None):
+    def events(self, after: int | str, project: str | None = None) -> list[dict]:
         try:
             after = int(after)
         except (TypeError,ValueError) as parse_error:
@@ -2008,7 +2024,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_project(db,project)
             return [dict(r) for r in db.execute('SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT 500',(after,project,project))]
 
-    def export(self):
+    def export(self) -> dict:
         with self.connect() as db:
             db.execute('BEGIN')
             artifacts=[]
@@ -2024,7 +2040,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 'schedules':[self.schedule(db,r[0]) for r in db.execute('SELECT id FROM schedules')] if self.schema_version>=11 else [],
                 'artifacts':artifacts,'events':[dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')]}
 
-    def backup(self,destination):
+    def backup(self, destination: str | Path) -> str:
         destination = Path(destination)
         destination.parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as src, sqlite3.connect(destination) as dst:
