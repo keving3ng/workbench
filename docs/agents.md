@@ -160,7 +160,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET, POST | `/api/projects` | List or create project context; `GET ?compact=true` returns only `id`, `name`, `active_tasks` and `status` (the MCP `projects` tool defaults to compact; pass `detail=true` for everything) |
-| PATCH | `/api/projects/{id}` | Edit project context. `status` (`active`, `paused`, `archived`) with `status_reason` and `resume_on` (YYYY-MM-DD) puts a project on hold: its tickets leave `ready-queue`, `claim-next` and `next_task`, and claiming one returns 409 `project_paused` (heartbeat, release and transfer still work) |
+| PATCH | `/api/projects/{id}` | Edit project context. `require_proof` (true or false) makes `planned` and `experimental` tickets need a complete `## Proof` block before they move to review or done (research and proposal tickets are exempt; the error lists each missing line and says to run `slop.py proof`). `status` (`active`, `paused`, `archived`) with `status_reason` and `resume_on` (YYYY-MM-DD) puts a project on hold: its tickets leave `ready-queue`, `claim-next` and `next_task`, and claiming one returns 409 `project_paused` (heartbeat, release and transfer still work) |
 | GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |
 | GET, POST | `/api/tasks` | Search/list or file tickets |

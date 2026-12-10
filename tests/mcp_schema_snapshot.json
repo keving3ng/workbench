@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 14,
+  "mcp_schema_version": 15,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1396,6 +1396,9 @@
         },
         "repo_url": {
           "type": "string"
+        },
+        "require_proof": {
+          "type": "boolean"
         },
         "resume_on": {
           "type": "string"

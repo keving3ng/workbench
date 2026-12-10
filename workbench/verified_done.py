@@ -28,6 +28,34 @@ PROOF_FORMAT = (
 )
 
 
+# What each Proof line must contain, quoted back to an agent whose result lacks it.
+PROOF_LINE_HELP = {
+    'change': 'the commit, branch and where it is pushed: `<sha> on main, pushed to origin/main`',
+    'slop': '`check PASS` plus details, or `n/a: <reason>`',
+    'tests': 'the backticked test command and its exit code, for example `npm test` exit 0',
+    'red/green': 'the test that failed before and passed after, or `n/a: <reason>`',
+    'ui': 'what you saw in a browser, or `n/a: <reason>`',
+    'live': 'the release and its health, or `n/a: <reason>`',
+    'not verified': 'what you did not check, or `n/a: nothing outstanding`',
+}
+PROOF_COMMAND_HINT = 'Run `slop.py proof` and paste its output into the result.'
+PROOF_EXEMPT_WORK_TYPES = ('research', 'proposal')
+
+
+def proof_block_problems(result):
+    """BENCH-110: the format problems that stop a ticket in a project that requires Proof, with what each line needs."""
+    values = proof_lines(result)
+    if values is None:
+        return ['the result has no `## Proof` block. ' + PROOF_COMMAND_HINT]
+    problems = []
+    for name in PROOF_LINE_NAMES:
+        if not values[name]:
+            problems.append(f'missing the line `{name}:`, which must give {PROOF_LINE_HELP[name]}')
+        elif any(value in ('', 'n/a', NOT_APPLICABLE) for value in values[name]):
+            problems.append(f'the line `{name}:` is empty; give {PROOF_LINE_HELP[name]}')
+    return problems
+
+
 def proof_lines(result):
     """Values per line name from the Proof block, or None when the result has no `## Proof` header."""
     lines = (result or '').splitlines()
