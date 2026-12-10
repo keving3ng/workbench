@@ -18,14 +18,14 @@ class Credentials(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
 
-    def setUp(self):
+    def setUp(self) -> None:
         test_http.HTTP.setUp(self)
         LOGIN_GATE.failure_delay = 0
         self.use_mode('off')
         status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         self.assertEqual(status, 201)
 
-    def use_mode(self, mode, login=True):
+    def use_mode(self, mode, login=True) -> None:
         password_hash = hash_password(PASSWORD, iterations=TEST_ITERATIONS) if login else ''
         self.server.auth_settings = AuthSettings(mode=mode, password_hash=password_hash)
 
@@ -51,7 +51,7 @@ class Credentials(unittest.TestCase):
 
     # --- other origins (BENCH-96) --------------------------------------------------------------
 
-    def test_other_origin_browser_writes_and_upgrades_are_refused(self):
+    def test_other_origin_browser_writes_and_upgrades_are_refused(self) -> None:
         """BENCH-96: sibling subdomains are same-site, so SameSite cookies alone do not stop them."""
         agent = {'X-Agent': 'claude-mac'}
         writes = [('/api/auth/login', {'password': PASSWORD}, {}), ('/api/auth/logout', None, {}),
@@ -68,7 +68,7 @@ class Credentials(unittest.TestCase):
             head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.example.test'})[1]
             self.assertNotIn('access-control-', head.lower())
 
-    def test_own_origin_and_originless_writes_are_allowed(self):
+    def test_own_origin_and_originless_writes_are_allowed(self) -> None:
         cases = [('localhost', None), ('localhost', 'http://localhost'),
                  ('workbench.example.test', 'https://workbench.example.test'),
                  ('workbench.example.test:443', 'https://Workbench.example.test'),
@@ -78,7 +78,7 @@ class Credentials(unittest.TestCase):
                 headers = {'X-Agent': 'claude-mac', 'Host': host, **({'Origin': origin} if origin else {})}
                 self.assertEqual(self.create(headers)[0], 201)
 
-    def test_secure_login_cookie_is_host_only_and_prefixed(self):
+    def test_secure_login_cookie_is_host_only_and_prefixed(self) -> None:
         """BENCH-96: a sibling subdomain can plant a plain cookie name, never a __Host- one."""
         self.server.auth_settings = AuthSettings(mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True)
         cookie = self.login()['Cookie']
@@ -93,7 +93,7 @@ class Credentials(unittest.TestCase):
 
     # --- spoofing ------------------------------------------------------------------------------
 
-    def test_spoofed_trusted_agent_is_never_authenticated(self):
+    def test_spoofed_trusted_agent_is_never_authenticated(self) -> None:
         for mode in ('off', 'warn'):
             self.use_mode(mode)
             for name in ('claude-mac', 'agent-a-audit', 'agent-b'):
@@ -104,7 +104,7 @@ class Credentials(unittest.TestCase):
                 detail = self.call('GET', '/api/tasks/' + task['id'])[2]
                 self.assertIs(detail['created_by_authenticated'], False)
 
-    def test_spoofed_human_with_forged_browser_headers_is_not_authenticated(self):
+    def test_spoofed_human_with_forged_browser_headers_is_not_authenticated(self) -> None:
         status, _, task = self.create(BROWSER)
         self.assertEqual(status, 201)
         self.assertEqual(task['created_by'], 'human')
@@ -114,7 +114,7 @@ class Credentials(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(body['code'], 'login_required')
 
-    def test_enforce_rejects_every_unauthenticated_write_and_keeps_reads_open(self):
+    def test_enforce_rejects_every_unauthenticated_write_and_keeps_reads_open(self) -> None:
         self.use_mode('enforce')
         status, _, body = self.create({'X-Agent': 'claude-mac'})
         self.assertEqual(status, 401)
@@ -127,7 +127,7 @@ class Credentials(unittest.TestCase):
 
     # --- tokens --------------------------------------------------------------------------------
 
-    def test_token_sets_actor_and_authenticated_flag(self):
+    def test_token_sets_actor_and_authenticated_flag(self) -> None:
         token = self.mint('claude-mac')
         for mode in ('off', 'warn', 'enforce'):
             self.use_mode(mode)
@@ -140,7 +140,7 @@ class Credentials(unittest.TestCase):
             self.assertEqual(task['created_by'], 'claude-mac')
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
 
-    def test_token_with_mismatching_x_agent_is_rejected(self):
+    def test_token_with_mismatching_x_agent_is_rejected(self) -> None:
         token = self.mint('agent-a-leon')
         for mode in ('off', 'warn', 'enforce'):
             self.use_mode(mode)
@@ -148,7 +148,7 @@ class Credentials(unittest.TestCase):
             self.assertEqual(status, 403, mode)
             self.assertEqual(body['code'], 'agent_mismatch')
 
-    def test_prefix_token_covers_only_its_namespace(self):
+    def test_prefix_token_covers_only_its_namespace(self) -> None:
         token = self.mint('agent-a', scope='prefix')
         for name in ('agent-a', 'agent-a-leon', 'agent-a-coord-proj-3'):
             status, _, task = self.create(self.bearer(token, name))
@@ -161,7 +161,7 @@ class Credentials(unittest.TestCase):
         exact = self.mint('claude-mac')
         self.assertEqual(self.create(self.bearer(exact, 'claude-mac-2'))[0], 403)
 
-    def test_revoked_or_unknown_token_counts_as_no_credential_until_enforced(self):
+    def test_revoked_or_unknown_token_counts_as_no_credential_until_enforced(self) -> None:
         token = self.mint('claude-mac')
         AuthStore(self.server.store).revoke_token(token['id'], 'test')
         status, _, task = self.create(self.bearer(token, 'claude-mac'))
@@ -175,11 +175,11 @@ class Credentials(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(body['code'], 'invalid_token')
 
-    def test_tokens_cannot_be_issued_for_human(self):
+    def test_tokens_cannot_be_issued_for_human(self) -> None:
         with self.assertRaises(Exception):
             self.mint('human')
 
-    def test_batch_create_records_authentication(self):
+    def test_batch_create_records_authentication(self) -> None:
         token = self.mint('claude-mac')
         body = {'project_id': 'tst', 'tasks': [{'title': 'a'}, {'title': 'b'}]}
         status, _, result = self.call('POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac'))
@@ -194,7 +194,7 @@ class Credentials(unittest.TestCase):
 
     # --- warn mode audit -----------------------------------------------------------------------
 
-    def test_warn_mode_records_unauthenticated_writes_only(self):
+    def test_warn_mode_records_unauthenticated_writes_only(self) -> None:
         self.use_mode('warn')
         token = self.mint('claude-mac')
         self.create({'X-Agent': 'codex-mac'})
@@ -205,7 +205,7 @@ class Credentials(unittest.TestCase):
         rows = {(r['actor'], r['method'], r['route']): r['count'] for r in AuthStore(self.server.store).unauthenticated_writes()}
         self.assertEqual(rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
 
-    def test_unauthenticated_write_table_is_capped(self):
+    def test_unauthenticated_write_table_is_capped(self) -> None:
         auth = AuthStore(self.server.store)
         with mock.patch('workbench.auth.UNAUTHENTICATED_WRITE_ROWS_LIMIT', 2):
             auth.record_unauthenticated_write('a', 'POST', '/api/tasks')
@@ -217,13 +217,13 @@ class Credentials(unittest.TestCase):
         self.assertEqual(rows['a']['count'], 2)
         self.assertEqual(len(rows['b']['route']), 120)
 
-    def test_off_mode_records_nothing(self):
+    def test_off_mode_records_nothing(self) -> None:
         self.create({'X-Agent': 'codex-mac'})
         self.assertEqual(AuthStore(self.server.store).unauthenticated_writes(), [])
 
     # --- human session -------------------------------------------------------------------------
 
-    def test_login_session_authenticates_human_and_logout_ends_it(self):
+    def test_login_session_authenticates_human_and_logout_ends_it(self) -> None:
         self.use_mode('enforce')
         session = self.login()
         status, _, task = self.create({**BROWSER, **session})
@@ -236,7 +236,7 @@ class Credentials(unittest.TestCase):
         self.call('POST', '/api/auth/logout', auth=False, extra=session)
         self.assertEqual(self.create({**BROWSER, **session})[0], 401)
 
-    def test_wrong_passwords_never_lock_out_the_right_one(self):
+    def test_wrong_passwords_never_lock_out_the_right_one(self) -> None:
         for _ in range(10):
             status, _, body = self.call('POST', '/api/auth/login', {'password': 'wrong password!'}, auth=False)
             self.assertEqual(status, 401)
@@ -244,7 +244,7 @@ class Credentials(unittest.TestCase):
         self.assertEqual(self.call('POST', '/api/auth/login', {'password': 42}, auth=False)[0], 401)
         self.login()
 
-    def test_failed_sign_in_waits_while_holding_the_gate(self):
+    def test_failed_sign_in_waits_while_holding_the_gate(self) -> None:
         from workbench.auth import LoginGate
         gate = LoginGate(failure_delay=0.05)
         encoded = hash_password(PASSWORD, iterations=TEST_ITERATIONS)
@@ -253,7 +253,7 @@ class Credentials(unittest.TestCase):
             self.assertTrue(gate.verify(PASSWORD, encoded))
         sleep.assert_called_once_with(0.05)
 
-    def test_busy_gate_answers_429_instead_of_queueing_forever(self):
+    def test_busy_gate_answers_429_instead_of_queueing_forever(self) -> None:
         from workbench.auth import LoginGate
         from workbench.store import Problem
         gate = LoginGate(failure_delay=0, queue_timeout=0.01)
@@ -265,30 +265,30 @@ class Credentials(unittest.TestCase):
         finally:
             gate.lock.release()
 
-    def test_changing_the_password_ends_existing_sessions(self):
+    def test_changing_the_password_ends_existing_sessions(self) -> None:
         session = self.login()
         self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
         self.server.auth_settings = AuthSettings(mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS))
         self.assertFalse(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
 
-    def test_sign_out_everywhere_ends_every_session(self):
+    def test_sign_out_everywhere_ends_every_session(self) -> None:
         first, second = self.login(), self.login()
         self.assertEqual(self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200)
         self.assertFalse(self.create({**BROWSER, **second})[2]['created_by_authenticated'])
 
-    def test_login_without_configured_password_is_unavailable(self):
+    def test_login_without_configured_password_is_unavailable(self) -> None:
         self.use_mode('off', login=False)
         status, _, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
         self.assertEqual(status, 503)
         self.assertEqual(body['code'], 'login_not_configured')
 
-    def test_session_from_another_server_is_ignored_without_login_configured(self):
+    def test_session_from_another_server_is_ignored_without_login_configured(self) -> None:
         session = self.login()
         self.use_mode('off', login=False)
         task = self.create({**BROWSER, **session})[2]
         self.assertFalse(task['created_by_authenticated'])
 
-    def test_review_decisions_need_the_session_under_enforce(self):
+    def test_review_decisions_need_the_session_under_enforce(self) -> None:
         token = self.mint('claude-mac')
         agent = self.bearer(token, 'claude-mac')
         task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent)[2]
@@ -303,7 +303,7 @@ class Credentials(unittest.TestCase):
 
     # --- token administration ------------------------------------------------------------------
 
-    def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self):
+    def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self) -> None:
         self.use_mode('warn')
         token = self.mint('claude-mac')
         prefixed = self.mint('agent-a', scope='prefix')
@@ -333,12 +333,12 @@ class Credentials(unittest.TestCase):
         prefix_named_like_kevin = self.mint('claude-mac', scope='prefix')
         self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x'))[2]['scope'], 'own')
 
-    def test_token_status_cannot_change_tokens_without_the_session(self):
+    def test_token_status_cannot_change_tokens_without_the_session(self) -> None:
         token = self.mint('claude-mac')
         self.assertEqual(self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
         self.assertEqual(self.call('POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
 
-    def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self):
+    def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self) -> None:
         agent_token = self.mint('claude-mac')
         request = {'agent': 'agent-b', 'label': 'Keg'}
         self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0], 401)
@@ -364,7 +364,7 @@ class Cutover(unittest.TestCase):
     call = test_http.HTTP.call
     setUp = test_http.HTTP.setUp
 
-    def test_cutover_is_fixed_once_and_public(self):
+    def test_cutover_is_fixed_once_and_public(self) -> None:
         self.assertIsNone(self.call('GET', '/api/auth/info', auth=False)[2]['authenticated_since'])
         auth = AuthStore(self.server.store)
         for mode in ('off', 'warn'):
@@ -385,24 +385,24 @@ class Cutover(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
-    def test_mode_defaults_off_and_rejects_unknown_values(self):
+    def test_mode_defaults_off_and_rejects_unknown_values(self) -> None:
         self.assertEqual(settings_from_environment({}).mode, 'off')
         self.assertEqual(settings_from_environment({'WORKBENCH_AUTH_MODE': 'Enforce'}).mode, 'enforce')
         with self.assertRaises(ValueError):
             settings_from_environment({'WORKBENCH_AUTH_MODE': 'strict'})
 
-    def test_malformed_password_hash_disables_login(self):
+    def test_malformed_password_hash_disables_login(self) -> None:
         with mock.patch('builtins.print'):
             settings = settings_from_environment({'WORKBENCH_ADMIN_PASSWORD_HASH': 'plaintext'})
         self.assertFalse(settings.login_configured)
 
-    def test_short_password_is_refused(self):
+    def test_short_password_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             hash_password('short')
 
 
 class ClientToken(unittest.TestCase):
-    def test_client_skips_legacy_key_files_and_reads_the_agent_token_file(self):
+    def test_client_skips_legacy_key_files_and_reads_the_agent_token_file(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             legacy = Path(home) / 'legacy-key'
             legacy.write_text('legacy-access-key-value\n')

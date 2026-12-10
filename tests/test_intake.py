@@ -18,18 +18,18 @@ class FakeGitHub:
         self.calls.append(('get', number))
         return dict(self.issue, comments=list(self.issue['comments']))
 
-    def add_comment(self, number, body):
+    def add_comment(self, number, body) -> None:
         self.calls.append(('comment', number, body))
         self.issue['comments'].append({'body': body})
 
-    def edit_labels(self, number, add=(), remove=()):
+    def edit_labels(self, number, add=(), remove=()) -> None:
         self.calls.append(('labels', number, tuple(add), tuple(remove)))
         labels = {x['name'] if isinstance(x, dict) else x for x in self.issue.get('labels', [])}
         labels.update(add)
         labels.difference_update(remove)
         self.issue['labels'] = [{'name': label} for label in sorted(labels)]
 
-    def close(self, number):
+    def close(self, number) -> None:
         self.calls.append(('close', number))
         self.issue['state'] = 'CLOSED'
 
@@ -42,7 +42,7 @@ def idea(number=64, body=None):
 
 
 class IntakeTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         environment = patch.dict('os.environ', {'WORKBENCH_URL': 'https://workbench.example.test'})
         environment.start()
         self.addCleanup(environment.stop)
@@ -68,7 +68,7 @@ class IntakeTests(unittest.TestCase):
             return self.task
         raise AssertionError((method, path, data))
 
-    def test_import_creates_needs_spec_with_verbatim_request_and_verified_receipt(self):
+    def test_import_creates_needs_spec_with_verbatim_request_and_verified_receipt(self) -> None:
         result = process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'},
                                 self.request, self.github)
         self.assertEqual(result['status'], 'filed')
@@ -81,7 +81,7 @@ class IntakeTests(unittest.TestCase):
         self.assertTrue(any(call[0] == 'comment' and 'Workbench intake receipt' in call[2]
                             for call in self.github.calls))
 
-    def test_retry_reconciles_receipt_to_same_task_without_creating_duplicate(self):
+    def test_retry_reconciles_receipt_to_same_task_without_creating_duplicate(self) -> None:
         first = process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'},
                                self.request, self.github)
         self.github.issue['state'] = 'OPEN'
@@ -91,7 +91,7 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(second['status'], 'filed')
         self.assertEqual(len(self.tasks), 1)
 
-    def test_secret_is_not_echoed_or_filed(self):
+    def test_secret_is_not_echoed_or_filed(self) -> None:
         secret = 'ghp_' + 'A' * 32
         self.github.issue['body'] = '## Original request\n\n' + secret
         result = process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'},
@@ -101,24 +101,24 @@ class IntakeTests(unittest.TestCase):
         self.assertIsNone(self.task)
         self.assertFalse(any(call[0] == 'comment' for call in self.github.calls))
 
-    def test_import_without_workbench_url_fails_before_creating_a_task(self):
+    def test_import_without_workbench_url_fails_before_creating_a_task(self) -> None:
         """BENCH-111: the ticket URL has no built-in default, so a missing WORKBENCH_URL is an error."""
         with patch.dict('os.environ', {}, clear=True), self.assertRaises(IntakeError):
             process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'}, self.request, self.github)
         self.assertIsNone(self.task)
 
-    def test_issue_number_is_bounded_and_no_github_call_occurs(self):
+    def test_issue_number_is_bounded_and_no_github_call_occurs(self) -> None:
         with self.assertRaises(IntakeError):
             process_intake({'operation': 'inspect', 'issue_number': True}, self.request, self.github)
         self.assertEqual(self.github.calls, [])
 
-    def test_parser_preserves_verbatim_request_and_rejects_invalid_hint(self):
+    def test_parser_preserves_verbatim_request_and_rejects_invalid_hint(self) -> None:
         issue = idea(body='## Original request\n\n  Keep this\nwording.  \n\n## Context and supporting links\n\n- priority_hint: 5')
         parsed = parse_issue(issue)
         self.assertEqual(parsed['original_request'], '  Keep this\nwording.  ')
         self.assertEqual(parsed['validation_failures'], ['hint:priority_hint'])
 
-    def test_receipt_has_structured_utc_timestamp_and_parses_strictly(self):
+    def test_receipt_has_structured_utc_timestamp_and_parses_strictly(self) -> None:
         task = {'id': 'APP-12', 'project_id': 'app'}
         comment = _receipt_comment(task, 'created', 'github:keving3ng/workbench-intake#64')
         parsed = parse_issue(dict(idea(), comments=[{'body': comment}]))
@@ -129,7 +129,7 @@ class IntakeTests(unittest.TestCase):
         malformed = parse_issue(dict(idea(), comments=[{'body': comment.replace('filed_at:', 'filed:') }]))
         self.assertEqual(_read_receipt(malformed)[0], 'invalid')
 
-    def test_mcp_exposes_manual_tool_and_routes_through_the_mockable_workflow(self):
+    def test_mcp_exposes_manual_tool_and_routes_through_the_mockable_workflow(self) -> None:
         definition = next(tool for tool in mcp.TOOLS if tool['name'] == 'process_intake')
         self.assertEqual(definition['inputSchema']['required'], ['operation'])
         self.assertTrue(definition['annotations']['openWorldHint'])

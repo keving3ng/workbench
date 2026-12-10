@@ -9,31 +9,31 @@ SHORT_SECONDS = 60
 
 
 class AuditAccuracy(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'accuracy.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         self.task = self.store.create_task({'project_id': 'app', 'title': 'Feature', 'status': 'ready'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def age_events(self, task_id):
+    def age_events(self, task_id) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE events SET created_at=created_at-? WHERE task_id=?', (LONG_AGO_SECONDS, task_id))
 
-    def expire_lease(self, task_id):
+    def expire_lease(self, task_id) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (1.0, task_id))
 
-    def finish(self, claim):
+    def finish(self, claim) -> None:
         self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'done', 'result': 'ok'}, claim['claim_owner'], claim['claim_token'])
 
     def done_duration(self):
         return next(i for i in self.store.audit({})['items'] if i['kind'] == 'updated')['elapsed_seconds']
 
-    def test_duration_starts_at_latest_resume_not_older_claim(self):
+    def test_duration_starts_at_latest_resume_not_older_claim(self) -> None:
         """BENCH-119: a resumed claim restarts the clock for audit and turnaround stats."""
         first = self.store.claim({}, 'worker', self.task['id'])
         self.age_events(self.task['id'])
@@ -45,7 +45,7 @@ class AuditAccuracy(unittest.TestCase):
         self.assertLess(self.store.stats({})['turnaround']['average_seconds'], SHORT_SECONDS)
         self.assertNotEqual(first['claim_token'], resumed['claim_token'])
 
-    def test_duration_starts_at_transfer(self):
+    def test_duration_starts_at_transfer(self) -> None:
         """BENCH-119: a transferred claim restarts the clock for the new owner."""
         first = self.store.claim({}, 'worker-a', self.task['id'])
         self.age_events(self.task['id'])
@@ -53,7 +53,7 @@ class AuditAccuracy(unittest.TestCase):
         self.finish(moved)
         self.assertLess(self.done_duration(), SHORT_SECONDS)
 
-    def test_next_task_records_recovery_with_previous_owner(self):
+    def test_next_task_records_recovery_with_previous_owner(self) -> None:
         """BENCH-119: next_task takeover of an expired claim logs claim_recovered, not a plain claim."""
         self.store.claim({}, 'worker-a', self.task['id'])
         self.expire_lease(self.task['id'])
@@ -65,7 +65,7 @@ class AuditAccuracy(unittest.TestCase):
         self.assertEqual(recovered[0]['metadata']['new_owner'], 'worker-b')
         self.assertTrue(recovered[0]['metadata']['reason'])
 
-    def test_slate_project_comes_from_tasks_and_rejects_mismatch(self):
+    def test_slate_project_comes_from_tasks_and_rejects_mismatch(self) -> None:
         """BENCH-119: slate project is derived from its tasks; cross-project and bool input are rejected."""
         elsewhere = self.store.create_task({'project_id': 'other', 'title': 'Elsewhere'}, 'human')
         slate = self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': 2}, 'worker')

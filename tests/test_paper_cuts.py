@@ -12,16 +12,16 @@ SCHEDULE = {'project_id': 'app', 'title': 'Nightly', 'recurrence': {'kind': 'int
 
 
 class PaperCuts(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
         self.store = Store(self.root / 'cuts.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_claim_cache_writers_keep_each_others_tokens(self):
+    def test_claim_cache_writers_keep_each_others_tokens(self) -> None:
         """BENCH-120: two adapters sharing an agent name must not erase each other's tokens."""
         path = self.root / 'claims' / 'agent.json'
         first, second = ClaimCache(path), ClaimCache(path)
@@ -33,7 +33,7 @@ class PaperCuts(unittest.TestCase):
         second.forget('APP-2')
         self.assertEqual(ClaimCache(path).get('APP-1'), 'token-one')
 
-    def test_claim_cache_concurrent_remember_loses_nothing(self):
+    def test_claim_cache_concurrent_remember_loses_nothing(self) -> None:
         path = self.root / 'claims' / 'busy.json'
         caches = [ClaimCache(path) for _ in range(4)]
         threads = [threading.Thread(target=lambda c=c, n=n: [c.remember(f'APP-{n}-{i}', 't') for i in range(10)]) for n, c in enumerate(caches)]
@@ -43,7 +43,7 @@ class PaperCuts(unittest.TestCase):
             thread.join()
         self.assertEqual(len(ClaimCache(path).tokens), 40)
 
-    def test_trigger_with_changes_is_atomic(self):
+    def test_trigger_with_changes_is_atomic(self) -> None:
         """BENCH-120: update_schedule trigger=true must not patch without triggering, or the reverse."""
         schedule = self.store.create_schedule(SCHEDULE, 'human')
         with self.assertRaises(Problem):
@@ -54,7 +54,7 @@ class PaperCuts(unittest.TestCase):
         self.assertEqual(result['schedule']['title'], 'Renamed')
         self.assertEqual(result['task']['title'], 'Renamed')
 
-    def test_mcp_trigger_sends_one_request(self):
+    def test_mcp_trigger_sends_one_request(self) -> None:
         calls = []
         original = mcp.request
         mcp.request = lambda method, path, data=None, token=None: calls.append((method, path, data)) or {}
@@ -66,7 +66,7 @@ class PaperCuts(unittest.TestCase):
         self.assertEqual(calls[0][0], 'POST')
         self.assertEqual(calls[0][2], {'title': 'Renamed'})
 
-    def test_heartbeat_leaves_task_version_alone(self):
+    def test_heartbeat_leaves_task_version_alone(self) -> None:
         """BENCH-120: a heartbeat renews the lease; it must not 409 a concurrent human edit."""
         ticket = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', ticket['id'])
@@ -75,7 +75,7 @@ class PaperCuts(unittest.TestCase):
         self.assertGreaterEqual(renewed['claim_until'], claim['claim_until'])
         self.assertEqual(self.store.detail(ticket['id'])['version'], claim['version'])
 
-    def test_done_tasks_without_completion_time_are_annotated_once(self):
+    def test_done_tasks_without_completion_time_are_annotated_once(self) -> None:
         """BENCH-120: legacy done tasks with a null completed_at get one explanatory event, not a guessed date."""
         ticket = self.store.create_task({'project_id': 'app', 'title': 'Legacy', 'status': 'ready'}, 'human')
         with self.store.transaction() as db:

@@ -10,13 +10,13 @@ EVIDENCE = 'Shipped in abc123; tests green.'
 
 
 class ReviewKeepsResult(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'review.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def submit_for_review(self, result=EVIDENCE):
@@ -24,7 +24,7 @@ class ReviewKeepsResult(unittest.TestCase):
         claim = self.store.claim({}, 'agent', task['id'])
         return self.store.update_task(task['id'], {'version': claim['version'], 'status': 'review', 'result': result}, 'agent', claim['claim_token'])
 
-    def test_decisions_keep_result_and_record_note_in_event(self):
+    def test_decisions_keep_result_and_record_note_in_event(self) -> None:
         for action, status in (('approve', 'done'), ('reject', 'cancelled')):
             with self.subTest(action=action):
                 task = self.submit_for_review()
@@ -34,14 +34,14 @@ class ReviewKeepsResult(unittest.TestCase):
                 event = [e for e in self.store.detail(task['id'])['events'] if e['kind'] == 'review_decided'][-1]
                 self.assertEqual(json.loads(event['body'])['feedback'], 'looks fine')
 
-    def test_entering_review_requires_a_result(self):
+    def test_entering_review_requires_a_result(self) -> None:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
         with self.assertRaises(Problem) as raised:
             self.store.update_task(task['id'], {'version': claim['version'], 'status': 'review'}, 'agent', claim['claim_token'])
         self.assertIn('result', raised.exception.message)
 
-    def test_migration_restores_overwritten_results_once(self):
+    def test_migration_restores_overwritten_results_once(self) -> None:
         restored_task = self.submit_for_review()
         untouched_task = self.submit_for_review('Plain evidence')
         self.store.review_task(restored_task['id'], {'version': restored_task['version'], 'action': 'approve'}, 'human', True)

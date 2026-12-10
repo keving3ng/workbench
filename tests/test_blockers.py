@@ -9,16 +9,16 @@ from workbench.blockers import CAUSES
 from workbench import mcp
 
 class Blockers(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.path=Path(self.directory.name)/'db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
-    def tearDown(self):self.directory.cleanup()
+    def tearDown(self) -> None:self.directory.cleanup()
     def task(self,**data):return self.store.create_task({'project_id':'app','title':'Work','status':'blocked','blocker':self.blocker(),**data},'agent')
     def blocker(self,cause='custom',owner='agent',**resolution):
         return {'cause':cause,'reason':'Specific cause\n'+'custom detail '*500,'resolution':{'owner':owner,'action':'Perform the next step',**resolution}}
-    def test_all_causes_round_trip_in_lists_details_exports_and_audit(self):
+    def test_all_causes_round_trip_in_lists_details_exports_and_audit(self) -> None:
         for cause in CAUSES:
             with self.subTest(cause=cause):
                 b=self.blocker(cause)
@@ -29,7 +29,7 @@ class Blockers(unittest.TestCase):
                 event=self.store.detail(task['id'])['events'][0]
                 self.assertEqual(json.loads(event['body'])['blocker'],task['blocker'])
         self.assertIn('blocker',self.store.export()['tasks'][0])
-    def test_legacy_migration_is_repeatable_and_does_not_guess(self):
+    def test_legacy_migration_is_repeatable_and_does_not_guess(self) -> None:
         task=self.task()
         with sqlite3.connect(self.path) as db:db.execute('ALTER TABLE tasks DROP COLUMN blocker')
         migrated=Store(self.path)
@@ -37,7 +37,7 @@ class Blockers(unittest.TestCase):
         self.assertIsNone(Store(self.path).detail(task['id'])['blocker'])
         updated=migrated.update_task(task['id'],{'version':task['version'],'title':'Legacy edit'},'agent','')
         self.assertIsNone(updated['blocker'])
-    def test_resolution_owner_and_safe_references(self):
+    def test_resolution_owner_and_safe_references(self) -> None:
         dep=self.task(status='ready')
         b=self.blocker('dependency','dependency_owner',task_id=dep['id'].lower(),url='https://example.com/check')
         task=self.task(depends_on=[dep['id']],blocker=b)
@@ -46,12 +46,12 @@ class Blockers(unittest.TestCase):
         for owner in ('user','external_party','shared'):
             b=self.blocker(owner=owner,**({'user_action':'Approve the access request'} if owner=='shared' else {}))
             self.assertEqual(self.task(blocker=b)['blocker']['resolution']['owner'],owner)
-    def test_invalid_objects_roll_back(self):
+    def test_invalid_objects_roll_back(self) -> None:
         invalid=[{},self.blocker(cause='nonsense'),self.blocker(owner='nonsense'),self.blocker(owner='shared'),self.blocker(url='javascript:alert(1)'),self.blocker(url='https://user:secret@example.com'),self.blocker(task_id='APP-999'),self.blocker(user_action='misleading user ask')]
         for b in invalid:
             with self.subTest(blocker=b),self.assertRaises(Problem):self.task(blocker=b)
         self.assertEqual(self.store.listing({}),[])
-    def test_fencing_versions_audit_and_clear(self):
+    def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
         data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
@@ -64,7 +64,7 @@ class Blockers(unittest.TestCase):
         with self.assertRaises(Problem):self.store.update_task(task['id'],data,'worker','')
         cleared=self.store.update_task(task['id'],{'version':result['version'],'blocker':None,'status':'ready'},'worker','')
         self.assertIsNone(cleared['blocker'])
-    def test_mcp_schema_and_mapping(self):
+    def test_mcp_schema_and_mapping(self) -> None:
         for name in ('create_task','update_task'):
             schema=next(t for t in mcp.TOOLS if t['name']==name)['inputSchema']['properties']['blocker']
             self.assertIn('custom',schema['properties']['cause']['enum'])
@@ -73,7 +73,7 @@ class Blockers(unittest.TestCase):
             mcp.call('update_task',data)
             request.assert_called_once_with('PATCH','/api/tasks/APP-1',{'version':2,'blocker':data['blocker']},'private')
 
-    def test_http_create_update_and_static_delivery(self):
+    def test_http_create_update_and_static_delivery(self) -> None:
         from test_http import HTTP
         http=HTTP();http.setUp();self.addCleanup(http.tearDown)
         http.call('POST','/api/projects',{'id':'app','name':'App'})

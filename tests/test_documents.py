@@ -5,14 +5,14 @@ from pathlib import Path
 from workbench.store import Problem, Store
 
 class DocumentWorkflow(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
         self.task=self.store.create_task({'project_id':'app','title':'Propose caching options','status':'ready','work_type':'proposal'},'human')
 
-    def tearDown(self):self.directory.cleanup()
+    def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self,**kwargs):
         return self.store.save_document({'task_id':self.task['id'],'title':'Cache proposal','content':'# Recommendation\nUse local storage.',**kwargs},'writer')
@@ -20,14 +20,14 @@ class DocumentWorkflow(unittest.TestCase):
     def decision(self,doc,action,**kwargs):
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action,**kwargs},'human',human=True)
 
-    def test_work_types_and_pickup_filter(self):
+    def test_work_types_and_pickup_filter(self) -> None:
         planned=self.store.create_task({'project_id':'app','title':'Implement thing','status':'ready'},'human')
         self.assertEqual(planned['work_type'],'planned')
         self.assertEqual(self.store.listing({'work_type':'proposal'})[0]['id'],self.task['id'])
         self.assertEqual(self.store.claim({'project_id':'app','work_type':'planned'},'builder')['id'],planned['id'])
         with self.assertRaises(Problem):self.store.create_task({'project_id':'app','title':'Invalid','work_type':'other'},'human')
 
-    def test_agent_submit_human_changes_and_revised_approval(self):
+    def test_agent_submit_human_changes_and_revised_approval(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
         doc=self.store.save_document({'task_id':self.task['id'],'title':'Cache proposal','content':'First approach'},'writer',token=claim['claim_token'])
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit'},'writer',claim['claim_token'])
@@ -53,7 +53,7 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(task['status'],'review') # approval never silently starts implementation or completes work
         self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
 
-    def test_new_revision_invalidates_approval_and_done_requires_review(self):
+    def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()
         with self.assertRaises(Problem):
             task=self.store.detail(self.task['id'])
@@ -65,7 +65,7 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(revised['reviews'][-1]['revision'],1)
         with self.assertRaises(Problem):self.decision(approved,'approve')
 
-    def test_feedback_required_and_claim_fences_document_writes(self):
+    def test_feedback_required_and_claim_fences_document_writes(self) -> None:
         doc=self.create()
         submitted=self.decision(doc,'submit')
         with self.assertRaises(Problem):self.decision(submitted,'request_changes')
@@ -76,7 +76,7 @@ class DocumentWorkflow(unittest.TestCase):
         with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(self.task['id'],))
         with self.assertRaises(Problem):self.store.save_document({'version':changed['version'],'title':'Late write','content':'Stale'},'writer',doc['id'],claim['claim_token'])
 
-    def test_document_filters(self):
+    def test_document_filters(self) -> None:
         doc=self.create()
         self.decision(doc,'submit')
         listing=self.store.list_documents({'project_id':'app','work_type':'proposal','status':'in_review','q':'Cache'})
@@ -87,7 +87,7 @@ class DocumentWorkflow(unittest.TestCase):
         doc=doc or self.create()
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'submit','decision':decision},'writer')
 
-    def test_bench94_decision_validation(self):
+    def test_bench94_decision_validation(self) -> None:
         option=lambda i:{'id':'o%d'%i,'label':'Option %d'%i}
         question=lambda **kw:{'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
         invalid={
@@ -114,7 +114,7 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(asked['review_request']['actions'],['approve','request_changes'],'request changes is always offered with questions')
         self.assertEqual(asked['review_request']['questions'][0]['recommended'],'o2')
 
-    def test_bench94_answers_are_human_only_complete_and_bound_to_the_revision(self):
+    def test_bench94_answers_are_human_only_complete_and_bound_to_the_revision(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
         doc=self.store.save_document({'task_id':self.task['id'],'title':'Bot proposal','content':'Questions'},'writer',token=claim['claim_token'])
         decision={'actions':['approve'],'questions':[
@@ -146,7 +146,7 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(self.decision(plain,'reject',feedback='No')['status'],'rejected')
         self.assertEqual(plain['reviews'][0]['request']['questions'][0]['id'],'transport','revision 1 keeps its decision')
 
-    def test_bench94_questions_only_are_answered_or_sent_back(self):
+    def test_bench94_questions_only_are_answered_or_sent_back(self) -> None:
         decision={'questions':[{'id':'q','prompt':'Which?','options':[{'id':'a','label':'A'},{'id':'b','label':'B'}]}]}
         asked=self.ask(decision)
         for action in ('approve','reject'):
@@ -160,14 +160,14 @@ class DocumentWorkflow(unittest.TestCase):
         task=self.store.detail(self.task['id'])
         self.assertEqual(self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)['status'],'done')
 
-    def test_bench94_documents_in_review_before_migration_keep_default_decisions(self):
+    def test_bench94_documents_in_review_before_migration_keep_default_decisions(self) -> None:
         submitted=self.decision(self.create(),'submit')
         with sqlite3.connect(self.path) as db:db.executescript('ALTER TABLE document_reviews DROP COLUMN request; ALTER TABLE document_reviews DROP COLUMN answers;')
         self.store=Store(self.path)
         self.assertIsNone(self.store.document_detail(submitted['id'])['review_request'])
         self.assertEqual(self.decision(submitted,'approve')['status'],'approved')
 
-    def test_v1_database_migration_preserves_tasks_and_is_repeatable(self):
+    def test_v1_database_migration_preserves_tasks_and_is_repeatable(self) -> None:
         # Recreate the original schema shape without the new column/tables.
         with sqlite3.connect(self.path) as db:
             db.executescript('DROP TABLE document_reviews; DROP TABLE document_revisions; DROP TABLE documents; ALTER TABLE tasks DROP COLUMN work_type; PRAGMA user_version=1;')

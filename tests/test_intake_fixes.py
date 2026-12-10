@@ -8,7 +8,7 @@ BAD_HINT_BODY = '## Original request\n\nDo it.\n\n## Context and supporting link
 
 
 class IntakeFixes(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.harness = test_intake.IntakeTests('setUp')
         self.harness.setUp()
         self.addCleanup(self.harness.doCleanups)
@@ -27,39 +27,39 @@ class IntakeFixes(unittest.TestCase):
     def run_import(self, **args):
         return process_intake({'operation': 'import', 'issue_number': 64, **args}, self.request, self.harness.github)
 
-    def test_missing_project_is_a_coordinator_error_not_a_github_question(self):
+    def test_missing_project_is_a_coordinator_error_not_a_github_question(self) -> None:
         with self.assertRaises(IntakeError) as raised:
             self.run_import()
         self.assertIn('project_id is required', str(raised.exception))
         self.assertFalse(any(call[0] == 'comment' for call in self.harness.github.calls))
 
-    def test_unknown_project_is_a_coordinator_error(self):
+    def test_unknown_project_is_a_coordinator_error(self) -> None:
         with self.assertRaises(IntakeError):
             self.run_import(project_id='nope')
         self.assertFalse(any(call[0] == 'comment' for call in self.harness.github.calls))
 
-    def test_clarification_keeps_intake_label(self):
+    def test_clarification_keeps_intake_label(self) -> None:
         self.harness.github.issue['body'] = BAD_HINT_BODY
         result = self.run_import(project_id='app')
         self.assertEqual(result['status'], 'needs_clarification')
         self.assertEqual(self.labels(), {'intake', 'needs-clarification'})
 
-    def test_filed_issue_keeps_intake_label(self):
+    def test_filed_issue_keeps_intake_label(self) -> None:
         result = self.run_import(project_id='app')
         self.assertEqual(result['status'], 'filed')
         self.assertIn('intake', self.labels())
 
-    def test_priority_hint_maps_to_priority(self):
+    def test_priority_hint_maps_to_priority(self) -> None:
         self.run_import(project_id='app')
         self.assertEqual(self.posted[0]['priority'], 1)
 
-    def test_no_hint_and_no_acceptance_files_a_proposal(self):
+    def test_no_hint_and_no_acceptance_files_a_proposal(self) -> None:
         self.harness.github.issue['body'] = NO_HINTS_BODY
         self.run_import(project_id='app')
         self.assertEqual(self.posted[0]['work_type'], 'proposal')
         self.assertEqual(self.posted[0]['priority'], 2)
 
-    def test_hint_helpers(self):
+    def test_hint_helpers(self) -> None:
         self.assertEqual(priority_from_hint('0'), 1)
         self.assertEqual(priority_from_hint('3'), 3)
         self.assertEqual(priority_from_hint(None), 2)

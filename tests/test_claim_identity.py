@@ -12,19 +12,19 @@ EXPIRED = 1.0
 
 
 class ClaimIdentity(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def claim(self, agent='agent-a'):
         return self.store.claim({}, agent, self.ticket['id'])
 
-    def expire_lease(self):
+    def expire_lease(self) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (EXPIRED, self.ticket['id']))
 
@@ -37,7 +37,7 @@ class ClaimIdentity(unittest.TestCase):
     def event_kinds(self):
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
 
-    def test_owner_mismatch_code_names_owner(self):
+    def test_owner_mismatch_code_names_owner(self) -> None:
         claimed = self.claim()
         with self.assertRaises(Problem) as raised:
             self.store.claim({}, 'agent-b', self.ticket['id'], claimed['claim_token'], 'heartbeat')
@@ -45,16 +45,16 @@ class ClaimIdentity(unittest.TestCase):
         self.assertEqual(raised.exception.details['claim_owner'], 'agent-a')
         self.assertIn('agent-a', raised.exception.message)
 
-    def test_token_mismatch_code(self):
+    def test_token_mismatch_code(self) -> None:
         self.claim()
         code = self.code_of(lambda: self.store.claim({}, 'agent-a', self.ticket['id'], 'wrong-token', 'heartbeat'))
         self.assertEqual(code, 'token_mismatch')
 
-    def test_not_claimed_code(self):
+    def test_not_claimed_code(self) -> None:
         code = self.code_of(lambda: self.store.claim({}, 'agent-a', self.ticket['id'], 'any', 'heartbeat'))
         self.assertEqual(code, 'not_claimed')
 
-    def test_lease_expired_code_for_update(self):
+    def test_lease_expired_code_for_update(self) -> None:
         claimed = self.claim()
         self.expire_lease()
         current = self.store.detail(self.ticket['id'])
@@ -62,7 +62,7 @@ class ClaimIdentity(unittest.TestCase):
         self.assertEqual(code, 'lease_expired')
         self.assertEqual(current['status'], 'in_progress')
 
-    def test_heartbeat_resumes_own_expired_lease(self):
+    def test_heartbeat_resumes_own_expired_lease(self) -> None:
         claimed = self.claim()
         self.expire_lease()
         renewed = self.store.claim({}, 'agent-a', self.ticket['id'], claimed['claim_token'], 'heartbeat')
@@ -70,7 +70,7 @@ class ClaimIdentity(unittest.TestCase):
         self.assertGreater(renewed['claim_until'], time.time())
         self.assertIn('claim_resumed', self.event_kinds())
 
-    def test_same_agent_reclaims_expired_task_without_reason(self):
+    def test_same_agent_reclaims_expired_task_without_reason(self) -> None:
         self.claim()
         self.expire_lease()
         resumed = self.claim('agent-a')
@@ -78,7 +78,7 @@ class ClaimIdentity(unittest.TestCase):
         self.assertIn('claim_resumed', self.event_kinds())
         self.assertNotIn('claim_recovered', self.event_kinds())
 
-    def test_other_agent_still_needs_reason_to_recover(self):
+    def test_other_agent_still_needs_reason_to_recover(self) -> None:
         self.claim()
         self.expire_lease()
         with self.assertRaises(Problem) as raised:
@@ -88,7 +88,7 @@ class ClaimIdentity(unittest.TestCase):
         self.assertEqual(recovered['claim_owner'], 'agent-b')
         self.assertIn('claim_recovered', self.event_kinds())
 
-    def test_transfer_moves_claim_and_reissues_token(self):
+    def test_transfer_moves_claim_and_reissues_token(self) -> None:
         claimed = self.claim('coordinator')
         moved = self.store.claim({'to_owner': 'worker-1'}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'transfer')
         self.assertEqual(moved['claim_owner'], 'worker-1')
@@ -97,7 +97,7 @@ class ClaimIdentity(unittest.TestCase):
         self.store.claim({}, 'worker-1', self.ticket['id'], moved['claim_token'], 'heartbeat')
         self.assertIn('claim_transferred', self.event_kinds())
 
-    def test_transfer_to_human_is_refused(self):
+    def test_transfer_to_human_is_refused(self) -> None:
         claimed = self.claim()
         with self.assertRaises(Problem) as raised:
             self.store.claim({'to_owner': 'Human'}, 'agent-a', self.ticket['id'], claimed['claim_token'], 'transfer')
@@ -105,7 +105,7 @@ class ClaimIdentity(unittest.TestCase):
 
 
 class AdapterTokenCache(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.cache_file = Path(self.directory.name) / 'claims' / 'agent.json'
         self.calls = []
@@ -114,7 +114,7 @@ class AdapterTokenCache(unittest.TestCase):
         mcp.CLAIM_CACHE = ClaimCache(self.cache_file)
         mcp.request = self.fake_request
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         mcp.request = self.original_request
         mcp.CLAIM_CACHE = self.original_cache
         self.directory.cleanup()
@@ -127,36 +127,36 @@ class AdapterTokenCache(unittest.TestCase):
             return {'id': 'APP-1', 'status': 'in_progress', 'claim_token': 'secret-2'}
         return {'id': 'APP-1', 'status': 'in_progress'}
 
-    def test_claim_token_is_cached_and_injected(self):
+    def test_claim_token_is_cached_and_injected(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.call('heartbeat', {'id': 'app-1'})
         self.assertEqual(self.calls[-1][2], 'secret-1')
         self.assertEqual(self.cache_file.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(self.cache_file.read_text()), {'APP-1': 'secret-1'})
 
-    def test_cache_survives_adapter_restart(self):
+    def test_cache_survives_adapter_restart(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.CLAIM_CACHE = ClaimCache(self.cache_file)
         mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'title': 'x'})
         self.assertEqual(self.calls[-1][2], 'secret-1')
 
-    def test_explicit_token_wins(self):
+    def test_explicit_token_wins(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.call('heartbeat', {'id': 'APP-1', 'claim_token': 'explicit'})
         self.assertEqual(self.calls[-1][2], 'explicit')
 
-    def test_release_and_transfer_forget_token(self):
+    def test_release_and_transfer_forget_token(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.call('transfer_claim', {'id': 'APP-1', 'to_owner': 'worker-1'})
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
-    def test_leaving_in_progress_forgets_token(self):
+    def test_leaving_in_progress_forgets_token(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.request = lambda *args, **kwargs: {'id': 'APP-1', 'status': 'review'}
         mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'status': 'review'})
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
-    def test_stale_cached_token_is_dropped_and_call_retried(self):
+    def test_stale_cached_token_is_dropped_and_call_retried(self) -> None:
         mcp.CLAIM_CACHE.remember('APP-1', 'lapsed')
         sent = []
 
@@ -172,7 +172,7 @@ class AdapterTokenCache(unittest.TestCase):
         self.assertEqual(sent, ['lapsed', None])
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
-    def test_explicit_stale_token_is_not_retried(self):
+    def test_explicit_stale_token_is_not_retried(self) -> None:
         def refuse(method, path, data=None, claim_token=None):
             raise RuntimeError('HTTP 409: {"error": "x", "code": "not_claimed"}')
 
@@ -180,7 +180,7 @@ class AdapterTokenCache(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             mcp.call('update_task', {'id': 'APP-1', 'version': 4, 'claim_token': 'mine'})
 
-    def test_other_conflicts_keep_cached_token(self):
+    def test_other_conflicts_keep_cached_token(self) -> None:
         mcp.CLAIM_CACHE.remember('APP-1', 'live')
 
         def refuse(method, path, data=None, claim_token=None):
@@ -191,7 +191,7 @@ class AdapterTokenCache(unittest.TestCase):
             mcp.call('heartbeat', {'id': 'APP-1'})
         self.assertEqual(mcp.CLAIM_CACHE.get('APP-1'), 'live')
 
-    def test_default_identity_is_stable_across_processes(self):
+    def test_default_identity_is_stable_across_processes(self) -> None:
         self.assertNotIn(str(__import__('os').getpid()), mcp.default_agent_name())
 
 
@@ -200,7 +200,7 @@ if __name__ == '__main__':
 
 
 class HttpConflictBody(unittest.TestCase):
-    def test_409_body_carries_code_and_owner(self):
+    def test_409_body_carries_code_and_owner(self) -> None:
         import test_http
         harness = test_http.HTTP('setUp')
         harness.setUp()

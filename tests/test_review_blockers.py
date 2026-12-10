@@ -6,12 +6,12 @@ from workbench.store import Problem, Store
 class ReviewQueueBlockers(unittest.TestCase):
     """BENCH-125: the review queue never offers an Approve that the server would refuse."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App'},'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def task_in_review(self,work_type='planned'):
@@ -29,7 +29,7 @@ class ReviewQueueBlockers(unittest.TestCase):
     def queue_task_ids(self):
         return [item['task']['id'] for item in self.store.review_queue() if item['task'] and not item.get('task_blocked')]
 
-    def test_task_with_open_subtickets_leaves_the_queue_and_is_listed_as_waiting_with_the_reason(self):
+    def test_task_with_open_subtickets_leaves_the_queue_and_is_listed_as_waiting_with_the_reason(self) -> None:
         parent=self.task_in_review()
         child=self.add_child(parent)
         self.assertNotIn(parent['id'],self.queue_task_ids())
@@ -42,7 +42,7 @@ class ReviewQueueBlockers(unittest.TestCase):
             self.approve(parent)
         self.assertIn(child['id'],str(raised.exception))
 
-    def test_task_with_unfinished_dependency_waits_until_the_dependency_is_done(self):
+    def test_task_with_unfinished_dependency_waits_until_the_dependency_is_done(self) -> None:
         blocker=self.store.create_task({'project_id':'app','title':'Blocker','status':'ready'},'human')
         claim=self.store.claim({},'agent',blocker['id'])
         self.store.update_task(blocker['id'],{'version':claim['version'],'status':'done','result':'Done.'},'agent',claim['claim_token'])
@@ -60,7 +60,7 @@ class ReviewQueueBlockers(unittest.TestCase):
         self.assertIn(parent['id'],self.queue_task_ids())
         self.assertEqual(self.store.review_waiting(),[])
 
-    def test_blocked_task_with_a_document_to_review_keeps_the_document_but_hides_the_task_decision(self):
+    def test_blocked_task_with_a_document_to_review_keeps_the_document_but_hides_the_task_decision(self) -> None:
         task=self.store.create_task({'project_id':'app','title':'Plan','status':'ready','work_type':'planned'},'human')
         claim=self.store.claim({},'agent',task['id'])
         token=claim['claim_token']
@@ -73,7 +73,7 @@ class ReviewQueueBlockers(unittest.TestCase):
         self.assertIn(child['id'],item['task_blocked'])
         self.assertEqual(self.store.review_waiting(),[])
 
-    def test_proposal_and_research_parents_are_not_gated_by_implementation_children(self):
+    def test_proposal_and_research_parents_are_not_gated_by_implementation_children(self) -> None:
         for work_type in ('proposal','research'):
             with self.subTest(work_type=work_type):
                 parent=self.task_in_review(work_type)
@@ -81,7 +81,7 @@ class ReviewQueueBlockers(unittest.TestCase):
                 self.assertIn(parent['id'],self.queue_task_ids())
                 self.assertEqual(self.approve(parent)['status'],'done')
 
-    def test_planned_parent_is_still_gated_by_open_children_of_any_type(self):
+    def test_planned_parent_is_still_gated_by_open_children_of_any_type(self) -> None:
         parent=self.task_in_review('planned')
         self.add_child(parent,'proposal')
         with self.assertRaises(Problem):

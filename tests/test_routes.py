@@ -38,7 +38,7 @@ def requested_routes():
 
 
 class RouteParity(unittest.TestCase):
-    def test_every_mcp_request_resolves_in_server_and_local_mode(self):
+    def test_every_mcp_request_resolves_in_server_and_local_mode(self) -> None:
         calls = requested_routes()
         self.assertIn(('GET', '/api/schedules'), calls)
         self.assertIn(('GET', '/api/meta'), calls)

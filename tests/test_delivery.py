@@ -10,7 +10,7 @@ import test_http
 
 
 class Delivery(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'delivery.db')
         self.store.save_project({'id':'app','name':'App','repo_url':'https://github.com/acme/app'},'human')
@@ -19,9 +19,9 @@ class Delivery(unittest.TestCase):
                       'release_id':'release-1','live_url':'https://app.example','health_status':'healthy',
                       'summary':'Deployed the feature','evidence':'/readyz returned 200'}
 
-    def tearDown(self): self.directory.cleanup()
+    def tearDown(self) -> None: self.directory.cleanup()
 
-    def test_claim_fencing_atomic_audit_and_task_attachment(self):
+    def test_claim_fencing_atomic_audit_and_task_attachment(self) -> None:
         with self.assertRaises(Problem):
             self.store.record_delivery(self.task['id'],self.receipt,'worker','wrong')
         claim=self.store.claim({},'worker',self.task['id'])
@@ -36,7 +36,7 @@ class Delivery(unittest.TestCase):
         self.assertEqual(audit[0]['metadata']['commit_sha'],'abc123')
         self.assertNotIn(claim['claim_token'],json.dumps(detail)+json.dumps(audit))
 
-    def test_validation_and_human_receipt(self):
+    def test_validation_and_human_receipt(self) -> None:
         invalid={**self.receipt,'live_url':'file:///etc/passwd'}
         with self.assertRaises(Problem): self.store.record_delivery(self.task['id'],invalid,'human',human=True)
         invalid={**self.receipt,'health_status':'green'}
@@ -45,7 +45,7 @@ class Delivery(unittest.TestCase):
         event=self.store.record_delivery(self.task['id'],self.receipt,'human',human=True)
         self.assertEqual(event['metadata']['release_id'],'release-1')
 
-    def test_http_route_and_mcp_tool_contract(self):
+    def test_http_route_and_mcp_tool_contract(self) -> None:
         client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
         claim=self.store.claim({},'agent-one',self.task['id'])
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/delivery',self.receipt,
@@ -61,7 +61,7 @@ class Delivery(unittest.TestCase):
             mcp.call('record_delivery',{'id':self.task['id'],'claim_token':'claim-secret',**self.receipt})
             request.assert_called_once_with('POST','/api/tasks/'+self.task['id']+'/delivery',self.receipt,'claim-secret')
 
-    def test_task_list_and_audit_expose_safe_receipt_fields(self):
+    def test_task_list_and_audit_expose_safe_receipt_fields(self) -> None:
         self.store.record_delivery(self.task['id'],self.receipt,'human',human=True)
         listed=self.store.listing({'project_id':'app'})[0]
         self.assertEqual(listed['delivery_receipt']['health_status'],'healthy')

@@ -9,7 +9,7 @@ REASON = 'hiatus (Kevin, 2026-12-10)'
 
 
 class ProjectPaused(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'paused.db')
         self.store.save_project({'id': 'live', 'name': 'Live'}, 'human')
@@ -17,13 +17,13 @@ class ProjectPaused(unittest.TestCase):
         self.live = self.store.create_task({'project_id': 'live', 'title': 'Live work', 'status': 'ready'}, 'human')
         self.idle = self.store.create_task({'project_id': 'idle', 'title': 'Idle work', 'status': 'ready'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def pause(self, **fields):
         return self.store.save_project({'status': 'paused', 'status_reason': REASON, **fields}, 'human', 'idle')
 
-    def test_projects_default_to_active_and_can_be_paused_with_a_reason_and_resume_date(self):
+    def test_projects_default_to_active_and_can_be_paused_with_a_reason_and_resume_date(self) -> None:
         self.assertEqual(self.store.projects()[0]['status'], 'active')
         paused = self.pause(resume_on='2027-03-01')
         self.assertEqual((paused['status'], paused['status_reason'], paused['resume_on']), ('paused', REASON, '2027-03-01'))
@@ -33,7 +33,7 @@ class ProjectPaused(unittest.TestCase):
         resumed = self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual((resumed['status'], resumed['status_reason'], resumed['resume_on']), ('active', '', ''))
 
-    def test_paused_project_tasks_are_left_out_of_ready_queue_next_task_and_claim_next(self):
+    def test_paused_project_tasks_are_left_out_of_ready_queue_next_task_and_claim_next(self) -> None:
         self.pause()
         self.assertEqual([t['id'] for t in self.store.ready_queue()['items']], [self.live['id']])
         self.assertEqual(self.store.ready_queue({'project_id': 'idle'})['items'], [])
@@ -44,21 +44,21 @@ class ProjectPaused(unittest.TestCase):
         self.assertEqual(raised.exception.status, 409)
         self.assertEqual(raised.exception.code, 'project_paused')
 
-    def test_direct_claim_of_a_paused_ticket_is_a_409_project_paused_that_names_the_reason(self):
+    def test_direct_claim_of_a_paused_ticket_is_a_409_project_paused_that_names_the_reason(self) -> None:
         self.pause()
         with self.assertRaises(Problem) as raised:
             self.store.claim({}, 'agent', self.idle['id'])
         self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
         self.assertIn(REASON, raised.exception.message)
 
-    def test_work_in_flight_can_still_be_released_and_resuming_makes_tickets_claimable_again(self):
+    def test_work_in_flight_can_still_be_released_and_resuming_makes_tickets_claimable_again(self) -> None:
         claim = self.store.claim({}, 'agent', self.idle['id'])
         self.pause()
         self.store.claim({}, 'agent', self.idle['id'], claim['claim_token'], 'release')
         self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual(self.store.claim({'project_id': 'idle'}, 'agent')['id'], self.idle['id'])
 
-    def test_save_project_tool_accepts_the_status_fields(self):
+    def test_save_project_tool_accepts_the_status_fields(self) -> None:
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
         self.assertEqual(properties['status']['enum'], ['active', 'paused', 'archived'])
         self.assertIn('status_reason', properties)

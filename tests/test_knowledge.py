@@ -18,11 +18,11 @@ def script(name):
     spec=importlib.util.spec_from_file_location(name,ROOT/'scripts'/f'{name}.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 
 class Knowledge(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.path=self.root/'store.db';self.store=Store(self.path);self.store.save_project({'id':'app','name':'App'},'human')
-    def tearDown(self):self.temp.cleanup()
+    def tearDown(self) -> None:self.temp.cleanup()
 
-    def test_standalone_memory_context_versions_and_export(self):
+    def test_standalone_memory_context_versions_and_export(self) -> None:
         doc=self.store.save_document({'project_id':'app','kind':'memory','title':'Build convention','content':'Use the local toolchain.\n','source':{'path':'MEMORY.md'}},'agent')
         self.assertIsNone(doc['task_id']);self.assertEqual(doc['status'],'published')
         self.assertEqual(self.store.project_context('app')['memories'][0]['id'],doc['id'])
@@ -36,14 +36,14 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.store.list_documents({'project_id':'app','kind':'memory','q':'pinned'})[0]['id'],doc['id'])
         self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
 
-    def test_standalone_proposal_review_has_no_fake_task(self):
+    def test_standalone_proposal_review_has_no_fake_task(self) -> None:
         doc=self.store.save_document({'project_id':'app','kind':'proposal','title':'Plan','content':'Compare options'},'agent')
         with self.assertRaises(Problem):self.store.review_document(doc['id'],{'action':'publish','version':1,'revision':1},'agent')
         submitted=self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'agent')
         approved=self.store.review_document(doc['id'],{'action':'approve','version':submitted['version'],'revision':1},'human',human=True)
         self.assertEqual(approved['status'],'approved');self.assertEqual(self.store.listing({}),[])
 
-    def test_artifact_bytes_scope_idempotency_and_backup(self):
+    def test_artifact_bytes_scope_idempotency_and_backup(self) -> None:
         raw=b'\x00\x01binary report\xff';payload={'project_id':'app','filename':'report.bin','content_base64':base64.b64encode(raw).decode(),'source_key':'report-1'}
         artifact=self.store.save_artifact(payload,'agent')
         self.assertEqual(self.store.save_artifact(payload,'agent')['id'],artifact['id'])
@@ -54,13 +54,13 @@ class Knowledge(unittest.TestCase):
         with self.assertRaises(Problem):self.store.save_artifact({**payload,'filename':'../escape'},'agent')
         with self.assertRaises(Problem):self.store.save_artifact({**payload,'content_base64':'invalid!'},'agent')
 
-    def test_local_adapter_provides_same_agent_operations(self):
+    def test_local_adapter_provides_same_agent_operations(self) -> None:
         with patch.dict(os.environ,{'WORKBENCH_DB':str(self.path),'WORKBENCH_AGENT':'local-worker'}):
             doc=request('POST','/api/documents',{'project_id':'app','kind':'memory','title':'Context','content':'Remember this'})
             self.assertEqual(request('GET','/api/projects/app/context')['memories'][0]['id'],doc['id'])
             self.assertEqual(request('GET','/api/documents/'+doc['id'])['content'],'Remember this')
 
-    def test_v2_documents_reviews_and_sources_migrate_without_broken_refs(self):
+    def test_v2_documents_reviews_and_sources_migrate_without_broken_refs(self) -> None:
         task=self.store.create_task({'project_id':'app','title':'Plan'},'human');doc=self.store.save_document({'task_id':task['id'],'title':'Old doc','content':'Old bytes'},'writer')
         self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'writer')
         with sqlite3.connect(self.path) as db:
@@ -73,7 +73,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(new['project_id'],'app');self.assertEqual(new['reviews'][0]['action'],'submit');self.assertEqual(new['content'],'Old bytes')
         with store.connect() as db:self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
 
-    def test_installer_preserves_settings_and_is_idempotent(self):
+    def test_installer_preserves_settings_and_is_idempotent(self) -> None:
         module=script('configure_codex');home=self.root/'codex';home.mkdir();router=self.root/'router.md';router.write_text('# Existing router\n')
         (home/'config.toml').write_text('model = "existing-model"\n[mcp_servers.other]\ncommand = "other"\n')
         (home/'AGENTS.md').write_text('Keep my instructions.\n')
@@ -90,13 +90,13 @@ class Knowledge(unittest.TestCase):
         self.assert_check(module,argv[2:],1,'managed block is stale: run configure_codex.py --apply')
         self.assertEqual(router.read_text(),edited)  # --check never writes
 
-    def assert_check(self,module,options,code,message):
+    def assert_check(self,module,options,code,message) -> None:
         error=io.StringIO()
         with patch('sys.argv',['configure_codex','--check']+options),redirect_stdout(io.StringIO()),redirect_stderr(error):
             self.assertEqual(module.main(),code)
         self.assertIn(message,error.getvalue())
 
-    def test_onboarding_freeze_blocks_divergent_writes_and_preserves_data(self):
+    def test_onboarding_freeze_blocks_divergent_writes_and_preserves_data(self) -> None:
         module=script('prepare_onboarding');out=self.root/'handoff'
         self.store.save_document({'project_id':'app','kind':'memory','title':'Context','content':'Preserve this'},'writer')
         with patch('sys.argv',['prepare','--database',str(self.path),'--output',str(out)]),redirect_stdout(io.StringIO()):module.main()
@@ -108,7 +108,7 @@ class Knowledge(unittest.TestCase):
         restored=Store(out/'workbench.db')
         self.assertEqual(restored.save_project({'id':'app','name':'Restored app'},'worker')['name'],'Restored app')
 
-    def test_import_retries_and_cutover_hash_conflicts(self):
+    def test_import_retries_and_cutover_hash_conflicts(self) -> None:
         module=script('import_knowledge');root=self.root/'app';root.mkdir();(root/'TODO.md').write_text('# TODO\n- [ ] Do the next thing\n- [x] Prior work\n')
         (root/'README.md').write_text('# App\n');inventory=self.root/'inventory.json';inventory.write_text(json.dumps({'projects':[{'key':'app','name':'App','path':str(root)}]}));report=self.root/'report.json'
         argv=['import_knowledge','--apply','--database',str(self.path),'--inventory',str(inventory),'--report',str(report)]

@@ -11,17 +11,17 @@ from workbench.store import Problem, Store
 
 
 class ScheduleTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.db_path = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.db_path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.store.save_project({'id': 'ops', 'name': 'Ops'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_recurrence_normalization_and_calculation(self):
+    def test_recurrence_normalization_and_calculation(self) -> None:
         base = datetime(2026, 11, 13, 1, 30, 0, tzinfo=timezone.utc).timestamp()
 
         # Interval recurrence (hours, minutes, string shorthand)
@@ -64,7 +64,7 @@ class ScheduleTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 normalize_recurrence(invalid)
 
-    def test_schedule_crud_and_validation(self):
+    def test_schedule_crud_and_validation(self) -> None:
         now = 1790000000.0
         sched = self.store.create_schedule({
             'project_id': 'app',
@@ -149,7 +149,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertTrue(re_enabled['enabled'])
         self.assertEqual(re_enabled['next_run_at'], now + 200 + 12 * 3600)
 
-    def test_tick_schedules_spawns_ready_tasks_and_is_idempotent(self):
+    def test_tick_schedules_spawns_ready_tasks_and_is_idempotent(self) -> None:
         t0 = 1790000000.0
         sched = self.store.create_schedule({
             'project_id': 'app',
@@ -199,7 +199,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(audit[0]['metadata']['schedule_id'], sched['id'])
         self.assertEqual(audit[0]['metadata']['task_id'], task['id'])
 
-    def test_background_ticker_spawns_due_schedule_automatically(self):
+    def test_background_ticker_spawns_due_schedule_automatically(self) -> None:
         now = time.time()
         sched = self.store.create_schedule({
             'project_id': 'app',
@@ -222,7 +222,7 @@ class ScheduleTests(unittest.TestCase):
         finally:
             ticker.stop()
 
-    def test_schema_10_to_11_migration_backward_compatibility(self):
+    def test_schema_10_to_11_migration_backward_compatibility(self) -> None:
         existing_task = self.store.create_task({
             'project_id': 'app',
             'title': 'Pre-existing v10 task',
