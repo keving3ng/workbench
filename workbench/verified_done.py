@@ -6,6 +6,7 @@ Each problem is a sentence an agent can act on.
 """
 import json
 import re
+import sqlite3
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
 # Labels that keep a ticket in front of a human: human-only steps, the security core and design choices.
@@ -42,7 +43,7 @@ PROOF_COMMAND_HINT = 'Run `slop.py proof` and paste its output into the result.'
 PROOF_EXEMPT_WORK_TYPES = ('research', 'proposal')
 
 
-def proof_block_problems(result):
+def proof_block_problems(result: str | None) -> list[str]:
     """BENCH-110: the format problems that stop a ticket in a project that requires Proof, with what each line needs."""
     values = proof_lines(result)
     if values is None:
@@ -56,7 +57,7 @@ def proof_block_problems(result):
     return problems
 
 
-def proof_lines(result):
+def proof_lines(result: str | None) -> dict[str, list[str]] | None:
     """Values per line name from the Proof block, or None when the result has no `## Proof` header."""
     lines = (result or '').splitlines()
     if PROOF_HEADER not in lines:
@@ -71,12 +72,12 @@ def proof_lines(result):
     return values
 
 
-def applies(values):
+def applies(values: dict[str, list[str]]) -> bool:
     """True when a line names a real check rather than `n/a: <reason>`."""
     return any(not value.startswith(NOT_APPLICABLE) for value in values)
 
 
-def shape_problems(values):
+def shape_problems(values: dict[str, list[str]]) -> list[str]:
     """Every line must be present and non-empty; a line that does not apply says `n/a: <reason>`."""
     problems = []
     for name in PROOF_LINE_NAMES:
@@ -87,7 +88,7 @@ def shape_problems(values):
     return problems
 
 
-def check_problems(values, labels):
+def check_problems(values: dict[str, list[str]], labels: set[str]) -> list[str]:
     """What the lines claim: tests passed, a fix was proven, the change is pushed."""
     problems = []
     tests = values['tests']
@@ -111,7 +112,7 @@ def check_problems(values, labels):
     return problems
 
 
-def change_problems(values, delivered_default_branch):
+def change_problems(values: dict[str, list[str]], delivered_default_branch: bool) -> list[str]:
     """The change must be pushed and on the default branch (by the Proof line or by a delivery receipt)."""
     change = values['change']
     if not applies(change):
@@ -131,11 +132,11 @@ def change_problems(values, delivered_default_branch):
     return problems
 
 
-def delivery_receipts(db, task_id):
+def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
     return [json.loads(row['body']) for row in db.execute("SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id", (task_id,))]
 
 
-def runtime_problems(values, receipts):
+def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
     """A runtime change needs live evidence in the Proof and a healthy delivery on the default branch."""
     if receipts and not applies(values['live']):
         return ['With a delivery recorded, Proof line `live:` may not be n/a; give the release and its health']
@@ -147,7 +148,7 @@ def runtime_problems(values, receipts):
     return []
 
 
-def guard_problems(db, task):
+def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     """Non-proof conditions: type, labels, documents, subtickets and dependencies."""
     problems = []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
@@ -166,7 +167,7 @@ def guard_problems(db, task):
     return problems
 
 
-def verification_problems(db, task):
+def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     """Everything standing between this task and done without a human; an empty list means verified."""
     problems = guard_problems(db, task)
     values = proof_lines(task['result'])

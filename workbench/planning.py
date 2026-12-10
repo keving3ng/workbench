@@ -1,6 +1,8 @@
 """Project milestones and task hierarchy; grouping is separate from dependencies."""
 import json
+import sqlite3
 import time
+from collections.abc import Iterable
 from datetime import date
 from .statuses import STATES
 from .errors import Problem, require, string
@@ -16,13 +18,13 @@ NON_GATED_PARENT_TYPES=('proposal','research')
 IMPLEMENTATION_TYPES=('planned','experimental')
 LISTED_ID_LIMIT=5
 
-def listed_ids(ids):
+def listed_ids(ids: Iterable[str]) -> str:
     """Comma-separated ticket ids, shortened so a long list stays readable in an error or card."""
     ids=list(ids)
     shown=', '.join(ids[:LISTED_ID_LIMIT])
     return shown+(f' and {len(ids)-LISTED_ID_LIMIT} more' if len(ids)>LISTED_ID_LIMIT else '')
 
-def progress(rows):
+def progress(rows: list) -> dict:
     """Count work items at the leaves of this scope, avoiding parent double counts."""
     keys={r['id'] for r in rows}
     parents={r['parent_id'] for r in rows if r['parent_id'] in keys}
@@ -33,7 +35,7 @@ def progress(rows):
             'remaining':actionable-counts['done'],'percent':round(100*counts['done']/actionable) if actionable else 0,'by_status':counts}
 
 class Planning:
-    def validate_work_graph(self,db):
+    def validate_work_graph(self, db: sqlite3.Connection) -> None:
         """Both dependency waits and parent completion waits must stay acyclic."""
         edges={r[0]:set() for r in db.execute('SELECT id FROM tasks')}
         for row in db.execute('SELECT task_id,depends_on FROM dependencies'):
@@ -55,14 +57,14 @@ class Planning:
                     ready.append(target)
         require(visited==len(edges),'Dependencies and parent relationships would create a completion cycle',409)
 
-    def descendants(self,db,key):
+    def descendants(self, db: sqlite3.Connection, key: str) -> list[dict]:
         if self.schema_version<4:
             return []
         return [dict(r) for r in db.execute('''WITH RECURSIVE tree(id) AS (
             SELECT id FROM tasks WHERE parent_id=? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
             SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type FROM tasks t JOIN tree ON tree.id=t.id''',(key,))]
 
-    def gating_children(self,db,task):
+    def gating_children(self, db: sqlite3.Connection, task: dict) -> list[dict]:
         """Open descendants that stop this task closing. Proposal and research parents only wait on
         proposal/research children; implementation tickets filed under them never gate (BENCH-125)."""
         open_children=[child for child in self.descendants(db,task['id']) if child['status'] not in TERMINAL]
@@ -70,7 +72,7 @@ class Planning:
             return [child for child in open_children if child['work_type'] not in IMPLEMENTATION_TYPES]
         return open_children
 
-    def approval_block_reason(self,db,task):
+    def approval_block_reason(self, db: sqlite3.Connection, task: dict) -> str:
         """Why approving or closing this task would be refused, or '' when nothing blocks it."""
         reasons=[]
         children=self.gating_children(db,task)
@@ -80,7 +82,7 @@ class Planning:
             reasons.append(f"waiting on unfinished dependencies: {listed_ids(task['blocked_by'])}")
         return '; '.join(reasons)
 
-    def hierarchy(self,db,item):
+    def hierarchy(self, db: sqlite3.Connection, item: dict) -> dict:
         item.setdefault('parent_id',None)
         item.setdefault('milestone_id',None)
         if self.schema_version<4:
@@ -95,7 +97,9 @@ class Planning:
         item['subtask_progress']=progress(self.descendants(db,item['id']))
         return item
 
-    def task_scope(self,db,key,project,data,actor,token=''):
+    def task_scope(
+            self, db: sqlite3.Connection, key: str | None, project: str, data: dict, actor: str, token: str = ''
+    ) -> None:
         for field in ('parent_id','milestone_id'):
             value=data.get(field)
             require(value is None or isinstance(value,str),f'{field} must be an ID or null')
@@ -121,7 +125,7 @@ class Planning:
             if inherited:
                 require(self.milestone(db,inherited)['status'] not in TERMINAL,'Reopen the inherited milestone before assigning tickets',409)
 
-    def milestone(self,db,key,with_tasks=False):
+    def milestone(self, db: sqlite3.Connection, key: str, with_tasks: bool = False) -> dict:
         require(self.schema_version>=4,'No milestones in this frozen legacy snapshot',404)
         row=db.execute('SELECT * FROM milestones WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Milestone not found',404)
@@ -143,7 +147,7 @@ class Planning:
                             *(r[0] for r in db.execute('SELECT DISTINCT project_id FROM tasks WHERE milestone_id=?',(item['id'],)))})
         all_tasks=[dict(r) for r in db.execute('SELECT id,parent_id,milestone_id,title,status,project_id FROM tasks WHERE project_id IN ('+','.join('?' for _ in project_ids)+')',project_ids)] if project_ids else []
         lookup={r['id']:r for r in all_tasks}
-        def belongs(task):
+        def belongs(task: dict | None) -> bool:
             while task:
                 if task['milestone_id']:
                     return task['milestone_id']==item['id']
@@ -155,7 +159,7 @@ class Planning:
             item['tasks']=[self.task(db,r['id']) for r in scoped]
         return item
 
-    def milestones(self,filters):
+    def milestones(self, filters: dict) -> list[dict]:
         if self.schema_version<4:
             return []
         sql='SELECT id FROM milestones WHERE 1=1'
@@ -181,11 +185,11 @@ class Planning:
             self.require_project(db,filters.get('project_id'))
             return [self.milestone(db,r[0]) for r in db.execute(sql+' ORDER BY target_date IS NULL,target_date,created_at,id LIMIT ? OFFSET ?',args+[limit,offset])]
 
-    def milestone_detail(self,key):
+    def milestone_detail(self, key: str) -> dict:
         with self.connect() as db:
             return self.milestone(db,key,True)
 
-    def save_milestone(self,data,actor,key=None):
+    def save_milestone(self, data: dict, actor: str, key: str | None = None) -> dict:
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
             # Without project_id a new milestone is a workspace-level initiative open to every project.
