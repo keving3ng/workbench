@@ -43,6 +43,7 @@ PROJECT_STATUSES = ('active', 'paused', 'archived')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
+RESULT_HINT = 'send result as one text string (summary and evidence) in the same update that sets status=done, for example {"version":N,"status":"done","result":"<text>"} with the claim token'
 ACTIVITY_SUMMARY_CHARS = 300
 REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
 PENDING_REVIEW_STATES = ('draft', 'in_review', 'changes_requested')
@@ -828,9 +829,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(data['work_type'] in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
         require(type(data['priority']) is int and 0 <= data['priority'] <= 3, 'priority must be an integer from 0 (P0) through 3 (P3); use legacy_priority for the old scale')
         require(isinstance(data['labels'], list) and len(data['labels']) <= 30 and all(isinstance(v,str) and 0 < len(v) <= 100 for v in data['labels']), 'labels must be a list of up to 30 short strings')
+        require(isinstance(data.get('result', ''), str), 'result must be text, not an object or list: ' + RESULT_HINT)
         for key in ('title', 'description', 'acceptance', 'result'):
             string(data, key, required=key=='title', limit=300 if key=='title' else 50000)
-        require(data['status'] != 'done' or bool(data['result'].strip()), 'Completing a task requires result (summary and evidence)')
+        require(data['status'] != 'done' or bool(data['result'].strip()), 'Completing a task requires a non-empty text result: ' + RESULT_HINT)
 
     def require_blocker_to_block(self, values, old=None):
         """BENCH-118: a blocked task says why. Existing blocked tasks may be edited without gaining one."""
@@ -1145,7 +1147,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if values['status'] in TERMINAL:
                 require(not self.gating_children(db,values),
                         'Finish or cancel all subtickets before closing the parent',409)
-            if values['status'] not in TERMINAL:
+            if values['status'] not in TERMINAL and old['status'] in TERMINAL:
+                # BENCH-128: only a real reopen needs open ancestors; finishing a child (review/done) under a done parent is allowed and leaves the parent done.
                 ancestor=values.get('parent_id')
                 while ancestor:
                     parent=self.task(db,ancestor)

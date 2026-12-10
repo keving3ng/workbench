@@ -79,6 +79,10 @@ capture, not approval to implement.
    any release IDs. Use `review` when a human decision is required. Submit
    research and proposals for review; approval alone does not authorize
    implementation. Use `done` only after the acceptance criteria are met.
+   `result` must be one text string. Send it in the same `update_task` that sets
+   `status=done` (or `review`) with the claim token; there is no separate save
+   step. A child ticket may finish (`review` or `done`) after its parent is done
+   and the parent stays done; only reopening a closed child needs an open parent.
 
 ## Interrupted-agent sweep and resume
 
