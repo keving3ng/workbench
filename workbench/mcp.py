@@ -339,7 +339,8 @@ def call_tool(params, probe):
         if missing or not probe.adapter_is_stale():
             raise ValueError(message + (' ' + probe.stale_message() if probe.adapter_is_stale() else ''))
         notes.append('Forwarded argument(s) this adapter does not know: ' + ', '.join(unknown) + '. ' + probe.stale_message())
-    outdated = probe.outdated_warning()
+    # agent_loop is answered locally and must not trigger the version probe's HTTP request
+    outdated = None if name == 'agent_loop' else probe.outdated_warning()
     if outdated:
         notes.append(json.dumps(outdated))
     try:

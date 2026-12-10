@@ -7,12 +7,15 @@ from unittest.mock import patch
 from workbench import mcp
 from workbench.client import request as client_request
 from workbench.schema_version import MCP_SCHEMA_VERSION
+from workbench.tool_arguments import ServerSchemaProbe
 from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 
 class MCP(unittest.TestCase):
     def messages(self,requests):
         output=io.StringIO()
-        with patch('sys.stdin',io.StringIO('\n'.join(json.dumps(r) for r in requests))),redirect_stdout(output):
+        current=ServerSchemaProbe(lambda:{'mcp_schema_version':MCP_SCHEMA_VERSION})
+        stdin=patch('sys.stdin',io.StringIO('\n'.join(json.dumps(r) for r in requests)))
+        with stdin,redirect_stdout(output),patch('workbench.mcp.SCHEMA_PROBE',current):
             mcp.main()
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
