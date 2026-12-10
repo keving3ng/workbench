@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 13,
+  "mcp_schema_version": 14,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1395,6 +1395,20 @@
           "type": "string"
         },
         "repo_url": {
+          "type": "string"
+        },
+        "resume_on": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "paused",
+            "archived"
+          ],
+          "type": "string"
+        },
+        "status_reason": {
           "type": "string"
         },
         "update": {
