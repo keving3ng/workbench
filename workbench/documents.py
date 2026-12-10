@@ -3,6 +3,7 @@ import difflib
 import json
 import re
 import secrets
+import sqlite3
 import time
 from .errors import Problem, require, string
 from .statuses import TERMINAL
@@ -13,7 +14,7 @@ DECISION_ACTIONS=('approve','reject','request_changes')
 MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,300,80,200,2000
 ANSWER_ID=re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
 
-def _text(value,name,limit,required=True):
+def _text(value: object, name: str, limit: int, required: bool = True) -> str:
     if value is None and not required:
         return ''
     require(isinstance(value,str) and value.strip()!='',name+' is required')
@@ -22,11 +23,11 @@ def _text(value,name,limit,required=True):
     require('\n' not in value and '\r' not in value,name+' must be one line')
     return value
 
-def _ident(value,name):
+def _ident(value: object, name: str) -> str:
     require(isinstance(value,str) and ANSWER_ID.match(value) is not None,name+' must be 1-40 lowercase letters, digits, "_" or "-"')
     return value
 
-def review_request(data):
+def review_request(data: object) -> dict | None:
     """Validate the decision a document submission asks for (BENCH-94). None means the default buttons."""
     if data is None:
         return None
@@ -72,13 +73,13 @@ def review_request(data):
         actions=[*actions,'request_changes']
     return {'actions':[a for a in DECISION_ACTIONS if a in actions],'questions':clean}
 
-def allowed_actions(request):
+def allowed_actions(request: dict | None) -> list[str]:
     """Human decisions a submitted revision offers; 'answer' records answers when approval is not offered."""
     if not request:
         return list(DECISION_ACTIONS)
     return [*request['actions'],*(['answer'] if request['questions'] and 'approve' not in request['actions'] else [])]
 
-def review_answers(request,data,complete):
+def review_answers(request: dict | None, data: list | None, complete: bool) -> list[dict] | None:
     """Validate a reviewer's answers against the submitted questions; complete requires every question."""
     questions={q['id']:q for q in (request or {}).get('questions',[])}
     if data is None:
@@ -104,14 +105,14 @@ def review_answers(request,data,complete):
         require(not missing,'Answer every question before sending: '+', '.join(missing))
     return [answers[q] for q in questions if q in answers] or None
 
-def _review_row(row):
+def _review_row(row: sqlite3.Row) -> dict:
     review=dict(row)
     for key in ('request','answers'):
         review[key]=json.loads(review[key]) if review.get(key) else None
     return review
 
 class Documents:
-    def document(self,db,key,history=False):
+    def document(self, db: sqlite3.Connection, key: str, history: bool = False) -> dict:
         row=db.execute('''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
             LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id=?''',(key.upper(),)).fetchone()
         require(row is not None,'Document not found',404)
@@ -124,7 +125,7 @@ class Documents:
         result.update(self.revision_decision(db,result['id'],result['revision']))
         return result
 
-    def revision_decision(self,db,doc_id,revision):
+    def revision_decision(self, db: sqlite3.Connection, doc_id: str, revision: int) -> dict:
         """The decision asked of a revision's latest submission and the answers recorded for it (BENCH-94)."""
         submit=db.execute("SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY id DESC LIMIT 1",(doc_id,revision)).fetchone()
         if not submit:
@@ -132,7 +133,7 @@ class Documents:
         answered=db.execute("SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id DESC LIMIT 1",(doc_id,submit['id'])).fetchone()
         return {'review_request':json.loads(submit['request']) if submit['request'] else None,'answers':json.loads(answered['answers']) if answered else None}
 
-    def document_summaries(self,db,task_id):
+    def document_summaries(self, db: sqlite3.Connection, task_id: str) -> list[dict]:
         summaries=[dict(r) for r in db.execute('SELECT id,task_id,project_id,kind,title,status,revision,version,updated_at FROM documents WHERE task_id=? ORDER BY updated_at DESC,id',(task_id,))]
         for summary in summaries:
             decision=self.revision_decision(db,summary['id'],summary['revision'])
@@ -140,14 +141,14 @@ class Documents:
                 summary.update(decision) # answered questions show on the task
         return summaries
 
-    def document_detail(self,key):
+    def document_detail(self, key: str) -> dict:
         with self.connect() as db:
             return self.document(db,key,True)
 
-    def diff_document(self,key,filters=None):
+    def diff_document(self, key: str, filters: dict | None = None) -> dict:
         """Unified diff between two immutable revisions (defaults: previous -> latest)."""
         filters=filters or {}
-        def rev(name):
+        def rev(name: str) -> int | None:
             value=filters.get(name)
             if value in (None,''):
                 return None
@@ -186,7 +187,7 @@ class Documents:
                 'metadata':{'status':doc['status'],'kind':doc['kind'],'source':{'from':old_source,'to':new_source,'changed':old_source!=new_source}},
                 'actors':{'from':old['actor'],'to':new['actor']}}
 
-    def list_documents(self,filters):
+    def list_documents(self, filters: dict) -> list[dict]:
         sql='''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
             d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
         args=[]
@@ -206,7 +207,7 @@ class Documents:
             self.require_project(db,filters.get('project_id'))
             return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
 
-    def review_queue(self,filters=None):
+    def review_queue(self, filters: dict | None = None) -> list[dict]:
         """Return every pending human review, grouping submitted documents with their task.
 
         BENCH-125: a task whose approval the server would refuse (open subtickets, unfinished
@@ -214,12 +215,12 @@ class Documents:
         review_waiting); with documents it stays for the documents and carries task_blocked."""
         return [item for item in self.review_entries(filters) if not item['waiting']]
 
-    def review_waiting(self,filters=None):
+    def review_waiting(self, filters: dict | None = None) -> list[dict]:
         """Tasks in review that cannot be decided yet, each with the reason."""
         return [{'key':item['key'],'project_id':item['project_id'],'project_name':item['project_name'],'task':item['task'],'reason':item['task_blocked']}
                 for item in self.review_entries(filters) if item['waiting']]
 
-    def review_entries(self,filters=None):
+    def review_entries(self, filters: dict | None = None) -> list[dict]:
         filters=filters or {}
         project=filters.get('project_id')
         with self.connect() as db:
@@ -254,7 +255,7 @@ class Documents:
             items.sort(key=lambda item:(-item['updated_at'],item['key']))
             return items
 
-    def save_document(self,data,actor,key=None,token=''):
+    def save_document(self, data: dict, actor: str, key: str | None = None, token: str = '') -> dict:
         with self.transaction() as db:
             old=self.document(db,key) if key else None
             source_key=string(data,'source_key',limit=500) or None
@@ -302,7 +303,7 @@ class Documents:
             self.event(db,task['id'] if task else None,project,'document_revised' if old else 'document_created',actor,json.dumps({'document_id':key,'title':title,'kind':kind,'revision':revision}))
             return self.document(db,key,True)
 
-    def review_document(self,key,data,actor,token='',human=False):
+    def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         action=string(data,'action',required=True)
         require(action in ('submit','publish','approve','answer','request_changes','reject'),'Invalid document review action')
         feedback=string(data,'feedback',required=action in ('request_changes','reject'))

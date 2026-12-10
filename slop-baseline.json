@@ -369,8 +369,6 @@
       "TID252": 1
     },
     "workbench/discovery.py": {
-      "ANN001": 12,
-      "ANN201": 8,
       "B007": 2,
       "C901": 1,
       "E501": 27,
@@ -379,8 +377,6 @@
       "PLR2004": 5
     },
     "workbench/documents.py": {
-      "ANN001": 37,
-      "ANN201": 14,
       "E501": 49,
       "I001": 1,
       "PLR0915": 2,
@@ -418,8 +414,6 @@
       "TID252": 11
     },
     "workbench/planning.py": {
-      "ANN001": 26,
-      "ANN201": 12,
       "E501": 28,
       "I001": 1,
       "PLR0913": 1,
@@ -477,8 +471,6 @@
       "TID252": 1
     },
     "workbench/verified_done.py": {
-      "ANN001": 16,
-      "ANN201": 10,
       "E501": 12,
       "RUF005": 1
     },

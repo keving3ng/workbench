@@ -23,7 +23,7 @@ EMPTY_CONFIG = {'keys':{},'active':[],'also_current':[],'non_service':[],'archiv
                 'display_names':{},'verify_existing':[],'contract':'','runbook':''}
 
 
-def load_config(path=None):
+def load_config(path: str | Path | None = None) -> dict:
     """Read the private, git-ignored discovery config; a missing file means no special cases.
 
     Path precedence: argument, then WORKBENCH_DISCOVERY_CONFIG, then data/discovery-config.json.
@@ -41,12 +41,12 @@ def load_config(path=None):
     return config
 
 
-def git(path,*args):
+def git(path: Path, *args: str) -> str:
     result=subprocess.run(['git','-C',str(path),*args],capture_output=True,text=True,check=False,timeout=10)
     return result.stdout.strip() if result.returncode==0 else ''
 
 
-def remote_url(path):
+def remote_url(path: Path) -> str:
     value=git(path,'remote','get-url','origin')
     if '://' in value:
         authority=value.split('://',1)[1].split('/',1)[0]
@@ -57,7 +57,7 @@ def remote_url(path):
     return value
 
 
-def key_for(relative,config):
+def key_for(relative: str, config: dict) -> str:
     if relative in config['keys']:
         return config['keys'][relative]
     value=relative
@@ -69,13 +69,13 @@ def key_for(relative,config):
     return value if 2<=len(value)<=16 else value[:11]+'_'+hashlib.sha256(relative.encode()).hexdigest()[:4]
 
 
-def source_at(path):
+def source_at(path: Path) -> bool:
     names={p.name for p in path.iterdir() if p.is_file()}
     return bool(names&CONFIG or any(Path(name).suffix in SOURCE for name in names) or
                 ('README.md' in names and (path/'src').is_dir()))
 
 
-def evidence(path,repository_roots):
+def evidence(path: Path, repository_roots: set[Path]) -> list[str]:
     files=[]
     for current,dirs,names in os.walk(path,followlinks=False):
         current=Path(current)
@@ -93,7 +93,7 @@ def evidence(path,repository_roots):
     return sorted(set(files))
 
 
-def discover(root,config=None):
+def discover(root: str | Path, config: dict | None = None) -> dict:
     config=config or load_config()
     root=Path(root).resolve()
     candidates=set()
@@ -173,7 +173,7 @@ def discover(root,config=None):
     return {'root':str(root),'projects':results,'aliases':aliases,'excluded_roots':excluded}
 
 
-def migration_task(project,config=None):
+def migration_task(project: dict, config: dict | None = None) -> dict:
     config=config or load_config()
     rel=project['relative_path']
     strategy=project['strategy']
