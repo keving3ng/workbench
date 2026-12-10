@@ -112,7 +112,10 @@ class VerifiedDone(unittest.TestCase):
 
     def test_a_pending_document_keeps_the_task_in_review(self):
         key, token = self.start()
-        self.store.save_document({'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token)
+        doc = self.store.save_document({'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token)
+        submitted_doc = self.store.review_document(doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token)
+        self.store.review_document(doc['id'], {'version': submitted_doc['version'], 'revision': doc['revision'], 'action': 'request_changes', 'feedback': 'Revise.'}, 'human', human=True)
+        token = self.store.claim({}, 'agent', key)['claim_token']
         submitted = self.update(key, token=token, status='review', result=proof())
         self.assertEqual(submitted['status'], 'review')
         self.assertIn('document', self.refused(key, proof()))
