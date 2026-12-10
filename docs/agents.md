@@ -205,6 +205,10 @@ When a deployment tool is used, set `WORKBENCH_TASK_ID` to the claimed task and 
 
 If the deployment tool reports a requirements mismatch, link the infrastructure ticket it returns in `depends_on`, record the request ID and handoff, and mark the originating task blocked. After the dependency is completed, re-claim and re-plan. Delivery of a request is not approval, and ticket completion is not a substitute for fresh configuration.
 
+## UI evidence (BENCH-108)
+
+A ticket that changes the web UI attaches a browser run as release evidence. `node scripts/ui_smoke.mjs --local` starts a seeded temp server, drives headless Chrome through the dashboard, a project, the review queue (every entry opened, and an expanded document checked across a refresh period), the task modal, audit and stats, and writes one PNG per view plus `report.json`. Pass a URL instead of `--local` to check a live server read-only. It exits 1 and names the failing views on any console error, uncaught exception or empty render. It needs Chrome and is not part of `npm test`. Attach `report.json` and the screenshots with `save_artifact`, and cite the artifact in the `ui:` line of the Proof block. Views and routes: `docs/feature-map.md`.
+
 ## Dispatch audit log
 
 Open `/?view=audit` for the workspace audit log, or select **Audit log** in the

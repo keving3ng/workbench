@@ -1,0 +1,21 @@
+# Feature map
+
+The web UI's views and where they live. Use these names in tickets and in `scripts/ui_smoke.mjs`.
+
+| View | Route | What it shows |
+| --- | --- | --- |
+| Dashboard | `/` | Task counts and the task list across all projects |
+| Project | `/?project=<id>` | One project: its context, status badge (Paused or Archived), and tasks |
+| Task modal | `/?project=<id>#<TASK-ID>` | One task: blocker panel, description, acceptance, events, documents |
+| Review queue | `/?view=reviews` | Tasks and documents waiting for a human decision, then "Waiting on other work", then recently auto-done |
+| Documents and reviews | `/?view=documents` | Every document and its revisions |
+| Memories | `/?view=memories` | Project memory documents |
+| Milestones | `/?view=milestones` | Milestones and initiatives with progress |
+| Schedules | `/?view=schedules` | Recurring task schedules |
+| Artifacts | `/?view=artifacts` | Saved files |
+| Audit log | `/?view=audit` | Dispatch, claim, review and delivery events; `&audit_type=` filters |
+| Stats | `/?view=stats` | Workspace statistics; `?project=<id>` narrows to one project |
+
+Client code: `workbench/static/app.js` wires the views; extracted render modules sit beside it
+(`reviewcard.js`, `taskrow.js`, `audit.js`, `reviewdecision.js`, `refresh.js`). The API behind each
+view is listed in `docs/agents.md`.
