@@ -90,6 +90,9 @@
       if (event.kind === 'claim') return ' started';
       if (event.kind === 'release') return ' returned to ready';
       if (event.kind === 'created') return ' created';
+      if (event.kind === 'claim_resumed') return ' resumed work';
+      if (event.kind === 'claim_recovered') return ' recovered from ' + (meta.old_owner || 'a previous owner');
+      if (event.kind === 'claim_transferred') return ' transferred to ' + (meta.new_owner || 'another agent');
       if (meta.status === 'done') {
         if (event.elapsed_seconds === null) return ' completed · duration unavailable';
         return ' completed in ' + deps.duration(event.elapsed_seconds);

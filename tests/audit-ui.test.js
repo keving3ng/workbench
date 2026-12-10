@@ -71,3 +71,21 @@ test('slate announcements render task links, complexity, time budget, and are fi
   assert.equal(c.request,'limit=50&project_id=bench&event_type=slate');
   assert.equal(navigation.parse(c.url).auditType,'slate');
 });
+test('BENCH-119: resumed, recovered and transferred claims get proper sentences, never "undefined"',()=>{
+  const {nodes,audit}=harness();
+  const base={actor:'agent-1',project_id:'bench',task_id:'BENCH-1',created_at:0};
+  const cases=[
+    {kind:'claim_resumed',metadata:{owner:'agent-1',via:'heartbeat'},expected:' resumed work'},
+    {kind:'claim_recovered',metadata:{old_owner:'agent-0',new_owner:'agent-1',reason:'lease expired'},expected:' recovered from agent-0'},
+    {kind:'claim_transferred',metadata:{old_owner:'agent-1',new_owner:'agent-2',reason:'handoff'},expected:' transferred to agent-2'},
+  ];
+  cases.forEach((item,index)=>{
+    audit.state.items=[{...base,id:index+1,kind:item.kind,metadata:item.metadata}];
+    audit.render();
+    const entry=find(nodes['#task-list'],'ol').children[0];
+    const title=entry.children[0];
+    const sentence=title.children.map(ch=>ch.textContent).join('');
+    assert.ok(!sentence.includes('undefined'),sentence);
+    assert.ok(sentence.includes(item.expected),sentence);
+  });
+});
