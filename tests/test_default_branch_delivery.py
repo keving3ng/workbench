@@ -35,7 +35,9 @@ class DefaultBranchDelivery(unittest.TestCase):
         self.assertIn('non_default_branch_reason', raised.exception.message)
 
     def test_side_branch_delivery_with_reason_is_recorded(self) -> None:
-        event = self.deliver(branch='task/SITE-10', non_default_branch_reason='Cloudflare preview deploy for review only')
+        event = self.deliver(
+            branch='task/SITE-10', non_default_branch_reason='Cloudflare preview deploy for review only'
+        )
         self.assertFalse(event['metadata']['default_branch'])
         self.assertEqual(event['metadata']['non_default_branch_reason'], 'Cloudflare preview deploy for review only')
 

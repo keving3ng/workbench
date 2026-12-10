@@ -12,7 +12,9 @@ class CompactResponses(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'compact.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human')
+        self.ticket = self.store.create_task(
+            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human'
+        )
 
     def tearDown(self) -> None:
         self.directory.cleanup()
@@ -27,15 +29,21 @@ class CompactResponses(unittest.TestCase):
     def test_heartbeat_returns_lease_receipt_only(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         renewed = self.store.claim({}, 'agent', self.ticket['id'], claim['claim_token'], 'heartbeat')
-        self.assertEqual(set(renewed), {'id', 'version', 'status', 'claim_owner', 'claim_until', 'lease_expires_at', 'claim_token'})
+        self.assertEqual(
+            set(renewed), {'id', 'version', 'status', 'claim_owner', 'claim_until', 'lease_expires_at', 'claim_token'}
+        )
         self.assertEqual(renewed['claim_token'], claim['claim_token'])
 
     def test_task_document_save_keeps_task_version(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         before = self.store.detail(self.ticket['id'])['version']
-        self.store.save_document({'task_id': self.ticket['id'], 'title': 'Notes', 'content': 'hello'}, 'agent', token=claim['claim_token'])
+        self.store.save_document(
+            {'task_id': self.ticket['id'], 'title': 'Notes', 'content': 'hello'}, 'agent', token=claim['claim_token']
+        )
         self.assertEqual(self.store.detail(self.ticket['id'])['version'], before)
-        updated = self.store.update_task(self.ticket['id'], {'version': before, 'title': 'Ship it'}, 'agent', claim['claim_token'])
+        updated = self.store.update_task(
+            self.ticket['id'], {'version': before, 'title': 'Ship it'}, 'agent', claim['claim_token']
+        )
         self.assertEqual(updated['title'], 'Ship it')
 
     def test_mcp_tasks_default_compact_and_opt_out(self) -> None:

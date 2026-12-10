@@ -4,7 +4,10 @@ from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from workbench import mcp, routes
 
-NOT_ROUTED_TOOLS = {'agent_loop', 'process_intake'}  # agent_loop reads a file; process_intake calls GitHub and reuses tool routes
+NOT_ROUTED_TOOLS = {
+    'agent_loop',
+    'process_intake',
+}  # agent_loop reads a file; process_intake calls GitHub and reuses tool routes
 SAMPLE_VALUES = {'string': 'X-1', 'integer': 1, 'number': 1, 'boolean': True, 'array': ['X-1'], 'object': {}}
 
 
@@ -46,7 +49,9 @@ class RouteParity(unittest.TestCase):
             parts = [unquote(part) for part in urlsplit(path).path.strip('/').split('/')]
             for local in (False, True):
                 with self.subTest(method=method, path=path, local=local):
-                    self.assertIsNotNone(routes.resolve(method, parts, local), f'{method} {path} has no route (local={local})')
+                    self.assertIsNotNone(
+                        routes.resolve(method, parts, local), f'{method} {path} has no route (local={local})'
+                    )
 
 
 if __name__ == '__main__':

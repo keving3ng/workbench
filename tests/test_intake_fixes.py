@@ -3,7 +3,10 @@ import unittest
 from workbench.intake import IntakeError, priority_from_hint, process_intake, work_type_for
 import test_intake
 
-NO_HINTS_BODY = '## Original request\n\nInvestigate faster sync.\n\n## Acceptance criteria\n\n\n\n## Context and supporting links\n\n'
+NO_HINTS_BODY = (
+    '## Original request\n\nInvestigate faster sync.\n\n## Acceptance criteria\n\n\n\n## Context and supporting '
+    'links\n\n'
+)
 BAD_HINT_BODY = '## Original request\n\nDo it.\n\n## Context and supporting links\n\n- work_type: someday\n'
 
 

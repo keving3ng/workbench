@@ -19,7 +19,12 @@ class CompletionGates(unittest.TestCase):
         return self.store.detail(self.ticket['id'])['version']
 
     def complete(self, actor: str = 'agent', token: str = '', **extra) -> dict:
-        return self.store.update_task(self.ticket['id'], {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token)
+        return self.store.update_task(
+            self.ticket['id'],
+            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra},
+            actor,
+            token,
+        )
 
     def event_kinds(self) -> list[str]:
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
@@ -37,13 +42,23 @@ class CompletionGates(unittest.TestCase):
 
     def test_memory_document_does_not_block_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
-        self.store.save_document({'task_id': self.ticket['id'], 'title': 'Lesson', 'content': 'note', 'kind': 'memory'}, 'agent', token=claim['claim_token'])
-        self.store.save_document({'task_id': self.ticket['id'], 'title': 'Handoff', 'content': 'note'}, 'agent', token=claim['claim_token'])
+        self.store.save_document(
+            {'task_id': self.ticket['id'], 'title': 'Lesson', 'content': 'note', 'kind': 'memory'},
+            'agent',
+            token=claim['claim_token'],
+        )
+        self.store.save_document(
+            {'task_id': self.ticket['id'], 'title': 'Handoff', 'content': 'note'}, 'agent', token=claim['claim_token']
+        )
         self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
 
     def test_proposal_document_still_blocks_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
-        self.store.save_document({'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=claim['claim_token'])
+        self.store.save_document(
+            {'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'},
+            'agent',
+            token=claim['claim_token'],
+        )
         with self.assertRaises(Problem) as raised:
             self.complete(token=claim['claim_token'])
         self.assertIn('Finish document reviews', raised.exception.message)

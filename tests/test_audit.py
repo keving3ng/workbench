@@ -22,7 +22,9 @@ class Audit(unittest.TestCase):
         dispatch=self.store.record_dispatch(self.task['id'],{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium','claim_token':'private'},'coordinator')
         claim=self.store.claim({},'worker',self.task['id'])
         with self.store.transaction() as db:
-            db.execute("UPDATE events SET created_at=created_at-1320 WHERE task_id=? AND kind='claim'",(self.task['id'],))
+            db.execute(
+                "UPDATE events SET created_at=created_at-1320 WHERE task_id=? AND kind='claim'", (self.task['id'],)
+            )
         self.store.update_task(self.task['id'],{'version':claim['version'],'status':'done','result':'[PR](https://example.com/pr)'},'worker',claim['claim_token'])
         items=self.store.audit({})['items']
         self.assertAlmostEqual(items[0]['elapsed_seconds'],1320,delta=2)
@@ -35,7 +37,9 @@ class Audit(unittest.TestCase):
             self.store.record_dispatch(self.task['id'],{'machine':'MBP','coordinator':'code','model':'model','effort':'high'},'coordinator')
 
     def test_historical_unknown_duration_and_stable_pagination(self) -> None:
-        self.store.update_task(self.task['id'],{'version':1,'status':'done','result':'Historical completion'},'human','')
+        self.store.update_task(
+            self.task['id'], {'version': 1, 'status': 'done', 'result': 'Historical completion'}, 'human', ''
+        )
         first=self.store.audit({'limit':1})
         self.assertIsNone(first['items'][0]['elapsed_seconds'])
         self.store.create_task({'project_id':'app','title':'New event'},'human')
@@ -68,10 +72,19 @@ class Audit(unittest.TestCase):
         self.store.save_project({'id':'other','name':'Other'},'human')
         other=self.store.create_task({'project_id':'other','title':'Other'},'human')
         with self.store.transaction() as db:
-            for kind,body in [('dispatch',{}),('claim',{}),('updated',{'title':'not lifecycle'}),
-                              ('updated',{'status':'review'}),('updated',{'status':'done'}),
-                              ('release',{}),('review_decided',{'action':'approve','to':'done','feedback':'private review feedback'}),('document_approve',{}),
-                              ('document_reject',{}),('document_request_changes',{}),('comment',{})]:
+            for kind, body in [
+                ('dispatch', {}),
+                ('claim', {}),
+                ('updated', {'title': 'not lifecycle'}),
+                ('updated', {'status': 'review'}),
+                ('updated', {'status': 'done'}),
+                ('release', {}),
+                ('review_decided', {'action': 'approve', 'to': 'done', 'feedback': 'private review feedback'}),
+                ('document_approve', {}),
+                ('document_reject', {}),
+                ('document_request_changes', {}),
+                ('comment', {}),
+            ]:
                 self.store.event(db,self.task['id'],'app',kind,'worker',json.dumps(body))
             self.store.event(db,other['id'],'other','updated','worker',json.dumps({'status':'done'}))
         expected={'dispatch':1,'claim':1,'release':1,'created':1,'status':3,'completed':2,'review':4}
@@ -140,4 +153,6 @@ class Audit(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': -1}, 'worker-1')
         with self.assertRaises(Problem):
-            self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': 3, 'time_budget_hours': -1}, 'worker-1')
+            self.store.record_slate(
+                {'task_ids': [self.task['id']], 'total_complexity': 3, 'time_budget_hours': -1}, 'worker-1'
+            )

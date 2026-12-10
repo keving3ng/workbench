@@ -36,10 +36,18 @@ class FakeGitHub:
 
 
 def idea(number: int = 64, body: str | None = None) -> dict:
-    return {'number': number, 'title': 'Add a safe import flow',
-            'url': f'https://github.com/keving3ng/workbench-intake/issues/{number}',
-            'state': 'OPEN', 'labels': [{'name': 'intake'}],
-            'body': body or '## Original request\n\nKeep this exact wording.\n\n## Acceptance criteria\n\n- Preserve provenance\n\n## Context and supporting links\n\n- work_type: planned\n- priority_hint: 1'}
+    return {
+        'number': number,
+        'title': 'Add a safe import flow',
+        'url': f'https://github.com/keving3ng/workbench-intake/issues/{number}',
+        'state': 'OPEN',
+        'labels': [{'name': 'intake'}],
+        'body': body
+        or (
+            '## Original request\n\nKeep this exact wording.\n\n## Acceptance criteria\n\n- Preserve provenance\n\n## '
+            'Context and supporting links\n\n- work_type: planned\n- priority_hint: 1'
+        ),
+    }
 
 
 class IntakeTests(unittest.TestCase):
@@ -114,7 +122,12 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.github.calls, [])
 
     def test_parser_preserves_verbatim_request_and_rejects_invalid_hint(self) -> None:
-        issue = idea(body='## Original request\n\n  Keep this\nwording.  \n\n## Context and supporting links\n\n- priority_hint: 5')
+        issue = idea(
+            body=(
+                '## Original request\n\n  Keep this\nwording.  \n\n## Context and supporting links\n\n- priority_hint: '
+                '5'
+            )
+        )
         parsed = parse_issue(issue)
         self.assertEqual(parsed['original_request'], '  Keep this\nwording.  ')
         self.assertEqual(parsed['validation_failures'], ['hint:priority_hint'])

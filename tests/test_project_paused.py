@@ -26,7 +26,9 @@ class ProjectPaused(unittest.TestCase):
     def test_projects_default_to_active_and_can_be_paused_with_a_reason_and_resume_date(self) -> None:
         self.assertEqual(self.store.projects()[0]['status'], 'active')
         paused = self.pause(resume_on='2027-03-01')
-        self.assertEqual((paused['status'], paused['status_reason'], paused['resume_on']), ('paused', REASON, '2027-03-01'))
+        self.assertEqual(
+            (paused['status'], paused['status_reason'], paused['resume_on']), ('paused', REASON, '2027-03-01')
+        )
         self.assertEqual(self.store.project_context('idle', ['project'])['project']['status'], 'paused')
         with self.assertRaises(Problem):
             self.store.save_project({'status': 'sleeping'}, 'human', 'idle')

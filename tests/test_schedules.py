@@ -60,7 +60,13 @@ class ScheduleTests(unittest.TestCase):
         )
 
         # Invalid recurrence inputs fail cleanly
-        for invalid in ('', 'not a cron', {'kind': 'interval', 'hours': 0}, {'kind': 'daily', 'time': '25:00'}, {'kind': 'cron', 'cron': '99 * * * *'}):
+        for invalid in (
+            '',
+            'not a cron',
+            {'kind': 'interval', 'hours': 0},
+            {'kind': 'daily', 'time': '25:00'},
+            {'kind': 'cron', 'cron': '99 * * * *'},
+        ):
             with self.assertRaises(Problem):
                 normalize_recurrence(invalid)
 

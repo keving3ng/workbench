@@ -15,7 +15,9 @@ class UnknownProject(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'unknown.db'
         self.store = Store(self.path)
-        self.store.save_project({'id': 'bench', 'name': 'Workbench', 'description': 'd' * 2000, 'instructions': 'i' * 2000}, 'human')
+        self.store.save_project(
+            {'id': 'bench', 'name': 'Workbench', 'description': 'd' * 2000, 'instructions': 'i' * 2000}, 'human'
+        )
         self.store.save_project({'id': 'map', 'name': 'Mapper'}, 'human')
         self.store.create_task({'project_id': 'bench', 'title': 'Replace backlog'}, 'human')
 
@@ -71,7 +73,9 @@ class UnknownProject(unittest.TestCase):
 
     def test_suggestion_by_id_typo_and_no_match(self) -> None:
         self.assert_unknown(lambda: self.store.listing({'project_id': 'benhc'}), key='benhc')
-        self.assert_unknown(lambda: self.store.listing({'project_id': 'mappr'}), suggestion='map', name='Mapper', key='mappr')
+        self.assert_unknown(
+            lambda: self.store.listing({'project_id': 'mappr'}), suggestion='map', name='Mapper', key='mappr'
+        )
         error = self.assert_unknown(lambda: self.store.listing({'project_id': 'zzzzqq'}), suggestion=None, key='zzzzqq')
         self.assertEqual(error.message, 'Project "zzzzqq" not found; call projects to list valid IDs')
 
@@ -83,7 +87,13 @@ class UnknownProject(unittest.TestCase):
         full = self.store.projects()
         self.assertIn('instructions', full[0])
         compact = self.store.projects(compact=True)
-        self.assertEqual(compact, [{'id': 'map', 'name': 'Mapper', 'active_tasks': 0, 'status': 'active'}, {'id': 'bench', 'name': 'Workbench', 'active_tasks': 1, 'status': 'active'}])
+        self.assertEqual(
+            compact,
+            [
+                {'id': 'map', 'name': 'Mapper', 'active_tasks': 0, 'status': 'active'},
+                {'id': 'bench', 'name': 'Workbench', 'active_tasks': 1, 'status': 'active'},
+            ],
+        )
         # Existing HTTP callers keep the full default.
         self.assertIn('instructions', dispatch(self.path, 'GET', '/api/projects', None, 'agent')['items'][0])
         self.assertEqual(dispatch(self.path, 'GET', '/api/projects?compact=true', None, 'agent')['items'], compact)

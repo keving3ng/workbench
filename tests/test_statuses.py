@@ -46,7 +46,9 @@ class StatusTests(unittest.TestCase):
     def test_claimed_task_moved_with_old_name_releases_the_claim(self) -> None:
         task = self.create()
         claim = self.store.claim({}, 'worker', task['id'])
-        moved = self.store.update_task(task['id'], {'version': claim['version'], 'status': 'backlog'}, 'worker', claim['claim_token'])
+        moved = self.store.update_task(
+            task['id'], {'version': claim['version'], 'status': 'backlog'}, 'worker', claim['claim_token']
+        )
         self.assertEqual((moved['status'], moved['claim_active']), ('needs_spec', False))
 
     def test_needs_spec_is_never_handed_out(self) -> None:

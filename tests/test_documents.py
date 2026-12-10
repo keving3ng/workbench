@@ -10,26 +10,47 @@ class DocumentWorkflow(unittest.TestCase):
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
-        self.task=self.store.create_task({'project_id':'app','title':'Propose caching options','status':'ready','work_type':'proposal'},'human')
+        self.task = self.store.create_task(
+            {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'proposal'},
+            'human',
+        )
 
     def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self, **kwargs) -> dict:
-        return self.store.save_document({'task_id':self.task['id'],'title':'Cache proposal','content':'# Recommendation\nUse local storage.',**kwargs},'writer')
+        return self.store.save_document(
+            {
+                'task_id': self.task['id'],
+                'title': 'Cache proposal',
+                'content': '# Recommendation\nUse local storage.',
+                **kwargs,
+            },
+            'writer',
+        )
 
     def decision(self, doc: dict, action: str, **kwargs) -> dict:
-        return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action,**kwargs},'human',human=True)
+        return self.store.review_document(
+            doc['id'],
+            {'version': doc['version'], 'revision': doc['revision'], 'action': action, **kwargs},
+            'human',
+            human=True,
+        )
 
     def test_work_types_and_pickup_filter(self) -> None:
         planned=self.store.create_task({'project_id':'app','title':'Implement thing','status':'ready'},'human')
         self.assertEqual(planned['work_type'],'planned')
         self.assertEqual(self.store.listing({'work_type':'proposal'})[0]['id'],self.task['id'])
         self.assertEqual(self.store.claim({'project_id':'app','work_type':'planned'},'builder')['id'],planned['id'])
-        with self.assertRaises(Problem):self.store.create_task({'project_id':'app','title':'Invalid','work_type':'other'},'human')
+        with self.assertRaises(Problem):
+            self.store.create_task({'project_id': 'app', 'title': 'Invalid', 'work_type': 'other'}, 'human')
 
     def test_agent_submit_human_changes_and_revised_approval(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
-        doc=self.store.save_document({'task_id':self.task['id'],'title':'Cache proposal','content':'First approach'},'writer',token=claim['claim_token'])
+        doc = self.store.save_document(
+            {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First approach'},
+            'writer',
+            token=claim['claim_token'],
+        )
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit'},'writer',claim['claim_token'])
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review')
@@ -40,14 +61,26 @@ class DocumentWorkflow(unittest.TestCase):
         changed=self.decision(submitted,'request_changes',feedback='Compare storage quotas and alternatives.')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
         second=self.store.claim({'project_id':'app'},'writer-two')
-        revised=self.store.save_document({'version':changed['version'],'title':doc['title'],'content':'## Alternatives\nCompared storage quotas.'},'writer-two',doc['id'],second['claim_token'])
+        revised = self.store.save_document(
+            {
+                'version': changed['version'],
+                'title': doc['title'],
+                'content': '## Alternatives\nCompared storage quotas.',
+            },
+            'writer-two',
+            doc['id'],
+            second['claim_token'],
+        )
         self.assertEqual(revised['revision'],2)
         self.assertEqual(revised['status'],'draft')
         submitted2=self.store.review_document(doc['id'],{'version':revised['version'],'revision':2,'action':'submit'},'writer-two',second['claim_token'])
         with self.assertRaises(Problem):self.decision(submitted,'approve')
         approved=self.decision(submitted2,'approve',feedback='Use this recommendation.')
         self.assertEqual(approved['status'],'approved')
-        self.assertEqual([r['content'] for r in approved['revisions']],['## Alternatives\nCompared storage quotas.','First approach'])
+        self.assertEqual(
+            [r['content'] for r in approved['revisions']],
+            ['## Alternatives\nCompared storage quotas.', 'First approach'],
+        )
         self.assertTrue(any(r['action']=='request_changes' and r['revision']==1 for r in approved['reviews']))
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review') # approval never silently starts implementation or completes work
@@ -59,7 +92,11 @@ class DocumentWorkflow(unittest.TestCase):
             task=self.store.detail(self.task['id'])
             self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
         approved=self.decision(self.decision(doc,'submit'),'approve')
-        revised=self.store.save_document({'version':approved['version'],'title':'Revised proposal','content':'Different recommendation'},'writer',doc['id'])
+        revised = self.store.save_document(
+            {'version': approved['version'], 'title': 'Revised proposal', 'content': 'Different recommendation'},
+            'writer',
+            doc['id'],
+        )
         self.assertEqual(revised['status'],'draft')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
         self.assertEqual(revised['reviews'][-1]['revision'],1)
@@ -72,9 +109,18 @@ class DocumentWorkflow(unittest.TestCase):
         with self.assertRaises(Problem):self.decision(submitted,'reject')
         changed=self.decision(submitted,'request_changes',feedback='Needs evidence')
         claim=self.store.claim({'project_id':'app'},'writer')
-        with self.assertRaises(Problem):self.store.save_document({'version':changed['version'],'title':'Hijack','content':'Bad'},'other',doc['id'])
+        with self.assertRaises(Problem):
+            self.store.save_document(
+                {'version': changed['version'], 'title': 'Hijack', 'content': 'Bad'}, 'other', doc['id']
+            )
         with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(self.task['id'],))
-        with self.assertRaises(Problem):self.store.save_document({'version':changed['version'],'title':'Late write','content':'Stale'},'writer',doc['id'],claim['claim_token'])
+        with self.assertRaises(Problem):
+            self.store.save_document(
+                {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'},
+                'writer',
+                doc['id'],
+                claim['claim_token'],
+            )
 
     def test_document_filters(self) -> None:
         doc=self.create()
@@ -85,25 +131,34 @@ class DocumentWorkflow(unittest.TestCase):
 
     def ask(self, decision: str, doc: dict | None = None) -> dict:
         doc=doc or self.create()
-        return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'submit','decision':decision},'writer')
+        return self.store.review_document(
+            doc['id'],
+            {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit', 'decision': decision},
+            'writer',
+        )
 
     def test_bench94_decision_validation(self) -> None:
         option=lambda i:{'id':'o%d'%i,'label':'Option %d'%i}
         question=lambda **kw:{'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
-        invalid={
-            'not an object':['approve'],'unknown key':{'buttons':['approve']},'unknown action':{'actions':['deny']},
-            'repeated action':{'actions':['approve','approve']},'no way to answer':{'actions':[]},
-            'too many questions':{'questions':[question(id='q%d'%i) for i in range(11)]},
-            'duplicate question ids':{'questions':[question(),question()]},
-            'one option':{'questions':[question(options=[option(1)])]},
-            'too many options':{'questions':[question(options=[option(i) for i in range(13)])]},
-            'duplicate option ids':{'questions':[question(options=[option(1),option(1)])]},
-            'bad id':{'questions':[question(id='Has Space')]},
-            'bad type':{'questions':[question(type='ranked')]},
-            'long label':{'questions':[question(options=[option(1),{'id':'o2','label':'x'*81}])]},
-            'multi-line description':{'questions':[question(options=[option(1),{'id':'o2','label':'Two','description':'a\nb'}])]},
-            'missing prompt':{'questions':[question(prompt=' ')]},
-            'unknown recommended':{'questions':[question(recommended='o9')]},
+        invalid = {
+            'not an object': ['approve'],
+            'unknown key': {'buttons': ['approve']},
+            'unknown action': {'actions': ['deny']},
+            'repeated action': {'actions': ['approve', 'approve']},
+            'no way to answer': {'actions': []},
+            'too many questions': {'questions': [question(id='q%d' % i) for i in range(11)]},
+            'duplicate question ids': {'questions': [question(), question()]},
+            'one option': {'questions': [question(options=[option(1)])]},
+            'too many options': {'questions': [question(options=[option(i) for i in range(13)])]},
+            'duplicate option ids': {'questions': [question(options=[option(1), option(1)])]},
+            'bad id': {'questions': [question(id='Has Space')]},
+            'bad type': {'questions': [question(type='ranked')]},
+            'long label': {'questions': [question(options=[option(1), {'id': 'o2', 'label': 'x' * 81}])]},
+            'multi-line description': {
+                'questions': [question(options=[option(1), {'id': 'o2', 'label': 'Two', 'description': 'a\nb'}])]
+            },
+            'missing prompt': {'questions': [question(prompt=' ')]},
+            'unknown recommended': {'questions': [question(recommended='o9')]},
         }
         for name,decision in invalid.items():
             with self.subTest(name),self.assertRaises(Problem):self.ask(decision)
@@ -111,17 +166,49 @@ class DocumentWorkflow(unittest.TestCase):
         with self.assertRaises(Problem):self.decision(doc,'publish',decision={'actions':['approve']})
         with self.assertRaises(Problem):self.decision(doc,'submit',answers=[])
         asked=self.ask({'actions':['approve'],'questions':[question(recommended='o2')]},doc)
-        self.assertEqual(asked['review_request']['actions'],['approve','request_changes'],'request changes is always offered with questions')
+        self.assertEqual(
+            asked['review_request']['actions'],
+            ['approve', 'request_changes'],
+            'request changes is always offered with questions',
+        )
         self.assertEqual(asked['review_request']['questions'][0]['recommended'],'o2')
 
     def test_bench94_answers_are_human_only_complete_and_bound_to_the_revision(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
-        doc=self.store.save_document({'task_id':self.task['id'],'title':'Bot proposal','content':'Questions'},'writer',token=claim['claim_token'])
-        decision={'actions':['approve'],'questions':[
-            {'id':'transport','prompt':'Transport?','options':[{'id':'poll','label':'Long polling'},{'id':'hook','label':'Webhook','description':'Needs a public URL'}],'recommended':'poll'},
-            {'id':'alerts','prompt':'Alerts?','type':'multiple','options':[{'id':'review','label':'Reviews'},{'id':'blocked','label':'Blocked'},{'id':'done','label':'Done'}]}]}
+        doc = self.store.save_document(
+            {'task_id': self.task['id'], 'title': 'Bot proposal', 'content': 'Questions'},
+            'writer',
+            token=claim['claim_token'],
+        )
+        decision = {
+            'actions': ['approve'],
+            'questions': [
+                {
+                    'id': 'transport',
+                    'prompt': 'Transport?',
+                    'options': [
+                        {'id': 'poll', 'label': 'Long polling'},
+                        {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
+                    ],
+                    'recommended': 'poll',
+                },
+                {
+                    'id': 'alerts',
+                    'prompt': 'Alerts?',
+                    'type': 'multiple',
+                    'options': [
+                        {'id': 'review', 'label': 'Reviews'},
+                        {'id': 'blocked', 'label': 'Blocked'},
+                        {'id': 'done', 'label': 'Done'},
+                    ],
+                },
+            ],
+        }
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit','decision':decision},'writer',claim['claim_token'])
-        complete=[{'question_id':'transport','option_ids':['poll']},{'question_id':'alerts','option_ids':['done','review'],'note':' Not blocked '}]
+        complete = [
+            {'question_id': 'transport', 'option_ids': ['poll']},
+            {'question_id': 'alerts', 'option_ids': ['done', 'review'], 'note': ' Not blocked '},
+        ]
         with self.assertRaises(Problem) as denied:
             self.store.review_document(doc['id'],{'version':submitted['version'],'revision':1,'action':'approve','answers':complete},'writer')
         self.assertEqual(denied.exception.status,403)
@@ -132,26 +219,40 @@ class DocumentWorkflow(unittest.TestCase):
         for name,answers in wrong.items():
             with self.subTest(name),self.assertRaises(Problem):self.decision(submitted,'approve',answers=answers)
         for action in ('reject','answer'):
-            with self.subTest(action),self.assertRaises(Problem) as offered:self.decision(submitted,action,feedback='No',answers=complete)
+            with self.subTest(action), self.assertRaises(Problem) as offered:
+                self.decision(submitted, action, feedback='No', answers=complete)
             self.assertEqual(offered.exception.status,409)
         approved=self.decision(submitted,'approve',answers=complete)
-        stored=[{'question_id':'transport','option_ids':['poll']},{'question_id':'alerts','option_ids':['review','done'],'note':'Not blocked'}]
+        stored = [
+            {'question_id': 'transport', 'option_ids': ['poll']},
+            {'question_id': 'alerts', 'option_ids': ['review', 'done'], 'note': 'Not blocked'},
+        ]
         self.assertEqual((approved['status'],approved['answers'],approved['reviews'][-1]['answers']),('approved',stored,stored))
         self.assertEqual(self.store.detail(self.task['id'])['documents'][0]['answers'],stored)
-        revised=self.store.save_document({'version':approved['version'],'title':'Bot proposal','content':'Revised'},'human',doc['id'])
+        revised = self.store.save_document(
+            {'version': approved['version'], 'title': 'Bot proposal', 'content': 'Revised'}, 'human', doc['id']
+        )
         self.assertEqual((revised['review_request'],revised['answers']),(None,None),'a new revision needs a new answer')
         plain=self.decision(revised,'submit')
         self.assertIsNone(plain['review_request'])
         with self.assertRaises(Problem):self.decision(plain,'approve',answers=complete)
         self.assertEqual(self.decision(plain,'reject',feedback='No')['status'],'rejected')
-        self.assertEqual(plain['reviews'][0]['request']['questions'][0]['id'],'transport','revision 1 keeps its decision')
+        self.assertEqual(
+            plain['reviews'][0]['request']['questions'][0]['id'], 'transport', 'revision 1 keeps its decision'
+        )
 
     def test_bench94_questions_only_are_answered_or_sent_back(self) -> None:
         decision={'questions':[{'id':'q','prompt':'Which?','options':[{'id':'a','label':'A'},{'id':'b','label':'B'}]}]}
         asked=self.ask(decision)
         for action in ('approve','reject'):
-            with self.subTest(action),self.assertRaises(Problem):self.decision(asked,action,feedback='x',answers=[{'question_id':'q','option_ids':['a']}])
-        changes=self.decision(asked,'request_changes',feedback='Neither',answers=[{'question_id':'q','option_ids':[],'note':'Want C'}])
+            with self.subTest(action), self.assertRaises(Problem):
+                self.decision(asked, action, feedback='x', answers=[{'question_id': 'q', 'option_ids': ['a']}])
+        changes = self.decision(
+            asked,
+            'request_changes',
+            feedback='Neither',
+            answers=[{'question_id': 'q', 'option_ids': [], 'note': 'Want C'}],
+        )
         self.assertEqual(changes['answers'],[{'question_id':'q','option_ids':[],'note':'Want C'}])
         again=self.ask(decision,changes)
         self.assertIsNone(again['answers'],'answers belong to the submission they replied to')
@@ -162,7 +263,10 @@ class DocumentWorkflow(unittest.TestCase):
 
     def test_bench94_documents_in_review_before_migration_keep_default_decisions(self) -> None:
         submitted=self.decision(self.create(),'submit')
-        with sqlite3.connect(self.path) as db:db.executescript('ALTER TABLE document_reviews DROP COLUMN request; ALTER TABLE document_reviews DROP COLUMN answers;')
+        with sqlite3.connect(self.path) as db:
+            db.executescript(
+                'ALTER TABLE document_reviews DROP COLUMN request; ALTER TABLE document_reviews DROP COLUMN answers;'
+            )
         self.store=Store(self.path)
         self.assertIsNone(self.store.document_detail(submitted['id'])['review_request'])
         self.assertEqual(self.decision(submitted,'approve')['status'],'approved')
@@ -170,7 +274,10 @@ class DocumentWorkflow(unittest.TestCase):
     def test_v1_database_migration_preserves_tasks_and_is_repeatable(self) -> None:
         # Recreate the original schema shape without the new column/tables.
         with sqlite3.connect(self.path) as db:
-            db.executescript('DROP TABLE document_reviews; DROP TABLE document_revisions; DROP TABLE documents; ALTER TABLE tasks DROP COLUMN work_type; PRAGMA user_version=1;')
+            db.executescript(
+                'DROP TABLE document_reviews; DROP TABLE document_revisions; DROP TABLE documents; ALTER TABLE tasks '
+                'DROP COLUMN work_type; PRAGMA user_version=1;'
+            )
         migrated=Store(self.path)
         self.assertEqual(migrated.detail(self.task['id'])['work_type'],'planned')
         self.assertEqual(migrated.detail(self.task['id'])['title'],self.task['title'])

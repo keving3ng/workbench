@@ -14,7 +14,9 @@ class StallDetection(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'stall.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'priority': 2}, 'human')
+        self.ticket = self.store.create_task(
+            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'priority': 2}, 'human'
+        )
         self.claim = self.store.claim({'lease_seconds': 7200}, 'worker', self.ticket['id'])
 
     def tearDown(self) -> None:
@@ -39,7 +41,9 @@ class StallDetection(unittest.TestCase):
 
     def test_checkpoint_counts_as_progress(self) -> None:
         self.age_progress()
-        self.store.checkpoint(self.ticket['id'], {'step': 'tests pass', 'last_commit_sha': 'abc'}, 'worker', self.claim['claim_token'])
+        self.store.checkpoint(
+            self.ticket['id'], {'step': 'tests pass', 'last_commit_sha': 'abc'}, 'worker', self.claim['claim_token']
+        )
         self.assertNotIn(self.ticket['id'], self.interrupted())
 
     def test_no_progress_claim_is_not_claimable_or_waking(self) -> None:
@@ -47,7 +51,9 @@ class StallDetection(unittest.TestCase):
         self.heartbeat()
         with self.assertRaises(Problem):
             self.store.claim({'project_id': 'app'}, 'other')
-        result = wait_for_work(self.store, {'project_id': 'app', 'timeout_s': '0'}, clock=lambda: 0.0, sleep=lambda s: None)
+        result = wait_for_work(
+            self.store, {'project_id': 'app', 'timeout_s': '0'}, clock=lambda: 0.0, sleep=lambda s: None
+        )
         self.assertFalse(result['found'])
 
 

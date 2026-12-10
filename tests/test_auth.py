@@ -44,7 +44,9 @@ class Credentials(unittest.TestCase):
     def login(self) -> dict:
         status, head, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
         self.assertEqual(status, 200, body)
-        cookie = next(line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:'))
+        cookie = next(
+            line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:')
+        )
         self.assertIn('HttpOnly', cookie)
         self.assertIn('SameSite=Strict', cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
@@ -63,7 +65,9 @@ class Credentials(unittest.TestCase):
                     self.assertEqual((status, error['code']), (403, 'cross_origin'))
                     self.assertNotIn('Set-Cookie', head)
             with self.subTest(origin=origin, path='upgrade'):
-                self.assertEqual(self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403)
+                self.assertEqual(
+                    self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403
+                )
         for method in ('GET', 'OPTIONS'):
             head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.example.test'})[1]
             self.assertNotIn('access-control-', head.lower())
@@ -80,7 +84,9 @@ class Credentials(unittest.TestCase):
 
     def test_secure_login_cookie_is_host_only_and_prefixed(self) -> None:
         """BENCH-96: a sibling subdomain can plant a plain cookie name, never a __Host- one."""
-        self.server.auth_settings = AuthSettings(mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True)
+        self.server.auth_settings = AuthSettings(
+            mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True
+        )
         cookie = self.login()['Cookie']
         head = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)[1]
         header = next(line for line in head.split('\r\n') if line.startswith('Set-Cookie:'))
@@ -182,7 +188,9 @@ class Credentials(unittest.TestCase):
     def test_batch_create_records_authentication(self) -> None:
         token = self.mint('claude-mac')
         body = {'project_id': 'tst', 'tasks': [{'title': 'a'}, {'title': 'b'}]}
-        status, _, result = self.call('POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac'))
+        status, _, result = self.call(
+            'POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac')
+        )
         self.assertEqual(status, 201, result)
         for item in result['items'] if 'items' in result else result['tasks']:
             detail = self.call('GET', '/api/tasks/' + item['id'])[2]
@@ -201,9 +209,16 @@ class Credentials(unittest.TestCase):
         self.create({'X-Agent': 'codex-mac'})
         self.create(self.bearer(token, 'claude-mac'))
         task = self.create({'X-Agent': 'codex-mac'})[2]
-        self.call('POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'})
-        rows = {(r['actor'], r['method'], r['route']): r['count'] for r in AuthStore(self.server.store).unauthenticated_writes()}
-        self.assertEqual(rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
+        self.call(
+            'POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'}
+        )
+        rows = {
+            (r['actor'], r['method'], r['route']): r['count']
+            for r in AuthStore(self.server.store).unauthenticated_writes()
+        }
+        self.assertEqual(
+            rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1}
+        )
 
     def test_unauthenticated_write_table_is_capped(self) -> None:
         auth = AuthStore(self.server.store)
@@ -231,7 +246,10 @@ class Credentials(unittest.TestCase):
         self.assertEqual(task['created_by'], 'human')
         self.assertTrue(task['created_by_authenticated'])
         state = self.call('GET', '/api/auth/session', auth=False, extra=session)[2]
-        self.assertEqual(state, {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True})
+        self.assertEqual(
+            state,
+            {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True},
+        )
         self.assertEqual(self.create(session)[0], 403)  # a session write still needs the same-origin headers
         self.call('POST', '/api/auth/logout', auth=False, extra=session)
         self.assertEqual(self.create({**BROWSER, **session})[0], 401)
@@ -268,12 +286,16 @@ class Credentials(unittest.TestCase):
     def test_changing_the_password_ends_existing_sessions(self) -> None:
         session = self.login()
         self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
-        self.server.auth_settings = AuthSettings(mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS))
+        self.server.auth_settings = AuthSettings(
+            mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS)
+        )
         self.assertFalse(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
 
     def test_sign_out_everywhere_ends_every_session(self) -> None:
         first, second = self.login(), self.login()
-        self.assertEqual(self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200)
+        self.assertEqual(
+            self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200
+        )
         self.assertFalse(self.create({**BROWSER, **second})[2]['created_by_authenticated'])
 
     def test_login_without_configured_password_is_unavailable(self) -> None:
@@ -291,13 +313,27 @@ class Credentials(unittest.TestCase):
     def test_review_decisions_need_the_session_under_enforce(self) -> None:
         token = self.mint('claude-mac')
         agent = self.bearer(token, 'claude-mac')
-        task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent)[2]
-        reviewed = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review', 'result': 'Evidence'}, auth=False, extra=agent)[2]
+        task = self.call(
+            'POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent
+        )[2]
+        reviewed = self.call(
+            'PATCH',
+            '/api/tasks/' + task['id'],
+            {'version': task['version'], 'status': 'review', 'result': 'Evidence'},
+            auth=False,
+            extra=agent,
+        )[2]
         self.use_mode('enforce')
         decision = {'version': reviewed['version'], 'action': 'approve'}
-        self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403)
-        self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER)[0], 401)
-        status, _, approved = self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={**BROWSER, **self.login()})
+        self.assertEqual(
+            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403
+        )
+        self.assertEqual(
+            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER)[0], 401
+        )
+        status, _, approved = self.call(
+            'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={**BROWSER, **self.login()}
+        )
         self.assertEqual(status, 200, approved)
         self.assertEqual(approved['status'], 'done')
 
@@ -316,13 +352,17 @@ class Credentials(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(listing['scope'], 'all')
         self.assertEqual(sorted(item['agent'] for item in listing['items']), ['agent-a', 'agent-b', 'claude-mac'])
-        self.assertEqual(sorted(row['actor'] for row in listing['unauthenticated_writes']), ['agent-a-leon', 'codex-mac', 'human'])
+        self.assertEqual(
+            sorted(row['actor'] for row in listing['unauthenticated_writes']), ['agent-a-leon', 'codex-mac', 'human']
+        )
         exposed = json.dumps(listing)
         for raw in (token['token'], prefixed['token'], keg['token']):
             self.assertNotIn(raw, exposed)
             self.assertNotIn(raw[:12], exposed)
         self.assertNotIn('token_hash', exposed)
-        self.assertEqual(set(listing['unauthenticated_writes'][0]), {'actor', 'method', 'route', 'count', 'first_seen', 'last_seen'})
+        self.assertEqual(
+            set(listing['unauthenticated_writes'][0]), {'actor', 'method', 'route', 'count', 'first_seen', 'last_seen'}
+        )
         status, _, own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefixed, 'agent-a-leon'))
         self.assertEqual(status, 200)
         self.assertEqual(own['scope'], 'own')
@@ -331,17 +371,39 @@ class Credentials(unittest.TestCase):
         own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'agent-b'))[2]
         self.assertEqual(([item['agent'] for item in own['items']], own['unauthenticated_writes']), (['agent-b'], []))
         prefix_named_like_kevin = self.mint('claude-mac', scope='prefix')
-        self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x'))[2]['scope'], 'own')
+        self.assertEqual(
+            self.call(
+                'GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x')
+            )[2]['scope'],
+            'own',
+        )
 
     def test_token_status_cannot_change_tokens_without_the_session(self) -> None:
         token = self.mint('claude-mac')
-        self.assertEqual(self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
-        self.assertEqual(self.call('POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False, extra=self.bearer(token, 'claude-mac'))[0], 401)
+        self.assertEqual(
+            self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[
+                0
+            ],
+            401,
+        )
+        self.assertEqual(
+            self.call(
+                'POST',
+                '/api/auth/tokens/' + token['id'] + '/revoke',
+                {},
+                auth=False,
+                extra=self.bearer(token, 'claude-mac'),
+            )[0],
+            401,
+        )
 
     def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self) -> None:
         agent_token = self.mint('claude-mac')
         request = {'agent': 'agent-b', 'label': 'Keg'}
-        self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0], 401)
+        self.assertEqual(
+            self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0],
+            401,
+        )
         self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=BROWSER)[0], 401)
         admin = {**BROWSER, **self.login()}
         status, _, minted = self.call('POST', '/api/auth/tokens', request, auth=False, extra=admin)
@@ -349,14 +411,27 @@ class Credentials(unittest.TestCase):
         self.assertTrue(minted['token'].startswith('wbt_'))
         self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[2]['created_by'], 'agent-b')
         listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
-        exposed = json.dumps([listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2], self.call('GET', '/api/audit')[2]])
+        exposed = json.dumps(
+            [
+                listing,
+                self.call('GET', '/api/events')[2],
+                self.call('GET', '/api/export')[2],
+                self.call('GET', '/api/audit')[2],
+            ]
+        )
         for raw in (minted['token'], agent_token['token']):
             self.assertNotIn(raw, exposed)
         self.assertNotIn('token_hash', exposed)
-        status, _, revoked = self.call('POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin)
+        status, _, revoked = self.call(
+            'POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin
+        )
         self.assertEqual(status, 200)
         self.assertIsNotNone(revoked['revoked_at'])
-        self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'agent-b'})[2]['created_by_authenticated'])
+        self.assertFalse(
+            self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'agent-b'})[2][
+                'created_by_authenticated'
+            ]
+        )
 
 
 class Cutover(unittest.TestCase):
@@ -381,7 +456,10 @@ class Cutover(unittest.TestCase):
         detail = self.call('GET', '/api/tasks/' + task['id'], auth=False)[2]
         self.assertEqual(detail['authenticated_since'], first)
         summary = self.call('GET', '/api/tasks?project_id=tst&status=ready', auth=False)[2]['items'][0]
-        self.assertEqual({k: summary[k] for k in ('created_by', 'created_by_authenticated')}, {'created_by': 'agent-one', 'created_by_authenticated': False})
+        self.assertEqual(
+            {k: summary[k] for k in ('created_by', 'created_by_authenticated')},
+            {'created_by': 'agent-one', 'created_by_authenticated': False},
+        )
 
 
 class Settings(unittest.TestCase):
@@ -408,7 +486,10 @@ class ClientToken(unittest.TestCase):
             legacy.write_text('legacy-access-key-value\n')
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
-            with mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens), mock.patch.dict(os.environ, {'WORKBENCH_TOKEN_FILE': str(legacy)}):
+            with (
+                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
+                mock.patch.dict(os.environ, {'WORKBENCH_TOKEN_FILE': str(legacy)}),
+            ):
                 self.assertEqual(client.read_agent_token('codex-mac'), '')
                 (tokens / 'codex-mac').write_text('wbt_example\n')
                 self.assertEqual(client.read_agent_token('codex-mac'), 'wbt_example')

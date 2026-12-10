@@ -34,7 +34,9 @@ class HTTP(unittest.TestCase):
         headers.update(extra or {})
         raw=json.dumps(body).encode() if body is not None else b''
         if raw:headers['Content-Length']=str(len(raw))
-        request=(method+' '+path+' HTTP/1.0\r\n'+''.join(k+': '+v+'\r\n' for k,v in headers.items())+'\r\n').encode()+raw
+        request = (
+            method + ' ' + path + ' HTTP/1.0\r\n' + ''.join(k + ': ' + v + '\r\n' for k, v in headers.items()) + '\r\n'
+        ).encode() + raw
         socket=Socket(request)
         QuietHandler(socket,('127.0.0.1',1234),self.server)
         head,content=bytes(socket.output).split(b'\r\n\r\n',1)
@@ -44,7 +46,10 @@ class HTTP(unittest.TestCase):
     def test_internal_error_log_omits_exception_message_and_traceback(self) -> None:
         """BENCH-103: a 500 logs only error type, method and route template; request data in the message stays out."""
         secret='wbt_'+'s3cret-value'
-        with patch.object(Store,'stats',side_effect=RuntimeError(secret)),self.assertLogs('workbench.server','ERROR') as logs:
+        with (
+            patch.object(Store, 'stats', side_effect=RuntimeError(secret)),
+            self.assertLogs('workbench.server', 'ERROR') as logs,
+        ):
             status,_,body=self.call('GET','/api/stats?project_id='+secret)
         self.assertEqual((status,body),(500,{'error':'Internal error; inspect service logs'}))
         self.assertEqual(logs.output,['ERROR:workbench.server:Request failed: RuntimeError GET /api/stats'])
@@ -56,7 +61,16 @@ class HTTP(unittest.TestCase):
         status,_,project=self.call('POST','/api/projects',{'id':'map','name':'TrailMap','locations':{'mac':'/code/map'}})
         self.assertEqual(status,201)
         self.assertEqual(project.get('active_tasks'),0)
-        status,_,task=self.call('POST','/api/tasks',{'project_id':project['id'],'title':'Add offline cache','status':'ready','acceptance':'Saved cafes open offline'})
+        status, _, task = self.call(
+            'POST',
+            '/api/tasks',
+            {
+                'project_id': project['id'],
+                'title': 'Add offline cache',
+                'status': 'ready',
+                'acceptance': 'Saved cafes open offline',
+            },
+        )
         self.assertEqual(status,201)
         status,_,projects=self.call('GET','/api/projects')
         self.assertEqual(status,200)
@@ -64,7 +78,12 @@ class HTTP(unittest.TestCase):
         self.assertEqual(map_p['active_tasks'],1)
         status,_,claim=self.call('POST','/api/claim-next',{'project_id':'map'})
         self.assertEqual(status,200)
-        status,_,_=self.call('PATCH','/api/tasks/'+task['id'],{'version':claim['version'],'status':'done','result':'Saved cafes work offline'},extra={'X-Claim-Token':claim['claim_token']})
+        status, _, _ = self.call(
+            'PATCH',
+            '/api/tasks/' + task['id'],
+            {'version': claim['version'], 'status': 'done', 'result': 'Saved cafes work offline'},
+            extra={'X-Claim-Token': claim['claim_token']},
+        )
         self.assertEqual(status,200)
         status,_,projects=self.call('GET','/api/projects')
         self.assertEqual(status,200)
@@ -101,9 +120,15 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'web','name':'Web'})
         task=self.call('POST','/api/tasks',{'project_id':'app','title':'Review feature','status':'ready'})[2]
-        doc=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Implementation notes','content':'Evidence'})[2]
+        doc = self.call(
+            'POST', '/api/documents', {'task_id': task['id'], 'title': 'Implementation notes', 'content': 'Evidence'}
+        )[2]
         self.call('POST','/api/documents/'+doc['id']+'/reviews',{'action':'submit','version':doc['version'],'revision':doc['revision']})
-        proposal=self.call('POST','/api/documents',{'project_id':'web','kind':'proposal','title':'Decision brief','content':'Compare options'})[2]
+        proposal = self.call(
+            'POST',
+            '/api/documents',
+            {'project_id': 'web', 'kind': 'proposal', 'title': 'Decision brief', 'content': 'Compare options'},
+        )[2]
         self.call('POST','/api/documents/'+proposal['id']+'/reviews',{'action':'submit','version':1,'revision':1})
         status,_,queue=self.call('GET','/api/reviews',auth=False)
         self.assertEqual(status,200);self.assertEqual(len(queue['items']),2)
@@ -117,31 +142,60 @@ class HTTP(unittest.TestCase):
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review','result':'Evidence'})
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra=BROWSER)[0],400)
-        status,_,changed=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':2,'action':'request_changes','feedback':'Please add a rollback test.'},auth=False,extra=BROWSER)
+        status, _, changed = self.call(
+            'POST',
+            '/api/tasks/' + t2['id'] + '/review',
+            {'version': 2, 'action': 'request_changes', 'feedback': 'Please add a rollback test.'},
+            auth=False,
+            extra=BROWSER,
+        )
         self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review','result':'Evidence'})
         status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review','result':'Evidence'})
-        status,_,rejected=self.call('POST','/api/tasks/'+task3['id']+'/review',{'action':'reject','feedback':'Overwrites user data.','version':2},auth=False,extra=BROWSER)
+        status, _, rejected = self.call(
+            'POST',
+            '/api/tasks/' + task3['id'] + '/review',
+            {'action': 'reject', 'feedback': 'Overwrites user data.', 'version': 2},
+            auth=False,
+            extra=BROWSER,
+        )
         self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertEqual(rejected['result'],'Evidence')
         audit=self.call('GET','/api/audit?project_id=app',auth=False)[2]['items']
         self.assertTrue(any(item['kind']=='review_decided' for item in audit))
 
     def test_document_review_http_session_and_export(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
-        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Propose options','work_type':'proposal','status':'ready'})[2]
-        status,_,doc=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options','content':'# Recommendation\nUse option A.'})
+        task = self.call(
+            'POST',
+            '/api/tasks',
+            {'project_id': 'app', 'title': 'Propose options', 'work_type': 'proposal', 'status': 'ready'},
+        )[2]
+        status, _, doc = self.call(
+            'POST',
+            '/api/documents',
+            {'task_id': task['id'], 'title': 'Options', 'content': '# Recommendation\nUse option A.'},
+        )
         self.assertEqual(status,201)
         submitted=self.call('POST','/api/documents/'+doc['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
-        reject={'action':'reject','feedback':'This proposal omits the required recovery path.','version':submitted['version'],'revision':1}
+        reject = {
+            'action': 'reject',
+            'feedback': 'This proposal omits the required recovery path.',
+            'version': submitted['version'],
+            'revision': 1,
+        }
         self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
         self.assertEqual(len(self.call('GET','/api/documents?status=in_review&work_type=proposal')[2]['items']),1)
         status,_,rejected=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra=BROWSER)
         self.assertEqual(status,200);self.assertEqual(rejected['status'],'rejected')
         self.assertEqual(rejected['reviews'][-1]['feedback'],reject['feedback'])
-        doc2=self.call('POST','/api/documents',{'task_id':task['id'],'title':'Options v2','content':'# Recommendation\nUse option B.'})[2]
+        doc2 = self.call(
+            'POST',
+            '/api/documents',
+            {'task_id': task['id'], 'title': 'Options v2', 'content': '# Recommendation\nUse option B.'},
+        )[2]
         submitted2=self.call('POST','/api/documents/'+doc2['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
         action={'version':submitted2['version'],'revision':1,'action':'approve','feedback':'Looks good'}
         status,_,approved=self.call('POST','/api/documents/'+doc2['id']+'/reviews',action,auth=False,extra=BROWSER)
@@ -167,7 +221,11 @@ class HTTP(unittest.TestCase):
     def test_project_memory_and_binary_download_routes(self) -> None:
         import base64
         self.call('POST','/api/projects',{'id':'app','name':'App'})
-        status,_,doc=self.call('POST','/api/documents',{'project_id':'app','kind':'memory','title':'Convention','content':'Use the pinned runtime.'})
+        status, _, doc = self.call(
+            'POST',
+            '/api/documents',
+            {'project_id': 'app', 'kind': 'memory', 'title': 'Convention', 'content': 'Use the pinned runtime.'},
+        )
         self.assertEqual(status,201)
         self.assertEqual(self.call('GET','/api/projects/app/context')[2]['memories'][0]['id'],doc['id'])
         payload=b'\x00binary artifact\xff'
@@ -188,7 +246,9 @@ class HTTP(unittest.TestCase):
 
     def test_wont_do_and_priority_patch_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
-        status,_,task=self.call('POST','/api/tasks',{'project_id':'app','title':'Evaluate metric','status':'ready','priority':2})
+        status, _, task = self.call(
+            'POST', '/api/tasks', {'project_id': 'app', 'title': 'Evaluate metric', 'status': 'ready', 'priority': 2}
+        )
         self.assertEqual(status,201)
         status,_,p0=self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'priority':0},auth=False,extra=BROWSER)
         self.assertEqual(status,200)
@@ -203,7 +263,11 @@ class HTTP(unittest.TestCase):
         self.assertEqual(cancelled['cancellation'],{'resolution':'wont_do','reason':'Unsupported by upstream API'})
 
     def test_next_task_endpoint(self) -> None:
-        self.call('POST','/api/projects',{'id':'app','name':'App','locations':{'local':'/code/app'},'instructions':'Follow instructions'})
+        self.call(
+            'POST',
+            '/api/projects',
+            {'id': 'app', 'name': 'App', 'locations': {'local': '/code/app'}, 'instructions': 'Follow instructions'},
+        )
         t1 = self.call('POST','/api/tasks',{'project_id':'app','title':'First task','status':'ready','priority':1})[2]
         t2 = self.call('POST','/api/tasks',{'project_id':'app','title':'Second task','status':'ready','priority':0})[2]
 
@@ -256,15 +320,25 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         task=self.call('POST','/api/tasks',{'project_id':'app','title':'Recover work','status':'ready','priority':1})[2]
         claim=self.call('POST','/api/tasks/'+task['id']+'/claim',{})[2]
-        status,_,checkpoint=self.call('POST','/api/tasks/'+task['id']+'/checkpoint',
-            {'worktree_path':'/tmp/bench','git_branch':'task/bench','last_commit_sha':'abc','progress_summary':'Implementing recovery'},
-            extra={'X-Claim-Token':claim['claim_token']})
+        status, _, checkpoint = self.call(
+            'POST',
+            '/api/tasks/' + task['id'] + '/checkpoint',
+            {
+                'worktree_path': '/tmp/bench',
+                'git_branch': 'task/bench',
+                'last_commit_sha': 'abc',
+                'progress_summary': 'Implementing recovery',
+            },
+            extra={'X-Claim-Token': claim['claim_token']},
+        )
         self.assertEqual(status,200)
         self.assertEqual(checkpoint['checkpoint']['last_commit_sha'],'abc')
         with self.server.store.transaction() as db:
             old=time.time()-301
             db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,task['id']))
-            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind IN ('claim','checkpoint')",(old,task['id']))
+            db.execute(
+                "UPDATE events SET created_at=? WHERE task_id=? AND kind IN ('claim','checkpoint')", (old, task['id'])
+            )
         self.assertEqual(self.call('GET','/api/tasks/interrupted?project_id=app')[2]['items'][0]['id'],task['id'])
         recovered=self.call('POST','/api/tasks/'+task['id']+'/claim',{'reason':'Resume saved checkpoint.'})[2]
         self.assertEqual(recovered['checkpoint']['worktree_path'],'/tmp/bench')
@@ -357,9 +431,39 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
 
-        t1=self.call('POST','/api/tasks',{'project_id':'app','title':'Ship API','status':'ready','priority':0,'work_type':'planned'})[2]
-        t2=self.call('POST','/api/tasks',{'project_id':'app','title':'Blocked task','status':'blocked','priority':1,'work_type':'research','blocker':{'cause':'external_system','reason':'Downstream outage','resolution':{'owner':'external_party','action':'Wait for status page green'}}})[2]
-        t3=self.call('POST','/api/tasks',{'project_id':'ops','title':'Cancelled task','status':'cancelled','priority':3,'work_type':'experimental','cancellation':{'resolution':'wont_do','reason':'No longer needed'}})[2]
+        t1 = self.call(
+            'POST',
+            '/api/tasks',
+            {'project_id': 'app', 'title': 'Ship API', 'status': 'ready', 'priority': 0, 'work_type': 'planned'},
+        )[2]
+        t2 = self.call(
+            'POST',
+            '/api/tasks',
+            {
+                'project_id': 'app',
+                'title': 'Blocked task',
+                'status': 'blocked',
+                'priority': 1,
+                'work_type': 'research',
+                'blocker': {
+                    'cause': 'external_system',
+                    'reason': 'Downstream outage',
+                    'resolution': {'owner': 'external_party', 'action': 'Wait for status page green'},
+                },
+            },
+        )[2]
+        t3 = self.call(
+            'POST',
+            '/api/tasks',
+            {
+                'project_id': 'ops',
+                'title': 'Cancelled task',
+                'status': 'cancelled',
+                'priority': 3,
+                'work_type': 'experimental',
+                'cancellation': {'resolution': 'wont_do', 'reason': 'No longer needed'},
+            },
+        )[2]
 
         claimed=self.call('POST','/api/tasks/'+t1['id']+'/claim',{})[2]
         self.call('POST','/api/tasks/'+t1['id']+'/dispatches',{'machine':'mac','coordinator':'antigravity','model':'gemini-2.5-pro','effort':'medium','phase':'implementation'})
@@ -402,14 +506,54 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
 
-        t1=self.call('POST','/api/tasks',{'project_id':'app','title':'Investigate SQLite WAL locking','description':'Encountered SQLITE_BUSY during concurrent checkpointing','status':'ready'})[2]
-        t2=self.call('POST','/api/tasks',{'project_id':'ops','title':'Deploy proxy','description':'Configure nginx upstream','status':'ready'})[2]
+        t1 = self.call(
+            'POST',
+            '/api/tasks',
+            {
+                'project_id': 'app',
+                'title': 'Investigate SQLite WAL locking',
+                'description': 'Encountered SQLITE_BUSY during concurrent checkpointing',
+                'status': 'ready',
+            },
+        )[2]
+        t2 = self.call(
+            'POST',
+            '/api/tasks',
+            {
+                'project_id': 'ops',
+                'title': 'Deploy proxy',
+                'description': 'Configure nginx upstream',
+                'status': 'ready',
+            },
+        )[2]
 
-        c1=self.call('POST','/api/tasks/'+t1['id']+'/comments',{'body':'Root cause: checkpoint starvation when reader holds snapshot.'})[2]
+        c1 = self.call(
+            'POST',
+            '/api/tasks/' + t1['id'] + '/comments',
+            {'body': 'Root cause: checkpoint starvation when reader holds snapshot.'},
+        )[2]
         self.call('POST','/api/tasks/'+t2['id']+'/comments',{'body':'Verified TLS certificates on edge router.'})
 
-        d1=self.call('POST','/api/documents',{'project_id':'app','kind':'memory','title':'SQLite Concurrency Guide','content':'Always set busy_timeout and avoid long read transactions to prevent starvation.'})[2]
-        d2=self.call('POST','/api/documents',{'project_id':'ops','kind':'document','title':'Router Runbook','content':'Restart keepalived if VIP drifts.'})[2]
+        d1 = self.call(
+            'POST',
+            '/api/documents',
+            {
+                'project_id': 'app',
+                'kind': 'memory',
+                'title': 'SQLite Concurrency Guide',
+                'content': 'Always set busy_timeout and avoid long read transactions to prevent starvation.',
+            },
+        )[2]
+        d2 = self.call(
+            'POST',
+            '/api/documents',
+            {
+                'project_id': 'ops',
+                'kind': 'document',
+                'title': 'Router Runbook',
+                'content': 'Restart keepalived if VIP drifts.',
+            },
+        )[2]
 
         # Multi-kind search for "starvation" matches both the comment on t1 and memory document d1
         status,_,res=self.call('GET','/api/search?q=starvation')
@@ -472,13 +616,27 @@ class HTTP(unittest.TestCase):
         self.assertIsNone(initiative['project_id'])
         self.assertEqual(initiative['scope'],'workspace')
         for project in ('app','api'):
-            self.assertEqual(self.call('POST','/api/tasks',{'project_id':project,'title':project+' work','status':'ready','milestone_id':initiative['id']})[0],201)
+            self.assertEqual(
+                self.call(
+                    'POST',
+                    '/api/tasks',
+                    {
+                        'project_id': project,
+                        'title': project + ' work',
+                        'status': 'ready',
+                        'milestone_id': initiative['id'],
+                    },
+                )[0],
+                201,
+            )
         detail=self.call('GET','/api/milestones/'+initiative['id'])[2]
         self.assertEqual({t['project_id'] for t in detail['tasks']},{'app','api'})
         self.assertEqual(detail['progress']['work_items'],2)
         self.assertIn(initiative['id'],{m['id'] for m in self.call('GET','/api/milestones')[2]['items']})
         self.assertIn(initiative['id'],{m['id'] for m in self.call('GET','/api/milestones?project_id=api')[2]['items']})
-        self.assertEqual([m['id'] for m in self.call('GET','/api/milestones?scope=workspace')[2]['items']],[initiative['id']])
+        self.assertEqual(
+            [m['id'] for m in self.call('GET', '/api/milestones?scope=workspace')[2]['items']], [initiative['id']]
+        )
         self.assertEqual(self.call('GET','/api/milestones?scope=other')[0],400)
 
     def test_batch_create_tasks_hierarchy_relative_dependencies_and_atomic_rollback(self) -> None:
@@ -570,7 +728,11 @@ class HTTP(unittest.TestCase):
         # First-revision baseline: diffing revision 1 against itself is unchanged
         status,_,base=self.call('GET','/api/documents/'+d['id']+'/diff')
         self.assertEqual(status,200);self.assertEqual((base['from_revision'],base['to_revision']),(1,1));self.assertFalse(base['changed']);self.assertEqual(base['stats'],{'added':0,'removed':0,'modified':0})
-        d2=self.call('PATCH','/api/documents/'+d['id'],{'version':d['version'],'title':'Guide v2','content':'one\nTWO\nthree\nfour'})[2]
+        d2 = self.call(
+            'PATCH',
+            '/api/documents/' + d['id'],
+            {'version': d['version'], 'title': 'Guide v2', 'content': 'one\nTWO\nthree\nfour'},
+        )[2]
         status,_,diff=self.call('GET','/api/documents/'+d['id']+'/diff')
         self.assertEqual(status,200);self.assertEqual((diff['from_revision'],diff['to_revision']),(1,2))
         self.assertEqual(diff['stats'],{'added':2,'removed':1,'modified':1})
@@ -595,7 +757,9 @@ class HTTP(unittest.TestCase):
         blocked=mk(title='Blocked P0',priority=0,depends_on=[prereq['id']])
         p1_old=mk(title='P1 first',priority=1)
         p1_new=mk(title='P1 second',priority=1,work_type='research')
-        needs_spec=self.call('POST','/api/tasks',{'project_id':'app','title':'Not ready','status':'needs_spec','priority':0})[2]
+        needs_spec = self.call(
+            'POST', '/api/tasks', {'project_id': 'app', 'title': 'Not ready', 'status': 'needs_spec', 'priority': 0}
+        )[2]
         parent=mk(title='Parent with open child',priority=0)
         child=mk(title='Child P3',priority=3,parent_id=parent['id'])
         mk_ops=self.call('POST','/api/tasks',{'project_id':'ops','title':'Ops P0','status':'ready','priority':0})[2]
@@ -606,14 +770,21 @@ class HTTP(unittest.TestCase):
         self.assertEqual(ids,[p1_old['id'],p1_new['id'],prereq['id'],low['id'],child['id']])
         self.assertNotIn(blocked['id'],ids);self.assertNotIn(needs_spec['id'],ids);self.assertNotIn(parent['id'],ids)
         # Filters
-        self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],[p1_new['id']])
-        self.assertEqual([t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=ops')[2]['items']],[mk_ops['id']])
+        self.assertEqual(
+            [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],
+            [p1_new['id']],
+        )
+        self.assertEqual(
+            [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=ops')[2]['items']], [mk_ops['id']]
+        )
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=bogus')[0],400)
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=nope')[0],404)
         # Atomic claim without an id draws the head of the dependency-safe queue, never the blocked P0
         first=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
         self.assertEqual(first['id'],p1_old['id'])
-        self.assertNotIn(first['id'],[t['id'] for t in self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items']])
+        self.assertNotIn(
+            first['id'], [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app')[2]['items']]
+        )
         second=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
         self.assertEqual(second['id'],p1_new['id'])
         # Finishing the prerequisite unblocks the P0 and it jumps to the head

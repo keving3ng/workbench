@@ -4,7 +4,11 @@ import unittest
 from pathlib import Path
 from workbench.store import Problem, Store
 
-BLOCKER = {'cause': 'user_input', 'reason': 'Needs Kevin to pick a design', 'resolution': {'owner': 'user', 'action': 'Choose option A or B'}}
+BLOCKER = {
+    'cause': 'user_input',
+    'reason': 'Needs Kevin to pick a design',
+    'resolution': {'owner': 'user', 'action': 'Choose option A or B'},
+}
 
 
 class ReleaseHandoff(unittest.TestCase):
@@ -50,7 +54,9 @@ class ReleaseHandoff(unittest.TestCase):
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=1 WHERE id=?', (self.ticket['id'],))
         current = self.store.detail(self.ticket['id'])
-        requeued = self.store.update_task(self.ticket['id'], {'version': current['version'], 'status': 'ready'}, 'coordinator', '')
+        requeued = self.store.update_task(
+            self.ticket['id'], {'version': current['version'], 'status': 'ready'}, 'coordinator', ''
+        )
         self.assertEqual(requeued['status'], 'ready')
 
 

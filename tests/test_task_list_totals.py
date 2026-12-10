@@ -15,8 +15,12 @@ class TaskListTotals(unittest.TestCase):
         self.store = Store(Path(self.directory.name) / 'list.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         for number in range(ACTIVE_COUNT):
-            self.store.create_task({'project_id': 'app', 'title': f'Ready {number}', 'status': 'ready', 'priority': 1}, 'human')
-        newest = self.store.create_task({'project_id': 'app', 'title': 'Running', 'status': 'ready', 'priority': 1}, 'human')
+            self.store.create_task(
+                {'project_id': 'app', 'title': f'Ready {number}', 'status': 'ready', 'priority': 1}, 'human'
+            )
+        newest = self.store.create_task(
+            {'project_id': 'app', 'title': 'Running', 'status': 'ready', 'priority': 1}, 'human'
+        )
         claim = self.store.claim({}, 'agent', newest['id'])
         self.running = claim['id']
 
@@ -33,7 +37,13 @@ class TaskListTotals(unittest.TestCase):
     def test_list_response_reports_total_and_next_offset(self) -> None:
         for offset, expected_next in ((0, PAGE), (PAGE, None)):
             with self.subTest(offset=offset):
-                context = RouteContext(store=self.store, actor='agent', query={'status': 'active', 'offset': str(offset)}, read_body=dict, has_body=lambda: False)
+                context = RouteContext(
+                    store=self.store,
+                    actor='agent',
+                    query={'status': 'active', 'offset': str(offset)},
+                    read_body=dict,
+                    has_body=lambda: False,
+                )
                 body = list_tasks(context).data
                 self.assertEqual(body['total'], ACTIVE_COUNT + 1)
                 self.assertEqual(body['next_offset'], expected_next)

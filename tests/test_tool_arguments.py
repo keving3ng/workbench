@@ -31,7 +31,9 @@ class ToolArguments(unittest.TestCase):
         return str(raised.exception)
 
     def test_unknown_argument_is_named_with_accepted_set(self) -> None:
-        text = self.error_text({'name': 'heartbeat', 'arguments': {'id': 'A-1', 'task_id': 'A-1'}}, probe_reporting(MCP_SCHEMA_VERSION))
+        text = self.error_text(
+            {'name': 'heartbeat', 'arguments': {'id': 'A-1', 'task_id': 'A-1'}}, probe_reporting(MCP_SCHEMA_VERSION)
+        )
         self.assertIn('unknown argument(s) task_id', text)
         self.assertIn('Accepted arguments: claim_token, id, lease_seconds', text)
         self.assertNotIn('reload', text)
@@ -41,7 +43,10 @@ class ToolArguments(unittest.TestCase):
         self.assertIn('missing required argument(s) id', text)
 
     def test_stale_adapter_forwards_unknown_optional_argument(self) -> None:
-        result = mcp.call_tool({'name': 'tasks', 'arguments': {'project_id': 'app', 'sort_by': 'priority'}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
+        result = mcp.call_tool(
+            {'name': 'tasks', 'arguments': {'project_id': 'app', 'sort_by': 'priority'}},
+            probe_reporting(MCP_SCHEMA_VERSION + 1),
+        )
         self.assertFalse(result['isError'])
         self.assertEqual(self.calls[-1], ('tasks', {'project_id': 'app', 'sort_by': 'priority'}))
         self.assertIn('reload the Workbench MCP server', result['content'][-1]['text'])

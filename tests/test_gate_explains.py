@@ -18,7 +18,9 @@ ui: n/a: no UI change
 live: n/a: not a runtime change
 not verified: n/a: nothing outstanding
 '''
-BAD_PROOF = GOOD_PROOF.replace('abc1234 on main, pushed to origin/main', 'merged').replace('`npm test` exit 0', 'all tests pass')
+BAD_PROOF = GOOD_PROOF.replace('abc1234 on main, pushed to origin/main', 'merged').replace(
+    '`npm test` exit 0', 'all tests pass'
+)
 
 
 class GateExplains(unittest.TestCase):
@@ -33,7 +35,12 @@ class GateExplains(unittest.TestCase):
         self.directory.cleanup()
 
     def submit(self, result: str) -> dict:
-        return self.store.update_task(self.claim['id'], {'version': self.claim['version'], 'status': 'review', 'result': result}, 'agent', self.claim['claim_token'])
+        return self.store.update_task(
+            self.claim['id'],
+            {'version': self.claim['version'], 'status': 'review', 'result': result},
+            'agent',
+            self.claim['claim_token'],
+        )
 
     def test_submit_that_stays_in_review_returns_every_problem(self) -> None:
         task = self.submit(BAD_PROOF)

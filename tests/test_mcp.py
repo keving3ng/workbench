@@ -21,12 +21,19 @@ class MCP(unittest.TestCase):
 
     def test_initialize_discover_and_call(self) -> None:
         with patch('workbench.mcp.request',return_value={'items':[]}) as request:
-            replies=self.messages([
-                {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25'}},
-                {'jsonrpc':'2.0','method':'notifications/initialized'},
-                {'jsonrpc':'2.0','id':2,'method':'tools/list'},
-                {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'tasks','arguments':{'project_id':'app','q':'offline cache'}}},
-            ])
+            replies = self.messages(
+                [
+                    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+                    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+                    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+                    {
+                        'jsonrpc': '2.0',
+                        'id': 3,
+                        'method': 'tools/call',
+                        'params': {'name': 'tasks', 'arguments': {'project_id': 'app', 'q': 'offline cache'}},
+                    },
+                ]
+            )
         self.assertEqual(replies[0]['result']['protocolVersion'],'2025-11-25')
         self.assertTrue(any(t['name']=='claim' for t in replies[1]['result']['tools']))
         self.assertFalse(replies[2]['result']['isError'])
@@ -38,8 +45,25 @@ class MCP(unittest.TestCase):
             request.assert_called_with('POST','/api/claim-next',{'project_id':'app'})
             mcp.call('update_task',{'id':'APP-1','version':2,'status':'review','claim_token':'private'})
             request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':2,'status':'review'},'private')
-            mcp.call('update_task',{'id':'APP-1','version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}})
-            request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':3,'status':'cancelled','cancellation':{'resolution':'wont_do','reason':'Out of scope'}},None)
+            mcp.call(
+                'update_task',
+                {
+                    'id': 'APP-1',
+                    'version': 3,
+                    'status': 'cancelled',
+                    'cancellation': {'resolution': 'wont_do', 'reason': 'Out of scope'},
+                },
+            )
+            request.assert_called_with(
+                'PATCH',
+                '/api/tasks/APP-1',
+                {
+                    'version': 3,
+                    'status': 'cancelled',
+                    'cancellation': {'resolution': 'wont_do', 'reason': 'Out of scope'},
+                },
+                None,
+            )
 
     def test_interrupted_and_checkpoint_tools_map_to_api(self) -> None:
         with patch('workbench.mcp.request',return_value={}) as request:
@@ -60,7 +84,9 @@ class MCP(unittest.TestCase):
 
         with patch('workbench.mcp.request', return_value={}) as request:
             mcp.call('create_task', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6})
-            request.assert_called_with('POST', '/api/tasks', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6})
+            request.assert_called_with(
+                'POST', '/api/tasks', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6}
+            )
 
             mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'complexity': 8, 'claim_token': 'private'})
             request.assert_called_with('PATCH', '/api/tasks/APP-1', {'version': 2, 'complexity': 8}, 'private')
@@ -147,7 +173,10 @@ class MCP(unittest.TestCase):
         self.assertIn('error',reply)
 
     def test_client_request_without_credentials_preserves_agent_and_claim_headers(self) -> None:
-        with patch.dict(os.environ, {'WORKBENCH_URL': 'http://localhost:8402', 'WORKBENCH_AGENT': 'worker'}, clear=True), patch('workbench.client.open_api', return_value=io.BytesIO(b'{"ok":true}')) as call:
+        with (
+            patch.dict(os.environ, {'WORKBENCH_URL': 'http://localhost:8402', 'WORKBENCH_AGENT': 'worker'}, clear=True),
+            patch('workbench.client.open_api', return_value=io.BytesIO(b'{"ok":true}')) as call,
+        ):
             self.assertEqual(client_request('POST', '/api/tasks/APP-1/heartbeat', {}, 'claim-secret'), {'ok': True})
         headers = {k.lower(): v for k, v in call.call_args.args[0].header_items()}
         self.assertEqual(headers['x-agent'], 'worker')
