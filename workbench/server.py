@@ -43,8 +43,9 @@ STATIC_FILES = {
     '/style.css': 'style.css',
     '/favicon.svg': 'favicon.svg',
     '/favicon.ico': 'favicon.ico',
+    '/icon.png': 'icon.png',
 }
-STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon'}
+STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon','icon.png':'image/png'}
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
