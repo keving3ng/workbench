@@ -40,6 +40,7 @@ def priority_input(data):
     return values
 
 PROJECT_STATUSES = ('active', 'paused', 'archived')
+CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
 REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
@@ -755,6 +756,16 @@ class Store(Documents, Artifacts, Planning, Schedules):
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
             tasks=[self.task(db, r[0]) for r in rows]
             return {'items':[task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks,'total':total}
+
+    def change_marker(self):
+        """BENCH-106: a short token that changes whenever anything the web UI shows may have changed.
+
+        The newest event id catches task, document and review activity; the newest updated_at of each
+        table catches edits that write no event (milestones, schedules, project settings)."""
+        with self.connect() as db:
+            newest_event = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
+            stamps = [db.execute(f'SELECT coalesce(max(updated_at),0) FROM {table}').fetchone()[0] for table in CHANGE_MARKER_TABLES]
+        return f"{newest_event}-{max(stamps):.6f}"
 
     def review_count(self):
         """Return pending grouped items in the unified review queue."""

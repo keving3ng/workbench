@@ -48,7 +48,7 @@ TIMER_OWNERS = {
         'toast': 'toast expiry',
         '#search input': 'search debounce',
         '#omnibox-input input': 'omnibox debounce',
-        'showWorkspace': 'refresh scheduler; BENCH-106 replaces the full redraw',
+        'showWorkspace': 'refresh scheduler: polls the change marker, redraws only when it moved',
     },
     'omnibox.js': {
         'scheduleRemoteSearch': 'omnibox debounce',

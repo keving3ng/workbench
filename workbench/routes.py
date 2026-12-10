@@ -26,7 +26,7 @@ API_INDEX = {'documentation':'See README.md and docs/agents.md in the Workbench 
     'GET/POST /api/milestones','GET/PATCH /api/milestones/{id}','GET/POST /api/schedules','GET/PATCH /api/schedules/{id}','POST /api/schedules/{id}/trigger','GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)','PATCH /api/projects/{id}','GET/POST /api/tasks','POST /api/tasks/batch',
     'GET/PATCH /api/tasks/{id}','POST /api/claim-next','POST /api/tasks/next','POST /api/tasks/{id}/claim','GET /api/tasks/interrupted','GET /api/tasks/wait?project_id=...&timeout_s=60','GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
     'POST /api/tasks/{id}/heartbeat','POST /api/tasks/{id}/checkpoint','POST /api/tasks/{id}/release','POST /api/tasks/{id}/transfer','POST /api/tasks/{id}/comments','POST /api/tasks/{id}/dispatches','POST /api/tasks/{id}/delivery','POST /api/slates','GET /api/audit?before=0&project_id=...&event_type=dispatch',
-    'GET /api/reviews?project_id=...','GET /api/review-count','POST /api/tasks/{id}/review',
+    'GET /api/reviews?project_id=...','GET /api/review-count','GET /api/change-marker','POST /api/tasks/{id}/review',
     'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
     'GET /api/stats?project_id=...',
     'GET /api/search?q=...&project_id=...&kind=...',
@@ -190,6 +190,10 @@ def trigger_schedule(c):
 
 def review_count(c):
     return ok({'count': c.store.review_count()})
+
+
+def change_marker(c):
+    return ok({'marker': c.store.change_marker()})
 
 
 def review_queue(c):
@@ -356,6 +360,7 @@ ROUTES = (
     route('PATCH', '/api/schedules/{id}', update_schedule),
     route('POST', '/api/schedules/{id}/trigger', trigger_schedule),
     route('GET', '/api/review-count', review_count, server_only=True),
+    route('GET', '/api/change-marker', change_marker, server_only=True),
     route('GET', '/api/reviews', review_queue, server_only=True),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
