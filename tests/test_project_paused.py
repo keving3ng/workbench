@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from workbench import mcp
 from workbench.store import Problem, Store
 
 REASON = 'hiatus (Kevin, 2026-12-10)'
@@ -56,6 +57,11 @@ class ProjectPaused(unittest.TestCase):
         self.store.claim({}, 'agent', self.idle['id'], claim['claim_token'], 'release')
         self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual(self.store.claim({'project_id': 'idle'}, 'agent')['id'], self.idle['id'])
+
+    def test_save_project_tool_accepts_the_status_fields(self):
+        properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
+        self.assertEqual(properties['status']['enum'], ['active', 'paused', 'archived'])
+        self.assertIn('status_reason', properties)
 
 
 if __name__ == '__main__':
