@@ -1,6 +1,7 @@
 """Recurring task schedules, recurrence evaluation, and atomic task spawning."""
 import json
 import re
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from .errors import Problem, require, string
@@ -17,7 +18,7 @@ CRON_ALIASES = {
 }
 
 
-def _parse_hhmm(value):
+def _parse_hhmm(value: object) -> tuple[str, int, int]:
     require(isinstance(value, str), 'Daily recurrence time must be HH:MM')
     match = re.fullmatch(r'(\d{1,2}):(\d{2})', value.strip())
     require(match is not None, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
@@ -26,7 +27,7 @@ def _parse_hhmm(value):
     return f'{hour:02d}:{minute:02d}', hour, minute
 
 
-def _parse_cron_field(field, minimum, maximum, is_dow=False):
+def _parse_cron_field(field: str, minimum: int, maximum: int, is_dow: bool = False) -> list[int]:
     values = set()
     for part in field.split(','):
         part = part.strip()
@@ -59,7 +60,7 @@ def _parse_cron_field(field, minimum, maximum, is_dow=False):
     return sorted(values)
 
 
-def parse_cron(expression):
+def parse_cron(expression: str) -> dict:
     """Validate and parse a 5-field cron expression (or standard @alias)."""
     require(isinstance(expression, str) and bool(expression.strip()), 'Cron expression must be a non-empty string')
     raw = expression.strip()
@@ -82,7 +83,7 @@ def parse_cron(expression):
     }
 
 
-def normalize_recurrence(raw):
+def normalize_recurrence(raw: str | dict) -> dict:
     """Normalize flexible recurrence input (dict or string) into a canonical dictionary."""
     if isinstance(raw, str):
         text = raw.strip()
@@ -168,7 +169,7 @@ def normalize_recurrence(raw):
     }
 
 
-def compute_next_run(recurrence, now=None):
+def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
     """Calculate the next execution timestamp strictly after `now`."""
     now_ts = time.time() if now is None else float(now)
     spec = normalize_recurrence(recurrence)
@@ -227,7 +228,7 @@ def compute_next_run(recurrence, now=None):
 
 
 class Schedules:
-    def schedule(self, db, key, include_history=False):
+    def schedule(self, db: sqlite3.Connection, key: str, include_history: bool = False) -> dict:
         row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
         require(row is not None, 'Schedule not found', 404)
         item = dict(row)
@@ -259,11 +260,11 @@ class Schedules:
             item['history'] = history
         return item
 
-    def get_schedule(self, key):
+    def get_schedule(self, key: str) -> dict:
         with self.connect() as db:
             return self.schedule(db, key, include_history=True)
 
-    def list_schedules(self, filters=None):
+    def list_schedules(self, filters: dict | None = None) -> list[dict]:
         filters = filters or {}
         sql = 'SELECT id FROM schedules WHERE 1=1'
         args = []
@@ -303,7 +304,7 @@ class Schedules:
             ).fetchall()
             return [self.schedule(db, r[0]) for r in rows]
 
-    def _resolve_schedule_status(self, data, default_status='enabled'):
+    def _resolve_schedule_status(self, data: dict, default_status: str = 'enabled') -> tuple[str, int]:
         has_status = 'status' in data and data['status'] is not None
         has_enabled = 'enabled' in data and data['enabled'] is not None
         if has_status and has_enabled:
@@ -322,7 +323,7 @@ class Schedules:
             return status, (1 if status == 'enabled' else 0)
         return default_status, (1 if default_status == 'enabled' else 0)
 
-    def _validate_schedule_values(self, values):
+    def _validate_schedule_values(self, values: dict) -> dict:
         title = string(values, 'title', required=True, limit=300)
         description = string(values, 'description', default='', limit=50000)
         acceptance = string(values, 'acceptance', default='', limit=50000)
@@ -363,7 +364,7 @@ class Schedules:
             'recurrence': recurrence,
         }
 
-    def create_schedule(self, data, actor='human'):
+    def create_schedule(self, data: dict, actor: str = 'human') -> dict:
         require(isinstance(data, dict), 'Schedule payload must be a JSON object')
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
@@ -409,12 +410,12 @@ class Schedules:
             self._schedule_event(db, project, 'schedule_created', actor, key, validated, status, next_run_at)
             return self.schedule(db, key)
 
-    def update_schedule(self, key, data, actor='human'):
+    def update_schedule(self, key: str, data: dict, actor: str = 'human') -> dict:
         require(isinstance(data, dict), 'Schedule update payload must be a JSON object')
         with self.transaction() as db:
             return self._apply_schedule_update(db, key, data, actor)
 
-    def _apply_schedule_update(self, db, key, data, actor):
+    def _apply_schedule_update(self, db: sqlite3.Connection, key: str, data: dict, actor: str) -> dict:
         now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
         old = self.schedule(db, key)
         key = old['id']
@@ -459,7 +460,8 @@ class Schedules:
         self._schedule_event(db, old['project_id'], 'schedule_updated', actor, key, validated, status, next_run_at)
         return self.schedule(db, key)
 
-    def _schedule_event(self, db, project, kind, actor, key, validated, status, next_run_at):
+    def _schedule_event(self, db: sqlite3.Connection, project: str, kind: str, actor: str, key: str,
+                        validated: dict, status: str, next_run_at: float | None) -> None:
         self.event(db, None, project, kind, actor, json.dumps({
             'schedule_id': key,
             'title': validated['title'],
@@ -469,7 +471,8 @@ class Schedules:
             'next_run_at': next_run_at,
         }))
 
-    def _record_schedule_run(self, db, sched, task, trigger, scheduled_for, next_run, now, actor):
+    def _record_schedule_run(self, db: sqlite3.Connection, sched: dict, task: dict, trigger: str,
+                             scheduled_for: float | None, next_run: float | None, now: float, actor: str) -> None:
         db.execute('''UPDATE schedules SET
             last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
             WHERE id=?''', (now, task['id'], next_run, now, sched['id']))
@@ -481,7 +484,9 @@ class Schedules:
             'next_run_at': next_run,
         }))
 
-    def _spawn_scheduled_task(self, db, sched, now, actor, trigger_kind='scheduled', due_at=None, idempotency_key=None):
+    def _spawn_scheduled_task(self, db: sqlite3.Connection, sched: dict, now: float, actor: str,
+                              trigger_kind: str = 'scheduled', due_at: float | None = None,
+                              idempotency_key: str | None = None) -> tuple[dict, bool]:
         project = sched['project_id']
         if idempotency_key:
             existing = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (idempotency_key,)).fetchone()
@@ -527,7 +532,7 @@ class Schedules:
         }))
         return self.task(db, task_id), True
 
-    def tick_schedules(self, now=None, actor='scheduler'):
+    def tick_schedules(self, now: float | None = None, actor: str = 'scheduler') -> list[dict]:
         """Evaluate all enabled schedules due at or before `now` and atomically spawn `ready` tasks."""
         now_ts = time.time() if now is None else float(now)
         spawned = []
@@ -548,7 +553,8 @@ class Schedules:
                 spawned.append(task)
         return spawned
 
-    def trigger_schedule(self, key, actor='human', now=None, changes=None):
+    def trigger_schedule(self, key: str, actor: str = 'human', now: float | None = None,
+                         changes: dict | None = None) -> dict:
         """Manually trigger an immediate out-of-band task creation from a schedule.
 
         Optional `changes` are applied first in the same transaction, so a rejected change triggers nothing.
