@@ -10,7 +10,12 @@
     return [...header, decision, ...acceptance, ...rest];
   }
 
-  const api = { acceptanceSection, arrange };
+  // BENCH-122: items needing a decision (queue, then the open card) come before the auto-done section.
+  function arrangePage({ queue, card, autoDone }) {
+    return [queue, card, autoDone].filter(Boolean);
+  }
+
+  const api = { acceptanceSection, arrange, arrangePage };
   root.WorkbenchReviewLayout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);
