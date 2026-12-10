@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 11,
+  "mcp_schema_version": 12,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1919,6 +1919,9 @@
         },
         "priority": {
           "type": "integer"
+        },
+        "reason": {
+          "type": "string"
         },
         "result": {
           "type": "string"

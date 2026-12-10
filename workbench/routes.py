@@ -193,7 +193,7 @@ def review_count(c):
 
 
 def review_queue(c):
-    return ok({'items': c.store.review_queue(c.query)})
+    return ok({'items': c.store.review_queue(c.query), 'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id'))})
 
 
 def task_counts(c):

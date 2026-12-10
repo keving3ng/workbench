@@ -4,6 +4,7 @@
   python3 -m workbench.admin list   --db PATH
   python3 -m workbench.admin mint   --db PATH --agent NAME [--scope exact|prefix] [--label TEXT]
   python3 -m workbench.admin revoke --db PATH --id TOKEN_ID
+  python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]   (BENCH-115, idempotent)
 
 `mint` prints the raw token once on stdout and nothing else, so a script can pipe it straight to its
 destination. The deployed service is normally administered over HTTP (POST /api/auth/tokens with a
@@ -39,6 +40,11 @@ def command_revoke(args):
     print(json.dumps(AuthStore(Store(args.db)).revoke_token(args.id, ADMIN_ACTOR), indent=2))
 
 
+def command_reevaluate_reviews(args):
+    moved = Store(args.db).reevaluate_reviews(ADMIN_ACTOR, dry_run=args.dry_run)
+    print(json.dumps({'dry_run': args.dry_run, 'moved_to_done': moved}, indent=2))
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = root.add_subparsers(dest='command', required=True)
@@ -53,6 +59,10 @@ def parser():
             sub.add_argument('--label', default='')
         if name == 'revoke':
             sub.add_argument('--id', required=True)
+    reevaluate = commands.add_parser('reevaluate-reviews', help='BENCH-115: close tasks in review that already meet the auto-done rule')
+    reevaluate.add_argument('--db', type=Path, required=True)
+    reevaluate.add_argument('--dry-run', action='store_true')
+    reevaluate.set_defaults(run=command_reevaluate_reviews)
     return root
 
 
