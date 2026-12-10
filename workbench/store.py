@@ -900,7 +900,8 @@ e.kind='completed_at_unknown')""").fetchall():
         item['active_tasks'] = active_count
         return item
 
-    def task(self, db: sqlite3.Connection, key: str) -> dict:
+    def task(self, db: sqlite3.Connection, key: str, lean: bool = False) -> dict:
+        """The full task; `lean` skips receipt and hierarchy lookups that summaries never show (BENCH-142)."""
         row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
         require(row is not None, 'Task not found', 404)
         item = dict(row)
@@ -934,6 +935,8 @@ e.kind='completed_at_unknown')""").fetchall():
             item['status'] == 'blocked' and bool(item['depends_on']) and not item['blocked_by']
         )
         item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > time.time())
+        if lean:
+            return item
         receipt = db.execute(
             "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1", (item['id'],)
         ).fetchone()
@@ -1116,9 +1119,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
-            tasks=[self.task(db, r[0]) for r in rows]
+            compact = is_truthy(filters.get('compact'))
+            tasks=[self.task(db, r[0], lean=compact) for r in rows]
             return {
-                'items': [task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks,
+                'items': [task_summary(t) for t in tasks] if compact else tasks,
                 'total': total,
             }
 

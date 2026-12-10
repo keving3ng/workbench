@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from workbench import mcp
-from workbench.store import TASK_SUMMARY_FIELDS, Store
+from workbench.store import TASK_SUMMARY_FIELDS, Store, task_summary
 
 
 class CompactResponses(unittest.TestCase):
@@ -26,6 +26,22 @@ class CompactResponses(unittest.TestCase):
         self.assertNotIn('description', items[0])
         full = self.store.listing({'project_id': 'app'})
         self.assertEqual(full[0]['description'], 'x' * 5000)
+
+    def test_compact_listing_matches_the_summary_of_the_full_listing(self) -> None:
+        """BENCH-142: the lean path skips receipt and hierarchy lookups but must report the same summary rows."""
+        part = self.store.create_task(
+            {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human'
+        )
+        child = self.store.create_task(
+            {'project_id': 'app', 'title': 'Later', 'status': 'blocked',
+             'depends_on': [part['id']], 'blocker': {'cause': 'dependency', 'reason': 'waits',
+                                                            'resolution': {'owner': 'agent', 'action': 'wait'}}},
+            'human',
+        )
+        compact = self.store.listing({'project_id': 'app', 'compact': 'true'})
+        full = [task_summary(t) for t in self.store.listing({'project_id': 'app'})]
+        self.assertEqual(compact, full)
+        self.assertEqual({t['id'] for t in compact}, {self.ticket['id'], part['id'], child['id']})
 
     def test_heartbeat_returns_lease_receipt_only(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
