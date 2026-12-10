@@ -339,13 +339,18 @@ def call_tool(params, probe):
         if missing or not probe.adapter_is_stale():
             raise ValueError(message + (' ' + probe.stale_message() if probe.adapter_is_stale() else ''))
         notes.append('Forwarded argument(s) this adapter does not know: ' + ', '.join(unknown) + '. ' + probe.stale_message())
+    outdated = probe.outdated_warning()
+    if outdated:
+        notes.append(json.dumps(outdated))
     try:
         value=call(name,args)
         content=[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}]
         content.extend({'type':'text','text':note} for note in notes)
         return {'content':content,'isError':False}
     except (OSError,RuntimeError,ValueError) as error:
-        return {'content':[{'type':'text','text':str(error)}],'isError':True}
+        content=[{'type':'text','text':str(error)}]
+        content.extend({'type':'text','text':note} for note in notes)
+        return {'content':content,'isError':True}
 
 
 def main():

@@ -5,6 +5,7 @@ import time
 from .schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60
+OUTDATED_GAP = 1
 # What fetching /api/meta can raise: network (OSError), HTTP status (RuntimeError), bad JSON (ValueError),
 # a broken HTTP exchange, or a local WORKBENCH_DB error.
 META_FETCH_ERRORS = (OSError, RuntimeError, ValueError, http.client.HTTPException, sqlite3.Error)
@@ -37,6 +38,18 @@ class ServerSchemaProbe:
     def adapter_is_stale(self):
         reported = self.server_version()
         return reported is not None and reported > MCP_SCHEMA_VERSION
+
+    def outdated_warning(self) -> dict[str, object] | None:
+        """BENCH-133: a warning for every response once the server schema is over one version ahead."""
+        reported = self.server_version()
+        if reported is None or reported - MCP_SCHEMA_VERSION <= OUTDATED_GAP:
+            return None
+        return {
+            'warning': 'adapter_outdated',
+            'adapter_schema_version': MCP_SCHEMA_VERSION,
+            'server_schema_version': reported,
+            'action': RELOAD_HINT,
+        }
 
     def stale_message(self):
         return f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). ' + RELOAD_HINT
