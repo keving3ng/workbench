@@ -29,6 +29,7 @@ STATIC_FILES = {
     '/labels.js': 'labels.js',
     '/dialogs.js': 'dialogs.js',
     '/refresh.js': 'refresh.js',
+    '/taskgroups.js': 'taskgroups.js',
     '/reviewtext.js': 'reviewtext.js',
     '/taskforms.js': 'taskforms.js',
     '/taskrow.js': 'taskrow.js',

@@ -18,6 +18,13 @@
     if(!task||task.status!=='blocked')return null;
     const r=task.blocker?.resolution;
     const ids=[...new Set([...(task.blocked_by||[]),...(r?.task_id?[r.task_id]:[])].filter(Boolean))];
+    if(task.dependencies_resolved&&!(task.blocked_by||[]).length){
+      const flag=doc.createElement('span');
+      flag.textContent='Dependencies resolved';
+      flag.className='dependency-badge dependencies-resolved';
+      flag.title='Every prerequisite is finished; this task is held for another reason';
+      return flag;
+    }
     if(!ids.length)return null;
     const compact=Boolean(options.compact),maxVisible=options.maxVisible||(compact?2:ids.length);
     const buildHref=options.buildHref||(id=>'#'+encodeURIComponent(id));

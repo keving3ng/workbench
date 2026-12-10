@@ -292,7 +292,7 @@ class Credentials(unittest.TestCase):
         token = self.mint('claude-mac')
         agent = self.bearer(token, 'claude-mac')
         task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent)[2]
-        reviewed = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review'}, auth=False, extra=agent)[2]
+        reviewed = self.call('PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review', 'result': 'Evidence'}, auth=False, extra=agent)[2]
         self.use_mode('enforce')
         decision = {'version': reviewed['version'], 'action': 'approve'}
         self.assertEqual(self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403)

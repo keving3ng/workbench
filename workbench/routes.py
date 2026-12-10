@@ -210,10 +210,12 @@ def search(c):
 # --- tasks ------------------------------------------------------------------------------------
 
 def list_tasks(c):
-    items = c.store.listing(c.query)  # validates limit/offset first, so bad values are a 400, not a 500
+    page = c.store.listing_page(c.query)  # validates limit/offset first, so bad values are a 400, not a 500
+    items = page['items']
     limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
     offset = max(0, int(c.query.get('offset', 0)))
-    return ok({'items': items, 'limit': limit, 'offset': offset})
+    next_offset = offset + len(items) if offset + len(items) < page['total'] else None
+    return ok({'items': items, 'limit': limit, 'offset': offset, 'total': page['total'], 'next_offset': next_offset})
 
 
 def create_task(c):

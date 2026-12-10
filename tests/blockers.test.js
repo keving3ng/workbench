@@ -127,3 +127,16 @@ test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
   const unratedMain=unrated.children.find(c=>c.className==='task-main');
   assert.equal(unratedMain.children.find(c=>c.className==='complexity-badge'),undefined);
 });
+
+test('BENCH-117: group headings use the server count, not the rows loaded so far',()=>{
+  const Groups=require('../workbench/static/taskgroups.js');
+  const loaded=Array.from({length:55},()=>({status:'ready'}));
+  assert.equal(Groups.headingCount('ready',loaded,{ready:166,blocked:102}),166);
+  assert.equal(Groups.headingCount('in_progress',[{status:'in_progress'}],{ready:166}),1);
+});
+
+test('BENCH-118: a blocked task whose prerequisites are all finished is flagged',()=>{
+  const flag=B.badges(doc,{status:'blocked',dependencies_resolved:true,blocked_by:[],blocker:{cause:'user_input',resolution:{}}},()=>{},{compact:true});
+  assert.equal(flag.textContent,'Dependencies resolved');
+  assert.equal(B.badges(doc,{status:'blocked',blocked_by:[],blocker:{cause:'user_input',resolution:{}}},()=>{},{compact:true}),null);
+});
