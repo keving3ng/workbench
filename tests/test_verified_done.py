@@ -84,6 +84,8 @@ class VerifiedDone(unittest.TestCase):
             'red/green unproven': (proof(**{'red/green': 'NOT PROVEN: `t` fails at x'}), 'NOT PROVEN'),
             'missing line': ('## Proof\nchange: abc on main, pushed to origin/main\n', 'missing the line'),
             'empty line': (proof(ui=''), 'is empty'),
+            'BENCH-132 empty n/a on slop': (proof(slop='n/a:'), 'slop'),
+            'BENCH-132 empty n/a on red/green': (proof(**{'red/green': 'n/a:'}), 'red/green'),
         }
         for name, (result, expected) in cases.items():
             with self.subTest(name):
@@ -128,6 +130,12 @@ class VerifiedDone(unittest.TestCase):
         key, token = self.start()
         self.store.record_delivery(key, RECEIPT, 'agent', token)
         self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'done')
+
+    def test_bench_132_live_may_not_be_n_a_when_a_delivery_was_recorded(self) -> None:
+        key, token = self.start()
+        self.store.record_delivery(key, RECEIPT, 'agent', token)
+        self.assertEqual(self.update(key, token=token, status='review', result=proof())['status'], 'review')
+        self.assertIn('live', self.refused(key, proof()))
 
     def test_agents_cannot_approve_reject_or_use_the_human_path(self) -> None:
         key = self.in_review()
