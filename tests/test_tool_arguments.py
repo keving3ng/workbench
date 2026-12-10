@@ -50,6 +50,16 @@ class ToolArguments(unittest.TestCase):
         self.assertIn('missing required argument(s) id', text)
         self.assertIn('newer than this MCP adapter', text)
 
+    def test_bench_133_adapter_two_or_more_behind_gets_a_structured_warning_on_every_response(self) -> None:
+        params = {'name': 'tasks', 'arguments': {'project_id': 'app'}}
+        for gap, warned in ((2, True), (1, False), (0, False)):
+            with self.subTest(gap=gap):
+                probe = probe_reporting(MCP_SCHEMA_VERSION + gap)
+                texts = [item['text'] for item in mcp.call_tool(params, probe)['content']]
+                self.assertEqual(any('adapter_outdated' in text for text in texts), warned)
+        unreachable = mcp.call_tool(params, failing_probe())['content']
+        self.assertFalse(any('adapter_outdated' in item['text'] for item in unreachable))
+
     def test_unknown_tool_on_stale_adapter_says_reload(self) -> None:
         text = self.error_text({'name': 'future_tool', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
         self.assertIn('Unknown tool future_tool', text)

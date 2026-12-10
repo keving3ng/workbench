@@ -229,7 +229,7 @@ configuration or private prompt content in dispatch metadata. `X-Agent` records
 who reported the event; `machine` and `coordinator` explicitly describe the
 origin. Recording a dispatch does not claim a ticket or launch an agent. The
 worker must still claim it before coding. Supported dispatch reasoning effort
-is `medium`. Tool changes require reloading the MCP adapter after release.
+is `medium`. Tool changes require reloading the MCP adapter after release. An adapter whose schema is more than one version behind the server adds an `adapter_outdated` JSON warning (adapter and server versions, and the reload step) to every tool response (BENCH-133).
 `phase` may be `planning` or `implementation`; older dispatch callers may omit it, and historical events then show an unknown phase.
 
 `GET /api/audit?limit=50&before={event_id}&project_id={project_key}&event_type={type}` returns
