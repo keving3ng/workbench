@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import subprocess
 import sys
@@ -54,7 +55,7 @@ def candidates(root):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database',type=Path,default=Path('data/workbench.db'))
-    parser.add_argument('--inventory',type=Path,default=Path('docs/project-inventory.json'))
+    parser.add_argument('--inventory',type=Path,default=Path(os.environ.get('WORKBENCH_PROJECT_INVENTORY',Path(__file__).resolve().parents[1]/'data'/'project-inventory.json')),help='Project inventory JSON written by catalog.py --report (default: $WORKBENCH_PROJECT_INVENTORY or data/project-inventory.json; see docs/project-inventory.example.json)')
     parser.add_argument('--report',type=Path,default=Path('data/knowledge-import.json'))
     parser.add_argument('--apply',action='store_true')
     args=parser.parse_args()

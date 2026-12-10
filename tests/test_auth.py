@@ -56,7 +56,7 @@ class Credentials(unittest.TestCase):
         agent = {'X-Agent': 'claude-mac'}
         writes = [('/api/auth/login', {'password': PASSWORD}, {}), ('/api/auth/logout', None, {}),
                   ('/api/tasks', {'project_id': 'tst', 'title': 't'}, agent)]
-        for origin in ('https://x.protos.keglab.dev', 'https://keglab.dev', 'http://localhost:9000', 'null'):
+        for origin in ('https://x.protos.example.test', 'https://example.test', 'http://localhost:9000', 'null'):
             for path, body, extra in writes:
                 with self.subTest(origin=origin, path=path):
                     status, head, error = self.call('POST', path, body, auth=False, extra={**extra, 'Origin': origin})
@@ -65,13 +65,13 @@ class Credentials(unittest.TestCase):
             with self.subTest(origin=origin, path='upgrade'):
                 self.assertEqual(self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403)
         for method in ('GET', 'OPTIONS'):
-            head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.keglab.dev'})[1]
+            head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.example.test'})[1]
             self.assertNotIn('access-control-', head.lower())
 
     def test_own_origin_and_originless_writes_are_allowed(self):
         cases = [('localhost', None), ('localhost', 'http://localhost'),
-                 ('workbench.keglab.dev', 'https://workbench.keglab.dev'),
-                 ('workbench.keglab.dev:443', 'https://Workbench.keglab.dev'),
+                 ('workbench.example.test', 'https://workbench.example.test'),
+                 ('workbench.example.test:443', 'https://Workbench.example.test'),
                  ('127.0.0.1:8402', 'http://127.0.0.1:8402'), ('[::1]:8402', 'http://[::1]:8402')]
         for host, origin in cases:
             with self.subTest(host=host, origin=origin):

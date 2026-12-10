@@ -28,7 +28,7 @@ def require_browser_origin(headers):
 def require_own_origin(headers, method):
     """Refuse writes and WebSocket upgrades sent by another origin's page (BENCH-96).
 
-    Sibling *.keglab.dev hosts are same-site, so SameSite cookies do not keep them out. Browsers always
+    Sibling hosts on the same parent domain are same-site, so SameSite cookies do not keep them out. Browsers always
     send Origin on these requests; agents and the CLI send none and are not affected.
     """
     origin = headers.get('Origin')

@@ -116,8 +116,7 @@ claiming fresh work:
 
 ## Critical bugs
 
-- A blocking bug in an important surface (Workbench, vivisualizer, overpour,
-  or any service the user names) is filed, not hot-patched: search first, then
+- A blocking bug in an important surface (Workbench or any service the user names) is filed, not hot-patched: search first, then
   create a `P0` ticket (`status=ready`, labels `bug` and `p0`, title starting
   `P0:`) with the exact error, reproduction, acceptance criteria including a
   regression check and live verification, and an idempotency key derived from

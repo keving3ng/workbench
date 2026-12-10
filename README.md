@@ -8,7 +8,7 @@ This is a personal homelab project, built for one person's agents and servers. I
 
 A small, self-hosted task coordinator for personal coding projects and agents. Tell an agent what you want done; it records actionable tickets in the right project. A working agent claims a ticket, reads its project context, leaves questions and handoffs on the ticket, and records the outcome.
 
-**Workbench is deployed at https://workbench.keglab.dev through Keg. The NAS database is authoritative; local staging remains frozen.** Workbench has no deployment client, service registry, port allocator, networking manager, release manager, or agent executor. The Keg integration contract is available at `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`; onboarding and release execution are separate tracked work.
+Workbench has no deployment client, service registry, port allocator, networking manager, release manager, or agent executor. Deployment is handled outside this repository; see [deployment requirements](docs/keg-onboarding.md).
 
 ## What it does
 
@@ -44,7 +44,7 @@ See [natural Codex setup](docs/codex-setup.md), [project knowledge and artifacts
 2. CLI: `python3 /absolute/path/to/workbench/scripts/wb.py GET /api/projects`.
 3. HTTP: `Authorization: Bearer <agent token>` plus `X-Agent`.
 
-Set `WORKBENCH_URL` and a useful `WORKBENCH_AGENT` name in the agent's environment. The shared Codex MCP is configured against the NAS URL. `WORKBENCH_CONNECT_IP=<your-server>` optionally supplies the private connection address while TLS still verifies the hostname. Explicit local database mode never becomes an automatic fallback.
+Set `WORKBENCH_URL` and a useful `WORKBENCH_AGENT` name in the agent's environment. `WORKBENCH_CONNECT_IP=<your-server>` optionally supplies the private connection address while TLS still verifies the hostname. Explicit local database mode never becomes an automatic fallback.
 
 To discover all projects under `~/code`, including nested repositories and source projects without Git:
 
@@ -52,11 +52,13 @@ To discover all projects under `~/code`, including nested repositories and sourc
 python3 scripts/catalog.py
 ```
 
-Discovery inventories directories, then `catalog-policy.json` selects the projects actually tracked. Add `--apply` to register those selected projects through the API after starting Workbench. `--migration-tasks` creates tickets only for projects explicitly marked for Keg migration in that policy. Unlisted projects are excluded, and Cloudflare sites, local/device tools, and libraries do not get NAS deployment tickets. Existing project records are preserved, worktrees are grouped under their main checkout, and stable idempotency keys prevent duplicate migration tasks.
+Discovery inventories directories, then a catalog policy file selects the projects actually tracked. Add `--apply` to register those selected projects through the API after starting Workbench. `--migration-tasks` creates tickets only for projects explicitly marked for Keg migration in that policy. Unlisted projects are excluded, and Cloudflare sites, local/device tools, and libraries do not get NAS deployment tickets. Existing project records are preserved, worktrees are grouped under their main checkout, and stable idempotency keys prevent duplicate migration tasks.
+
+The policy defaults to `data/catalog-policy.json` (git-ignored), or the path in `WORKBENCH_CATALOG_POLICY` or `--policy`; copy `catalog-policy.example.json` to start.
 
 For offline task capture before the first deployment, use `--apply --database data/workbench.db`. This writes the same domain model directly to the local persistent database, with a backup before import. It does not enqueue Keg jobs. Use `--root` and `--machine` on a different workstation. The discovery report distinguishes active apps, external hosting, devices, libraries, archives, and folders without an independent project.
 
-The completed workspace inventory and ticket map are in [project discovery](docs/project-discovery.md).
+How the catalog and inventory files work is described in [project discovery](docs/project-discovery.md).
 
 ## Research, experiments, and proposals
 
@@ -76,9 +78,9 @@ Progress counts leaf work items, so parents and their children are not counted t
 
 ## Infrastructure work through Keg
 
-Keg owns infrastructure configuration and deployment. Register `jonas-config` as a project (the catalog uses key `infra`). Agents file infrastructure requests there as ordinary tickets. Application tickets can depend on those tickets. Include the requested change, constraints, acceptance criteria, and the Keg contract or command once supplied. Keg agents can claim the request and discuss it on the ticket; deployment facts come from Keg.
+Infrastructure requests are ordinary tickets in a dedicated infrastructure project, and application tickets can depend on them. Workbench does not implement a deployment client or Compose configuration.
 
-Workbench's onboarding requirements are in [the Keg handoff](docs/keg-onboarding.md). The root `keg.json` declares the minimal build inputs and app requirements. Deployment uses the shared `~/code/jonas-config/scripts/keg deploy` command; Workbench does not implement a deployment client or Compose configuration.
+Workbench's runtime requirements are in [deployment requirements](docs/keg-onboarding.md). The root `keg.json` declares the minimal build inputs.
 
 ## Data and operations
 

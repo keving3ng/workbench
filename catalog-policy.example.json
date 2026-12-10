@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "description": "Example policy. Copy to data/catalog-policy.json (git-ignored) and list the projects you actually track.",
+  "default": "exclude",
+  "projects": {
+    "demo-app": {"migration": true, "reason": "Example service that should get a deployment ticket."},
+    "demo-library": {"migration": false, "reason": "Example library deployed through its consumer."},
+    "demo-site": {"migration": false, "reason": "Example site hosted elsewhere."}
+  }
+}

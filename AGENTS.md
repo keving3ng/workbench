@@ -4,15 +4,15 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 
 ## Boundaries
 
-- Keg in `~/code/jonas-config` owns deployment configuration, discovery, ports, networking, releases, and deployment status. Do not add deployment tooling, Compose config, a service registry, or infrastructure execution to Workbench.
-- Keg contract: `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`. Use the shared Keg CLI/API for deployment; `keg.json` is the local build allowlist. Deployment state remains owned by Keg, but runtime implementation tickets are not complete until the approved live release and health evidence are recorded. Keep application requirements current in `docs/keg-onboarding.md`.
+- Keg (the external deployment system) owns deployment configuration, discovery, ports, networking, releases, and deployment status. Do not add deployment tooling, Compose config, a service registry, or infrastructure execution to Workbench.
+- Use the shared Keg CLI/API for deployment; `keg.json` is the local build allowlist. Deployment state remains owned by Keg, but runtime implementation tickets are not complete until the approved live release and health evidence are recorded. Keep application requirements current in `docs/keg-onboarding.md`.
 - Workbench stores project checkout context. It does not mount repositories, execute task text, launch agents, or hold repository/SSH credentials.
 - Infrastructure requests are ordinary tickets in the Keg project. Use cross-project dependencies when needed.
 
 ## Catalog scope
 
 - A directory or Git repository existing under `~/code` does not establish that the project is used or should be deployed.
-- `catalog-policy.json` is the explicit tracking and migration allowlist. Default to excluding unselected projects. Keep legacy client work, exercises and inactive prototypes out of the operational queue.
+- The catalog policy (`data/catalog-policy.json`, example in `catalog-policy.example.json`) is the explicit tracking and migration allowlist. Default to excluding unselected projects. Keep legacy client work, exercises and inactive prototypes out of the operational queue.
 - Project context may be useful without a deployment task. Create Keg migration work only for the selected deployable services; preserve external hosting and local/device/library boundaries.
 
 ## Implementation
@@ -26,7 +26,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - MCP tool surface changes need a `MCP_SCHEMA_VERSION` bump; `tests/test_mcp.py` (snapshot test) enforces it.
 - Avoid runtime dependencies unless a concrete need warrants one.
 - Keep data, generated keys, and client credentials out of Git and container build contexts.
-- HTTP tests use an in-memory socket stub. Local environment restrictions may prevent starting a real server or reaching Jonas; report those limitations honestly.
+- HTTP tests use an in-memory socket stub. Local environment restrictions may prevent starting a real server or reaching the deployment host; report those limitations honestly.
 
 ## Testing
 
@@ -40,4 +40,4 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 
 ## Using Workbench itself
 
-Follow `config/agent-instructions.md` for task capture and project memory. Knowledge API/model: `docs/project-knowledge.md`. Global Codex setup and repo-doc cutover: `docs/codex-setup.md`. NAS onboarding with the populated database is priority one (BENCH-1 / INFRA-2). Never report the intended hostname as deployed without live Keg/health evidence.
+Follow `config/agent-instructions.md` for task capture and project memory. Knowledge API/model: `docs/project-knowledge.md`. Global Codex setup and repo-doc cutover: `docs/codex-setup.md`. Never report the intended hostname as deployed without live Keg/health evidence.

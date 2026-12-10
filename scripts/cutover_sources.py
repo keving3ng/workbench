@@ -30,7 +30,7 @@ def main():
     records=[r for r in manifest['documents'] if r.get('cutover_eligible')]
     if not args.apply:
         print(f'{len(records)} imported prose files can become pointers after live verification. Bootstrap/README/instruction files remain local.')
-        print('Preview only. Use --apply --url https://workbench.keglab.dev once that service is running with this imported database.')
+        print('Preview only. Use --apply --url https://workbench.example.test once that service is running with this imported database.')
         return
     if not args.url:
         raise SystemExit('--url is required; source cutover must verify the live Workbench copy')
