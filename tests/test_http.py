@@ -13,9 +13,9 @@ from workbench.store import Store
 BROWSER={'X-Workbench-Request':'1','Sec-Fetch-Site':'same-origin'}
 
 class Socket:
-    def __init__(self,request):self.input=io.BytesIO(request);self.output=bytearray()
-    def makefile(self,*args):return self.input
-    def sendall(self,data) -> None:self.output.extend(data)
+    def __init__(self,request: bytes) -> None:self.input=io.BytesIO(request);self.output=bytearray()
+    def makefile(self,*args) -> io.BytesIO:return self.input
+    def sendall(self,data: bytes) -> None:self.output.extend(data)
 
 class QuietHandler(Handler):
     def log_message(self,*args) -> None:pass
@@ -26,7 +26,9 @@ class HTTP(unittest.TestCase):
         self.server=SimpleNamespace(store=Store(Path(self.directory.name)/'db.sqlite'))
     def tearDown(self) -> None:self.directory.cleanup()
 
-    def call(self,method,path,body=None,auth=True,extra=None):
+    def call(
+            self, method: str, path: str, body: dict | None = None, auth: bool = True, extra: dict | None = None
+    ) -> tuple[int, str, object]:
         headers={'Host':'localhost','Connection':'close'}
         if auth:headers.update({'X-Agent':'agent-one'})
         headers.update(extra or {})

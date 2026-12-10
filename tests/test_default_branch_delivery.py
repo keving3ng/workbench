@@ -18,7 +18,7 @@ class DefaultBranchDelivery(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def deliver(self, **changes):
+    def deliver(self, **changes) -> dict:
         return self.store.record_delivery(self.claim['id'], {**RECEIPT, **changes}, 'worker', self.claim['claim_token'])
 
     def test_default_branch_names_are_recognised(self) -> None:

@@ -18,7 +18,7 @@ class ReleaseHandoff(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def release(self, **data):
+    def release(self, **data) -> dict:
         return self.store.claim(data, 'worker', self.ticket['id'], self.claim['claim_token'], 'release')
 
     def test_default_release_returns_to_ready(self) -> None:

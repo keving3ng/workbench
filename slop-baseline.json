@@ -4,7 +4,6 @@
       "I001": 2
     },
     "scripts/catalog.py": {
-      "ANN201": 1,
       "C901": 1,
       "E501": 7,
       "I001": 2,
@@ -12,12 +11,12 @@
     },
     "scripts/check_js.py": {
       "ANN001": 26,
-      "ANN201": 27,
+      "ANN201": 18,
       "E501": 1
     },
     "scripts/check_tests.py": {
       "ANN001": 1,
-      "ANN201": 2,
+      "ANN201": 1,
       "E501": 1,
       "PLR1702": 1
     },
@@ -30,13 +29,12 @@
     },
     "scripts/configure_codex.py": {
       "ANN001": 10,
-      "ANN201": 6,
+      "ANN201": 5,
       "B007": 1,
       "E501": 6,
       "I001": 1
     },
     "scripts/cutover_sources.py": {
-      "ANN201": 1,
       "B007": 3,
       "C901": 1,
       "E501": 4,
@@ -45,7 +43,7 @@
     },
     "scripts/import_knowledge.py": {
       "ANN001": 2,
-      "ANN201": 3,
+      "ANN201": 2,
       "C901": 1,
       "E501": 15,
       "I001": 1,
@@ -59,18 +57,17 @@
     },
     "scripts/mcp_schema_snapshot.py": {
       "ANN001": 5,
-      "ANN201": 6,
+      "ANN201": 4,
       "E402": 2,
       "E501": 3
     },
     "scripts/prepare_onboarding.py": {
-      "ANN201": 1,
       "E501": 4,
       "I001": 2
     },
     "scripts/ui_fixtures.py": {
       "ANN001": 5,
-      "ANN201": 8,
+      "ANN201": 4,
       "E402": 2,
       "E501": 10,
       "PLR2004": 1,
@@ -85,8 +82,6 @@
       "I001": 1
     },
     "tests/test_argument_names.py": {
-      "ANN001": 2,
-      "ANN201": 1,
       "E501": 1,
       "I001": 1
     },
@@ -97,27 +92,19 @@
       "I001": 1
     },
     "tests/test_audit_accuracy.py": {
-      "ANN001": 3,
-      "ANN201": 1,
       "E501": 3,
       "I001": 1
     },
     "tests/test_audit_activity.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 2,
       "I001": 1
     },
     "tests/test_auth.py": {
-      "ANN001": 9,
-      "ANN201": 4,
       "B017": 1,
       "E501": 26,
       "I001": 1
     },
     "tests/test_blockers.py": {
-      "ANN001": 2,
-      "ANN201": 2,
       "E501": 3,
       "E701": 4,
       "E702": 2,
@@ -128,8 +115,6 @@
       "I001": 1
     },
     "tests/test_claim_identity.py": {
-      "ANN001": 18,
-      "ANN201": 4,
       "E501": 4,
       "I001": 1
     },
@@ -138,14 +123,10 @@
       "I001": 1
     },
     "tests/test_completion_gates.py": {
-      "ANN001": 2,
-      "ANN201": 3,
       "E501": 4,
       "I001": 1
     },
     "tests/test_coordination.py": {
-      "ANN001": 3,
-      "ANN201": 1,
       "E501": 33,
       "E701": 13,
       "E702": 3,
@@ -154,7 +135,6 @@
       "PLR0915": 1
     },
     "tests/test_default_branch_delivery.py": {
-      "ANN201": 1,
       "E501": 1,
       "I001": 1
     },
@@ -164,22 +144,16 @@
       "I001": 1
     },
     "tests/test_dependency_release.py": {
-      "ANN001": 7,
-      "ANN201": 4,
       "E501": 3,
       "I001": 1
     },
     "tests/test_discovery.py": {
-      "ANN001": 3,
-      "ANN201": 2,
       "E701": 6,
       "E702": 4,
       "I001": 1,
       "SIM117": 2
     },
     "tests/test_documents.py": {
-      "ANN001": 4,
-      "ANN201": 3,
       "E501": 24,
       "E701": 19,
       "E731": 2,
@@ -187,20 +161,14 @@
       "UP031": 3
     },
     "tests/test_draft_document_review.py": {
-      "ANN001": 2,
-      "ANN201": 3,
       "E501": 4,
       "I001": 1
     },
     "tests/test_gate_explains.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 2,
       "I001": 1
     },
     "tests/test_http.py": {
-      "ANN001": 7,
-      "ANN201": 2,
       "E501": 32,
       "E701": 3,
       "E702": 26,
@@ -211,19 +179,13 @@
       "RUF059": 1
     },
     "tests/test_intake.py": {
-      "ANN001": 13,
-      "ANN201": 4,
       "E501": 2
     },
     "tests/test_intake_fixes.py": {
-      "ANN001": 3,
-      "ANN201": 2,
       "E501": 1,
       "I001": 1
     },
     "tests/test_knowledge.py": {
-      "ANN001": 5,
-      "ANN201": 1,
       "E501": 20,
       "E701": 13,
       "E702": 30,
@@ -231,8 +193,6 @@
       "RUF005": 1
     },
     "tests/test_mcp.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 5,
       "E701": 3,
       "I001": 1
@@ -241,22 +201,17 @@
       "E501": 1
     },
     "tests/test_project_activity.py": {
-      "ANN201": 1,
       "I001": 1
     },
     "tests/test_project_paused.py": {
-      "ANN201": 1,
       "E501": 1,
       "I001": 1
     },
     "tests/test_release_handoff.py": {
-      "ANN201": 1,
       "E501": 2,
       "I001": 1
     },
     "tests/test_require_proof.py": {
-      "ANN001": 8,
-      "ANN201": 4,
       "E501": 7,
       "I001": 1,
       "RET504": 1
@@ -265,20 +220,14 @@
       "I001": 1
     },
     "tests/test_review_blockers.py": {
-      "ANN001": 5,
-      "ANN201": 4,
       "E501": 6,
       "I001": 1
     },
     "tests/test_review_result.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 4,
       "I001": 1
     },
     "tests/test_routes.py": {
-      "ANN001": 4,
-      "ANN201": 3,
       "E501": 2,
       "I001": 1
     },
@@ -287,12 +236,10 @@
       "SLOP003": 1
     },
     "tests/test_stall_detection.py": {
-      "ANN201": 1,
       "E501": 3,
       "I001": 1
     },
     "tests/test_statuses.py": {
-      "ANN201": 2,
       "E501": 1,
       "I001": 1
     },
@@ -301,8 +248,6 @@
       "I001": 1
     },
     "tests/test_tool_arguments.py": {
-      "ANN001": 3,
-      "ANN201": 3,
       "E501": 2,
       "I001": 1
     },
@@ -310,21 +255,15 @@
       "I001": 1
     },
     "tests/test_unknown_project.py": {
-      "ANN001": 4,
-      "ANN201": 1,
       "E501": 3,
       "I001": 1
     },
     "tests/test_verified_done.py": {
-      "ANN001": 7,
-      "ANN201": 7,
       "E501": 5,
       "I001": 1,
       "RUF015": 1
     },
     "tests/test_waiting.py": {
-      "ANN001": 2,
-      "ANN201": 2,
       "I001": 1,
       "PLR2004": 1
     },

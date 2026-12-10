@@ -11,7 +11,7 @@ CURRENT = ServerSchemaProbe(lambda: {})
 
 
 class ArgumentAliases(unittest.TestCase):
-    def run_tool(self, name, arguments):
+    def run_tool(self, name: str, arguments: dict) -> object:
         with patch('workbench.mcp.request', return_value={'id': 'APP-1', 'status': 'in_progress'}) as request:
             result = mcp.call_tool({'name': name, 'arguments': arguments}, CURRENT)
         self.assertFalse(result['isError'])

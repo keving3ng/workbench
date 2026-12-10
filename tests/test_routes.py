@@ -8,23 +8,23 @@ NOT_ROUTED_TOOLS = {'agent_loop', 'process_intake'}  # agent_loop reads a file; 
 SAMPLE_VALUES = {'string': 'X-1', 'integer': 1, 'number': 1, 'boolean': True, 'array': ['X-1'], 'object': {}}
 
 
-def sample(schema):
+def sample(schema: dict) -> object:
     kind = schema.get('type', 'string')
     if isinstance(kind, list):
         kind = next(k for k in kind if k != 'null')
     return SAMPLE_VALUES[kind]
 
 
-def argument_sets(tool):
+def argument_sets(tool: dict) -> list[dict]:
     schema = tool['inputSchema']
     required = {name: sample(schema['properties'][name]) for name in schema['required']}
     every = {name: sample(prop) for name, prop in schema['properties'].items()}
     return [required, every]
 
 
-def requested_routes():
+def requested_routes() -> list[tuple[str, str]]:
     calls = []
-    def capture(method, path, *args, **kwargs):
+    def capture(method: str, path: str, *args, **kwargs) -> dict:
         calls.append((method, path))
         return {'items': []}
     with patch('workbench.mcp.request', side_effect=capture):

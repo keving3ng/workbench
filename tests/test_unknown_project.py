@@ -1,6 +1,7 @@
 """BENCH-92: unknown project IDs are rejected with a closest-match hint, and projects can be listed compactly."""
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 from workbench import mcp
@@ -21,7 +22,10 @@ class UnknownProject(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def assert_unknown(self, call, suggestion='bench', name='Workbench', key='workbench'):
+    def assert_unknown(
+            self, call: Callable[[], object], suggestion: str | None = 'bench', name: str = 'Workbench',
+            key: str = 'workbench'
+    ) -> Problem:
         with self.assertRaises(Problem) as caught:
             call()
         error = caught.exception

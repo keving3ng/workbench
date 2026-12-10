@@ -3,6 +3,7 @@ import json
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from workbench import mcp
 from workbench.claim_cache import ClaimCache
@@ -21,20 +22,20 @@ class ClaimIdentity(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def claim(self, agent='agent-a'):
+    def claim(self, agent: str = 'agent-a') -> dict:
         return self.store.claim({}, agent, self.ticket['id'])
 
     def expire_lease(self) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (EXPIRED, self.ticket['id']))
 
-    def code_of(self, operation):
+    def code_of(self, operation: Callable[[], object]) -> str | None:
         with self.assertRaises(Problem) as raised:
             operation()
         self.assertEqual(raised.exception.status, 409)
         return raised.exception.code
 
-    def event_kinds(self):
+    def event_kinds(self) -> list[str]:
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
 
     def test_owner_mismatch_code_names_owner(self) -> None:
@@ -119,7 +120,7 @@ class AdapterTokenCache(unittest.TestCase):
         mcp.CLAIM_CACHE = self.original_cache
         self.directory.cleanup()
 
-    def fake_request(self, method, path, data=None, claim_token=None):
+    def fake_request(self, method: str, path: str, data: dict | None = None, claim_token: str | None = None) -> dict:
         self.calls.append((method, path, claim_token))
         if path.endswith('/claim'):
             return {'id': 'APP-1', 'status': 'in_progress', 'claim_token': 'secret-1'}
@@ -160,7 +161,9 @@ class AdapterTokenCache(unittest.TestCase):
         mcp.CLAIM_CACHE.remember('APP-1', 'lapsed')
         sent = []
 
-        def refuse_stale_token(method, path, data=None, claim_token=None):
+        def refuse_stale_token(
+                method: str, path: str, data: dict | None = None, claim_token: str | None = None
+        ) -> dict:
             sent.append(claim_token)
             if claim_token:
                 raise RuntimeError('HTTP 409: {"error": "this task is not claimed", "code": "not_claimed"}')
@@ -173,7 +176,7 @@ class AdapterTokenCache(unittest.TestCase):
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
     def test_explicit_stale_token_is_not_retried(self) -> None:
-        def refuse(method, path, data=None, claim_token=None):
+        def refuse(method: str, path: str, data: dict | None = None, claim_token: str | None = None):
             raise RuntimeError('HTTP 409: {"error": "x", "code": "not_claimed"}')
 
         mcp.request = refuse
@@ -183,7 +186,7 @@ class AdapterTokenCache(unittest.TestCase):
     def test_other_conflicts_keep_cached_token(self) -> None:
         mcp.CLAIM_CACHE.remember('APP-1', 'live')
 
-        def refuse(method, path, data=None, claim_token=None):
+        def refuse(method: str, path: str, data: dict | None = None, claim_token: str | None = None):
             raise RuntimeError('HTTP 409: {"error": "lease expired", "code": "lease_expired"}')
 
         mcp.request = refuse

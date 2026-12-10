@@ -25,23 +25,23 @@ class Credentials(unittest.TestCase):
         status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         self.assertEqual(status, 201)
 
-    def use_mode(self, mode, login=True) -> None:
+    def use_mode(self, mode: str, login: bool = True) -> None:
         password_hash = hash_password(PASSWORD, iterations=TEST_ITERATIONS) if login else ''
         self.server.auth_settings = AuthSettings(mode=mode, password_hash=password_hash)
 
-    def mint(self, agent, scope='exact'):
+    def mint(self, agent: str, scope: str = 'exact') -> dict:
         return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': scope, 'label': 'test'}, 'test')
 
-    def bearer(self, token, agent=None):
+    def bearer(self, token: str, agent: str | None = None) -> dict:
         headers = {'Authorization': 'Bearer ' + token['token']}
         if agent is not None:
             headers['X-Agent'] = agent
         return headers
 
-    def create(self, headers, auth=False, title='t'):
+    def create(self, headers: dict, auth: bool = False, title: str = 't') -> tuple:
         return self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': title}, auth=auth, extra=headers)
 
-    def login(self):
+    def login(self) -> dict:
         status, head, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
         self.assertEqual(status, 200, body)
         cookie = next(line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:'))

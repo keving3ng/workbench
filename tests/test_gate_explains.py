@@ -32,7 +32,7 @@ class GateExplains(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def submit(self, result):
+    def submit(self, result: str) -> dict:
         return self.store.update_task(self.claim['id'], {'version': self.claim['version'], 'status': 'review', 'result': result}, 'agent', self.claim['claim_token'])
 
     def test_submit_that_stays_in_review_returns_every_problem(self) -> None:

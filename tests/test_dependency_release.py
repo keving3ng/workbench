@@ -5,7 +5,7 @@ from pathlib import Path
 from workbench.store import Problem, Store
 
 
-def blocker(cause, task_id=''):
+def blocker(cause: str, task_id: str = '') -> dict:
     return {'cause': cause, 'reason': 'Waiting', 'resolution': {'owner': 'dependency_owner' if cause == 'dependency' else 'user', 'action': 'Wait', 'task_id': task_id}}
 
 
@@ -20,13 +20,13 @@ class DependencyRelease(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def make(self, title, **extra):
+    def make(self, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')
 
-    def waiting(self, cause, depends_on):
+    def waiting(self, cause: str, depends_on: list[str]) -> dict:
         return self.make('Waiting', status='blocked', blocker=blocker(cause), depends_on=depends_on)
 
-    def finish(self, task, status='done'):
+    def finish(self, task: dict, status: str = 'done') -> dict:
         current = self.store.detail(task['id'])
         return self.store.update_task(task['id'], {'version': current['version'], 'status': status, 'result': 'Finished with evidence',
                                                    'retroactive_reason': 'test'}, 'human', '')

@@ -46,7 +46,7 @@ def load_snapshot():
     return json.loads(SNAPSHOT.read_text(encoding='utf-8'))
 
 
-def surface_problem(snapshot, surface, version):
+def surface_problem(snapshot, surface, version) -> str | None:
     """Return the failure message for a stale snapshot, or None when it is current."""
     if snapshot['tools'] == surface and snapshot['mcp_schema_version'] == version:
         return None
@@ -56,7 +56,7 @@ def surface_problem(snapshot, surface, version):
     return f'MCP_SCHEMA_VERSION is {version} but the snapshot records {snapshot["mcp_schema_version"]}: regenerate the snapshot with {REGENERATE_COMMAND}'
 
 
-def write_snapshot():
+def write_snapshot() -> int:
     surface = live_surface()
     if SNAPSHOT.exists():
         snapshot = load_snapshot()

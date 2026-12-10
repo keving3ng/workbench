@@ -14,19 +14,19 @@ class ReviewQueueBlockers(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def task_in_review(self,work_type='planned'):
+    def task_in_review(self, work_type: str = 'planned') -> dict:
         task=self.store.create_task({'project_id':'app','title':'Parent '+work_type,'status':'ready','work_type':work_type},'human')
         claim=self.store.claim({},'agent',task['id'])
         return self.store.update_task(task['id'],{'version':claim['version'],'status':'review','result':'Done. Evidence attached.'},'agent',claim['claim_token'])
 
-    def add_child(self,parent,work_type='planned',title='Child'):
+    def add_child(self, parent: dict, work_type: str = 'planned', title: str = 'Child') -> dict:
         return self.store.create_task({'project_id':'app','title':title,'status':'ready','parent_id':parent['id'],'work_type':work_type},'human')
 
-    def approve(self,task):
+    def approve(self, task: dict) -> dict:
         current=self.store.detail(task['id'])
         return self.store.review_task(task['id'],{'version':current['version'],'action':'approve'},'human',True)
 
-    def queue_task_ids(self):
+    def queue_task_ids(self) -> list[str]:
         return [item['task']['id'] for item in self.store.review_queue() if item['task'] and not item.get('task_blocked')]
 
     def test_task_with_open_subtickets_leaves_the_queue_and_is_listed_as_waiting_with_the_reason(self) -> None:

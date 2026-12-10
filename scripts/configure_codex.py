@@ -54,7 +54,7 @@ def config(original,database,url,token_file,connect_ip=None):
     assert parsed['mcp_servers']['workbench']['env']==env
     return result
 
-def report_stale(targets):
+def report_stale(targets) -> int:
     """Exit code 1 if an existing instructions file has an out-of-date managed block. Writes nothing."""
     stale=[path for path,transform in targets.items() if path.name!='config.toml' and path.exists() and transform(path.read_text())!=path.read_text()]
     for path in stale:

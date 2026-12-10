@@ -18,7 +18,7 @@ RECEIPT = {'commit_sha': 'abc1234', 'branch': 'main', 'health_status': 'healthy'
 BLOCKER = {'cause': 'verification', 'reason': 'PR not merged', 'resolution': {'owner': 'agent', 'action': 'merge it'}}
 
 
-def proof(**changes):
+def proof(**changes) -> str:
     lines = {**PROOF_LINES, **changes}
     return 'Done.\n\n## Proof\n' + '\n'.join(f'{name}: {value}' for name, value in lines.items()) + '\n'
 
@@ -33,26 +33,26 @@ class VerifiedDone(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def start(self, **fields):
+    def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', **fields}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
         return task['id'], claim['claim_token']
 
-    def update(self, key, actor='agent', token='', **fields):
+    def update(self, key: str, actor: str = 'agent', token: str = '', **fields) -> dict:
         return self.store.update_task(key, {'version': self.store.detail(key)['version'], **fields}, actor, token)
 
-    def submit(self, result, **fields):
+    def submit(self, result: str, **fields) -> dict:
         key, token = self.start(**fields)
         return self.update(key, token=token, status='review', result=result)
 
-    def in_review(self, **fields):
+    def in_review(self, **fields) -> str:
         """A task waiting in review, as one submitted without a Proof would be."""
         return self.submit('Done, see PR.', **fields)['id']
 
-    def kinds(self, key):
+    def kinds(self, key: str) -> list[str]:
         return [event['kind'] for event in self.store.detail(key)['events']]
 
-    def refused(self, key, result):
+    def refused(self, key: str, result: str) -> str:
         with self.assertRaises(Problem) as raised:
             self.update(key, status='done', result=result)
         self.assertEqual(raised.exception.status, 403)

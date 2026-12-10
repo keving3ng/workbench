@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 MAX_TEST_CASES = 374
-MAX_TEST_LINES = 6363
+MAX_TEST_LINES = 6375
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
@@ -36,7 +36,7 @@ def python_problems(path):
     return problems, count
 
 
-def main():
+def main() -> int:
     problems, cases, lines = [], 0, 0
     for path in sorted(TESTS.glob('test_*.py')):
         found, count = python_problems(path)

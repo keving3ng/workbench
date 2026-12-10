@@ -11,7 +11,7 @@ from workbench.tool_arguments import ServerSchemaProbe
 from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 
 class MCP(unittest.TestCase):
-    def messages(self,requests):
+    def messages(self, requests: list[dict]) -> list[dict]:
         output=io.StringIO()
         current=ServerSchemaProbe(lambda:{'mcp_schema_version':MCP_SCHEMA_VERSION})
         stdin=patch('sys.stdin',io.StringIO('\n'.join(json.dumps(r) for r in requests)))

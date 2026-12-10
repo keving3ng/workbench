@@ -1,4 +1,5 @@
 import unittest
+from collections.abc import Iterable
 from unittest.mock import patch
 
 from workbench import mcp
@@ -6,35 +7,35 @@ from workbench.intake import IntakeError, _read_receipt, _receipt_comment, parse
 
 
 class FakeGitHub:
-    def __init__(self, issue):
+    def __init__(self, issue: dict):
         self.issue = dict(issue)
         self.issue.setdefault('comments', [])
         self.calls = []
 
-    def list_open(self):
+    def list_open(self) -> list[dict]:
         return [self.issue]
 
-    def get_issue(self, number):
+    def get_issue(self, number: int) -> dict:
         self.calls.append(('get', number))
         return dict(self.issue, comments=list(self.issue['comments']))
 
-    def add_comment(self, number, body) -> None:
+    def add_comment(self, number: int, body: str) -> None:
         self.calls.append(('comment', number, body))
         self.issue['comments'].append({'body': body})
 
-    def edit_labels(self, number, add=(), remove=()) -> None:
+    def edit_labels(self, number: int, add: Iterable[str] = (), remove: Iterable[str] = ()) -> None:
         self.calls.append(('labels', number, tuple(add), tuple(remove)))
         labels = {x['name'] if isinstance(x, dict) else x for x in self.issue.get('labels', [])}
         labels.update(add)
         labels.difference_update(remove)
         self.issue['labels'] = [{'name': label} for label in sorted(labels)]
 
-    def close(self, number) -> None:
+    def close(self, number: int) -> None:
         self.calls.append(('close', number))
         self.issue['state'] = 'CLOSED'
 
 
-def idea(number=64, body=None):
+def idea(number: int = 64, body: str | None = None) -> dict:
     return {'number': number, 'title': 'Add a safe import flow',
             'url': f'https://github.com/keving3ng/workbench-intake/issues/{number}',
             'state': 'OPEN', 'labels': [{'name': 'intake'}],
@@ -50,7 +51,7 @@ class IntakeTests(unittest.TestCase):
         self.tasks = []
         self.task = None
 
-    def request(self, method, path, data=None):
+    def request(self, method: str, path: str, data: dict | None = None) -> dict:
         if path == '/api/projects':
             return {'items': [{'id': 'app'}]}
         if path.startswith('/api/projects/app/context'):

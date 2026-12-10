@@ -17,7 +17,7 @@ from workbench.client import request
 
 ROOT=Path(__file__).resolve().parents[1]
 
-def main():
+def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest',type=Path,default=ROOT/'data/knowledge-import.json')
     parser.add_argument('--apply',action='store_true')

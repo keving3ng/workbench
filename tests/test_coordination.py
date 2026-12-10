@@ -16,12 +16,12 @@ class Coordination(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def task(self,**values):
+    def task(self, **values) -> dict:
         return self.store.create_task({'project_id':'app','title':'Ship a feature','status':'ready',**values},'human')
 
     def test_atomic_pickup(self) -> None:
         ticket=self.task()
-        def attempt(index):
+        def attempt(index: int) -> dict | int:
             try: return self.store.claim({'project_id':'app'},f'agent-{index}')
             except Problem as error: return error.status
         with ThreadPoolExecutor(max_workers=12) as pool:
@@ -353,7 +353,7 @@ class Coordination(unittest.TestCase):
         ticket=self.task(title='Attributed work')
         self.assertEqual(ticket['updated_by'],'human')
         key=ticket['id']
-        def check(expected):
+        def check(expected: str):
             self.assertEqual(self.store.detail(key)['updated_by'],expected)
             self.assertEqual(self.store.listing({'project_id':'app','compact':'true'})[0]['updated_by'],expected)
             hit=self.store.search_content({'q':'Attributed','kind':'tasks'})['items'][0]
@@ -453,7 +453,7 @@ class Coordination(unittest.TestCase):
 
         # Concurrency: multiple agents race to claim single ready task
         t_single = self.task(title='Single ready task')
-        def race(idx):
+        def race(idx: int) -> dict:
             return self.store.next_task({'project_id': 'app'}, f'worker-{idx}')
         with ThreadPoolExecutor(max_workers=8) as pool:
             outcomes = list(pool.map(race, range(8)))

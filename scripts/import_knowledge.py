@@ -52,7 +52,7 @@ def candidates(root):
     return selected
 
 
-def main():
+def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database',type=Path,default=Path('data/workbench.db'))
     parser.add_argument('--inventory',type=Path,default=Path(os.environ.get('WORKBENCH_PROJECT_INVENTORY',Path(__file__).resolve().parents[1]/'data'/'project-inventory.json')),help='Project inventory JSON written by catalog.py --report (default: $WORKBENCH_PROJECT_INVENTORY or data/project-inventory.json; see docs/project-inventory.example.json)')

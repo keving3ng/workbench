@@ -13,7 +13,7 @@ from workbench.discovery import discover,migration_task
 from workbench.store import Store
 
 
-def main():
+def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path.home()/'code')
     parser.add_argument('--machine',default=socket.gethostname())

@@ -27,7 +27,7 @@ class StallDetection(unittest.TestCase):
     def heartbeat(self) -> None:
         self.store.claim({'lease_seconds': 7200}, 'worker', self.ticket['id'], self.claim['claim_token'], 'heartbeat')
 
-    def interrupted(self):
+    def interrupted(self) -> dict:
         return {item['id']: item for item in self.store.interrupted_tasks({'project_id': 'app'})['items']}
 
     def test_heartbeats_without_progress_are_surfaced(self) -> None:

@@ -18,14 +18,14 @@ class DraftDocumentReview(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def draft_memory(self):
+    def draft_memory(self) -> dict:
         return self.store.save_document({'task_id':self.task_id,'kind':'memory','title':'Lesson','content':'A durable fact.'},'writer',token=self.token)
 
-    def move_to_review(self):
+    def move_to_review(self) -> dict:
         task=self.store.detail(self.task_id)
         return self.store.update_task(self.task_id,{'version':task['version'],'status':'review','result':'Done. Evidence attached.'},'writer',self.token)
 
-    def human_review(self,doc,action):
+    def human_review(self, doc: dict, action: str) -> dict:
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action},'human',human=True)
 
     def test_review_is_refused_while_a_document_is_still_a_draft(self) -> None:
