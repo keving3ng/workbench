@@ -1,6 +1,7 @@
 {
   "keys": {"demo-app": "demo", "demo-infra": "infra"},
   "active": ["demo-app", "demo-infra"],
+  "also_current": [],
   "non_service": ["demo-library"],
   "archived": ["old-site"],
   "legacy_prefixes": ["legacy/"],

@@ -18,7 +18,7 @@ CONFIG = {'package.json','pyproject.toml','requirements.txt','Cargo.toml','go.mo
 SOURCE = {'.py','.js','.jsx','.ts','.tsx','.html','.go','.rs','.java','.kt','.swift','.mc'}
 CONFIG_ENV = 'WORKBENCH_DISCOVERY_CONFIG'
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / 'data' / 'discovery-config.json'
-EMPTY_CONFIG = {'keys':{},'active':[],'non_service':[],'archived':[],'legacy_prefixes':[],
+EMPTY_CONFIG = {'keys':{},'active':[],'also_current':[],'non_service':[],'archived':[],'legacy_prefixes':[],
                 'non_service_prefixes':[],'key_prefix_aliases':{},'strategy_overrides':{},
                 'display_names':{},'verify_existing':[],'contract':'','runbook':''}
 
@@ -155,7 +155,7 @@ def discover(root,config=None):
             strategy='container'
         else:
             strategy='application-assessment'
-        phase='legacy' if legacy else 'archived' if rel in config['archived'] else 'current' if rel in config['active'] else 'prototype-or-unconfirmed'
+        phase='legacy' if legacy else 'archived' if rel in config['archived'] else 'current' if rel in config['active'] or rel in config['also_current'] else 'prototype-or-unconfirmed'
         name=rel if '/' in rel else config['display_names'].get(rel,path.name)
         results.append({'key':key_for(rel,config),'name':name,'relative_path':rel,'path':str(path),
                         'repo_url':remote_url(path) if path in git_roots else '',
@@ -188,7 +188,7 @@ def migration_task(project,config=None):
         'external-host':'The source indicates an existing external/Cloudflare deployment. Preserve its public hostname, edge features, storage, and publishing behavior. Do not move it to the NAS merely to fit Keg. Determine which delivery responsibilities Keg should coordinate; if the current profile cannot represent them, publish a migration proposal and file the required infra capability request before a cutover.',
         'non-service':'This is a library, CLI, device tool, configuration/documentation repository, or practice/spec project without an established standalone HTTP service. Identify any real deployable component or release workflow first. Migrate applicable consumers/docs to the Keg contract. If there is no deployment to migrate, attach a short document explaining that boundary and mark the ticket complete with evidence; do not manufacture a server or deploy archived/client materials.',
         'infrastructure':'Keg itself is already implemented. Inventory services and legacy ownership, bring the deployment runbooks/router/templates into agreement with the contract, and onboard supported services incrementally. Keep the privileged control plane on its own documented install/upgrade path. Unsupported managed profiles require infrastructure design work; never adopt Unraid or legacy containers by force.',
-        'device-and-web':'Keep device-specific build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
+        'device-and-web':'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
         'application-assessment':'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before creating infrastructure.',
     }[strategy]
     if rel=='workbench':
