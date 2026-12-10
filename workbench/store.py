@@ -696,6 +696,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     raise Problem(400, 'resume_on must be a date like 2027-03-01') from parse_error
             require_proof = values.get('require_proof', False)
             require(isinstance(require_proof, bool), 'require_proof must be true or false')
+            if previous and previous['require_proof'] and not require_proof and actor != HUMAN_ACTOR:
+                raise Problem(403, 'Only a human can turn off require_proof for a project')
             now = time.time()
             db.execute('''INSERT INTO projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on,require_proof)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -1205,7 +1207,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
     def require_proof_block(self,db,old,values):
         """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only with a valid block."""
-        if values['status'] not in ('review','done') or old['status']==values['status'] or values['work_type'] in PROOF_EXEMPT_WORK_TYPES:
+        if values['status'] not in ('review','done') or old['status']==values['status'] or old['work_type'] in PROOF_EXEMPT_WORK_TYPES:
             return
         if not self.project(db,old['project_id'])['require_proof']:
             return

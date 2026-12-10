@@ -73,6 +73,21 @@ class RequireProof(unittest.TestCase):
             with self.subTest(project=project, work_type=work_type):
                 self.assertEqual(self.submit(self.start(project, work_type), 'Done, see PR.')['status'], 'review')
 
+    def test_retyping_to_an_exempt_type_in_the_same_update_does_not_skip_proof(self):
+        for exempt in ('research', 'proposal'):
+            with self.subTest(exempt):
+                claim = self.start('strict')
+                with self.assertRaises(Problem):
+                    self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'review', 'result': 'Done.', 'work_type': exempt}, 'agent', claim['claim_token'])
+                self.assertEqual(self.store.detail(claim['id'])['status'], 'in_progress')
+
+    def test_only_a_human_can_turn_require_proof_off(self):
+        with self.assertRaises(Problem) as raised:
+            self.store.save_project({'require_proof': False}, 'agent', 'strict')
+        self.assertEqual(raised.exception.status, 403)
+        self.assertTrue(self.store.project_context('strict', ['project'])['project']['require_proof'])
+        self.assertTrue(self.store.save_project({'description': 'edited by an agent'}, 'agent', 'strict')['require_proof'])
+
     def test_save_project_tool_accepts_the_setting_and_it_can_be_switched_off(self):
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
         self.assertEqual(properties['require_proof']['type'], 'boolean')
