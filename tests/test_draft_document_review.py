@@ -6,7 +6,7 @@ from workbench.store import Problem, Store
 class DraftDocumentReview(unittest.TestCase):
     """BENCH-112: a draft attached document can never strand a task in review."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App'},'human')
@@ -15,7 +15,7 @@ class DraftDocumentReview(unittest.TestCase):
         self.task_id=self.claim['id']
         self.token=self.claim['claim_token']
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def draft_memory(self):
@@ -28,7 +28,7 @@ class DraftDocumentReview(unittest.TestCase):
     def human_review(self,doc,action):
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action},'human',human=True)
 
-    def test_review_is_refused_while_a_document_is_still_a_draft(self):
+    def test_review_is_refused_while_a_document_is_still_a_draft(self) -> None:
         doc=self.draft_memory()
         with self.assertRaises(Problem) as raised:
             self.move_to_review()
@@ -36,7 +36,7 @@ class DraftDocumentReview(unittest.TestCase):
         self.assertIn('submit_document',str(raised.exception))
         self.assertEqual(self.store.detail(self.task_id)['status'],'in_progress')
 
-    def test_review_queue_lists_drafts_and_the_human_can_submit_then_approve(self):
+    def test_review_queue_lists_drafts_and_the_human_can_submit_then_approve(self) -> None:
         first=self.draft_memory()
         stray=self.store.save_document({'task_id':self.task_id,'kind':'memory','title':'Stray','content':'Never submitted.'},'writer',token=self.token)
         submitted=self.store.review_document(first['id'],{'version':first['version'],'revision':first['revision'],'action':'submit'},'writer',self.token)
@@ -51,7 +51,7 @@ class DraftDocumentReview(unittest.TestCase):
         task=self.store.detail(self.task_id)
         self.assertEqual(self.store.review_task(self.task_id,{'version':task['version'],'action':'approve'},'human',True)['status'],'done')
 
-    def test_publish_refusal_tells_the_agent_how_to_get_a_memory_approved(self):
+    def test_publish_refusal_tells_the_agent_how_to_get_a_memory_approved(self) -> None:
         doc=self.draft_memory()
         with self.assertRaises(Problem) as raised:
             self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'publish'},'writer',self.token)

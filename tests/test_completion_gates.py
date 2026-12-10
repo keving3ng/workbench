@@ -6,13 +6,13 @@ from workbench.store import Problem, Store
 
 
 class CompletionGates(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'gates.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def version(self):
@@ -24,24 +24,24 @@ class CompletionGates(unittest.TestCase):
     def event_kinds(self):
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
 
-    def test_unclaimed_agent_cannot_complete(self):
+    def test_unclaimed_agent_cannot_complete(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.complete()
         self.assertEqual(raised.exception.status, 409)
         self.assertIn('retroactive_reason', raised.exception.message)
 
-    def test_retroactive_reason_allows_and_is_audited(self):
+    def test_retroactive_reason_allows_and_is_audited(self) -> None:
         done = self.complete(retroactive_reason='Work landed in commit abc before the ticket existed')
         self.assertEqual(done['status'], 'done')
         self.assertIn('completed_retroactively', self.event_kinds())
 
-    def test_memory_document_does_not_block_done(self):
+    def test_memory_document_does_not_block_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         self.store.save_document({'task_id': self.ticket['id'], 'title': 'Lesson', 'content': 'note', 'kind': 'memory'}, 'agent', token=claim['claim_token'])
         self.store.save_document({'task_id': self.ticket['id'], 'title': 'Handoff', 'content': 'note'}, 'agent', token=claim['claim_token'])
         self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
 
-    def test_proposal_document_still_blocks_done(self):
+    def test_proposal_document_still_blocks_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         self.store.save_document({'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=claim['claim_token'])
         with self.assertRaises(Problem) as raised:

@@ -10,7 +10,7 @@ from workbench.waiting import wait_for_work
 
 
 class UnknownProject(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'unknown.db'
         self.store = Store(self.path)
@@ -18,7 +18,7 @@ class UnknownProject(unittest.TestCase):
         self.store.save_project({'id': 'map', 'name': 'Mapper'}, 'human')
         self.store.create_task({'project_id': 'bench', 'title': 'Replace backlog'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def assert_unknown(self, call, suggestion='bench', name='Workbench', key='workbench'):
@@ -33,7 +33,7 @@ class UnknownProject(unittest.TestCase):
             self.assertEqual(error.message, f'Project "{key}" not found; did you mean "{suggestion}" ({name})?')
         return error
 
-    def test_every_project_filtered_read_rejects_unknown_id(self):
+    def test_every_project_filtered_read_rejects_unknown_id(self) -> None:
         bad = {'project_id': 'workbench', 'q': 'backlog'}
         calls = {
             'tasks': lambda: self.store.listing(bad),
@@ -57,25 +57,25 @@ class UnknownProject(unittest.TestCase):
             with self.subTest(name):
                 self.assert_unknown(call)
 
-    def test_known_project_still_filters(self):
+    def test_known_project_still_filters(self) -> None:
         self.assertEqual(len(self.store.listing({'project_id': 'bench', 'q': 'backlog'})), 1)
         self.assertEqual(self.store.listing({'project_id': 'map'}), [])
         self.assertEqual(self.store.list_documents({'project_id': 'map'}), [])
 
-    def test_create_task_404_names_closest_match(self):
+    def test_create_task_404_names_closest_match(self) -> None:
         self.assert_unknown(lambda: self.store.create_task({'project_id': 'workbench', 'title': 'Dup'}, 'agent'))
 
-    def test_suggestion_by_id_typo_and_no_match(self):
+    def test_suggestion_by_id_typo_and_no_match(self) -> None:
         self.assert_unknown(lambda: self.store.listing({'project_id': 'benhc'}), key='benhc')
         self.assert_unknown(lambda: self.store.listing({'project_id': 'mappr'}), suggestion='map', name='Mapper', key='mappr')
         error = self.assert_unknown(lambda: self.store.listing({'project_id': 'zzzzqq'}), suggestion=None, key='zzzzqq')
         self.assertEqual(error.message, 'Project "zzzzqq" not found; call projects to list valid IDs')
 
-    def test_http_error_body_carries_hint(self):
+    def test_http_error_body_carries_hint(self) -> None:
         with self.assertRaisesRegex(RuntimeError, 'HTTP 404: Project "workbench" not found; did you mean "bench"'):
             dispatch(self.path, 'GET', '/api/tasks?project_id=workbench&q=backlog', None, 'agent')
 
-    def test_compact_projects_listing(self):
+    def test_compact_projects_listing(self) -> None:
         full = self.store.projects()
         self.assertIn('instructions', full[0])
         compact = self.store.projects(compact=True)
@@ -84,7 +84,7 @@ class UnknownProject(unittest.TestCase):
         self.assertIn('instructions', dispatch(self.path, 'GET', '/api/projects', None, 'agent')['items'][0])
         self.assertEqual(dispatch(self.path, 'GET', '/api/projects?compact=true', None, 'agent')['items'], compact)
 
-    def test_mcp_projects_defaults_to_compact(self):
+    def test_mcp_projects_defaults_to_compact(self) -> None:
         with patch.object(mcp, 'request', return_value={'items': []}) as request:
             mcp.call('projects', {})
             request.assert_called_with('GET', '/api/projects?compact=true')

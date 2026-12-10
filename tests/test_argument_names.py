@@ -17,15 +17,15 @@ class ArgumentAliases(unittest.TestCase):
         self.assertFalse(result['isError'])
         return request.call_args
 
-    def test_task_id_is_accepted_for_id(self):
+    def test_task_id_is_accepted_for_id(self) -> None:
         call = self.run_tool('heartbeat', {'task_id': 'APP-1', 'claim_token': 't'})
         self.assertEqual(call.args[1], '/api/tasks/APP-1/heartbeat')
 
-    def test_expected_version_maps_to_version(self):
+    def test_expected_version_maps_to_version(self) -> None:
         call = self.run_tool('update_task', {'id': 'APP-1', 'expected_version': 3, 'title': 'x', 'claim_token': 't'})
         self.assertEqual(call.args[2]['version'], 3)
 
-    def test_project_id_maps_to_id_only_for_project_context(self):
+    def test_project_id_maps_to_id_only_for_project_context(self) -> None:
         call = self.run_tool('project_context', {'project_id': 'app'})
         self.assertEqual(call.args[1], '/api/projects/app/context')
         with self.assertRaises(ValueError):
@@ -33,33 +33,33 @@ class ArgumentAliases(unittest.TestCase):
 
 
 class ErrorTexts(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'names.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_stale_version_names_both_versions(self):
+    def test_stale_version_names_both_versions(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.store.update_task(self.ticket['id'], {'version': 99, 'title': 'x'}, 'human', '')
         self.assertEqual(raised.exception.code, 'stale_version')
         self.assertIn('version 99 is stale; the current version is 1', raised.exception.message)
 
-    def test_missing_version_says_current(self):
+    def test_missing_version_says_current(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.store.update_task(self.ticket['id'], {'title': 'x'}, 'human', '')
         self.assertEqual(raised.exception.code, 'version_required')
 
-    def test_idless_claim_explains_choices(self):
+    def test_idless_claim_explains_choices(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.store.claim({}, 'agent')
         self.assertIn('task id', raised.exception.message)
         self.assertIn('project_id', raised.exception.message)
 
-    def test_invalid_milestone_status_lists_allowed(self):
+    def test_invalid_milestone_status_lists_allowed(self) -> None:
         milestone = self.store.save_milestone({'project_id': 'app', 'title': 'M1'}, 'human')
         with self.assertRaises(Problem) as raised:
             self.store.save_milestone({'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id'])

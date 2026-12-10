@@ -10,7 +10,7 @@ PAGE = 100
 
 
 class TaskListTotals(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'list.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
@@ -20,17 +20,17 @@ class TaskListTotals(unittest.TestCase):
         claim = self.store.claim({}, 'agent', newest['id'])
         self.running = claim['id']
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_default_list_puts_in_progress_first_and_counts_are_exact(self):
+    def test_default_list_puts_in_progress_first_and_counts_are_exact(self) -> None:
         items = self.store.listing({'status': 'active'})
         self.assertEqual(len(items), PAGE)
         self.assertEqual(items[0]['id'], self.running)
         counts = self.store.status_counts({})
         self.assertEqual((counts['ready'], counts['in_progress']), (ACTIVE_COUNT, 1))
 
-    def test_list_response_reports_total_and_next_offset(self):
+    def test_list_response_reports_total_and_next_offset(self) -> None:
         for offset, expected_next in ((0, PAGE), (PAGE, None)):
             with self.subTest(offset=offset):
                 context = RouteContext(store=self.store, actor='agent', query={'status': 'active', 'offset': str(offset)}, read_body=dict, has_body=lambda: False)

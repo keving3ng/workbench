@@ -10,14 +10,14 @@ def blocker(cause, task_id=''):
 
 
 class DependencyRelease(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'deps.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.first = self.make('First')
         self.second = self.make('Second')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def make(self, title, **extra):
@@ -31,7 +31,7 @@ class DependencyRelease(unittest.TestCase):
         return self.store.update_task(task['id'], {'version': current['version'], 'status': status, 'result': 'Finished with evidence',
                                                    'retroactive_reason': 'test'}, 'human', '')
 
-    def test_last_dependency_done_moves_dependency_blocked_task_to_ready(self):
+    def test_last_dependency_done_moves_dependency_blocked_task_to_ready(self) -> None:
         waiting = self.waiting('dependency', [self.first['id'], self.second['id']])
         self.finish(self.first)
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
@@ -41,7 +41,7 @@ class DependencyRelease(unittest.TestCase):
         trigger = [e for e in released['events'] if e['kind'] == 'dependencies_released'][-1]
         self.assertIn(self.second['id'], trigger['body'])
 
-    def test_user_input_block_stays_blocked_but_is_flagged(self):
+    def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])
         self.assertFalse(self.store.detail(waiting['id'])['dependencies_resolved'])
         self.finish(self.first)
@@ -50,7 +50,7 @@ class DependencyRelease(unittest.TestCase):
         self.assertTrue(after['dependencies_resolved'])
         self.assertEqual([t['id'] for t in self.store.ready_queue({})['dependencies_resolved']], [waiting['id']])
 
-    def test_cancelled_dependency_counts_as_satisfied(self):
+    def test_cancelled_dependency_counts_as_satisfied(self) -> None:
         dependant = self.make('Dependant', depends_on=[self.first['id']])
         self.assertEqual(self.store.detail(dependant['id'])['blocked_by'], [self.first['id']])
         cancelled = self.finish(self.first, 'cancelled')
@@ -58,7 +58,7 @@ class DependencyRelease(unittest.TestCase):
         self.assertIn(dependant['id'], [t['id'] for t in self.store.ready_queue({})['items']])
         self.assertIn('warnings', cancelled)
 
-    def test_blocked_without_blocker_is_refused(self):
+    def test_blocked_without_blocker_is_refused(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.make('Stuck', status='blocked')
         self.assertIn('blocker', raised.exception.message)

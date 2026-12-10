@@ -24,13 +24,13 @@ def proof(**changes):
 
 
 class VerifiedDone(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'verified.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.directory.cleanup()
 
     def start(self, **fields):
@@ -58,21 +58,21 @@ class VerifiedDone(unittest.TestCase):
         self.assertEqual(raised.exception.status, 403)
         return raised.exception.message
 
-    def test_valid_proof_on_submit_lands_in_done_with_the_audit_event(self):
+    def test_valid_proof_on_submit_lands_in_done_with_the_audit_event(self) -> None:
         task = self.submit(proof())
         self.assertEqual(task['status'], 'done')
         events = {event['kind']: event['body'] for event in self.store.detail(task['id'])['events']}
         self.assertIn('auto-done: verified', events['auto_done'])
         self.assertEqual(self.store.recently_auto_done()[0]['task_id'], task['id'])
 
-    def test_agent_moves_a_reviewed_task_to_done_once_the_proof_is_valid(self):
+    def test_agent_moves_a_reviewed_task_to_done_once_the_proof_is_valid(self) -> None:
         key = self.in_review()
         self.assertIn('no `## Proof` block', self.refused(key, 'Done, see PR.'))
         self.update(key, status='review', result=proof())
         self.assertEqual(self.update(key, status='done')['status'], 'done')
         self.assertIn('auto_done', self.kinds(key))
 
-    def test_invalid_proofs_stay_in_review_and_name_the_problem(self):
+    def test_invalid_proofs_stay_in_review_and_name_the_problem(self) -> None:
         cases = {
             'failing tests': (proof(tests='`npm test` exit 1, 3 failed'), 'failing test'),
             'tests n/a': (proof(tests='n/a: no tests'), 'tests'),
@@ -91,26 +91,26 @@ class VerifiedDone(unittest.TestCase):
                 self.assertEqual(submitted['status'], 'review')
                 self.assertIn(expected, self.refused(submitted['id'], result))
 
-    def test_a_fix_needs_red_green_evidence(self):
+    def test_a_fix_needs_red_green_evidence(self) -> None:
         self.assertEqual(self.submit(proof(), labels=['bug'])['status'], 'review')
         proven = proof(**{'red/green': '`pytest t` fails at abc (exit 1), passes at def (exit 0)'})
         self.assertEqual(self.submit(proven, labels=['bug'])['status'], 'done')
 
-    def test_proposals_and_research_always_go_to_review(self):
+    def test_proposals_and_research_always_go_to_review(self) -> None:
         for work_type in ('proposal', 'research'):
             with self.subTest(work_type):
                 submitted = self.submit(proof(), work_type=work_type)
                 self.assertEqual(submitted['status'], 'review')
                 self.assertIn(work_type, self.refused(submitted['id'], proof()))
 
-    def test_human_only_and_security_labels_stay_with_a_human(self):
+    def test_human_only_and_security_labels_stay_with_a_human(self) -> None:
         for label in ('human-step', 'human-only', 'security-core'):
             with self.subTest(label):
                 submitted = self.submit(proof(), labels=[label])
                 self.assertEqual(submitted['status'], 'review')
                 self.assertIn(label, self.refused(submitted['id'], proof()))
 
-    def test_a_pending_document_keeps_the_task_in_review(self):
+    def test_a_pending_document_keeps_the_task_in_review(self) -> None:
         key, token = self.start()
         doc = self.store.save_document({'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token)
         submitted_doc = self.store.review_document(doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token)
@@ -120,7 +120,7 @@ class VerifiedDone(unittest.TestCase):
         self.assertEqual(submitted['status'], 'review')
         self.assertIn('document', self.refused(key, proof()))
 
-    def test_runtime_change_needs_a_healthy_default_branch_delivery(self):
+    def test_runtime_change_needs_a_healthy_default_branch_delivery(self) -> None:
         live = proof(live='https://workbench.example/readyz returned 200 on release rel-1')
         key, token = self.start()
         self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'review')
@@ -129,7 +129,7 @@ class VerifiedDone(unittest.TestCase):
         self.store.record_delivery(key, RECEIPT, 'agent', token)
         self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'done')
 
-    def test_agents_cannot_approve_reject_or_use_the_human_path(self):
+    def test_agents_cannot_approve_reject_or_use_the_human_path(self) -> None:
         key = self.in_review()
         for actor, status in (('agent', 'cancelled'), ('agent', 'in_progress'), ('human', 'done')):
             with self.subTest(actor + status):
@@ -137,7 +137,7 @@ class VerifiedDone(unittest.TestCase):
                     self.update(key, actor=actor, status=status, result=proof())
                 self.assertEqual(raised.exception.status, 403)
 
-    def test_any_agent_can_withdraw_from_review_with_a_reason(self):
+    def test_any_agent_can_withdraw_from_review_with_a_reason(self) -> None:
         for target, extra in (('ready', {}), ('blocked', {'blocker': BLOCKER})):
             with self.subTest(target):
                 key = self.in_review()
@@ -151,7 +151,7 @@ class VerifiedDone(unittest.TestCase):
                 self.assertIn('agent', event['body'])
                 self.assertIn('PR is not merged yet', event['body'])
 
-    def test_gate_uses_stored_type_labels_and_result_not_the_request(self):
+    def test_gate_uses_stored_type_labels_and_result_not_the_request(self) -> None:
         """BENCH-115 review: an agent cannot rewrite the facts in the same request that auto-dones the task."""
         attacks = {
             'work_type': {'work_type': 'planned'},
@@ -166,7 +166,7 @@ class VerifiedDone(unittest.TestCase):
                 self.assertEqual(raised.exception.status, 403)
                 self.assertEqual(self.store.detail(key)['status'], 'review')
 
-    def test_only_a_human_removes_human_only_labels_or_retypes_a_review(self):
+    def test_only_a_human_removes_human_only_labels_or_retypes_a_review(self) -> None:
         key = self.in_review(work_type='proposal', labels=['human-step'])
         for change in ({'labels': []}, {'work_type': 'planned'}):
             with self.subTest(str(change)):
@@ -175,20 +175,20 @@ class VerifiedDone(unittest.TestCase):
                 self.assertEqual(raised.exception.status, 403)
         self.assertEqual(self.update(key, actor='human', status='review', labels=[])['labels'], [])
 
-    def test_submit_gate_uses_stored_type_and_labels(self):
+    def test_submit_gate_uses_stored_type_and_labels(self) -> None:
         for name, change in {'work_type': {'work_type': 'planned'}, 'labels': {'labels': ['docs']}}.items():
             with self.subTest(name):
                 key, token = self.start(work_type='proposal')
                 submitted = self.update(key, token=token, status='review', result=proof(), **change)
                 self.assertEqual(submitted['status'], 'review')
 
-    def test_submit_cannot_strip_a_human_only_label_to_auto_done(self):
+    def test_submit_cannot_strip_a_human_only_label_to_auto_done(self) -> None:
         key, token = self.start(labels=['security-core'])
         with self.assertRaises(Problem) as raised:
             self.update(key, token=token, status='review', result=proof(), labels=[])
         self.assertEqual(raised.exception.status, 403)
 
-    def test_only_the_submitting_agent_completes_or_withdraws_a_review(self):
+    def test_only_the_submitting_agent_completes_or_withdraws_a_review(self) -> None:
         key = self.in_review()
         self.update(key, status='review', result=proof())
         with self.assertRaises(Problem) as done:
@@ -199,7 +199,7 @@ class VerifiedDone(unittest.TestCase):
         self.assertEqual(withdrawn.exception.status, 403)
         self.assertEqual(self.update(key, actor='human', status='ready', reason='looking again')['status'], 'ready')
 
-    def test_reevaluation_closes_only_verified_reviews_and_is_idempotent(self):
+    def test_reevaluation_closes_only_verified_reviews_and_is_idempotent(self) -> None:
         verified = self.in_review()
         self.update(verified, result=proof(), status='review')
         unverified = self.in_review()
@@ -213,7 +213,7 @@ class VerifiedDone(unittest.TestCase):
         self.assertEqual(statuses, ['done', 'review', 'review'])
         self.assertIn('auto_done', self.kinds(verified))
 
-    def test_startup_migration_runs_once_so_a_reopened_task_stays_open(self):
+    def test_startup_migration_runs_once_so_a_reopened_task_stays_open(self) -> None:
         key = self.in_review()
         self.update(key, result=proof(), status='review')
         with sqlite3.connect(self.path) as db:

@@ -10,15 +10,15 @@ import test_http
 
 
 class Audit(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'audit.db')
         self.store.save_project({'id':'app','name':'App'},'human')
         self.task=self.store.create_task({'project_id':'app','title':'Feature','status':'ready'},'human')
 
-    def tearDown(self):self.directory.cleanup()
+    def tearDown(self) -> None:self.directory.cleanup()
 
-    def test_explicit_dispatch_completion_and_redaction(self):
+    def test_explicit_dispatch_completion_and_redaction(self) -> None:
         dispatch=self.store.record_dispatch(self.task['id'],{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium','claim_token':'private'},'coordinator')
         claim=self.store.claim({},'worker',self.task['id'])
         with self.store.transaction() as db:
@@ -34,7 +34,7 @@ class Audit(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.record_dispatch(self.task['id'],{'machine':'MBP','coordinator':'code','model':'model','effort':'high'},'coordinator')
 
-    def test_historical_unknown_duration_and_stable_pagination(self):
+    def test_historical_unknown_duration_and_stable_pagination(self) -> None:
         self.store.update_task(self.task['id'],{'version':1,'status':'done','result':'Historical completion'},'human','')
         first=self.store.audit({'limit':1})
         self.assertIsNone(first['items'][0]['elapsed_seconds'])
@@ -46,7 +46,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(self.store.audit({'project_id':'other'})['items'],[])
         with self.assertRaises(Problem):self.store.audit({'before':'invalid'})
 
-    def test_filtered_http_and_mcp_contract(self):
+    def test_filtered_http_and_mcp_contract(self) -> None:
         client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/dispatches',{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium'})
         self.assertEqual(status,201)
@@ -64,7 +64,7 @@ class Audit(unittest.TestCase):
         schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
         self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','activity','claim','release','created','status','completed','review','delivery','slate','schedule'})
 
-    def test_event_type_filters_before_pagination_and_project_scope(self):
+    def test_event_type_filters_before_pagination_and_project_scope(self) -> None:
         self.store.save_project({'id':'other','name':'Other'},'human')
         other=self.store.create_task({'project_id':'other','title':'Other'},'human')
         with self.store.transaction() as db:
@@ -93,7 +93,7 @@ class Audit(unittest.TestCase):
         for value in ('unknown',"dispatch' OR 1=1 --",None,[]):
             with self.assertRaises(Problem):self.store.audit({'event_type':value})
 
-    def test_record_slate_and_audit_filtering(self):
+    def test_record_slate_and_audit_filtering(self) -> None:
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')
         slate = self.store.record_slate({
             'task_ids': [self.task['id'], t2['id']],
