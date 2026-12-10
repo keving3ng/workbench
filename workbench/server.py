@@ -50,11 +50,13 @@ STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon','icon
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
 
-    def log_message(self, fmt, *args):
+    def log_message(self, fmt: str, *args: object) -> None:
         # Avoid logging credentials or query strings.
         print(f'{self.address_string()} {self.command} {urlsplit(self.path).path}', flush=True)
 
-    def send(self, status, data, content_type='application/json', headers=None):
+    def send(
+            self, status: int, data: object, content_type: str = 'application/json', headers: dict | None = None
+    ) -> None:
         body = json.dumps(data).encode() if content_type=='application/json' else data
         self.send_response(status)
         self.send_header('Content-Type', content_type)
@@ -68,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def body(self,maximum=2*1024*1024):
+    def body(self, maximum: int = 2*1024*1024) -> dict:
         try:
             length = int(self.headers.get('Content-Length','0'))
             if not 0 < length <= maximum:
@@ -80,11 +82,11 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError) as parse_error:
             raise Problem(400,'Body must be a JSON object') from parse_error
 
-    def auth_settings(self):
+    def auth_settings(self) -> AuthSettings:
         # Tests build the server without settings; they get the legacy-compatible default (mode off, no login).
         return getattr(self.server,'auth_settings',None) or AuthSettings()
 
-    def authorize(self,path):
+    def authorize(self, path: str) -> None:
         """Set self.identity from the request's credential (BENCH-85) and record unauthenticated writes in warn mode."""
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
@@ -92,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command not in ('GET','HEAD') and not self.identity.authenticated and settings.mode=='warn':
             auth.record_unauthenticated_write(self.identity.actor,self.command,route_template(path))
 
-    def handle_auth(self,path,method):
+    def handle_auth(self, path: str, method: str) -> bool:
         """Login, logout, session status and token administration. Returns True when the request was answered."""
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
@@ -138,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
         raise Problem(404,'Endpoint not found')
 
-    def handle_request(self):
+    def handle_request(self) -> None:
         try:
             self.route_request()
         except Problem as error:
@@ -149,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
             LOG.error('Request failed: %s %s %s',type(error).__name__,self.command,route_template(urlsplit(self.path).path),exc_info=LOG_TRACEBACKS)
             self.send(500,{'error':'Internal error; inspect service logs'})
 
-    def route_request(self):
+    def route_request(self) -> None:
         path = urlsplit(self.path).path.rstrip('/') or '/'
         require_own_origin(self.headers,self.command)
         if self.command=='GET' and path in ('/healthz','/readyz'):
@@ -162,12 +164,12 @@ class Handler(BaseHTTPRequestHandler):
         response = routes.handle(self.command,path.strip('/').split('/'),self.route_context())
         self.send(response.status,response.data,response.content_type,response.headers)
 
-    def send_health(self):
+    def send_health(self) -> None:
         with self.server.store.connect() as db:
             db.execute('SELECT 1').fetchone()
         self.send(200,{'status':'ok','service':'workbench','version':1})
 
-    def send_static(self,path):
+    def send_static(self, path: str) -> None:
         name = STATIC_FILES.get(path)
         if not name:
             raise Problem(404,'Not found')
@@ -175,10 +177,10 @@ class Handler(BaseHTTPRequestHandler):
         headers = {'Cache-Control':'public, max-age=86400'} if name in STATIC_TYPES else None
         self.send(200,(STATIC/name).read_bytes(),mime,headers)
 
-    def has_body(self):
+    def has_body(self) -> bool:
         return int(self.headers.get('Content-Length','0') or '0') > 0
 
-    def route_context(self):
+    def route_context(self) -> routes.RouteContext:
         return routes.RouteContext(
             store=self.server.store,
             actor=string({'actor':self.identity.actor},'actor',required=True,limit=120),
@@ -195,23 +197,23 @@ class Handler(BaseHTTPRequestHandler):
 
 class ScheduleTicker:
     """Lightweight background timer invoking store.tick_schedules periodically."""
-    def __init__(self, store, interval=30.0):
+    def __init__(self, store: Store, interval: float = 30.0) -> None:
         self.store = store
         self.interval = max(0.05, float(interval))
         self._stop_event = threading.Event()
         self._thread = threading.Thread(target=self._run, name='workbench-scheduler', daemon=True)
 
-    def start(self):
+    def start(self) -> 'ScheduleTicker':
         if not self._thread.is_alive():
             self._thread.start()
         return self
 
-    def stop(self, timeout=2.0):
+    def stop(self, timeout: float = 2.0) -> None:
         self._stop_event.set()
         if self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
-    def _run(self):
+    def _run(self) -> None:
         while not self._stop_event.is_set():
             try:
                 if not self.store.frozen():
@@ -221,12 +223,12 @@ class ScheduleTicker:
             self._stop_event.wait(self.interval)
 
 
-def start_schedule_ticker(store, interval=None):
+def start_schedule_ticker(store: Store, interval: float | None = None) -> ScheduleTicker:
     tick_seconds = float(os.getenv('SCHEDULE_TICK_SECONDS', '30')) if interval is None else float(interval)
     return ScheduleTicker(store, interval=tick_seconds).start()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--host',default=os.getenv('HOST','127.0.0.1'))
     parser.add_argument('--port',type=int,default=int(os.getenv('PORT','8402')))
