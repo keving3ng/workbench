@@ -1,2 +1,2 @@
-from .server import main
+from workbench.server import main
 main()

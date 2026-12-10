@@ -10,12 +10,12 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote
 
-from .errors import Problem
-from .schema_version import MCP_SCHEMA_VERSION
-from .statuses import STATES
-from .store import CANCELLATION_RESOLUTIONS, is_truthy
-from .waiting import wait_for_work
-from .work_types import WORK_TYPES
+from workbench.errors import Problem
+from workbench.schema_version import MCP_SCHEMA_VERSION
+from workbench.statuses import STATES
+from workbench.store import CANCELLATION_RESOLUTIONS, is_truthy
+from workbench.waiting import wait_for_work
+from workbench.work_types import WORK_TYPES
 
 JSON = 'application/json'
 ARTIFACT_BODY_BYTES = 15 * 1024 * 1024

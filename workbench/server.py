@@ -8,11 +8,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from . import routes
-from .actors import require_own_origin
-from .auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
-from .errors import Problem, string
-from .store import Store
+from workbench import routes
+from workbench.actors import require_own_origin
+from workbench.auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
+from workbench.errors import Problem, string
+from workbench.store import Store
 
 LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.

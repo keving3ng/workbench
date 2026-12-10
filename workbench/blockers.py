@@ -1,6 +1,6 @@
 """Validation for optional structured task blockers; legacy callers may omit them."""
 from urllib.parse import urlsplit
-from .errors import require, string
+from workbench.errors import require, string
 
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')

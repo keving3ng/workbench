@@ -4,8 +4,8 @@ import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
-from .errors import Problem, require, string
-from .work_types import WORK_TYPES
+from workbench.errors import Problem, require, string
+from workbench.work_types import WORK_TYPES
 
 SCHEDULE_STATES = ('enabled', 'paused')
 SCHEDULE_PRIORITIES = (1, 2)
