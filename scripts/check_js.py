@@ -101,22 +101,22 @@ class Scanner:
         previous = self.previous_code_char()
         return previous == '' or previous in REGEX_PRECEDERS or self.previous_word() in REGEX_KEYWORDS
 
-    def blank(self, char):
+    def blank(self, char) -> None:
         self.out.append('\n' if char == '\n' else '_')
 
-    def skip_line_comment(self):
+    def skip_line_comment(self) -> None:
         while self.index < len(self.text) and self.text[self.index] != '\n':
             self.out.append(' ')
             self.index += 1
 
-    def skip_block_comment(self):
+    def skip_block_comment(self) -> None:
         end = self.text.find('*/', self.index + 2)
         end = len(self.text) if end == -1 else end + 2
         for char in self.text[self.index:end]:
             self.out.append('\n' if char == '\n' else ' ')
         self.index = end
 
-    def skip_quoted(self, quote):
+    def skip_quoted(self, quote) -> None:
         self.out.append(quote)
         self.index += 1
         while self.index < len(self.text):
@@ -133,7 +133,7 @@ class Scanner:
             self.blank(char)
             self.index += 1
 
-    def skip_regex(self):
+    def skip_regex(self) -> None:
         self.out.append('/')
         self.index += 1
         in_class = False
@@ -157,7 +157,7 @@ class Scanner:
             self.blank(char)
             self.index += 1
 
-    def skip_template(self):
+    def skip_template(self) -> None:
         """Blank template text up to its end or the next ${, which resumes code."""
         while self.index < len(self.text):
             char = self.text[self.index]
@@ -179,7 +179,7 @@ class Scanner:
             self.blank(char)
             self.index += 1
 
-    def scan_code_char(self, char):
+    def scan_code_char(self, char) -> None:
         following = self.text[self.index + 1] if self.index + 1 < len(self.text) else ''
         if char == '/' and following == '/':
             self.skip_line_comment()
@@ -196,7 +196,7 @@ class Scanner:
         else:
             self.scan_brace(char)
 
-    def scan_brace(self, char):
+    def scan_brace(self, char) -> None:
         if char == '{':
             self.brace_depth += 1
         elif char == '}':
@@ -348,7 +348,7 @@ def test_problems():
     return problems
 
 
-def main(argv):
+def main(argv) -> int:
     results = {path.relative_to(ROOT).as_posix(): analyse(path) for path in sorted(STATIC.glob('*.js'))}
     baseline = load_baseline()
     problems, grouped = rule_problems(results, baseline)

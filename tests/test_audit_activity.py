@@ -17,7 +17,7 @@ class AuditActivity(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def audit(self, event_type):
+    def audit(self, event_type: str) -> list[dict]:
         return self.store.audit({'event_type': event_type})['items']
 
     def test_dispatch_keeps_run_context_and_a_failed_start_is_its_own_entry(self) -> None:

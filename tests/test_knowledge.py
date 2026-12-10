@@ -8,13 +8,14 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stderr,redirect_stdout
+from types import ModuleType
 from pathlib import Path
 from unittest.mock import patch
 from workbench.store import Store,Problem
 from workbench.client import request
 
 ROOT=Path(__file__).resolve().parents[1]
-def script(name):
+def script(name: str) -> ModuleType:
     spec=importlib.util.spec_from_file_location(name,ROOT/'scripts'/f'{name}.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 
 class Knowledge(unittest.TestCase):
@@ -90,7 +91,7 @@ class Knowledge(unittest.TestCase):
         self.assert_check(module,argv[2:],1,'managed block is stale: run configure_codex.py --apply')
         self.assertEqual(router.read_text(),edited)  # --check never writes
 
-    def assert_check(self,module,options,code,message) -> None:
+    def assert_check(self, module: ModuleType, options: list[str], code: int, message: str) -> None:
         error=io.StringIO()
         with patch('sys.argv',['configure_codex','--check']+options),redirect_stdout(io.StringIO()),redirect_stderr(error):
             self.assertEqual(module.main(),code)

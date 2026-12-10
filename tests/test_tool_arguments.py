@@ -1,16 +1,17 @@
 """BENCH-73: field-named argument errors, stale-adapter detection and pass-through."""
 import unittest
+from typing import NoReturn
 from workbench import mcp
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.tool_arguments import ServerSchemaProbe
 
 
-def probe_reporting(version):
+def probe_reporting(version: int) -> ServerSchemaProbe:
     return ServerSchemaProbe(lambda: {'mcp_schema_version': version})
 
 
-def failing_probe():
-    def unreachable():
+def failing_probe() -> ServerSchemaProbe:
+    def unreachable() -> NoReturn:
         raise OSError('server down')
     return ServerSchemaProbe(unreachable)
 
@@ -24,7 +25,7 @@ class ToolArguments(unittest.TestCase):
     def tearDown(self) -> None:
         mcp.call = self.original_call
 
-    def error_text(self, params, probe):
+    def error_text(self, params: dict, probe: ServerSchemaProbe) -> str:
         with self.assertRaises(ValueError) as raised:
             mcp.call_tool(params, probe)
         return str(raised.exception)

@@ -15,10 +15,10 @@ class StatusTests(unittest.TestCase):
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.store.save_project({'id': 'app', 'name': 'App', 'locations': {}}, 'human')
 
-    def create(self, **values):
+    def create(self, **values) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': 'Task', **values}, 'human')
 
-    def batch(self, *tasks):
+    def batch(self, *tasks) -> list[dict]:
         result = self.store.batch_create_tasks({'project_id': 'app', 'tasks': list(tasks)}, 'human')
         return [self.store.detail(task['id']) for task in result['items']]
 

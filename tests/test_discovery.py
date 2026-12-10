@@ -8,7 +8,7 @@ from unittest.mock import patch
 from workbench.discovery import discover,load_config,migration_task
 from workbench.store import Store
 
-def fixture_config():
+def fixture_config() -> dict:
     config=load_config(Path('/nonexistent/discovery-config.json'))
     config.update({'active':['edge-site'],'legacy_prefixes':['legacy/'],'contract':'docs/contract.md'})
     return config
@@ -20,7 +20,7 @@ class Discovery(unittest.TestCase):
         self.root=Path(self.directory.name)/'code'
         self.root.mkdir()
     def tearDown(self) -> None:self.directory.cleanup()
-    def file(self,name,body=''):
+    def file(self, name: str, body: str = '') -> Path:
         path=self.root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(body);return path
 
     def test_discovers_nested_and_nongit_projects_but_not_packages_or_data(self) -> None:
@@ -44,7 +44,7 @@ class Discovery(unittest.TestCase):
         self.file('main/package.json','{}')
         self.file('qa/.git','gitdir: main/.git/worktrees/qa')
         self.file('qa/package.json','{}')
-        def git(path,*args):
+        def git(path: str, *args: str) -> str:
             if args==('rev-parse','--git-common-dir'):return str(self.root/'main/.git')
             return 'https://credential@example.com/private/repo.git'
         with patch('workbench.discovery.git',side_effect=git):catalog=discover(self.root,fixture_config())

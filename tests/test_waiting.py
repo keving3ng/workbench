@@ -11,10 +11,10 @@ class FakeClock:
         self.now = 0.0
         self.sleeps = []
 
-    def time(self):
+    def time(self) -> float:
         return self.now
 
-    def sleep(self, seconds) -> None:
+    def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += seconds
 
@@ -29,7 +29,7 @@ class WaitForWork(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def wait(self, **query):
+    def wait(self, **query) -> dict:
         return wait_for_work(self.store, query, clock=self.clock.time, sleep=self.clock.sleep)
 
     def test_returns_immediately_when_ready_work_exists(self) -> None:
@@ -49,7 +49,7 @@ class WaitForWork(unittest.TestCase):
     def test_wakes_when_work_appears(self) -> None:
         original_sleep = self.clock.sleep
 
-        def sleep_then_create(seconds):
+        def sleep_then_create(seconds: float):
             original_sleep(seconds)
             if len(self.clock.sleeps) == 2:
                 self.store.create_task({'project_id': 'app', 'title': 'Arrived', 'status': 'ready'}, 'human')

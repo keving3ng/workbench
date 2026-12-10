@@ -15,8 +15,8 @@ class Blockers(unittest.TestCase):
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
     def tearDown(self) -> None:self.directory.cleanup()
-    def task(self,**data):return self.store.create_task({'project_id':'app','title':'Work','status':'blocked','blocker':self.blocker(),**data},'agent')
-    def blocker(self,cause='custom',owner='agent',**resolution):
+    def task(self,**data) -> dict:return self.store.create_task({'project_id':'app','title':'Work','status':'blocked','blocker':self.blocker(),**data},'agent')
+    def blocker(self, cause: str = 'custom', owner: str = 'agent', **resolution) -> dict:
         return {'cause':cause,'reason':'Specific cause\n'+'custom detail '*500,'resolution':{'owner':owner,'action':'Perform the next step',**resolution}}
     def test_all_causes_round_trip_in_lists_details_exports_and_audit(self) -> None:
         for cause in CAUSES:

@@ -22,7 +22,7 @@ class ProjectActivity(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def activity(self):
+    def activity(self) -> dict:
         return {project['id']: project['last_activity_at'] for project in self.store.projects()}
 
     def test_idle_project_activity_is_its_own_update_time(self) -> None:

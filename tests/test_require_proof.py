@@ -8,7 +8,7 @@ from workbench.store import Problem, Store
 LINES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
 
 
-def proof(**changes):
+def proof(**changes) -> str:
     values = {name: f'evidence for {name}' for name in LINES}
     values.update(changes)
     return 'Done.\n\n## Proof\n' + '\n'.join(f'{name}: {value}' for name, value in values.items() if value is not None) + '\n'
@@ -24,15 +24,15 @@ class RequireProof(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def start(self, project, work_type='planned'):
+    def start(self, project: str, work_type: str = 'planned') -> dict:
         task = self.store.create_task({'project_id': project, 'title': 'Work', 'status': 'ready', 'work_type': work_type}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
         return claim
 
-    def submit(self, claim, result, status='review'):
+    def submit(self, claim: dict, result: str, status: str = 'review') -> dict:
         return self.store.update_task(claim['id'], {'version': claim['version'], 'status': status, 'result': result}, 'agent', claim['claim_token'])
 
-    def refused(self, claim, result, status='review'):
+    def refused(self, claim: dict, result: str, status: str = 'review') -> str:
         with self.assertRaises(Problem) as raised:
             self.submit(claim, result, status)
         self.assertEqual(self.store.detail(claim['id'])['status'], 'in_progress')

@@ -15,13 +15,13 @@ class CompletionGates(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def version(self):
+    def version(self) -> int:
         return self.store.detail(self.ticket['id'])['version']
 
-    def complete(self, actor='agent', token='', **extra):
+    def complete(self, actor: str = 'agent', token: str = '', **extra) -> dict:
         return self.store.update_task(self.ticket['id'], {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token)
 
-    def event_kinds(self):
+    def event_kinds(self) -> list[str]:
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]
 
     def test_unclaimed_agent_cannot_complete(self) -> None:

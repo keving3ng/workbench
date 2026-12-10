@@ -14,10 +14,10 @@ class DocumentWorkflow(unittest.TestCase):
 
     def tearDown(self) -> None:self.directory.cleanup()
 
-    def create(self,**kwargs):
+    def create(self, **kwargs) -> dict:
         return self.store.save_document({'task_id':self.task['id'],'title':'Cache proposal','content':'# Recommendation\nUse local storage.',**kwargs},'writer')
 
-    def decision(self,doc,action,**kwargs):
+    def decision(self, doc: dict, action: str, **kwargs) -> dict:
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action,**kwargs},'human',human=True)
 
     def test_work_types_and_pickup_filter(self) -> None:
@@ -83,7 +83,7 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(listing[0]['id'],doc['id'])
         self.assertNotIn('content',listing[0])
 
-    def ask(self,decision,doc=None):
+    def ask(self, decision: str, doc: dict | None = None) -> dict:
         doc=doc or self.create()
         return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'submit','decision':decision},'writer')
 

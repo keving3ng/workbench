@@ -20,7 +20,7 @@ class ProjectPaused(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def pause(self, **fields):
+    def pause(self, **fields) -> dict:
         return self.store.save_project({'status': 'paused', 'status_reason': REASON, **fields}, 'human', 'idle')
 
     def test_projects_default_to_active_and_can_be_paused_with_a_reason_and_resume_date(self) -> None:

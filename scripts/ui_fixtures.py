@@ -43,12 +43,12 @@ class Socket:
     def makefile(self, *args):
         return self.input
 
-    def sendall(self, data):
+    def sendall(self, data) -> None:
         self.output.extend(data)
 
 
 class QuietHandler(Handler):
-    def log_message(self, *args):
+    def log_message(self, *args) -> None:
         pass
 
 
@@ -63,7 +63,7 @@ def get_json(server, path):
     return json.loads(content)
 
 
-def seed(store):
+def seed(store) -> None:
     """A project with a task awaiting review, a proposal with a submitted document and a draft, and a blocked parent."""
     store.save_project({'id': 'app', 'name': 'App', 'repo_url': 'https://github.com/acme/app', 'locations': {'mac': '/code/app'}}, 'human')
     first = store.create_task({'project_id': 'app', 'title': 'Ship the feature', 'description': 'Build it.', 'acceptance': 'It works.', 'status': 'ready'}, 'human')
@@ -107,7 +107,7 @@ def stale_fixtures():
     return stale
 
 
-def main():
+def main() -> int:
     if '--check' in sys.argv:
         stale = stale_fixtures()
         if stale:

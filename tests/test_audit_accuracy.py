@@ -19,18 +19,18 @@ class AuditAccuracy(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def age_events(self, task_id) -> None:
+    def age_events(self, task_id: str) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE events SET created_at=created_at-? WHERE task_id=?', (LONG_AGO_SECONDS, task_id))
 
-    def expire_lease(self, task_id) -> None:
+    def expire_lease(self, task_id: str) -> None:
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (1.0, task_id))
 
-    def finish(self, claim) -> None:
+    def finish(self, claim: dict) -> None:
         self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'done', 'result': 'ok'}, claim['claim_owner'], claim['claim_token'])
 
-    def done_duration(self):
+    def done_duration(self) -> float:
         return next(i for i in self.store.audit({})['items'] if i['kind'] == 'updated')['elapsed_seconds']
 
     def test_duration_starts_at_latest_resume_not_older_claim(self) -> None:

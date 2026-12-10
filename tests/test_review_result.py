@@ -19,7 +19,7 @@ class ReviewKeepsResult(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def submit_for_review(self, result=EVIDENCE):
+    def submit_for_review(self, result: str = EVIDENCE) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
         return self.store.update_task(task['id'], {'version': claim['version'], 'status': 'review', 'result': result}, 'agent', claim['claim_token'])

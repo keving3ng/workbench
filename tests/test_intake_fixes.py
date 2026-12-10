@@ -15,16 +15,16 @@ class IntakeFixes(unittest.TestCase):
         self.posted = []
         original = self.harness.request
 
-        def recording_request(method, path, data=None):
+        def recording_request(method: str, path: str, data: dict | None = None) -> object:
             if path == '/api/tasks' and method == 'POST':
                 self.posted.append(data)
             return original(method, path, data)
         self.request = recording_request
 
-    def labels(self):
+    def labels(self) -> set[str]:
         return {label['name'] for label in self.harness.github.issue['labels']}
 
-    def run_import(self, **args):
+    def run_import(self, **args) -> dict:
         return process_intake({'operation': 'import', 'issue_number': 64, **args}, self.request, self.harness.github)
 
     def test_missing_project_is_a_coordinator_error_not_a_github_question(self) -> None:
