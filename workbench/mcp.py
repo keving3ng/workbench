@@ -636,7 +636,9 @@ TOOLS = [
     tool(
         'record_delivery',
         'Attach structured commit, release and health evidence to a task. Requires the active claim token; a human '
-        'browser session may also record a receipt.',
+        'browser session may also record a receipt. On a done or review task the agent that last held the claim may '
+        'send a corrected receipt without a token: it is appended with amends_event_id and earlier receipts stay in '
+        'the audit log.',
         {
             'id': TEXT,
             'claim_token': TEXT,

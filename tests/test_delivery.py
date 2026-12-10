@@ -74,6 +74,26 @@ class Delivery(unittest.TestCase):
         self.assertEqual(event['metadata']['release_id'],'release-1')
         self.assertNotIn('evidence',event['metadata'])
 
+    def test_bench_140_last_holder_amends_delivery_after_the_claim_ended(self) -> None:
+        """BENCH-140: a done or review ticket's delivery can be corrected by its last holder; history is kept."""
+        unknown={**self.receipt,'health_status':'unknown'}
+        for status in ('done','review'):
+            with self.subTest(status=status):
+                task=self.store.create_task({'project_id':'app','title':'Ship '+status,'status':'ready'},'human')
+                claim=self.store.claim({},'worker',task['id'])
+                first=self.store.record_delivery(task['id'],unknown,'worker',claim['claim_token'])
+                finished={'version':claim['version'],'status':status,'result':'Shipped'}
+                self.store.update_task(task['id'],finished,'worker',claim['claim_token'])
+                with self.assertRaises(Problem) as refused:
+                    self.store.record_delivery(task['id'],self.receipt,'other')
+                self.assertEqual(refused.exception.status,409)
+                amended=self.store.record_delivery(task['id'],self.receipt,'worker')
+                self.assertEqual(amended['metadata']['amends_event_id'],first['id'])
+                self.assertEqual(self.store.detail(task['id'])['delivery_receipt']['health_status'],'healthy')
+                events=[e for e in self.store.events(0,'app') if e['task_id']==task['id']]
+                history=[json.loads(e['body'])['health_status'] for e in events if e['kind']=='task_delivered']
+                self.assertEqual(history,['unknown','healthy'])
+
 
 if __name__ == '__main__':
     unittest.main()
