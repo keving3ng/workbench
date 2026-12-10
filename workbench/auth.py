@@ -24,6 +24,9 @@ from typing import Protocol
 from workbench.actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from workbench.errors import Problem
 
+ID_SEGMENT_INDEX = 2
+PASSWORD_HASH_PARTS = 4
+
 AUTH_MODES = ('off', 'warn', 'enforce')
 AUTH_MODE_ENV = 'WORKBENCH_AUTH_MODE'
 DEFAULT_AUTH_MODE = 'off'
@@ -127,7 +130,7 @@ def hash_password(password: str, iterations: int = PASSWORD_ITERATIONS) -> str:
 
 def is_password_hash(encoded: str) -> bool:
     parts = encoded.split('$')
-    return len(parts) == 4 and parts[0] == PASSWORD_SCHEME and parts[1].isdigit() and all(parts[2:])
+    return len(parts) == PASSWORD_HASH_PARTS and parts[0] == PASSWORD_SCHEME and parts[1].isdigit() and all(parts[2:])
 
 
 def verify_password(password: str, encoded: str) -> bool:
@@ -410,7 +413,7 @@ def route_template(path: str) -> str:
     """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim ->
     /api/tasks/{id}/claim."""
     parts = path.strip('/').split('/')
-    return '/' + '/'.join('{id}' if index == 2 else part for index, part in enumerate(parts))
+    return '/' + '/'.join('{id}' if index == ID_SEGMENT_INDEX else part for index, part in enumerate(parts))
 
 
 # --- identity resolution ----------------------------------------------------------------------

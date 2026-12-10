@@ -9,6 +9,11 @@ import re
 import subprocess
 from pathlib import Path
 
+MAX_EVIDENCE_DEPTH = 4
+MAX_SCAN_DEPTH = 6
+MAX_SLUG_LENGTH = 16
+MIN_SLUG_LENGTH = 2
+
 SKIP = {'.git','node_modules','.venv','venv','env','.next','dist','build','vendor','__pycache__',
         '.cache','.planning','.astro','.codex','.claude','.agents','coverage','.svelte-kit',
         '.wrangler','target','Pods','local','data','keys','.tools','.obsidian','.vercel',
@@ -66,7 +71,11 @@ def key_for(relative: str, config: dict) -> str:
     value=re.sub('[^a-z0-9_]','_',value.lower()).strip('_')
     if not value or not value[0].isalpha():
         value='p_'+value
-    return value if 2<=len(value)<=16 else value[:11]+'_'+hashlib.sha256(relative.encode()).hexdigest()[:4]
+    return (
+        value
+        if MIN_SLUG_LENGTH <= len(value) <= MAX_SLUG_LENGTH
+        else value[:11] + '_' + hashlib.sha256(relative.encode()).hexdigest()[:4]
+    )
 
 
 def source_at(path: Path) -> bool:
@@ -80,7 +89,7 @@ def evidence(path: Path, repository_roots: set[Path]) -> list[str]:
     for current,dirs,names in os.walk(path,followlinks=False):
         current=Path(current)
         depth=len(current.relative_to(path).parts)
-        dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<4 and
+        dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<MAX_EVIDENCE_DEPTH and
                        not (current/d).is_symlink() and (current/d) not in repository_roots)
         for name in sorted(names):
             rel=(current/name).relative_to(path)
@@ -111,7 +120,9 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
         path=Path(current)
         depth=len(path.relative_to(root).parts)
         dirs[:] = sorted(
-            d for d in dirs if d not in SKIP and not d.startswith('.') and depth < 6 and not (path / d).is_symlink()
+            d
+            for d in dirs
+            if d not in SKIP and not d.startswith('.') and depth < MAX_SCAN_DEPTH and not (path / d).is_symlink()
         )
         if depth and (path/'.git').exists():
             candidates.add(path)
@@ -125,7 +136,7 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
             for d in dirs
             if d not in SKIP
             and not d.startswith('.')
-            and depth < 4
+            and depth < MAX_EVIDENCE_DEPTH
             and not (path / d).is_symlink()
             and (path / d) not in git_roots
         )

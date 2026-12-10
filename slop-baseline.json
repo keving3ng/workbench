@@ -23,8 +23,7 @@
     "scripts/import_knowledge.py": {
       "C901": 1,
       "PLR0915": 1,
-      "PLR1702": 9,
-      "PLR2004": 1
+      "PLR1702": 9
     },
     "scripts/mcp.py": {
       "E402": 2
@@ -34,7 +33,6 @@
     },
     "scripts/ui_fixtures.py": {
       "E402": 2,
-      "PLR2004": 1,
       "SIM117": 1,
       "SLOP002": 2
     },
@@ -59,24 +57,13 @@
     "tests/test_verified_done.py": {
       "RUF015": 1
     },
-    "tests/test_waiting.py": {
-      "PLR2004": 1
-    },
-    "workbench/artifacts.py": {
-      "PLR2004": 2
-    },
-    "workbench/auth.py": {
-      "PLR2004": 2
-    },
     "workbench/discovery.py": {
       "C901": 1,
       "PLR0915": 1,
-      "PLR1702": 1,
-      "PLR2004": 5
+      "PLR1702": 1
     },
     "workbench/documents.py": {
       "PLR0915": 2,
-      "PLR2004": 2,
       "UP031": 7
     },
     "workbench/errors.py": {
@@ -86,7 +73,6 @@
       "C901": 1,
       "PLR0913": 1,
       "PLR0915": 1,
-      "PLR2004": 1,
       "SIM102": 1
     },
     "workbench/local.py": {
@@ -99,19 +85,16 @@
     },
     "workbench/planning.py": {
       "PLR0913": 1,
-      "PLR0915": 1,
-      "PLR2004": 4
+      "PLR0915": 1
     },
     "workbench/schedules.py": {
       "C901": 2,
       "PLR0913": 3,
       "PLR0915": 2,
-      "PLR1702": 2,
-      "PLR2004": 10
+      "PLR1702": 2
     },
     "workbench/server.py": {
       "C901": 1,
-      "PLR2004": 1,
       "RET503": 1
     },
     "workbench/store.py": {
@@ -119,8 +102,7 @@
       "C901": 7,
       "PLR0913": 3,
       "PLR0915": 8,
-      "PLR1702": 9,
-      "PLR2004": 34
+      "PLR1702": 9
     }
   },
   "kit_version": "0.9.0",

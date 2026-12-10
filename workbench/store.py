@@ -38,6 +38,29 @@ from workbench.verified_done import (
 )
 from workbench.work_types import WORK_TYPES
 
+COMPLETED_AT_SCHEMA_VERSION = 6
+FUZZY_MATCH_THRESHOLD = 0.6
+MAX_BATCH_TASKS = 100
+MAX_COMPLEXITY = 10
+MAX_LABELS = 30
+MAX_LABEL_LENGTH = 100
+MAX_LEASE_SECONDS = 86400
+MAX_LEGACY_PRIORITY = 4
+MAX_LIST_ITEMS = 100
+MAX_METADATA_KEY_LENGTH = 100
+MAX_METADATA_VALUE_LENGTH = 2000
+MAX_MODEL_LENGTH = 120
+MAX_PRIORITY = 3
+MAX_RATIONALE_LENGTH = 3000
+MAX_SOURCE_JSON_CHARS = 10000
+MAX_TASK_IDS = 50
+MILESTONES_SCHEMA_VERSION = 4
+MIN_FUZZY_MATCH_LENGTH = 3
+MIN_LEASE_SECONDS = 60
+SCHEDULES_SCHEMA_VERSION = 11
+SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD = 5
+SEARCH_INDEX_SCHEMA_VERSION = 12
+
 # BENCH-117: default list order puts running work first, so a long list never cuts it off.
 STATUS_RANK_ORDER = (
     "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN "
@@ -56,7 +79,9 @@ def priority_input(data: dict) -> dict:
     if 'legacy_priority' in values:
         require('priority' not in values, 'Send priority (P0–P3) or legacy_priority, not both')
         old = values.pop('legacy_priority')
-        require(type(old) is int and 0 <= old <= 4, 'legacy_priority must be an integer from 0 through 4')
+        require(
+            type(old) is int and 0 <= old <= MAX_LEGACY_PRIORITY, 'legacy_priority must be an integer from 0 through 4'
+        )
         values['priority'] = LEGACY_PRIORITIES[old]
     return values
 
@@ -188,13 +213,17 @@ def closest_project(rows: list, key: str | None) -> tuple[str, str] | None:
                 continue
             if needle == candidate:
                 score = max(score, 1.0)
-            elif len(needle) >= 3 and len(candidate) >= 3 and (needle in candidate or candidate in needle):
+            elif (
+                len(needle) >= MIN_FUZZY_MATCH_LENGTH
+                and len(candidate) >= MIN_FUZZY_MATCH_LENGTH
+                and (needle in candidate or candidate in needle)
+            ):
                 score = max(score, 0.85)
             else:
                 score = max(score, SequenceMatcher(None, needle, candidate).ratio())
         if score > best_score:
             best, best_score = (pid, name), score
-    return best if best_score >= 0.6 else None
+    return best if best_score >= FUZZY_MATCH_THRESHOLD else None
 
 def project_not_found(db: sqlite3.Connection, key: str | None) -> Problem:
     """404 naming the closest project so a wrong ID is never mistaken for an empty result."""
@@ -227,13 +256,13 @@ def model_selection(value: object) -> dict | None:
     result = {'complexity': complexity, 'separate_plan': separate_plan}
     for key in ('planning_model', 'implementation_model'):
         model = value.get(key)
-        require(model is None or (isinstance(model, str) and len(model) <= 120),
+        require(model is None or (isinstance(model, str) and len(model) <= MAX_MODEL_LENGTH),
                 f'model_selection.{key} must be text (maximum 120 characters) or null')
         result[key] = (model.strip() or None) if isinstance(model, str) else None
     require(separate_plan is not False or result['planning_model'] is None,
             'model_selection.planning_model must be unset when separate_plan is false')
     rationale = value.get('rationale')
-    require(rationale is None or (isinstance(rationale, str) and len(rationale) <= 3000),
+    require(rationale is None or (isinstance(rationale, str) and len(rationale) <= MAX_RATIONALE_LENGTH),
             'model_selection.rationale must be text (maximum 3000 characters) or null')
     result['rationale'] = (rationale.strip() or None) if isinstance(rationale, str) else None
     return result
@@ -406,7 +435,7 @@ idempotency_key FROM milestones''')
                 db.execute('ALTER TABLE tasks ADD COLUMN model_selection TEXT')
             if 'cancellation' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute('ALTER TABLE tasks ADD COLUMN cancellation TEXT')
-            if previous_schema_version < 5:
+            if previous_schema_version < SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD:
                 require(
                     not db.execute(
                         "SELECT 1 FROM tasks WHERE typeof(priority) != 'integer' OR priority NOT BETWEEN 0 AND 4 LIMIT "
@@ -496,7 +525,10 @@ BETWEEN 1 AND 10)
                 title,
                 body
             )''')
-            if previous_schema_version < 12 or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone():
+            if (
+                previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
+                or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone()
+            ):
                 self.rebuild_search_index(db)
             self.migrate_credentials(db)
             self.migrate_backlog_status(db)
@@ -947,7 +979,10 @@ e.kind='completed_at_unknown')""").fetchall():
             require(
                 isinstance(locations, dict)
                 and all(
-                    isinstance(k, str) and isinstance(v, str) and len(k) < 100 and len(v) < 2000
+                    isinstance(k, str)
+                    and isinstance(v, str)
+                    and len(k) < MAX_METADATA_KEY_LENGTH
+                    and len(v) < MAX_METADATA_VALUE_LENGTH
                     for k, v in locations.items()
                 ),
                 'locations must map machine names to repository paths',
@@ -1018,22 +1053,30 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 require(status in STATES,'Invalid task status')
                 sql+=' AND status=?'
                 args.append(status)
-            for key in ('project_id', 'claim_owner', 'work_type', *(['parent_id'] if self.schema_version>=4 else [])):
+            for key in (
+                'project_id',
+                'claim_owner',
+                'work_type',
+                *(['parent_id'] if self.schema_version >= MILESTONES_SCHEMA_VERSION else []),
+            ):
                 if filters.get(key):
                     sql += f' AND {key}=?'
                     args.append(filters[key])
             if filters.get('complexity') is not None and filters['complexity'] != '':
                 try:
                     c = int(filters['complexity'])
-                    require(1 <= c <= 10, 'complexity must be an integer from 1 to 10')
+                    require(1 <= c <= MAX_COMPLEXITY, 'complexity must be an integer from 1 to 10')
                     sql += ' AND complexity=?'
                     args.append(c)
                 except (ValueError, TypeError) as parse_error:
                     raise Problem(400, 'complexity must be an integer from 1 to 10') from parse_error
-            if self.schema_version>=4 and str(filters.get('roots_only','')).lower() in ('1','true'):
+            if self.schema_version >= MILESTONES_SCHEMA_VERSION and str(filters.get('roots_only', '')).lower() in (
+                '1',
+                'true',
+            ):
                 sql+=' AND parent_id IS NULL'
             if filters.get('milestone_id'):
-                if self.schema_version<4:
+                if self.schema_version<MILESTONES_SCHEMA_VERSION:
                     return {'items':[],'total':0}
                 sql+=''' AND id IN (WITH RECURSIVE scope(id,milestone_id) AS (
                     SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
@@ -1060,7 +1103,9 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 'complexity': 'complexity',
                 'agent': "nullif(claim_owner,'') COLLATE NOCASE",
                 'updated': 'updated_at',
-                'completed': 'coalesce(completed_at,updated_at)' if self.schema_version >= 6 else 'updated_at',
+                'completed': 'coalesce(completed_at,updated_at)'
+                if self.schema_version >= COMPLETED_AT_SCHEMA_VERSION
+                else 'updated_at',
             }
             require(not sort_by or sort_by in sort_columns,'Invalid task sort column')
             order=STATUS_RANK_ORDER+',priority,created_at,id'
@@ -1101,14 +1146,14 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if filters.get('project_id'):
                 sql += ' AND project_id=?'
                 args.append(filters['project_id'])
-            if filters.get('work_type') and self.schema_version >= 4:
+            if filters.get('work_type') and self.schema_version >= MILESTONES_SCHEMA_VERSION:
                 sql += ' AND work_type=?'
                 args.append(filters['work_type'])
             if filters.get('q'):
                 sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
                 args.extend(['%' + filters['q'] + '%'] * 3)
             if filters.get('milestone_id'):
-                if self.schema_version < 4:
+                if self.schema_version < MILESTONES_SCHEMA_VERSION:
                     return {}
                 sql += ''' AND id IN (WITH RECURSIVE scope(id,milestone_id) AS (
                     SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
@@ -1124,7 +1169,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         complexity = data.get('complexity')
         require(
             complexity is None
-            or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
+            or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= MAX_COMPLEXITY),
             'complexity must be an integer from 1 to 10 or null',
         )
         data['complexity'] = complexity
@@ -1135,13 +1180,13 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         )
         require(data['work_type'] in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
         require(
-            type(data['priority']) is int and 0 <= data['priority'] <= 3,
+            type(data['priority']) is int and 0 <= data['priority'] <= MAX_PRIORITY,
             'priority must be an integer from 0 (P0) through 3 (P3); use legacy_priority for the old scale',
         )
         require(
             isinstance(data['labels'], list)
-            and len(data['labels']) <= 30
-            and all(isinstance(v, str) and 0 < len(v) <= 100 for v in data['labels']),
+            and len(data['labels']) <= MAX_LABELS
+            and all(isinstance(v, str) and 0 < len(v) <= MAX_LABEL_LENGTH for v in data['labels']),
             'labels must be a list of up to 30 short strings',
         )
         require(isinstance(data.get('result', ''), str), 'result must be text, not an object or list: ' + RESULT_HINT)
@@ -1165,7 +1210,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             self, db: sqlite3.Connection, key: str, project: str, values: list, validate_graph: bool = True
     ) -> None:
         require(
-            isinstance(values, list) and len(values) <= 100 and all(isinstance(v, str) for v in values),
+            isinstance(values, list) and len(values) <= MAX_LIST_ITEMS and all(isinstance(v, str) for v in values),
             'depends_on must be a list of task IDs',
         )
         values = list(dict.fromkeys(v.upper() for v in values))
@@ -1216,7 +1261,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             self.validate_task(values)
             self.require_blocker_to_block(values)
             source=data.get('source',{})
-            require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
+            require(
+                isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
+                'source must be a small metadata object',
+            )
             number = db.execute(
                 'SELECT coalesce(max(number),0)+1 FROM tasks WHERE project_id=?', (project,)
             ).fetchone()[0]
@@ -1317,7 +1365,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def batch_create_tasks(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         require(isinstance(data, dict), 'Batch payload must be a JSON object')
         tasks_input = data.get('tasks')
-        require(isinstance(tasks_input, list) and 1 <= len(tasks_input) <= 100,
+        require(isinstance(tasks_input, list) and 1 <= len(tasks_input) <= MAX_BATCH_TASKS,
                 'tasks must be a non-empty list of up to 100 task definitions')
         default_project = string(data, 'project_id', required=False, limit=32) if data.get('project_id') else None
         default_milestone = string(data, 'milestone_id', required=False, limit=64) if data.get('milestone_id') else None
@@ -1488,13 +1536,14 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 )
                 source = item.get('source', {})
                 require(
-                    isinstance(source, dict) and len(json.dumps(source)) <= 10000,
+                    isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
                     'source must be a small metadata object',
                 )
 
                 raw_depends = item.get('depends_on', [])
                 require(
-                    isinstance(raw_depends, list) and len(raw_depends) <= 100, 'depends_on must be a list of task IDs'
+                    isinstance(raw_depends, list) and len(raw_depends) <= MAX_LIST_ITEMS,
+                    'depends_on must be a list of task IDs',
                 )
                 deps = list(dict.fromkeys(resolve_ref(d, ref_map, len(prepared), 'depends_on') for d in raw_depends))
 
@@ -2184,7 +2233,7 @@ ORDER BY e.id DESC LIMIT ?""",
         work_type = data.get('work_type')
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
         ttl = data.get('lease_seconds',1800)
-        require(type(ttl) is int and 60 <= ttl <= 86400, 'lease_seconds must be 60–86400')
+        require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
         with self.transaction() as db:
             now = time.time()
             if not key:
@@ -2333,7 +2382,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         work_type = data.get('work_type')
         require(work_type is None or work_type in WORK_TYPES, 'Invalid work_type')
         ttl = data.get('lease_seconds', 1800)
-        require(type(ttl) is int and 60 <= ttl <= 86400, 'lease_seconds must be 60–86400')
+        require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
 
         with self.transaction() as db:
             self.require_project(db, project_id)
@@ -2366,8 +2415,12 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
 
                 complexity = complete_current.get('complexity')
                 if complexity is not None:
-                    require(type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10,
-                            'complexity must be an integer from 1 to 10 or null')
+                    require(
+                        type(complexity) is int
+                        and not isinstance(complexity, bool)
+                        and 1 <= complexity <= MAX_COMPLEXITY,
+                        'complexity must be an integer from 1 to 10 or null',
+                    )
                     db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
 
                 db.execute(
@@ -2695,7 +2748,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         require(isinstance(data, dict), 'Slate payload must be a JSON object')
         task_ids = data.get('task_ids')
         require(isinstance(task_ids, list) and task_ids, 'task_ids must be a non-empty list of task IDs')
-        require(len(task_ids) <= 50, 'task_ids list cannot exceed 50 tasks')
+        require(len(task_ids) <= MAX_TASK_IDS, 'task_ids list cannot exceed 50 tasks')
         for tid in task_ids:
             require(isinstance(tid, str) and tid.strip(), 'Each task_id must be a non-empty string')
         clean_task_ids = [tid.strip().upper() for tid in task_ids]
@@ -3052,10 +3105,10 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'tasks': [self.task(db, r[0]) for r in db.execute('SELECT id FROM tasks')],
                 'documents': [self.document(db, r[0], True) for r in db.execute('SELECT id FROM documents')],
                 'milestones': [self.milestone(db, r[0]) for r in db.execute('SELECT id FROM milestones')]
-                if self.schema_version >= 4
+                if self.schema_version >= MILESTONES_SCHEMA_VERSION
                 else [],
                 'schedules': [self.schedule(db, r[0]) for r in db.execute('SELECT id FROM schedules')]
-                if self.schema_version >= 11
+                if self.schema_version >= SCHEDULES_SCHEMA_VERSION
                 else [],
                 'artifacts': artifacts,
                 'events': [dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')],

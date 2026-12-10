@@ -8,6 +8,8 @@ from datetime import date
 from workbench.errors import Problem, require, string
 from workbench.statuses import STATES, TERMINAL
 
+MILESTONES_SCHEMA_VERSION = 4
+
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')
 # Workspace initiatives have no owning project. Project keys need at least two
@@ -66,7 +68,7 @@ class Planning:
         require(visited==len(edges),'Dependencies and parent relationships would create a completion cycle',409)
 
     def descendants(self, db: sqlite3.Connection, key: str) -> list[dict]:
-        if self.schema_version<4:
+        if self.schema_version<MILESTONES_SCHEMA_VERSION:
             return []
         return [
             dict(r)
@@ -103,7 +105,7 @@ ON tree.id=t.id''',
     def hierarchy(self, db: sqlite3.Connection, item: dict) -> dict:
         item.setdefault('parent_id',None)
         item.setdefault('milestone_id',None)
-        if self.schema_version<4:
+        if self.schema_version<MILESTONES_SCHEMA_VERSION:
             item.update(effective_milestone_id=None,child_ids=[],subtask_progress=progress([]))
             return item
         lineage = db.execute(
@@ -163,7 +165,7 @@ ON tree.id=t.id''',
                 )
 
     def milestone(self, db: sqlite3.Connection, key: str, with_tasks: bool = False) -> dict:
-        require(self.schema_version>=4,'No milestones in this frozen legacy snapshot',404)
+        require(self.schema_version>=MILESTONES_SCHEMA_VERSION,'No milestones in this frozen legacy snapshot',404)
         row=db.execute('SELECT * FROM milestones WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Milestone not found',404)
         item=dict(row)
@@ -227,7 +229,7 @@ ON tree.id=t.id''',
         return item
 
     def milestones(self, filters: dict) -> list[dict]:
-        if self.schema_version<4:
+        if self.schema_version<MILESTONES_SCHEMA_VERSION:
             return []
         sql='SELECT id FROM milestones WHERE 1=1'
         args=[]

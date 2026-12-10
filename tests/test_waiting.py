@@ -6,6 +6,8 @@ from pathlib import Path
 from workbench.store import Store
 from workbench.waiting import MAX_WAIT_SECONDS, wait_for_work, wait_seconds_from
 
+EXPECTED_SLEEP_COUNT = 2
+
 
 class FakeClock:
     def __init__(self):
@@ -52,7 +54,7 @@ class WaitForWork(unittest.TestCase):
 
         def sleep_then_create(seconds: float):
             original_sleep(seconds)
-            if len(self.clock.sleeps) == 2:
+            if len(self.clock.sleeps) == EXPECTED_SLEEP_COUNT:
                 self.store.create_task({'project_id': 'app', 'title': 'Arrived', 'status': 'ready'}, 'human')
         self.clock.sleep = sleep_then_create
         result = self.wait(project_id='app', timeout_s='60')

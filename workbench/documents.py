@@ -9,6 +9,9 @@ import time
 from workbench.errors import Problem, require, string
 from workbench.statuses import TERMINAL
 
+MAX_SOURCE_JSON_CHARS = 10000
+MIN_OPTIONS = 2
+
 KINDS=('document','memory','proposal','research','decision')
 DECISION_ACTIONS=('approve','reject','request_changes')
 # BENCH-94 limits on the decision a submission may ask for.
@@ -63,7 +66,7 @@ def review_request(data: object) -> dict | None:
         require(kind in ('single','multiple'),where+' type must be single or multiple')
         options=question.get('options')
         require(
-            isinstance(options, list) and 2 <= len(options) <= MAX_OPTIONS,
+            isinstance(options, list) and MIN_OPTIONS <= len(options) <= MAX_OPTIONS,
             '%s needs 2 to %d options' % (where, MAX_OPTIONS),
         )
         cleaned=[]
@@ -416,7 +419,10 @@ t ON t.id=d.task_id WHERE 1=1'''
             kind=values.get('kind','document')
             require(kind in KINDS,'Invalid document kind')
             source=values.get('source',{})
-            require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
+            require(
+                isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
+                'source must be a small metadata object',
+            )
             now=time.time()
             key=old['id'] if old else 'DOC-'+secrets.token_hex(6).upper()
             revision=old['revision']+1 if old else 1

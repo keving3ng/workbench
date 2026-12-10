@@ -11,6 +11,9 @@ from pathlib import PurePath
 
 from workbench.errors import Problem, require, string
 
+FIRST_PRINTABLE_ORD = 32
+MAX_SOURCE_JSON_CHARS = 10000
+
 MAX_ARTIFACT=10*1024*1024
 
 class Artifacts:
@@ -57,7 +60,7 @@ class Artifacts:
         require(
             filename == PurePath(filename).name
             and filename not in ('.', '..')
-            and not any(ord(c) < 32 for c in filename)
+            and not any(ord(c) < FIRST_PRINTABLE_ORD for c in filename)
             and '\\' not in filename,
             'Use a simple artifact filename',
         )
@@ -68,7 +71,10 @@ class Artifacts:
             require(False,'content_base64 must be valid base64')
         require(0<len(content)<=MAX_ARTIFACT,'Artifacts must be 1 byte to 10 MiB')
         source=data.get('source',{})
-        require(isinstance(source,dict) and len(json.dumps(source))<=10000,'source must be a small metadata object')
+        require(
+            isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
+            'source must be a small metadata object',
+        )
         source_key=string(data,'source_key',limit=500) or None
         with self.transaction() as db:
             project=string(data,'project_id',required=True)

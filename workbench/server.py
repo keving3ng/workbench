@@ -26,6 +26,8 @@ from workbench.auth import (
 from workbench.errors import Problem, string
 from workbench.store import Store
 
+REVOKE_PATH_PARTS = 5
+
 LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
 LOG_TRACEBACKS = os.getenv('WORKBENCH_LOG_TRACEBACKS', '').strip().lower() in ('1', 'true', 'yes')
@@ -168,7 +170,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/auth/tokens' and method == 'POST':
             self.send(201, auth.mint_token(self.body(), self.identity.actor))
             return True
-        if len(parts) == 5 and parts[:3] == ['api', 'auth', 'tokens'] and parts[4] == 'revoke' and method == 'POST':
+        if (
+            len(parts) == REVOKE_PATH_PARTS
+            and parts[:3] == ['api', 'auth', 'tokens']
+            and parts[4] == 'revoke'
+            and method == 'POST'
+        ):
             self.send(200, auth.revoke_token(parts[3], self.identity.actor))
             return True
         raise Problem(404, 'Endpoint not found')
