@@ -10,26 +10,19 @@
       "PLR0915": 1
     },
     "scripts/check_js.py": {
-      "ANN001": 26,
-      "ANN201": 18,
       "E501": 1
     },
     "scripts/check_tests.py": {
-      "ANN001": 1,
-      "ANN201": 1,
       "E501": 1,
       "PLR1702": 1
     },
     "scripts/cleanup_artifacts.py": {
-      "ANN001": 8,
       "C901": 1,
       "E501": 1,
       "PLR0913": 1,
       "PLR1702": 3
     },
     "scripts/configure_codex.py": {
-      "ANN001": 10,
-      "ANN201": 5,
       "B007": 1,
       "E501": 6,
       "I001": 1
@@ -42,8 +35,6 @@
       "PLR0915": 1
     },
     "scripts/import_knowledge.py": {
-      "ANN001": 2,
-      "ANN201": 2,
       "C901": 1,
       "E501": 15,
       "I001": 1,
@@ -56,8 +47,6 @@
       "I001": 3
     },
     "scripts/mcp_schema_snapshot.py": {
-      "ANN001": 5,
-      "ANN201": 4,
       "E402": 2,
       "E501": 3
     },
@@ -66,8 +55,6 @@
       "I001": 2
     },
     "scripts/ui_fixtures.py": {
-      "ANN001": 5,
-      "ANN201": 4,
       "E402": 2,
       "E501": 10,
       "PLR2004": 1,

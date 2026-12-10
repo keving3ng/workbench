@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 SECONDS_PER_DAY = 86_400
@@ -58,8 +59,9 @@ def category_of(path: Path, brain_root: Path | None, protected: set[Path]) -> st
     return None
 
 
-def run_cleanup(roots, *, max_age_days=DEFAULT_MAX_AGE_DAYS, dry_run=False, now=None,
-                protected_paths=(), brain_root=None, unlink_fn=Path.unlink) -> CleanupReport:
+def run_cleanup(roots: Iterable[Path], *, max_age_days: float = DEFAULT_MAX_AGE_DAYS, dry_run: bool = False,
+                now: float | None = None, protected_paths: Iterable[Path] = (), brain_root: Path | None = None,
+                unlink_fn: Callable[[Path], None] = Path.unlink) -> CleanupReport:
     """Prune old agent transcripts, scratch files, and temporary outputs."""
     now = time.time() if now is None else now
     protected = {p.resolve() for p in protected_paths}
@@ -108,7 +110,7 @@ def run_cleanup(roots, *, max_age_days=DEFAULT_MAX_AGE_DAYS, dry_run=False, now=
     return report
 
 
-def main(argv=None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Prune old agent transcripts and scratch files.")
     parser.add_argument("--root", action="append", dest="roots", type=Path,
                         help="Root directory to scan (defaults to ~/.gemini/antigravity-cli/brain).")

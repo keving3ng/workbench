@@ -26,12 +26,12 @@ TRACKING=re.compile(r'(^|[/_.-])(todo|backlog|roadmap|progress|suggestions|inbox
 SECRET=re.compile(rb'-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:ghp_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{30,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,})')
 
 
-def git(root,*args):
+def git(root: Path, *args: str) -> bytes:
     result=subprocess.run(['git','-C',str(root),*args],capture_output=True,check=False)
     return result.stdout if result.returncode==0 else b''
 
 
-def candidates(root):
+def candidates(root: Path) -> list[Path]:
     tracked=git(root,'ls-files','-z')
     if (root/'.git').exists():
         paths=[Path(p.decode()) for p in tracked.split(b'\0') if p]
