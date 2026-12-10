@@ -1,0 +1,62 @@
+"""BENCH-124: a paused project is left alone by every way an agent finds or claims work."""
+import tempfile
+import unittest
+from pathlib import Path
+from workbench.store import Problem, Store
+
+REASON = 'hiatus (Kevin, 2026-12-10)'
+
+
+class ProjectPaused(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'paused.db')
+        self.store.save_project({'id': 'live', 'name': 'Live'}, 'human')
+        self.store.save_project({'id': 'idle', 'name': 'Idle'}, 'human')
+        self.live = self.store.create_task({'project_id': 'live', 'title': 'Live work', 'status': 'ready'}, 'human')
+        self.idle = self.store.create_task({'project_id': 'idle', 'title': 'Idle work', 'status': 'ready'}, 'human')
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def pause(self, **fields):
+        return self.store.save_project({'status': 'paused', 'status_reason': REASON, **fields}, 'human', 'idle')
+
+    def test_projects_default_to_active_and_can_be_paused_with_a_reason_and_resume_date(self):
+        self.assertEqual(self.store.projects()[0]['status'], 'active')
+        paused = self.pause(resume_on='2027-03-01')
+        self.assertEqual((paused['status'], paused['status_reason'], paused['resume_on']), ('paused', REASON, '2027-03-01'))
+        self.assertEqual(self.store.project_context('idle', ['project'])['project']['status'], 'paused')
+        with self.assertRaises(Problem):
+            self.store.save_project({'status': 'sleeping'}, 'human', 'idle')
+        resumed = self.store.save_project({'status': 'active'}, 'human', 'idle')
+        self.assertEqual((resumed['status'], resumed['status_reason'], resumed['resume_on']), ('active', '', ''))
+
+    def test_paused_project_tasks_are_left_out_of_ready_queue_next_task_and_claim_next(self):
+        self.pause()
+        self.assertEqual([t['id'] for t in self.store.ready_queue()['items']], [self.live['id']])
+        self.assertEqual(self.store.ready_queue({'project_id': 'idle'})['items'], [])
+        self.assertEqual(self.store.next_task({'project_id': 'idle'}, 'agent')['next_task'], None)
+        self.assertEqual(self.store.next_task({}, 'agent')['next_task']['id'], self.live['id'])
+        with self.assertRaises(Problem) as raised:
+            self.store.claim({'project_id': 'idle'}, 'agent')
+        self.assertEqual(raised.exception.status, 409)
+        self.assertEqual(raised.exception.code, 'project_paused')
+
+    def test_direct_claim_of_a_paused_ticket_is_a_409_project_paused_that_names_the_reason(self):
+        self.pause()
+        with self.assertRaises(Problem) as raised:
+            self.store.claim({}, 'agent', self.idle['id'])
+        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
+        self.assertIn(REASON, raised.exception.message)
+
+    def test_work_in_flight_can_still_be_released_and_resuming_makes_tickets_claimable_again(self):
+        claim = self.store.claim({}, 'agent', self.idle['id'])
+        self.pause()
+        self.store.claim({}, 'agent', self.idle['id'], claim['claim_token'], 'release')
+        self.store.save_project({'status': 'active'}, 'human', 'idle')
+        self.assertEqual(self.store.claim({'project_id': 'idle'}, 'agent')['id'], self.idle['id'])
+
+
+if __name__ == '__main__':
+    unittest.main()

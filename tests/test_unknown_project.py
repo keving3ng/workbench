@@ -79,7 +79,7 @@ class UnknownProject(unittest.TestCase):
         full = self.store.projects()
         self.assertIn('instructions', full[0])
         compact = self.store.projects(compact=True)
-        self.assertEqual(compact, [{'id': 'map', 'name': 'Mapper', 'active_tasks': 0}, {'id': 'bench', 'name': 'Workbench', 'active_tasks': 1}])
+        self.assertEqual(compact, [{'id': 'map', 'name': 'Mapper', 'active_tasks': 0, 'status': 'active'}, {'id': 'bench', 'name': 'Workbench', 'active_tasks': 1, 'status': 'active'}])
         # Existing HTTP callers keep the full default.
         self.assertIn('instructions', dispatch(self.path, 'GET', '/api/projects', None, 'agent')['items'][0])
         self.assertEqual(dispatch(self.path, 'GET', '/api/projects?compact=true', None, 'agent')['items'], compact)
