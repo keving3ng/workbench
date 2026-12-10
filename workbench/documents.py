@@ -207,7 +207,19 @@ class Documents:
             return [dict(r) for r in db.execute(sql+' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?',args+[limit,offset])]
 
     def review_queue(self,filters=None):
-        """Return every pending human review, grouping submitted documents with their task."""
+        """Return every pending human review, grouping submitted documents with their task.
+
+        BENCH-125: a task whose approval the server would refuse (open subtickets, unfinished
+        dependencies) is not offered for a decision. Without documents it leaves the queue (see
+        review_waiting); with documents it stays for the documents and carries task_blocked."""
+        return [item for item in self.review_entries(filters) if not item['waiting']]
+
+    def review_waiting(self,filters=None):
+        """Tasks in review that cannot be decided yet, each with the reason."""
+        return [{'key':item['key'],'project_id':item['project_id'],'project_name':item['project_name'],'task':item['task'],'reason':item['task_blocked']}
+                for item in self.review_entries(filters) if item['waiting']]
+
+    def review_entries(self,filters=None):
         filters=filters or {}
         project=filters.get('project_id')
         with self.connect() as db:
@@ -219,7 +231,8 @@ class Documents:
             drafts=db.execute("SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND task_id IS NOT NULL").fetchall()
             for task_id in task_ids:
                 task=self.task(db,task_id)
-                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[],'drafts':[dict(row) for row in drafts if row['task_id']==task_id]}
+                blocked=self.approval_block_reason(db,task)
+                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[],'drafts':[dict(row) for row in drafts if row['task_id']==task_id],'task_blocked':blocked,'waiting':bool(blocked)}
                 items.append(item)
                 by_task[task_id]=item
             docs=db.execute("""SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
@@ -230,8 +243,9 @@ class Documents:
                 if document['task_id'] in by_task:
                     by_task[document['task_id']]['documents'].append(document)
                     by_task[document['task_id']]['kind']='task+documents'
+                    by_task[document['task_id']]['waiting']=False
                 else:
-                    items.append({'key':document['id'],'kind':'document','project_id':document['project_id'],'project_name':projects.get(document['project_id'],document['project_id']),'task':None,'documents':[document]})
+                    items.append({'key':document['id'],'kind':'document','project_id':document['project_id'],'project_name':projects.get(document['project_id'],document['project_id']),'task':None,'documents':[document],'task_blocked':'','waiting':False})
             for item in items:
                 timestamps=[doc['updated_at'] for doc in item['documents']]
                 if item['task']:

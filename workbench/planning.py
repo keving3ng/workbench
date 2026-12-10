@@ -12,6 +12,16 @@ MILESTONE_SCOPES=('project','workspace')
 # characters, so this prefix can never collide with a project's KEY-M<n>.
 INITIATIVE_PREFIX='I'
 
+NON_GATED_PARENT_TYPES=('proposal','research')
+IMPLEMENTATION_TYPES=('planned','experimental')
+LISTED_ID_LIMIT=5
+
+def listed_ids(ids):
+    """Comma-separated ticket ids, shortened so a long list stays readable in an error or card."""
+    ids=list(ids)
+    shown=', '.join(ids[:LISTED_ID_LIMIT])
+    return shown+(f' and {len(ids)-LISTED_ID_LIMIT} more' if len(ids)>LISTED_ID_LIMIT else '')
+
 def progress(rows):
     """Count work items at the leaves of this scope, avoiding parent double counts."""
     keys={r['id'] for r in rows}
@@ -50,7 +60,25 @@ class Planning:
             return []
         return [dict(r) for r in db.execute('''WITH RECURSIVE tree(id) AS (
             SELECT id FROM tasks WHERE parent_id=? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
-            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id FROM tasks t JOIN tree ON tree.id=t.id''',(key,))]
+            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type FROM tasks t JOIN tree ON tree.id=t.id''',(key,))]
+
+    def gating_children(self,db,task):
+        """Open descendants that stop this task closing. Proposal and research parents only wait on
+        proposal/research children; implementation tickets filed under them never gate (BENCH-125)."""
+        open_children=[child for child in self.descendants(db,task['id']) if child['status'] not in TERMINAL]
+        if task.get('work_type') in NON_GATED_PARENT_TYPES:
+            return [child for child in open_children if child['work_type'] not in IMPLEMENTATION_TYPES]
+        return open_children
+
+    def approval_block_reason(self,db,task):
+        """Why approving or closing this task would be refused, or '' when nothing blocks it."""
+        reasons=[]
+        children=self.gating_children(db,task)
+        if children:
+            reasons.append(f"{len(children)} subticket{'s' if len(children)!=1 else ''} open: {listed_ids(child['id'] for child in children)}")
+        if task['blocked_by']:
+            reasons.append(f"waiting on unfinished dependencies: {listed_ids(task['blocked_by'])}")
+        return '; '.join(reasons)
 
     def hierarchy(self,db,item):
         item.setdefault('parent_id',None)
