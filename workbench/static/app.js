@@ -5,7 +5,7 @@ const {states,names,cancellationResolutions,cancellationChoices,cancellationLabe
 const {workTypes,documentStates,milestoneNames,priorities,priorityHelp}=WorkbenchLabels;
 let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
-let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
+let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
@@ -88,6 +88,7 @@ async function load(reset=false){
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
+  reviewWaiting=reviews?.waiting||[];
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   milestones=[];for(let offset=0;;offset+=500){const batch=(await api('/milestones?'+new URLSearchParams({limit:'500',offset:String(offset)}))).items;milestones.push(...batch);if(batch.length<500)break;}
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
@@ -526,6 +527,16 @@ function autoDoneRow(entry){
   li.append(open,note,reopen);
   return li;
 }
+function buildWaiting(){
+  if(!reviewWaiting.length)return null;
+  const section=el('details',undefined,'review-waiting');
+  section.setAttribute('aria-label','Waiting on other work');
+  section.append(el('summary',`Waiting on other work (${reviewWaiting.length}): not ready for your decision yet`));
+  const ul=el('ul');
+  reviewWaiting.forEach(entry=>{const li=el('li');const open=el('button',`${entry.task.id} · ${entry.task.title}`,'text-button');open.onclick=()=>openTask(entry.task.id);li.append(open,el('span',` ${entry.reason}`,'muted'));ul.append(li);});
+  section.append(ul);
+  return section;
+}
 function buildAutoDone(){
   if(!reviewAutoDone.length)return null;
   const section=el('section',undefined,'review-auto-done');
@@ -544,7 +555,7 @@ function renderReviewQueue(){
   reviewEntries=[];
   reviewItems.forEach(group=>{
     if(reviewFilter!=='tasks')group.documents.forEach(doc=>reviewEntries.push({key:doc.id,type:'document',group,document:doc,task:group.task,project_name:group.project_name}));
-    if(group.task&&reviewFilter!=='documents')reviewEntries.push({key:group.task.id,type:'task',group,task:group.task,project_name:group.project_name,documents:group.documents});
+    if(group.task&&!group.task_blocked&&reviewFilter!=='documents')reviewEntries.push({key:group.task.id,type:'task',group,task:group.task,project_name:group.project_name,documents:group.documents});
   });
   if(reviewKey){const found=reviewEntries.findIndex(item=>item.key===reviewKey);if(found>=0)reviewIndex=found;else reviewKey='';}
   reviewIndex=reviewEntries.length?Math.max(0,Math.min(reviewIndex,reviewEntries.length-1)):0;
@@ -555,13 +566,13 @@ function renderReviewQueue(){
   controls.append(previous,progress,next);
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
   if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
-    list.append(...WorkbenchReviewLayout.arrangePage({autoDone:buildAutoDone()}));
+    list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),autoDone:buildAutoDone()}));
     return;
   }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
   reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',entry.type==='task'?entry.task.title:entry.document.title,'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
   queue.append(queueList);
-  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,autoDone:buildAutoDone()}));return;}
+  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),autoDone:buildAutoDone()}));return;}
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');
   if(item.type==='task'){
@@ -598,7 +609,7 @@ function renderReviewQueue(){
     box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,item.task?.acceptance),rest}));
   }
   card.append(box);
-  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,autoDone:buildAutoDone()}));
+  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),autoDone:buildAutoDone()}));
 }
 function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
 const {collapsible}=WorkbenchReviewText.create({el});

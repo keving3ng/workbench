@@ -24,4 +24,5 @@ test('BENCH-122: review page lists the queue and open item above the auto-done s
   assert.deepEqual(names(page), ['queue', 'card', 'auto-done']);
   assert.deepEqual(names(Layout.arrangePage({ autoDone: el('section', 'auto-done') })), ['auto-done']);
   assert.deepEqual(names(Layout.arrangePage({ queue: el('nav', 'queue'), card: el('article', 'card'), autoDone: null })), ['queue', 'card']);
+  assert.deepEqual(names(Layout.arrangePage({ queue: el('nav', 'queue'), card: el('article', 'card'), waiting: el('details', 'waiting'), autoDone: el('section', 'auto-done') })), ['queue', 'card', 'waiting', 'auto-done']);
 });

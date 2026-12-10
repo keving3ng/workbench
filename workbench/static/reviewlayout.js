@@ -11,8 +11,9 @@
   }
 
   // BENCH-122: items needing a decision (queue, then the open card) come before the auto-done section.
-  function arrangePage({ queue, card, autoDone }) {
-    return [queue, card, autoDone].filter(Boolean);
+  // BENCH-125: tasks whose approval would be refused sit in a collapsed section after them.
+  function arrangePage({ queue, card, waiting, autoDone }) {
+    return [queue, card, waiting, autoDone].filter(Boolean);
   }
 
   const api = { acceptanceSection, arrange, arrangePage };

@@ -11,7 +11,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from .documents import Documents
 from .artifacts import Artifacts
-from .planning import Planning
+from .planning import Planning, listed_ids
 from .schedules import Schedules
 from .blockers import validate_blocker
 from .errors import Problem, require, string
@@ -1080,7 +1080,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
                 self.task_scope(db,key,old['project_id'],values,actor,token)
             if values['status'] in TERMINAL:
-                require(not any(child['status'] not in TERMINAL for child in self.descendants(db,key)),
+                require(not self.gating_children(db,values),
                         'Finish or cancel all subtickets before closing the parent',409)
             if values['status'] not in TERMINAL:
                 ancestor=values.get('parent_id')
@@ -1279,9 +1279,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             require(old['status']=='review','Only a task awaiting review can receive a decision',409)
             require(not old['claim_active'],'Wait for the active agent claim to finish before reviewing',409)
             if action in ('approve','reject'):
-                require(not any(child['status'] not in TERMINAL for child in self.descendants(db,key)),'Finish or cancel open subtickets before closing this task',409)
+                children=self.gating_children(db,old)
+                require(not children,f"Cannot close this task: {len(children)} subtickets open: {listed_ids(child['id'] for child in children)}",409)
             if action=='approve':
-                require(not old['blocked_by'],'Finish task dependencies before approval',409)
+                require(not old['blocked_by'],f"Cannot approve this task: waiting on unfinished dependencies: {listed_ids(old['blocked_by'])}",409)
                 require(not db.execute("SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')",(key,)).fetchone(),'Review or request changes on every attached document first',409)
                 status='done'
                 result=old['result'] if old['result'].strip() else APPROVAL_RESULT
@@ -1424,7 +1425,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require_current_version(version, old['version'])
                 self.guard_claim(db, key, actor, token, required=True)
                 require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
-                require(not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
+                require(not self.gating_children(db, old),
                         'Finish or cancel all subtickets before closing the parent', 409)
                 require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
                 require(not has_unreviewed_review_documents(db, key),
