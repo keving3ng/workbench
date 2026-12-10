@@ -5,7 +5,7 @@ const {states,names,cancellationResolutions,cancellationChoices,cancellationLabe
 const {workTypes,documentStates,milestoneNames,priorities,priorityHelp}=WorkbenchLabels;
 let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
-let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
+let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
@@ -87,6 +87,7 @@ async function load(reset=false){
   taskCounts=counts.counts||{};
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
+  reviewAutoDone=reviews?.recently_auto_done||[];
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   milestones=[];for(let offset=0;;offset+=500){const batch=(await api('/milestones?'+new URLSearchParams({limit:'500',offset:String(offset)}))).items;milestones.push(...batch);if(batch.length<500)break;}
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
@@ -506,6 +507,35 @@ function renderDocumentList(){
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${documents.length} documents shown${more?' · Load more available':''}`;
 }
 let reviewConfirmation='';const reviewContentCache=new Map();
+async function reopenAutoDone(entry){
+  try {
+    await api('/tasks/'+encodeURIComponent(entry.task_id),'PATCH',{version:entry.version,status:'ready'});
+    await load(true);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function autoDoneRow(entry){
+  const li=el('li');
+  const open=el('button',`${entry.task_id} · ${entry.title}`,'text-button');
+  open.onclick=()=>openTask(entry.task_id);
+  const note=el('span',` ${entry.note} · ${time(entry.auto_done_at)} `,'muted');
+  const reopen=el('button','Reopen','secondary');
+  reopen.title='Send this task back to ready';
+  reopen.onclick=()=>reopenAutoDone(entry);
+  li.append(open,note,reopen);
+  return li;
+}
+function renderAutoDone(list){
+  if(!reviewAutoDone.length)return;
+  const section=el('section',undefined,'review-auto-done');
+  section.setAttribute('aria-label','Recently auto-done');
+  section.append(el('h3','Recently auto-done (verified by the server, no review needed)','review-section-title'));
+  const ul=el('ul');
+  reviewAutoDone.forEach(entry=>ul.append(autoDoneRow(entry)));
+  section.append(ul);
+  list.append(section);
+}
 function renderReviewQueue(){
   const controls=$('#review-controls'),list=$('#task-list');controls.replaceChildren();list.replaceChildren();
   const kind=el('select');kind.setAttribute('aria-label','Filter review type');[['all','All reviews'],['tasks','Tasks'],['documents','Documents']].forEach(([value,label])=>{const option=el('option',label);option.value=value;kind.append(option);});kind.value=reviewFilter;kind.onchange=()=>{reviewFilter=kind.value;reviewIndex=0;reviewKey='';writeRoute('push');renderReviewQueue();};
@@ -524,10 +554,14 @@ function renderReviewQueue(){
   const progress=el('strong',reviewEntries.length?`Review ${reviewIndex+1} of ${reviewEntries.length}`:'Review 0 of 0','review-progress');progress.setAttribute('aria-label',reviewEntries.length?`Review ${reviewIndex+1} of ${reviewEntries.length}`:'No pending reviews');
   controls.append(previous,progress,next);
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
-  if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));return;}
+  if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
+    renderAutoDone(list);
+    return;
+  }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
   reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',entry.type==='task'?entry.task.title:entry.document.title,'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
   queue.append(queueList);list.append(queue);
+  renderAutoDone(list);
   const item=reviewEntries[reviewIndex];if(!item)return;
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');

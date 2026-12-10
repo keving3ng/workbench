@@ -1,0 +1,176 @@
+"""BENCH-115: verified tasks skip human review; agents can withdraw from review; the server checks every condition."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from workbench.store import Problem, Store
+
+PROOF_LINES = {
+    'change': 'abc1234 on main, pushed to origin/main',
+    'slop': 'n/a: this repo has no slop kit',
+    'tests': '`npm test` exit 0, 120 passed (artifact: tests-npm.txt)',
+    'red/green': 'n/a: not a fix (no --red-green given)',
+    'ui': 'n/a: no UI change',
+    'live': 'n/a: not a runtime change',
+    'not verified': 'n/a: nothing outstanding',
+}
+RECEIPT = {'commit_sha': 'abc1234', 'branch': 'main', 'health_status': 'healthy'}
+BLOCKER = {'cause': 'verification', 'reason': 'PR not merged', 'resolution': {'owner': 'agent', 'action': 'merge it'}}
+
+
+def proof(**changes):
+    lines = {**PROOF_LINES, **changes}
+    return 'Done.\n\n## Proof\n' + '\n'.join(f'{name}: {value}' for name, value in lines.items()) + '\n'
+
+
+class VerifiedDone(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name) / 'verified.db'
+        self.store = Store(self.path)
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def start(self, **fields):
+        task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', **fields}, 'human')
+        claim = self.store.claim({}, 'agent', task['id'])
+        return task['id'], claim['claim_token']
+
+    def update(self, key, actor='agent', token='', **fields):
+        return self.store.update_task(key, {'version': self.store.detail(key)['version'], **fields}, actor, token)
+
+    def submit(self, result, **fields):
+        key, token = self.start(**fields)
+        return self.update(key, token=token, status='review', result=result)
+
+    def in_review(self, **fields):
+        """A task waiting in review, as one submitted without a Proof would be."""
+        return self.submit('Done, see PR.', **fields)['id']
+
+    def kinds(self, key):
+        return [event['kind'] for event in self.store.detail(key)['events']]
+
+    def refused(self, key, result):
+        with self.assertRaises(Problem) as raised:
+            self.update(key, status='done', result=result)
+        self.assertEqual(raised.exception.status, 403)
+        return raised.exception.message
+
+    def test_valid_proof_on_submit_lands_in_done_with_the_audit_event(self):
+        task = self.submit(proof())
+        self.assertEqual(task['status'], 'done')
+        events = {event['kind']: event['body'] for event in self.store.detail(task['id'])['events']}
+        self.assertIn('auto-done: verified', events['auto_done'])
+        self.assertEqual(self.store.recently_auto_done()[0]['task_id'], task['id'])
+
+    def test_agent_moves_a_reviewed_task_to_done_once_the_proof_is_valid(self):
+        key = self.in_review()
+        self.assertIn('no `## Proof` block', self.refused(key, 'Done, see PR.'))
+        self.assertEqual(self.update(key, status='done', result=proof())['status'], 'done')
+        self.assertIn('auto_done', self.kinds(key))
+
+    def test_invalid_proofs_stay_in_review_and_name_the_problem(self):
+        cases = {
+            'failing tests': (proof(tests='`npm test` exit 1, 3 failed'), 'failing test'),
+            'tests n/a': (proof(tests='n/a: no tests'), 'tests'),
+            'tests without a command': (proof(tests='all green'), 'command in backticks'),
+            'not pushed': (proof(change='abc1234 on main, NOT pushed'), 'NOT pushed'),
+            'side branch': (proof(change='abc1234 on feature, pushed to origin/feature'), 'default branch'),
+            'uncommitted': (proof(change='abc1234 on main, pushed to origin/main, plus uncommitted changes'), 'uncommitted'),
+            'slop failed': (proof(slop='kit 1, check FAIL (exit 1)'), 'check PASS'),
+            'red/green unproven': (proof(**{'red/green': 'NOT PROVEN: `t` fails at x'}), 'NOT PROVEN'),
+            'missing line': ('## Proof\nchange: abc on main, pushed to origin/main\n', 'missing the line'),
+            'empty line': (proof(ui=''), 'is empty'),
+        }
+        for name, (result, expected) in cases.items():
+            with self.subTest(name):
+                submitted = self.submit(result)
+                self.assertEqual(submitted['status'], 'review')
+                self.assertIn(expected, self.refused(submitted['id'], result))
+
+    def test_a_fix_needs_red_green_evidence(self):
+        self.assertEqual(self.submit(proof(), labels=['bug'])['status'], 'review')
+        proven = proof(**{'red/green': '`pytest t` fails at abc (exit 1), passes at def (exit 0)'})
+        self.assertEqual(self.submit(proven, labels=['bug'])['status'], 'done')
+
+    def test_proposals_and_research_always_go_to_review(self):
+        for work_type in ('proposal', 'research'):
+            with self.subTest(work_type):
+                submitted = self.submit(proof(), work_type=work_type)
+                self.assertEqual(submitted['status'], 'review')
+                self.assertIn(work_type, self.refused(submitted['id'], proof()))
+
+    def test_human_only_and_security_labels_stay_with_a_human(self):
+        for label in ('human-step', 'human-only', 'security-core'):
+            with self.subTest(label):
+                submitted = self.submit(proof(), labels=[label])
+                self.assertEqual(submitted['status'], 'review')
+                self.assertIn(label, self.refused(submitted['id'], proof()))
+
+    def test_a_pending_document_keeps_the_task_in_review(self):
+        key, token = self.start()
+        self.store.save_document({'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token)
+        submitted = self.update(key, token=token, status='review', result=proof())
+        self.assertEqual(submitted['status'], 'review')
+        self.assertIn('document', self.refused(key, proof()))
+
+    def test_runtime_change_needs_a_healthy_default_branch_delivery(self):
+        live = proof(live='https://workbench.example/readyz returned 200 on release rel-1')
+        key, token = self.start()
+        self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'review')
+        self.assertIn('delivery record', self.refused(key, live))
+        key, token = self.start()
+        self.store.record_delivery(key, RECEIPT, 'agent', token)
+        self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'done')
+
+    def test_agents_cannot_approve_reject_or_use_the_human_path(self):
+        key = self.in_review()
+        for actor, status in (('agent', 'cancelled'), ('agent', 'in_progress'), ('human', 'done')):
+            with self.subTest(actor + status):
+                with self.assertRaises(Problem) as raised:
+                    self.update(key, actor=actor, status=status, result=proof())
+                self.assertEqual(raised.exception.status, 403)
+
+    def test_any_agent_can_withdraw_from_review_with_a_reason(self):
+        for target, extra in (('ready', {}), ('blocked', {'blocker': BLOCKER})):
+            with self.subTest(target):
+                key = self.in_review()
+                with self.assertRaises(Problem) as missing:
+                    self.update(key, actor='other-agent', status=target, **extra)
+                self.assertEqual(missing.exception.status, 400)
+                self.assertIn('reason', missing.exception.message)
+                withdrawn = self.update(key, actor='other-agent', status=target, reason='PR is not merged yet', **extra)
+                self.assertEqual(withdrawn['status'], target)
+                event = [e for e in self.store.detail(key)['events'] if e['kind'] == 'review_withdrawn'][0]
+                self.assertIn('other-agent', event['body'])
+                self.assertIn('PR is not merged yet', event['body'])
+
+    def test_reevaluation_closes_only_verified_reviews_and_is_idempotent(self):
+        verified = self.in_review()
+        self.update(verified, result=proof(), status='review')
+        unverified = self.in_review()
+        proposal = self.in_review(work_type='proposal')
+        self.update(proposal, result=proof(), status='review')
+        self.assertEqual(self.store.reevaluate_reviews('admin', dry_run=True), [verified])
+        self.assertEqual(self.store.detail(verified)['status'], 'review')
+        self.assertEqual(self.store.reevaluate_reviews('admin'), [verified])
+        self.assertEqual(self.store.reevaluate_reviews('admin'), [])
+        statuses = [self.store.detail(key)['status'] for key in (verified, unverified, proposal)]
+        self.assertEqual(statuses, ['done', 'review', 'review'])
+        self.assertIn('auto_done', self.kinds(verified))
+
+    def test_startup_migration_runs_once_so_a_reopened_task_stays_open(self):
+        key = self.in_review()
+        self.update(key, result=proof(), status='review')
+        with sqlite3.connect(self.path) as db:
+            db.execute('DELETE FROM one_off_migrations')
+        self.assertEqual(Store(self.path).detail(key)['status'], 'done')
+        reopened = Store(self.path)
+        reopened.update_task(key, {'version': reopened.detail(key)['version'], 'status': 'ready'}, 'human', '')
+        self.assertEqual(Store(self.path).detail(key)['status'], 'ready')
+
+
+if __name__ == '__main__':
+    unittest.main()

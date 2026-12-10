@@ -114,6 +114,23 @@ Default lease: 30 minutes. Renew at least every 10 minutes during long work. An 
 
 `review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
 
+### Verified work skips human review (BENCH-115)
+
+Submitting a `planned` or `experimental` task to `review` (or an agent moving it from `review` to `done`) lands it in `done` when the server verifies all of this itself; the done is recorded as an `auto_done` event ("auto-done: verified") and listed under `recently_auto_done` in `GET /api/reviews`, where a human can reopen it:
+
+- the result has a `## Proof` block in the `slop.py proof` format (kegclaude `slopkit/`): lines `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`, each filled in or `n/a: <reason>`;
+- `tests:` names each command in backticks with `exit 0`; `slop:` (unless n/a) says `check PASS`; `red/green:` is not `NOT PROVEN` and is required for tickets labelled `bug` or `fix`;
+- `change:` reads `<sha> on <branch>, pushed to <remote>/<branch>` on `main`/`master` (or a healthy default-branch delivery is recorded);
+- a runtime change (a real `live:` line or any delivery record) has a `record_delivery` receipt with `health_status` healthy from the default branch;
+- no document is still in draft, in review or awaiting changes, no open subtickets or dependencies;
+- the ticket is not `proposal` or `research` and carries none of the labels `human-step`, `human-only`, `human`, `security`, `security-core`, `design-choice`, `decision`.
+
+Anything else still goes to review (submit) or is refused with 403 listing the problems (review to done). In-progress to done with your claim is unchanged.
+
+Withdrawing from review: any agent may `PATCH` a task in `review` to `ready` or `blocked` with a required `reason` (blocked also needs its `blocker`). It records a `review_withdrawn` event with who and why. Approving, rejecting and requesting changes stay human.
+
+Operators: `python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]` closes tasks already in review that meet this rule. It also runs once, at the first start of the release that introduced the rule.
+
 For a handoff, post context and then release:
 
 ```sh

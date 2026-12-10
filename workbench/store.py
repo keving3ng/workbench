@@ -15,6 +15,7 @@ from .planning import Planning
 from .schedules import Schedules
 from .blockers import validate_blocker
 from .errors import Problem, require, string
+from .verified_done import AUTO_DONE_NOTE, verification_problems
 from .work_types import WORK_TYPES
 from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
@@ -383,6 +384,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.migrate_missing_completion_times(db)
             db.execute('PRAGMA user_version=13')
             self.schema_version=13
+            self.migrate_reevaluate_reviews(db)
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
 
     def migrate_backlog_status(self, db):
@@ -1058,7 +1060,13 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.validate_task(values)
             self.require_blocker_to_block(values,old)
             require(values['status']!='review' or old['status']=='review' or bool(values['result'].strip()),'Submitting a task for review requires result (summary and evidence)')
-            require(old['status']!='review' or values['status']=='review','Use the explicit human review decision actions to approve, reject or request changes',403)
+            review_exit=self.check_review_exit(db,old,values,data,actor)
+            auto_done_via=''
+            if review_exit=='auto_done':
+                auto_done_via='review'
+            elif old['status']=='in_progress' and values['status']=='review' and actor!=HUMAN_ACTOR and not verification_problems(db,values):
+                values['status']='done'
+                auto_done_via='submit'
             self.guard_claim(db,key,actor,token,required=bool(token) or (old['status']=='in_progress' and values['status'] in ('in_progress','review','done')))
             require(values['status'] != 'in_progress' or old['claim_active'], 'Claim this task before starting it', 409)
             if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
@@ -1081,7 +1089,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
             if values['status']=='done':
                 require(not has_unreviewed_review_documents(db,key),'Finish document reviews before completing this task (proposal, research and decision documents need a review decision)',409)
-                if old['status']!='done':
+                if old['status']!='done' and not auto_done_via:
                     self.require_completion_authority(db,key,actor,token,retroactive_reason)
             now=time.time()
             completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
@@ -1111,6 +1119,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             body_text = '\n'.join(part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip())
             self.index_search_item(db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, values['title'].strip(), body_text)
             self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))
+            if review_exit=='withdrawn':
+                self.event(db,key,old['project_id'],'review_withdrawn',actor,json.dumps({'actor':actor,'reason':string(data,'reason',required=True),'from':'review','to':values['status']}))
+            if auto_done_via:
+                self.event(db,key,old['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':auto_done_via,'actor':actor}))
             result_task=self.task(db,key)
             if values['status'] in TERMINAL and old['status']!=values['status']:
                 self.release_dependants(db,key,actor)
@@ -1119,6 +1131,74 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if warning:
                     result_task['warnings']=[warning]
             return result_task
+
+    def check_review_exit(self,db,old,values,data,actor):
+        """BENCH-115: how a task may leave review through update_task. Humans decide with review_task instead.
+
+        Returns 'withdrawn' (any agent, with a reason, back to ready or blocked), 'auto_done' (the server verified
+        the Proof, documents, labels and delivery itself) or None when the task is not leaving review.
+        """
+        if old['status']!='review' or values['status']=='review':
+            return None
+        target=values['status']
+        require(actor!=HUMAN_ACTOR,'Use the explicit human review decision actions to approve, reject or request changes',403)
+        if target in ('ready','blocked'):
+            require(isinstance(data.get('reason'),str) and data['reason'].strip(),'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged yet)')
+            return 'withdrawn'
+        if target=='done':
+            problems=verification_problems(db,values)
+            if problems:
+                raise Problem(403,'Not verified for auto-done, so a human must approve it: '+'; '.join(problems),'not_verified',{'problems':problems})
+            return 'auto_done'
+        raise Problem(403,'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. Approving, rejecting or requesting changes is a human decision',None)
+
+    def recently_auto_done(self,project=None,days=14,limit=20):
+        """BENCH-115: tasks the server closed without review, newest first, so a human can reopen any of them."""
+        since=time.time()-days*86400
+        with self.connect() as db:
+            rows=db.execute("""SELECT e.id,e.task_id,e.actor,e.body,e.created_at FROM events e JOIN tasks t ON t.id=e.task_id
+                WHERE e.kind='auto_done' AND t.status='done' AND e.created_at>=? AND (? IS NULL OR e.project_id=?) ORDER BY e.id DESC LIMIT ?""",(since,project,project,limit)).fetchall()
+            items=[]
+            for row in rows:
+                task=self.task(db,row['task_id'])
+                items.append({'event_id':row['id'],'task_id':task['id'],'title':task['title'],'project_id':task['project_id'],'version':task['version'],
+                              'actor':row['actor'],'note':json.loads(row['body']).get('note',AUTO_DONE_NOTE),'auto_done_at':row['created_at']})
+            return items
+
+    def reevaluate_reviews(self,actor,dry_run=False):
+        """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their ids."""
+        with self.transaction() as db:
+            moved=self.reevaluate_reviews_in(db,actor,dry_run)
+            return moved
+
+    def reevaluate_reviews_in(self,db,actor,dry_run=False):
+        moved=[]
+        for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
+            task=self.task(db,row['id'])
+            if task['claim_active'] or verification_problems(db,task):
+                continue
+            moved.append(task['id'])
+            if dry_run:
+                continue
+            now=time.time()
+            db.execute("UPDATE tasks SET status='done',version=version+1,updated_at=?,updated_by=?,completed_at=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?",(now,actor,now,task['id']))
+            self.event(db,task['id'],task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':'reevaluation','actor':actor}))
+            self.release_dependants(db,task['id'],actor)
+        return moved
+
+    def migrate_reevaluate_reviews(self,db):
+        """BENCH-115: run the re-evaluation once, at the first start of the release that introduces the rule.
+
+        The marker table is additive, so the previous release still starts on this database. A later start never
+        repeats it, so a task a human reopened is not closed again.
+        """
+        db.execute('CREATE TABLE IF NOT EXISTS one_off_migrations (name TEXT PRIMARY KEY, ran_at REAL NOT NULL, detail TEXT NOT NULL)')
+        name='BENCH-115-reevaluate-reviews'
+        if db.execute('SELECT 1 FROM one_off_migrations WHERE name=?',(name,)).fetchone():
+            return
+        moved=self.reevaluate_reviews_in(db,'schema-migration')
+        db.execute('INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)',(name,time.time(),json.dumps({'moved':moved})))
+        LOG.info('BENCH-115: auto-done %d reviewed tasks: %s',len(moved),', '.join(moved))
 
     def release_dependants(self,db,key,actor):
         """BENCH-118: when a task finishes or is cancelled, ready every dependant that was only waiting on it.

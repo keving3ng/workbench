@@ -1,0 +1,144 @@
+"""BENCH-115: the server-side rule for when a task may skip human review and go straight to done.
+
+The caller's word is never enough. Every condition is read from the task, its documents, its events and the
+`## Proof` block in its result. The Proof format is the one `slop.py proof` prints (kegclaude `slopkit/`).
+Each problem is a sentence an agent can act on.
+"""
+import json
+import re
+
+AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
+# Labels that keep a ticket in front of a human: human-only steps, the security core and design choices.
+HUMAN_ONLY_LABELS = frozenset({'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'})
+FIX_LABELS = frozenset({'bug', 'fix'})
+PROOF_HEADER = '## Proof'
+PROOF_LINE_NAMES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
+NOT_APPLICABLE = 'n/a:'
+UNFINISHED_DOCUMENT_STATES = ('draft', 'in_review', 'changes_requested')
+DEFAULT_BRANCH_NAMES = ('main', 'master')
+AUTO_DONE_NOTE = 'auto-done: verified'
+CHANGE_LINE = re.compile(r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed to [^\s,]+|NOT pushed)(?P<dirty>, plus uncommitted changes)?')
+EXIT_CODE = re.compile(r'\bexit (\d+)\b')
+
+
+def proof_lines(result):
+    """Values per line name from the Proof block, or None when the result has no `## Proof` header."""
+    lines = (result or '').splitlines()
+    if PROOF_HEADER not in lines:
+        return None
+    block = lines[lines.index(PROOF_HEADER) + 1:]
+    values = {name: [] for name in PROOF_LINE_NAMES}
+    for raw in block:
+        line = raw.strip().removeprefix('- ')
+        for name in PROOF_LINE_NAMES:
+            if line.startswith(name + ':'):
+                values[name].append(line[len(name) + 1:].strip())
+    return values
+
+
+def applies(values):
+    """True when a line names a real check rather than `n/a: <reason>`."""
+    return any(not value.startswith(NOT_APPLICABLE) for value in values)
+
+
+def shape_problems(values):
+    """Every line must be present and non-empty; a line that does not apply says `n/a: <reason>`."""
+    problems = []
+    for name in PROOF_LINE_NAMES:
+        if not values[name]:
+            problems.append(f'Proof is missing the line `{name}:`')
+        elif any(value in ('', 'n/a', NOT_APPLICABLE) for value in values[name]):
+            problems.append(f'Proof line `{name}:` is empty; write what was checked, or `n/a: <reason>`')
+    return problems
+
+
+def check_problems(values, labels):
+    """What the lines claim: tests passed, a fix was proven, the change is pushed."""
+    problems = []
+    tests = values['tests']
+    if not applies(tests):
+        problems.append('Proof line `tests:` may not be n/a; name the test commands and their results')
+    for value in tests:
+        if value.startswith(NOT_APPLICABLE):
+            continue
+        codes = EXIT_CODE.findall(value)
+        if '`' not in value or not codes:
+            problems.append(f'Proof test line must name the command in backticks and its exit code: {value[:80]}')
+        elif any(code != '0' for code in codes):
+            problems.append(f'Proof shows a failing test command: {value[:80]}')
+    if applies(values['slop']) and any('check PASS' not in value for value in values['slop'] if not value.startswith(NOT_APPLICABLE)):
+        problems.append('Proof line `slop:` does not say `check PASS`')
+    red_green = values['red/green']
+    if any(value.startswith('NOT PROVEN') for value in red_green):
+        problems.append('Proof line `red/green:` says NOT PROVEN')
+    if labels & FIX_LABELS and not applies(red_green):
+        problems.append('A fix needs a Proof `red/green:` line showing the test fails before and passes after')
+    return problems
+
+
+def change_problems(values, delivered_default_branch):
+    """The change must be pushed and on the default branch (by the Proof line or by a delivery receipt)."""
+    change = values['change']
+    if not applies(change):
+        return ['Proof line `change:` may not be n/a; name the commit, branch and where it is pushed']
+    match = CHANGE_LINE.match(change[0])
+    if not match:
+        return ['Proof line `change:` must read `<sha> on <branch>, pushed to <remote>/<branch>` (the slop.py proof format)']
+    problems = []
+    if match['pushed'] == 'NOT pushed':
+        problems.append('Proof says the change is NOT pushed; push and merge it to the default branch first')
+    if match['dirty']:
+        problems.append('Proof says there were uncommitted changes; commit them and regenerate the Proof')
+    on_default = match['branch'].strip() in DEFAULT_BRANCH_NAMES
+    if not on_default and not delivered_default_branch:
+        problems.append(f"Proof names branch '{match['branch']}', not the default branch ({' or '.join(DEFAULT_BRANCH_NAMES)}); "
+                        'merge it, then regenerate the Proof or record a delivery from the default branch')
+    return problems
+
+
+def delivery_receipts(db, task_id):
+    return [json.loads(row['body']) for row in db.execute("SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id", (task_id,))]
+
+
+def runtime_problems(values, receipts):
+    """A runtime change needs live evidence in the Proof and a healthy delivery on the default branch."""
+    if not (applies(values['live']) or receipts):
+        return []
+    healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
+    if not healthy:
+        return ['A runtime change needs a delivery record (record_delivery) with health_status healthy from the default branch']
+    return []
+
+
+def guard_problems(db, task):
+    """Non-proof conditions: type, labels, documents, subtickets and dependencies."""
+    problems = []
+    if task['work_type'] not in AUTO_DONE_WORK_TYPES:
+        problems.append(f"work_type {task['work_type']} always goes to human review")
+    held = sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+    if held:
+        problems.append(f"label {', '.join(held)} keeps this ticket with a human")
+    states = ','.join('?' * len(UNFINISHED_DOCUMENT_STATES))
+    if db.execute(f"SELECT 1 FROM documents WHERE task_id=? AND status IN ({states})",
+                  (task['id'], *UNFINISHED_DOCUMENT_STATES)).fetchone():
+        problems.append('an attached document is still waiting on review')
+    if db.execute("SELECT 1 FROM tasks WHERE parent_id=? AND status NOT IN ('done','cancelled')", (task['id'],)).fetchone():
+        problems.append('open subtickets remain')
+    if task['blocked_by']:
+        problems.append('unfinished dependencies remain')
+    return problems
+
+
+def verification_problems(db, task):
+    """Everything standing between this task and done without a human; an empty list means verified."""
+    problems = guard_problems(db, task)
+    values = proof_lines(task['result'])
+    if values is None:
+        return problems + ['the result has no `## Proof` block (run `slop.py proof` and paste its output into the result)']
+    problems += shape_problems(values)
+    if problems:
+        return problems
+    labels = {label.lower() for label in task['labels']}
+    receipts = delivery_receipts(db, task['id'])
+    delivered_default = any(r.get('default_branch') and r.get('health_status') == 'healthy' for r in receipts)
+    return problems + check_problems(values, labels) + change_problems(values, delivered_default) + runtime_problems(values, receipts)
