@@ -137,6 +137,8 @@ def delivery_receipts(db, task_id):
 
 def runtime_problems(values, receipts):
     """A runtime change needs live evidence in the Proof and a healthy delivery on the default branch."""
+    if receipts and not applies(values['live']):
+        return ['With a delivery recorded, Proof line `live:` may not be n/a; give the release and its health']
     if not (applies(values['live']) or receipts):
         return []
     healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
