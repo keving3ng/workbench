@@ -68,7 +68,8 @@ class VerifiedDone(unittest.TestCase):
     def test_agent_moves_a_reviewed_task_to_done_once_the_proof_is_valid(self):
         key = self.in_review()
         self.assertIn('no `## Proof` block', self.refused(key, 'Done, see PR.'))
-        self.assertEqual(self.update(key, status='done', result=proof())['status'], 'done')
+        self.update(key, status='review', result=proof())
+        self.assertEqual(self.update(key, status='done')['status'], 'done')
         self.assertIn('auto_done', self.kinds(key))
 
     def test_invalid_proofs_stay_in_review_and_name_the_problem(self):
@@ -138,14 +139,62 @@ class VerifiedDone(unittest.TestCase):
             with self.subTest(target):
                 key = self.in_review()
                 with self.assertRaises(Problem) as missing:
-                    self.update(key, actor='other-agent', status=target, **extra)
+                    self.update(key, actor='agent', status=target, **extra)
                 self.assertEqual(missing.exception.status, 400)
                 self.assertIn('reason', missing.exception.message)
-                withdrawn = self.update(key, actor='other-agent', status=target, reason='PR is not merged yet', **extra)
+                withdrawn = self.update(key, actor='agent', status=target, reason='PR is not merged yet', **extra)
                 self.assertEqual(withdrawn['status'], target)
                 event = [e for e in self.store.detail(key)['events'] if e['kind'] == 'review_withdrawn'][0]
-                self.assertIn('other-agent', event['body'])
+                self.assertIn('agent', event['body'])
                 self.assertIn('PR is not merged yet', event['body'])
+
+    def test_gate_uses_stored_type_labels_and_result_not_the_request(self):
+        """BENCH-115 review: an agent cannot rewrite the facts in the same request that auto-dones the task."""
+        attacks = {
+            'work_type': {'work_type': 'planned'},
+            'labels': {'labels': []},
+            'result': {'result': proof()},
+        }
+        for name, change in attacks.items():
+            with self.subTest(name):
+                key = self.submit(proof() if name != 'result' else 'Done, see PR.', work_type='proposal', labels=['human-step'])['id']
+                with self.assertRaises(Problem) as raised:
+                    self.update(key, status='done', **change)
+                self.assertEqual(raised.exception.status, 403)
+                self.assertEqual(self.store.detail(key)['status'], 'review')
+
+    def test_only_a_human_removes_human_only_labels_or_retypes_a_review(self):
+        key = self.in_review(work_type='proposal', labels=['human-step'])
+        for change in ({'labels': []}, {'work_type': 'planned'}):
+            with self.subTest(str(change)):
+                with self.assertRaises(Problem) as raised:
+                    self.update(key, status='review', **change)
+                self.assertEqual(raised.exception.status, 403)
+        self.assertEqual(self.update(key, actor='human', status='review', labels=[])['labels'], [])
+
+    def test_submit_gate_uses_stored_type_and_labels(self):
+        for name, change in {'work_type': {'work_type': 'planned'}, 'labels': {'labels': ['docs']}}.items():
+            with self.subTest(name):
+                key, token = self.start(work_type='proposal')
+                submitted = self.update(key, token=token, status='review', result=proof(), **change)
+                self.assertEqual(submitted['status'], 'review')
+
+    def test_submit_cannot_strip_a_human_only_label_to_auto_done(self):
+        key, token = self.start(labels=['security-core'])
+        with self.assertRaises(Problem) as raised:
+            self.update(key, token=token, status='review', result=proof(), labels=[])
+        self.assertEqual(raised.exception.status, 403)
+
+    def test_only_the_submitting_agent_completes_or_withdraws_a_review(self):
+        key = self.in_review()
+        self.update(key, status='review', result=proof())
+        with self.assertRaises(Problem) as done:
+            self.update(key, actor='bystander', status='done')
+        self.assertEqual(done.exception.status, 403)
+        with self.assertRaises(Problem) as withdrawn:
+            self.update(key, actor='bystander', status='ready', reason='not mine')
+        self.assertEqual(withdrawn.exception.status, 403)
+        self.assertEqual(self.update(key, actor='human', status='ready', reason='looking again')['status'], 'ready')
 
     def test_reevaluation_closes_only_verified_reviews_and_is_idempotent(self):
         verified = self.in_review()
