@@ -2,6 +2,7 @@
 """Discover all local projects; optionally register them and file Keg migration work."""
 import argparse
 import json
+import os
 import socket
 import sys
 from datetime import datetime,timezone
@@ -17,10 +18,10 @@ def main():
     parser.add_argument('--root',type=Path,default=Path.home()/'code')
     parser.add_argument('--machine',default=socket.gethostname())
     parser.add_argument('--apply',action='store_true')
-    parser.add_argument('--policy',type=Path,default=Path(__file__).resolve().parents[1]/'catalog-policy.json',help='Explicit curated project and migration allowlist')
+    parser.add_argument('--policy',type=Path,default=Path(os.environ.get('WORKBENCH_CATALOG_POLICY',Path(__file__).resolve().parents[1]/'data'/'catalog-policy.json')),help='Explicit curated project and migration allowlist (default: $WORKBENCH_CATALOG_POLICY or data/catalog-policy.json; see catalog-policy.example.json)')
     parser.add_argument('--migration-tasks',action='store_true')
     parser.add_argument('--database',type=Path,help='Explicit offline Workbench DB; otherwise use the API')
-    parser.add_argument('--report',type=Path,help='Write discovery/import results as JSON (no credentials)')
+    parser.add_argument('--report',type=Path,help='Write discovery/import results as JSON (no credentials); this is the inventory import_knowledge.py reads')
     args=parser.parse_args()
     catalog=discover(args.root)
     policy=json.loads(args.policy.read_text())
@@ -55,7 +56,7 @@ def main():
                 raise RuntimeError('Project key collision: '+project['key'])
         data={'id':project['key'],'name':project['name'],'description':project['description'],'repo_url':project['repo_url'],
               'locations':{args.machine:project['path']},
-              'instructions':f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg contract: ~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."+
+              'instructions':f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."+
                 (' Related Git worktrees (same project): '+', '.join(project['related_checkouts']) if project['related_checkouts'] else '')}
         if args.apply and not old:
             registered=store.save_project(data,'project-discovery') if store else request('POST','/api/projects',data)

@@ -1,0 +1,15 @@
+{
+  "keys": {"demo-app": "demo", "demo-infra": "infra"},
+  "active": ["demo-app", "demo-infra"],
+  "also_current": [],
+  "non_service": ["demo-library"],
+  "archived": ["old-site"],
+  "legacy_prefixes": ["legacy/"],
+  "non_service_prefixes": ["practice/"],
+  "key_prefix_aliases": {"legacy/": "lg_"},
+  "strategy_overrides": {"demo-infra": "infrastructure"},
+  "display_names": {"projects": "Example Projects"},
+  "verify_existing": ["demo-app"],
+  "contract": "/path/to/deployment-contract.md",
+  "runbook": "/path/to/deployment-runbook.md"
+}

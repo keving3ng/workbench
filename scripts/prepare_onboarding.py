@@ -19,7 +19,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database',type=Path,default=Path('data/workbench.db'))
     parser.add_argument('--output',type=Path,default=Path('data/onboarding'))
-    parser.add_argument('--url',default='https://workbench.keglab.dev')
+    parser.add_argument('--url',default='https://workbench.example.test')
     args=parser.parse_args()
     store=Store(args.database)
     stamp=datetime.now(timezone.utc).isoformat()

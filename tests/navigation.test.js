@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const navigation = require('../workbench/static/navigation.js');
 
 test('parses direct project, section, filter, and resource links', () => {
-  const state = navigation.parse('https://workbench.keglab.dev/?view=documents&project=vivi&document_status=changes_requested#DOC-7A%20B');
+  const state = navigation.parse('https://workbench.example.test/?view=documents&project=vivi&document_status=changes_requested#DOC-7A%20B');
   assert.deepEqual(state, {
     view: 'documents', project: 'vivi', status: 'active', sort: null, taskSort: '', taskDirection: '', milestone: '', workType: '', query: '',
     documentStatus: 'changes_requested', documentRevision: null, resource: 'DOC-7A B'

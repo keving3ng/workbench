@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Install a shared Workbench instruction block and Codex MCP; default previews.
 
-Run outside the restricted Workbench-only session to edit ~/.codex and kegclaude.
+Run outside the restricted Workbench-only session to edit ~/.codex and, optionally, a shared workspace router file.
 Existing settings and instructions are preserved and backed up.
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -52,7 +53,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply',action='store_true')
     parser.add_argument('--codex-home',type=Path,default=Path.home()/'.codex')
-    parser.add_argument('--router',type=Path,default=Path.home()/'code/kegclaude/workspace-router.md')
+    parser.add_argument('--router',type=Path,default=Path(os.environ['WORKBENCH_ROUTER_FILE']) if os.environ.get('WORKBENCH_ROUTER_FILE') else None,help='Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise skipped)')
     parser.add_argument('--url',help='Switch to the authoritative NAS URL instead of local database mode')
     parser.add_argument('--token-file',type=Path,default=ROOT/'data/access-key')
     parser.add_argument('--connect-ip',help='Optional private IP override; TLS still verifies the URL hostname')
@@ -60,7 +61,9 @@ def main():
     text=(ROOT/'config/agent-instructions.md').read_text()
     targets={args.codex_home/'AGENTS.md':lambda old:replace_block(old,instructions(text)),
              args.codex_home/'config.toml':lambda old:config(old,ROOT/'data/workbench.db',args.url,args.token_file,args.connect_ip),
-             args.router:lambda old:replace_block(old,instructions(text))}
+             }
+    if args.router:
+        targets[args.router]=lambda old:replace_block(old,instructions(text))
     planned=[]
     for path,transform in targets.items():
         old=path.read_text() if path.exists() else ''

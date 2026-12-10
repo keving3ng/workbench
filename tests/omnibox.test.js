@@ -74,7 +74,7 @@ function loadOmniboxContext(storage = makeStorage()) {
   const source = {
     projects: [
       { id: 'bench', name: 'Workbench', description: 'Agent workspace' },
-      { id: 'map', name: 'MatchaMap', description: 'Matcha discovery' }
+      { id: 'map', name: 'TrailMap', description: 'Trail discovery' }
     ],
     tasks: [
       { id: 'BENCH-56', project_id: 'bench', title: 'Add quick status filters to omnibox', status: 'in_progress', priority: 2, labels: ['omnibox', 'ui'] },
@@ -188,9 +188,9 @@ test('BENCH-56: empty omnibox displays recently viewed tasks and projects persis
     id: 'project:map',
     kind: 'Project',
     code: 'map',
-    title: 'MatchaMap',
+    title: 'TrailMap',
     status: 'Project',
-    context: 'Matcha discovery',
+    context: 'Trail discovery',
     targetType: 'project',
     targetId: 'map'
   });

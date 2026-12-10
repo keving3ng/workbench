@@ -51,7 +51,7 @@ class HTTP(unittest.TestCase):
     def test_full_workflow_and_secret_redaction(self):
         self.assertEqual(self.call('GET','/api/projects',auth=False)[0],200)
         self.assertEqual(self.call('GET','/readyz',auth=False)[0],200)
-        status,_,project=self.call('POST','/api/projects',{'id':'map','name':'MatchaMap','locations':{'mac':'/code/map'}})
+        status,_,project=self.call('POST','/api/projects',{'id':'map','name':'TrailMap','locations':{'mac':'/code/map'}})
         self.assertEqual(status,201)
         self.assertEqual(project.get('active_tasks'),0)
         status,_,task=self.call('POST','/api/tasks',{'project_id':project['id'],'title':'Add offline cache','status':'ready','acceptance':'Saved cafes open offline'})

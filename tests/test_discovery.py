@@ -5,8 +5,14 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from workbench.discovery import discover,migration_task
+from workbench.discovery import discover,load_config,migration_task
 from workbench.store import Store
+
+def fixture_config():
+    config=load_config(Path('/nonexistent/discovery-config.json'))
+    config.update({'active':['edge-site'],'legacy_prefixes':['legacy/'],'contract':'docs/contract.md'})
+    return config
+
 
 class Discovery(unittest.TestCase):
     def setUp(self):
@@ -21,16 +27,16 @@ class Discovery(unittest.TestCase):
         (self.root/'main/.git').mkdir(parents=True)
         self.file('main/package.json','{}')
         self.file('main/frontend/package.json','{}')
-        (self.root/'brokeraide/merlin/.git').mkdir(parents=True)
-        self.file('brokeraide/merlin/Dockerfile','FROM python:3.13')
+        (self.root/'legacy/old-app/.git').mkdir(parents=True)
+        self.file('legacy/old-app/Dockerfile','FROM python:3.13')
         self.file('device/src/run.py','pass')
         self.file('device/README.md','# Device')
         self.file('device/local/private.py','secret fixture excluded')
         self.file('scratch/main.py','pass')
         self.file('main/node_modules/not-a-project/package.json','{}')
         with patch('workbench.discovery.git',return_value=''):
-            projects=discover(self.root)['projects']
-        self.assertEqual({p['relative_path'] for p in projects},{'main','brokeraide/merlin','device','scratch'})
+            projects=discover(self.root,fixture_config())['projects']
+        self.assertEqual({p['relative_path'] for p in projects},{'main','legacy/old-app','device','scratch'})
         self.assertIn('frontend/package.json',next(p for p in projects if p['relative_path']=='main')['evidence'])
 
     def test_groups_git_worktrees_and_omits_embedded_credential_urls(self):
@@ -41,24 +47,25 @@ class Discovery(unittest.TestCase):
         def git(path,*args):
             if args==('rev-parse','--git-common-dir'):return str(self.root/'main/.git')
             return 'https://credential@example.com/private/repo.git'
-        with patch('workbench.discovery.git',side_effect=git):catalog=discover(self.root)
+        with patch('workbench.discovery.git',side_effect=git):catalog=discover(self.root,fixture_config())
         self.assertEqual(len(catalog['projects']),1)
         self.assertEqual(catalog['projects'][0]['relative_path'],'main')
         self.assertEqual(catalog['projects'][0]['repo_url'],'')
         self.assertEqual(catalog['aliases'][0]['canonical'],'main')
 
     def test_migration_scope_respects_external_host_and_legacy_projects(self):
-        self.file('matchamap/.git','fixture')
-        self.file('matchamap/backend/wrangler.toml','name="map"')
-        self.file('brokeraide/merlin/.git','fixture')
-        self.file('brokeraide/merlin/Dockerfile','FROM python:3.13')
-        with patch('workbench.discovery.git',return_value=''):catalog=discover(self.root)
-        tasks={p['relative_path']:migration_task(p) for p in catalog['projects']}
-        self.assertEqual(tasks['matchamap']['status'],'ready')
-        self.assertIn('Do not move it to the NAS',tasks['matchamap']['description'])
-        self.assertEqual(tasks['brokeraide/merlin']['status'],'needs_spec')
-        self.assertIn('legacy/archived',tasks['brokeraide/merlin']['description'])
-        self.assertIn('job_id',tasks['matchamap']['acceptance'])
+        self.file('edge-site/.git','fixture')
+        self.file('edge-site/backend/wrangler.toml','name="edge"')
+        self.file('legacy/old-app/.git','fixture')
+        self.file('legacy/old-app/Dockerfile','FROM python:3.13')
+        with patch('workbench.discovery.git',return_value=''):catalog=discover(self.root,fixture_config())
+        tasks={p['relative_path']:migration_task(p,fixture_config()) for p in catalog['projects']}
+        self.assertEqual(tasks['edge-site']['status'],'ready')
+        self.assertIn('Do not move it to the NAS',tasks['edge-site']['description'])
+        self.assertEqual(tasks['legacy/old-app']['status'],'needs_spec')
+        self.assertIn('legacy/archived',tasks['legacy/old-app']['description'])
+        self.assertIn('job_id',tasks['edge-site']['acceptance'])
+        self.assertIn('Contract: docs/contract.md',tasks['edge-site']['description'])
 
     def test_offline_import_is_idempotent_and_preserves_project_edits(self):
         self.file('app/package.json','{}')
@@ -71,11 +78,13 @@ class Discovery(unittest.TestCase):
         policy=Path(self.directory.name)/'policy.json'
         policy.write_text(json.dumps({'schema_version':1,'default':'exclude','projects':{'app':{'migration':True},'localtool':{'migration':False}}}))
         argv=['catalog','--root',str(self.root),'--apply','--migration-tasks','--database',str(database),'--policy',str(policy)]
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        with patch.dict('os.environ',{'WORKBENCH_DISCOVERY_CONFIG':'/nonexistent/discovery-config.json'}):
+            with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
         store=Store(database)
         project=store.projects()[0]
         store.save_project({'name':'My custom project name'},'human',project['id'])
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        with patch.dict('os.environ',{'WORKBENCH_DISCOVERY_CONFIG':'/nonexistent/discovery-config.json'}):
+            with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
         self.assertEqual(len(store.projects()),2)
         self.assertEqual(len(store.listing({})),1)
         self.assertEqual(store.projects()[0]['name'],'My custom project name')

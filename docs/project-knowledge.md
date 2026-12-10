@@ -26,6 +26,6 @@ The website has Documents & reviews, Memories, and Artifacts views, project filt
 
 Use a specific memory title, update existing memories, and separate durable facts from transient task state. Never store access keys, account credentials or guessed facts as memory. Source metadata records where imported knowledge came from and remains attached to each content revision.
 
-## NAS handoff
+## Moving to a deployed instance
 
-The current populated local database is a pre-deployment staging source. Keg onboarding is priority one, tracked by BENCH-1 and its infrastructure dependency INFRA-2. The local sandbox cannot reach Jonas over SSH. Preserve all database content through the verified onboarding snapshot, restore it into Keg-owned `/data` before accepting shared writes, then switch agent clients to the authoritative NAS URL. A local freeze marker prevents app/adapter writes from diverging during handoff. The freeze marker is not part of the database and must not be transferred into the NAS runtime.
+If you start on a local database and later move to a deployed service, preserve all database content through an integrity-checked backup (`scripts/backup.py`), restore it into the service's `/data` before accepting shared writes, then switch agent clients to the deployed URL. `scripts/prepare_onboarding.py` writes a local freeze marker so local writes cannot diverge during the hand-off; the marker is not part of the database and must not be transferred to the deployed runtime.

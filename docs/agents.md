@@ -11,7 +11,7 @@ For agents with shell access, use the CLI from any working directory:
 ```sh
 export WORKBENCH_URL=http://127.0.0.1:8402
 export WORKBENCH_AGENT=codex-mac   # stable per client: codex-<host>, antigravity-<host>, claude-<host>; workers: <client>-<host>-w<n>
-python3 /Users/kevingeng/code/workbench/scripts/wb.py GET /api/projects
+python3 /path/to/workbench/scripts/wb.py GET /api/projects
 ```
 
 Set `WORKBENCH_URL` and `WORKBENCH_AGENT`. Writes are attributed from your agent token (see [Authentication](#authentication-bench-85)); put it in `~/.config/workbench/tokens/<WORKBENCH_AGENT>` or point `WORKBENCH_TOKEN_FILE` at it.
@@ -22,7 +22,7 @@ The read-only MCP tool `agent_loop` returns the repository-maintained [agent-tic
 
 Copy or link this paragraph in the workspace's agent instructions after connecting the tool:
 
-> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. New tickets start in `ready`; use `needs_spec` only if an agent would have to guess what to build or what done looks like. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable. Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` for release steps.
+> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. New tickets start in `ready`; use `needs_spec` only if an agent would have to guess what to build or what done looks like. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable.
 
 ## File work
 
@@ -48,7 +48,7 @@ python3 scripts/wb.py POST /api/tasks '{
 - `needs_spec`: an agent would have to guess what to build or what done looks like. Never handed out by the ready queue, `claim` or `next_task`. Write the spec, then move it to `ready`.
 - `blocked` with a structured blocker: waiting on a decision, a human step or something external.
 - Wanted but not now is priority P3, not a status.
-- A ticket with `source.external: true` (text from outside Kevin's own tools) defaults to `needs_spec`, so unreviewed text is not dispatched. An explicit `status` still wins.
+- A ticket with `source.external: true` (text from outside the owner's own tools) defaults to `needs_spec`, so unreviewed text is not dispatched. An explicit `status` still wins.
 
 `needs_spec` replaced `backlog` (BENCH-91). Every start renames stored `backlog` rows, increments their version and records `status_migrated` audit events. `backlog` is still accepted as an input alias on create, batch create, update and the `status` list filter; responses only contain `needs_spec`. Remove the alias (`workbench/statuses.py`) once Bullpen and older MCP adapters no longer send it.
 
@@ -178,15 +178,13 @@ Checkpoint writes increment the task version and count as activity, but do not e
 MCP implementation references: [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
 
-## Keg contract v1
+## Deployment hand-off
 
-Read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md` and the Keg service README before deployment work. From the project checkout, read `keg context` and `keg inspect`, then use the shared `keg deploy` command for supported, registered services. The CLI lives at `~/code/jonas-config/scripts/keg`; it reuses the existing machine SSH identity, or a trusted launcher can supply a service-scoped HTTP credential. Before preparing an image, confirm the build context contains only the ticket's completed changes. If unrelated dirty edits cannot be excluded without modifying user work, stop before upload and report the blocker.
+Deployment is owned by an external system, not by Workbench. Workbench does not call it automatically, start deployments, or store deployment credentials. Before preparing a release, confirm the build context contains only the ticket's completed changes; if unrelated dirty edits cannot be excluded without modifying user work, stop and report the blocker.
 
-Set `WORKBENCH_TASK_ID` to the claimed task and `KEG_AGENT` to a unique worker label. Workbench claim tokens remain private to Workbench and are never sent to Keg. Renew the claim independently while polling Keg jobs. Record `job_id`, `release_id`, immutable `image`, `url`, and health evidence in the task result. Accepted Keg jobs may outlive a claim; after ownership loss stop initiating work and reconcile existing job IDs before retrying.
+When a deployment tool is used, set `WORKBENCH_TASK_ID` to the claimed task and `KEG_AGENT` to a unique worker label. Workbench claim tokens stay private to Workbench and are never sent to the deployment tool. Renew the claim independently while polling jobs. Record job and release IDs, the immutable image, the URL, and health evidence in the task result. Accepted jobs may outlive a claim; after ownership loss stop initiating work and reconcile existing job IDs before retrying.
 
-A deployment requirements mismatch can return a durable Keg change request. Poll `keg request-status ID` until delivered, then the owning worker links its returned infra `task_id` in `depends_on`, records the request ID and handoff, and marks the originating task blocked using its own current version and claim token. After the dependency is completed, re-claim, reread Keg config and re-plan. Delivery is not approval; ticket completion is not a substitute for fresh configuration.
-
-Keg's administrator integration endpoint stores the Workbench URL; its legacy credential is unused by the key-free Workbench application. Keg delivers requests to the normal Workbench task API under `infra` with an idempotency key. Workbench does not call Keg automatically, start deployments, or store deployment credentials.
+If the deployment tool reports a requirements mismatch, link the infrastructure ticket it returns in `depends_on`, record the request ID and handoff, and mark the originating task blocked. After the dependency is completed, re-claim and re-plan. Delivery of a request is not approval, and ticket completion is not a substitute for fresh configuration.
 
 ## Dispatch audit log
 
@@ -268,10 +266,10 @@ blocked ticket. This additive schema upgrade preserves existing rows and exports
 The actor of a request comes from a credential, not from a header.
 
 - **Agents** send `Authorization: Bearer wbt_...`. Each token maps to one agent name (`exact` scope) or to a name and its `<name>-*` children (`prefix` scope). `X-Agent` is then only a label inside that scope: a token sent with an X-Agent outside its scope gets 403 `agent_mismatch`, in every mode.
-- **Kevin** signs in to the web UI with a password. The session cookie is HttpOnly and SameSite=Strict; session writes still need the same-origin browser headers. `human` can't be issued a token. With `COOKIE_SECURE=1` the cookie is `__Host-wb_session`.
+- **The administrator** signs in to the web UI with a password. The session cookie is HttpOnly and SameSite=Strict; session writes still need the same-origin browser headers. `human` can't be issued a token. With `COOKIE_SECURE=1` the cookie is `__Host-wb_session`.
 - **Other origins are refused** (BENCH-96): a write or WebSocket upgrade whose `Origin` does not match the request's `Host` (host and port) gets 403 `cross_origin`, whatever credential it carries. Agents and the CLI send no `Origin`. A reverse proxy in front of Workbench must pass `Host` through unchanged. Workbench sends no CORS headers.
-- Every task carries `created_by_authenticated`. It is true only when the creator held a valid token or the signed-in session, so a spoofed `X-Agent: claude-mac` or a forged browser request is always recorded as `false`. Tasks created before BENCH-85 are `false`. Trust lists (Bullpen triage and self-dispatch, Keg self-deploy provenance) use one rule: a ticket is trusted when its creator is on the list **and** either `created_by_authenticated` is true or `created_at` is before `authenticated_since`. `GET /api/tasks/<id>` returns both, so one call is enough; `GET /api/auth/info` (no credential needed) returns `{mode, login_configured, authenticated_since}`. Task list summaries carry `created_by`, `created_at` and `created_by_authenticated`. `authenticated_since` is recorded once, the first time the server starts in `enforce`, and never changes; `warn` does not set it, so `warn` changes nothing about trust. Before that it is `null`, and every listed creator is still trusted as today. Tickets filed before the cutover are grandfathered; unauthenticated tickets filed after it get no trust.
-- Every task also carries `updated_by` (BENCH-95): the actor whose write last set `updated_at` — field or status edits, claims, heartbeats, releases, transfers, checkpoints, completions, review decisions and task document writes. Creation sets it to the creator; tasks untouched since before BENCH-95 return `null` until their next change. Task detail, list (including compact summaries) and `search` task hits include `updated_by` and `updated_at`. It is derived the same way as `created_by`, so it is only as trustworthy as the auth mode: under `off`/`warn` it can come from an unverified `X-Agent`. Comments and dispatch records do not change the ticket and leave it alone; the event log keeps the actor of every change.
+- Every task carries `created_by_authenticated`, true only when the creator held a valid token or the signed-in session. `GET /api/tasks/<id>` returns it, and `GET /api/auth/info` (no credential needed) returns `{mode, login_configured, authenticated_since}`. Task list summaries carry `created_by`, `created_at` and `created_by_authenticated`. `authenticated_since` is recorded once, the first time the server starts in `enforce`, and never changes.
+- Every task also carries `updated_by` (BENCH-95): the actor whose write last set `updated_at` — field or status edits, claims, heartbeats, releases, transfers, checkpoints, completions, review decisions and task document writes. Creation sets it to the creator; tasks untouched since before BENCH-95 return `null` until their next change. Task detail, list (including compact summaries) and `search` task hits include `updated_by` and `updated_at`. It is derived the same way as `created_by`. Comments and dispatch records do not change the ticket and leave it alone; the event log keeps the actor of every change.
 
 ### Clients
 
@@ -283,43 +281,30 @@ Files holding anything else, such as a legacy access key, are skipped. The file 
 
 ### Rollout mode
 
-`WORKBENCH_AUTH_MODE` (Keg service environment):
+`WORKBENCH_AUTH_MODE` (server environment):
 
-| Mode | Unauthenticated writes | Notes |
-| --- | --- | --- |
-| `off` (default) | allowed, attributed from X-Agent as before, `created_by_authenticated=false` | an unknown or revoked bearer counts as no credential |
-| `warn` | as `off`, plus each one is counted by actor, method and route | review the list under `GET /api/auth/tokens` (`unauthenticated_writes`) before enforcing |
-| `enforce` | 401 `token_required` / `login_required` / `invalid_token` | review decisions need the signed-in session; reads stay open |
-
-Under `off` and `warn`, review decisions still accept the legacy same-origin browser request, so reviews keep working before sign-in is set up.
+| Mode | Behaviour |
+| --- | --- |
+| `off` (default) | Writes are accepted without a credential and attributed from the `X-Agent` label |
+| `warn` | As `off`, and each unauthenticated write is counted by actor, method and route; review the list under `GET /api/auth/tokens` (`unauthenticated_writes`) |
+| `enforce` | Writes need a token or the signed-in session (401 `token_required` / `login_required` / `invalid_token`); reads stay open |
 
 ### Administration
 
-- `WORKBENCH_ADMIN_PASSWORD_HASH` (Keg required secret, stored in the secret store) enables sign-in. Make one with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
-- `GET /api/auth/tokens` lists token metadata (id, agent, scope, label, created/used/revoked times; never the token, a prefix of it, or its hash) and unauthenticated writes (actor, method, route, count, first/last seen; no payloads), to check readiness for `enforce`. Kevin's session and the exact-scope `claude-mac` and `codex-mac` tokens see every client (`scope: all`); any other token sees only its own tokens and the unauthenticated writes inside its own name scope (`scope: own`).
-- With a signed-in session: `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`.
+- `WORKBENCH_ADMIN_PASSWORD_HASH` enables web sign-in. Make a value with `python3 -m workbench.admin hash-password` (password on stdin). A malformed value disables sign-in and is logged.
+- `GET /api/auth/tokens` lists token metadata (id, agent, scope, label, created/used/revoked times; never the token, a prefix of it, or its hash) and unauthenticated writes (actor, method, route, count, first/last seen; no payloads). A signed-in session sees every client (`scope: all`); an agent token sees only its own tokens and the unauthenticated writes inside its own name scope (`scope: own`).
+- With a signed-in session: `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`. `POST /api/auth/sign-out-everywhere` ends all sessions.
 - Against a database file (local development, recovery): `python3 -m workbench.admin list|mint|revoke --db PATH`. `mint` prints only the token on stdout.
-- Sign-in checks one password at a time and waits a second after each wrong one, with no lockout. Sessions last 30 days and are bound to the password hash: changing the password ends them all, as does `POST /api/auth/sign-out-everywhere`.
 - Mint and revoke are recorded as `auth_token_minted` / `auth_token_revoked` events with the token id, agent, scope and label.
 
 ### Migration
 
-The order keeps every live client working:
-1. Deploy this release with mode `off`: nothing changes for clients.
-2. Kevin runs the one-time credential script attached to BENCH-85. It keeps vault and Keg steps out of this repository, and it:
-   - stores the password hash and adds the required secret, then redeploys;
-   - mints tokens and writes them straight to their destinations:
-     - `claude-mac` and `codex-mac` files under `~/.config/workbench/tokens/`;
-     - Keg's `keg-config` token through `POST /api/integrations/workbench`;
-     - Bullpen's `bullpen` prefix token at `kv/projects/bullpen/workbench-token`;
-   - switches the mode to `warn`.
-3. Clients that hold a token move to authenticated writes on their next request. Bullpen needs its client change (send the bearer) before its writes count as authenticated.
-4. When `unauthenticated_writes` shows no live client left, switch to `enforce`. Rollback is the same env change back to `warn` or `off`. The schema change is additive, so the previous release also runs on the migrated database.
+Start in `off`, mint tokens for your clients, switch to `warn`, and once `unauthenticated_writes` shows no live client left, switch to `enforce`. Rolling back is the same environment change. The schema change is additive, so the previous release also runs on the migrated database.
 
 ## Agent identity and claim tokens
 
 - Claims are fenced by the owner name (`X-Agent` / `WORKBENCH_AGENT`) plus the claim token. Use a **stable** name per client so a restarted MCP adapter or resumed session still owns its claims: `codex-<host>`, `antigravity-<host>`, `claude-<host>`. Parallel workers use `<client>-<host>-w<n>`. The adapter default is `mcp-<host>` (no process id); `human` is reserved for the web UI.
-- The MCP adapter keeps claim tokens in `~/.config/keg/workbench-claims/<agent>.json` (mode 0600; override with `WORKBENCH_CLAIM_CACHE`) and injects them automatically.
+- The MCP adapter keeps claim tokens in a per-agent cache file (mode 0600; override the location with `WORKBENCH_CLAIM_CACHE`) and injects them automatically.
 - 409 responses include `code` (`lease_expired`, `owner_mismatch`, `token_mismatch`, `not_claimed`) and, where relevant, `claim_owner` and `claim_until`.
 - An expired lease can be resumed by the same agent: `heartbeat` with its token, or `claim` without a reason (audit `claim_resumed`). Another agent still needs a `reason` (audit `claim_recovered`).
 - `POST /api/tasks/{id}/transfer` (`transfer_claim`) moves an active claim to `to_owner` and returns a new token for the recipient (audit `claim_transferred`).

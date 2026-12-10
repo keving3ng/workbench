@@ -1,0 +1,20 @@
+{
+  "root": "/home/example/code",
+  "projects": [
+    {
+      "key": "demo",
+      "name": "demo-app",
+      "path": "/home/example/code/demo-app"
+    },
+    {
+      "key": "lib",
+      "name": "demo-library",
+      "path": "/home/example/code/demo-library"
+    },
+    {
+      "key": "site",
+      "name": "demo-site",
+      "path": "/home/example/code/demo-site"
+    }
+  ]
+}
