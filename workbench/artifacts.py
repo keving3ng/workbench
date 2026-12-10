@@ -17,7 +17,10 @@ class Artifacts:
         fields = (
             '*'
             if content
-            else 'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,created_at'
+            else (
+                'id,project_id,task_id,document_id,filename,mime_type,sha256,size,source,source_key,created_by,'
+                'created_at'
+            )
         )
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Artifact not found',404)
@@ -144,7 +147,8 @@ class Artifacts:
                 result['memories'] = [
                     dict(r)
                     for r in db.execute(
-                        "SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",
+                        "SELECT id,title,status,version,updated_at FROM documents WHERE project_id=? AND "
+                        "kind='memory' AND status IN ('published','approved') ORDER BY updated_at DESC,id LIMIT 100",
                         (key,),
                     )
                 ]
@@ -153,6 +157,7 @@ class Artifacts:
             if 'tasks' in sections:
                 result['tasks']=self.listing({'project_id':key,'limit':30})
             result['usage'] = (
-                'Read relevant memory/document IDs before work. Imported memory is historical context; verify against current code and live Keg configuration.'
+                'Read relevant memory/document IDs before work. Imported memory is historical context; verify against '
+                'current code and live Keg configuration.'
             )
             return result

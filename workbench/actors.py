@@ -30,7 +30,8 @@ def require_browser_origin(headers: Headers) -> None:
     if headers.get('Sec-Fetch-Site', '').strip().lower() not in BROWSER_FETCH_SITES:
         raise Problem(
             403,
-            'Writes without X-Agent must come from the Workbench web UI (same-origin browser request); agents must send a unique X-Agent',
+            'Writes without X-Agent must come from the Workbench web UI (same-origin browser request); agents must '
+            'send a unique X-Agent',
         )
 
 

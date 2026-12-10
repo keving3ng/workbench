@@ -38,7 +38,10 @@ from workbench.statuses import (
 )
 
 # BENCH-117: default list order puts running work first, so a long list never cuts it off.
-STATUS_RANK_ORDER = "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN 'needs_spec' THEN 4 ELSE 5 END"
+STATUS_RANK_ORDER = (
+    "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN "
+    "'needs_spec' THEN 4 ELSE 5 END"
+)
 LOG = logging.getLogger('workbench.store')
 APPROVAL_RESULT = 'Approved by human review.'
 LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
@@ -91,7 +94,8 @@ PROGRESS_EVENT_KINDS = (
 PROGRESS_EVENT_SQL = ','.join(f"'{kind}'" for kind in PROGRESS_EVENT_KINDS)
 
 def interruption_reason(task: dict, last_activity: float, last_progress: float, now: float) -> str:
-    """Why interrupted_tasks lists a task: expired lease, a quiet P0/P1, or a lease kept alive with no recorded progress."""
+    """Why interrupted_tasks lists a task: expired lease, a quiet P0/P1, or a lease kept alive with no recorded
+    progress."""
     if not task['claim_until'] or task['claim_until'] <= now:
         return 'lease_expired'
     if task['priority'] <= 1 and last_activity < now - PRIORITY_STALL_SECONDS:
@@ -111,7 +115,8 @@ def require_current_version(sent: object, current: int) -> None:
     if sent != current:
         raise Problem(
             409,
-            f'version {sent} is stale; the current version is {current}. Re-read the task, reapply your change, and retry.',
+            f'version {sent} is stale; the current version is {current}. Re-read '
+            'the task, reapply your change, and retry.',
             'stale_version',
             {'field': 'version', 'sent_version': sent, 'current_version': current},
         )
@@ -328,8 +333,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     revision INTEGER NOT NULL, version INTEGER NOT NULL,
                     source TEXT NOT NULL DEFAULT '{}', source_key TEXT UNIQUE,
                     created_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)''')
-                db.execute('''INSERT INTO documents_v3(id,project_id,task_id,title,content,status,revision,version,created_by,created_at,updated_at)
-                    SELECT d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.created_by,d.created_at,d.updated_at
+                db.execute('''INSERT INTO \
+documents_v3(id,project_id,task_id,title,content,status,revision,version,created_by,created_at,updated_at)
+                    SELECT \
+d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.created_by,d.created_at,d.updated_at
                     FROM documents d JOIN tasks t ON t.id=d.task_id''')
                 db.execute('DROP TABLE documents')
                 db.execute('ALTER TABLE documents_v3 RENAME TO documents')
@@ -366,8 +373,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
                     created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
                     UNIQUE(project_id,number))''')
-                db.execute('''INSERT INTO milestones_v2(id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key)
-                    SELECT id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key FROM milestones''')
+                db.execute('''INSERT INTO \
+milestones_v2(id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key)
+                    SELECT \
+id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,\
+idempotency_key FROM milestones''')
                 db.execute('DROP TABLE milestones')
                 db.execute('ALTER TABLE milestones_v2 RENAME TO milestones')
             db.execute('''CREATE TABLE IF NOT EXISTS milestone_projects (
@@ -375,10 +385,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 project_id TEXT NOT NULL REFERENCES projects(id),
                 PRIMARY KEY(milestone_id,project_id))''')
             db.execute(
-                'INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM milestones WHERE project_id IS NOT NULL'
+                'INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM '
+                'milestones WHERE project_id IS NOT NULL'
             )
             db.execute(
-                'CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,milestone_id)'
+                'CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,'
+                'milestone_id)'
             )
             columns={r[1] for r in db.execute('PRAGMA table_info(tasks)')}
             if 'parent_id' not in columns:
@@ -396,7 +408,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if previous_schema_version < 5:
                 require(
                     not db.execute(
-                        "SELECT 1 FROM tasks WHERE typeof(priority) != 'integer' OR priority NOT BETWEEN 0 AND 4 LIMIT 1"
+                        "SELECT 1 FROM tasks WHERE typeof(priority) != 'integer' OR priority NOT BETWEEN 0 AND 4 LIMIT "
+                        "1"
                     ).fetchone(),
                     'Cannot migrate invalid legacy task priorities',
                     500,
@@ -419,7 +432,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 # Only explicit completion transitions are evidence for a backfill.
                 for row in db.execute("SELECT id FROM tasks WHERE status='done'").fetchall():
                     for event in db.execute(
-                        "SELECT kind,body,created_at FROM events WHERE task_id=? AND kind IN ('updated','review_decided') ORDER BY id DESC",
+                        "SELECT kind,body,created_at FROM events WHERE task_id=? AND kind IN ('updated',"
+                        "'review_decided') ORDER BY id DESC",
                         (row['id'],),
                     ):
                         try:
@@ -440,7 +454,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             for operation in ('INSERT','UPDATE OF complexity'):
                 name = 'task_complexity_insert' if operation == 'INSERT' else 'task_complexity_update'
                 db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
-                    WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT BETWEEN 1 AND 10)
+                    WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT \
+BETWEEN 1 AND 10)
                     BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
             if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
@@ -512,7 +527,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         lists already sort them by updated_at. The event records why, so the gap is explained rather than silent.
         """
         for row in db.execute("""SELECT id,project_id,updated_at FROM tasks WHERE status='done' AND completed_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id=tasks.id AND e.kind='completed_at_unknown')""").fetchall():
+                AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id=tasks.id AND \
+e.kind='completed_at_unknown')""").fetchall():
             self.event(
                 db,
                 row['id'],
@@ -662,7 +678,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
         if title or body:
             db.execute(
-                'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
+                'title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
                 (
                     kind,
                     str(entity_id),
@@ -715,7 +732,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 row['content'],
             )
         for row in db.execute(
-            "SELECT e.id, e.project_id, e.task_id, e.actor, e.body, e.created_at, coalesce(t.title, e.task_id, '') AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='comment'"
+            "SELECT e.id, e.project_id, e.task_id, e.actor, e.body, e.created_at, coalesce(t.title, e.task_id, '') AS "
+            "task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='comment'"
         ).fetchall():
             self.index_search_item(
                 db,
@@ -873,7 +891,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item['blocked_by'] = [
             r[0]
             for r in db.execute(
-                "SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? AND t.status NOT IN ('done','cancelled')",
+                "SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? AND t.status NOT "
+                "IN ('done','cancelled')",
                 (item['id'],),
             )
         ]
@@ -888,7 +907,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         return self.hierarchy(db,item)
 
     def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
-        """BENCH-124: claims on a paused or archived project are refused; heartbeat, release and transfer stay allowed."""
+        """BENCH-124: claims on a paused or archived project are refused; heartbeat, release and transfer stay
+        allowed."""
         project = self.project(db, key)
         if project['status'] != 'active':
             detail = f": {project['status_reason']}" if project['status_reason'] else ''
@@ -946,11 +966,13 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 raise Problem(403, 'Only a human can turn off require_proof for a project')
             now = time.time()
             db.execute(
-                '''INSERT INTO projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on,require_proof)
+                '''INSERT INTO \
+projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on,require_proof)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name,description=excluded.description,repo_url=excluded.repo_url,
                        locations=excluded.locations,instructions=excluded.instructions,updated_at=excluded.updated_at,
-                       status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.resume_on,require_proof=excluded.require_proof''',
+                       \
+status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.resume_on,require_proof=excluded.require_proof''',
                 (
                     key,
                     string(values, 'name', required=True, limit=200),
@@ -1202,7 +1224,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.task_scope(db,key,project,scope,actor,token)
             now = time.time()
             db.execute(
-                '''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
+                '''INSERT INTO \
+tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (
                     key,
@@ -1490,7 +1513,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 number = p['number']
                 idem = p['idem']
                 db.execute(
-                    '''INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
+                    '''INSERT INTO \
+tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (
                         key,
@@ -1641,7 +1665,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         except Problem as error:
             raise Problem(
                 409,
-                'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '
+                'Marking a task done needs your active claim on it (claim, work, then complete). For work already '
+                'finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '
                 + error.message,
                 error.code or 'claim_required_for_done',
                 error.details,
@@ -1655,7 +1680,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         ]
         require(
             not drafts,
-            'Submit every attached draft document for review before moving this task to review: call submit_document on '
+            'Submit every attached draft document for review before moving this task to review: call submit_document '
+            'on '
             + ', '.join(drafts),
             409,
         )
@@ -1750,7 +1776,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if values['status']=='done':
                 require(
                     not has_unreviewed_review_documents(db, key),
-                    'Finish document reviews before completing this task (proposal, research and decision documents need a review decision)',
+                    'Finish document reviews before completing this task (proposal, research and decision documents '
+                    'need a review decision)',
                     409,
                 )
                 if old['status']!='done' and not auto_done_via:
@@ -1758,7 +1785,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             now=time.time()
             completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
             db.execute(
-                '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
+                '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,\
+work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
                 (
                     values['title'].strip(),
                     values['description'],
@@ -1841,7 +1869,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return result_task
 
     def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
-        """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only with a valid block."""
+        """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only
+        with a valid block."""
         if (
             values['status'] not in ('review', 'done')
             or old['status'] == values['status']
@@ -1877,20 +1906,24 @@ class Store(Documents, Artifacts, Planning, Schedules):
         submitter=self.review_submitter(db,old['id'])
         require(
             actor in (HUMAN_ACTOR, submitter),
-            f'Only the agent that submitted this task for review ({submitter or "unknown"}) or a human can move it out of review',
+            f'Only the agent that submitted this task for review ({submitter or "unknown"}) '
+            'or a human can move it out of review',
             403,
         )
         if target in ('ready','blocked'):
             require(
                 isinstance(data.get('reason'), str) and data['reason'].strip(),
-                'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged yet). If your update_task tool has no reason field, reconnect your Workbench MCP: the adapter is out of date',
+                'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged '
+                'yet). If your update_task tool has no reason field, reconnect your Workbench MCP: the adapter is out '
+                'of date',
             )
             return 'withdrawn'
         if target=='done':
             changed=[key for key in ('work_type','labels','result') if values[key]!=old[key]]
             require(
                 not changed,
-                f"Auto-done is judged on the stored task; this request also changes {', '.join(changed)}. Save those first, then complete.",
+                "Auto-done is judged on the stored task; this request also changes "
+                f"{', '.join(changed)}. Save those first, then complete.",
                 403,
             )
             problems=verification_problems(db,old)
@@ -1904,7 +1937,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return 'auto_done'
         raise Problem(
             403,
-            'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. Approving, rejecting or requesting changes is a human decision',
+            'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. '
+            'Approving, rejecting or requesting changes is a human decision',
             None,
         )
 
@@ -1934,7 +1968,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         )
 
     def submit_auto_done_problems(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> list[str]:
-        """BENCH-123: why a submission cannot skip review (empty when it can). Judged on the stored work_type and labels, plus the result being submitted."""
+        """BENCH-123: why a submission cannot skip review (empty when it can). Judged on the stored work_type and
+        labels, plus the result being submitted."""
         if actor==HUMAN_ACTOR:
             return ['a human submission always waits for a human decision']
         if values['work_type']!=old['work_type'] or values['labels']!=old['labels']:
@@ -1942,7 +1977,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         return verification_problems(db,values)
 
     def validate_proof(self, key: str, data: dict) -> dict:
-        """BENCH-123: dry-run the auto-done gate on a task's stored result, or on a result supplied to check before submitting."""
+        """BENCH-123: dry-run the auto-done gate on a task's stored result, or on a result supplied to check before
+        submitting."""
         with self.connect() as db:
             task=self.task(db,key)
             result=data.get('result',task['result'])
@@ -1956,7 +1992,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         with self.connect() as db:
             rows = db.execute(
                 """SELECT e.id,e.task_id,e.actor,e.body,e.created_at FROM events e JOIN tasks t ON t.id=e.task_id
-                WHERE e.kind='auto_done' AND t.status='done' AND e.created_at>=? AND (? IS NULL OR e.project_id=?) ORDER BY e.id DESC LIMIT ?""",
+                WHERE e.kind='auto_done' AND t.status='done' AND e.created_at>=? AND (? IS NULL OR e.project_id=?) \
+ORDER BY e.id DESC LIMIT ?""",
                 (since, project, project, limit),
             ).fetchall()
             items=[]
@@ -1967,7 +2004,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             return items
 
     def reevaluate_reviews(self, actor: str, dry_run: bool = False) -> list[str]:
-        """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their ids."""
+        """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their
+        ids."""
         with self.transaction() as db:
             moved=self.reevaluate_reviews_in(db,actor,dry_run)
             return moved
@@ -1983,7 +2021,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 continue
             now=time.time()
             db.execute(
-                "UPDATE tasks SET status='done',version=version+1,updated_at=?,updated_by=?,completed_at=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?",
+                "UPDATE tasks SET status='done',version=version+1,updated_at=?,updated_by=?,completed_at=?,"
+                "claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?",
                 (now, actor, now, task['id']),
             )
             self.event(db,task['id'],task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':'reevaluation','actor':actor}))
@@ -1997,7 +2036,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         repeats it, so a task a human reopened is not closed again.
         """
         db.execute(
-            'CREATE TABLE IF NOT EXISTS one_off_migrations (name TEXT PRIMARY KEY, ran_at REAL NOT NULL, detail TEXT NOT NULL)'
+            'CREATE TABLE IF NOT EXISTS one_off_migrations (name TEXT PRIMARY KEY, ran_at REAL NOT NULL, detail TEXT '
+            'NOT NULL)'
         )
         name='BENCH-115-reevaluate-reviews'
         if db.execute('SELECT 1 FROM one_off_migrations WHERE name=?',(name,)).fetchone():
@@ -2017,7 +2057,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         causes stay blocked; task() flags them as dependencies_resolved.
         """
         rows = db.execute(
-            "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM dependencies WHERE depends_on=?) OR blocker LIKE ?)",
+            "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
+            "dependencies WHERE depends_on=?) OR blocker LIKE ?)",
             (key, '%' + key + '%'),
         ).fetchall()
         released=[]
@@ -2027,7 +2068,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if not blocker or not (blocker['cause']=='dependency' or named==key):
                 continue
             if db.execute(
-                "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status NOT IN ('done','cancelled')",
+                "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status "
+                "NOT IN ('done','cancelled')",
                 (row['id'],),
             ).fetchone():
                 continue
@@ -2045,13 +2087,17 @@ class Store(Documents, Artifacts, Planning, Schedules):
         open_dependants = [
             r[0]
             for r in db.execute(
-                "SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.task_id WHERE d.depends_on=? AND t.status NOT IN ('done','cancelled') ORDER BY t.id",
+                "SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.task_id WHERE d.depends_on=? AND t.status NOT "
+                "IN ('done','cancelled') ORDER BY t.id",
                 (key,),
             )
         ]
         if not open_dependants:
             return ''
-        return f"{key} was cancelled, which counts as finished for its dependants: {', '.join(open_dependants)}. Review whether they still make sense."
+        return (
+            f"{key} was cancelled, which counts as finished for its dependants: "
+            f"{', '.join(open_dependants)}. Review whether they still make sense."
+        )
 
     def review_task(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         """Apply an explicit human decision to a task submitted for review."""
@@ -2073,7 +2119,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 children=self.gating_children(db,old)
                 require(
                     not children,
-                    f"Cannot close this task: {len(children)} subtickets open: {listed_ids(child['id'] for child in children)}",
+                    f"Cannot close this task: {len(children)} subtickets open: "
+                    f"{listed_ids(child['id'] for child in children)}",
                     409,
                 )
             if action=='approve':
@@ -2084,7 +2131,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 )
                 require(
                     not db.execute(
-                        "SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review','changes_requested')",
+                        "SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review',"
+                        "'changes_requested')",
                         (key,),
                     ).fetchone(),
                     'Review or request changes on every attached document first',
@@ -2100,7 +2148,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 result=old['result']
             now=time.time()
             db.execute(
-                'UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',
+                'UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
+                'claim_token=NULL,claim_until=NULL WHERE id=?',
                 (status, result, now, actor, key),
             )
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if status=='done' else None,key))
@@ -2142,17 +2191,23 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require(action=='claim', 'Task ID required')
                 require(
                     data.get('project_id'),
-                    'claim needs either a task id (claim that task) or project_id (claim the next ready task in that project)',
+                    'claim needs either a task id (claim that task) or project_id (claim the next ready task in that '
+                    'project)',
                 )
                 project = string(data,'project_id',required=True)
                 self.project(db,project)
                 stale_after=now-300
                 row = db.execute(
                     '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
-                    ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
-                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),t.updated_at))<?))))
-                    AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
-                    AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+                    ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
+(claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
+                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND \
+e.kind IN \
+('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),t.updated_at))<?))))
+                    AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
+('done','cancelled'))
+                    AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
+d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                     ORDER BY priority,created_at,id LIMIT 1''',
                     (project, work_type, work_type, now, now, stale_after),
                 ).fetchone()
@@ -2181,7 +2236,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if recovering:
                     lease_expired=not task['claim_until'] or task['claim_until']<=now
                     activity = db.execute(
-                        "SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')",
+                        "SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment',"
+                        "'checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')",
                         (task['updated_at'], task['updated_at'], key),
                     ).fetchone()[0]
                     stalled=task['priority']<=1 and activity<now-300
@@ -2213,18 +2269,21 @@ class Store(Documents, Artifacts, Planning, Schedules):
                         'Releasing to blocked needs a structured blocker (cause, reason, resolution)',
                     )
                     db.execute(
-                        "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                        "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,"
+                        "claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
                         (json.dumps(blocker), now, actor, key),
                     )
                 else:
                     db.execute(
-                        "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                        "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
+                        "version=version+1,updated_at=?,updated_by=? WHERE id=?",
                         (now, actor, key),
                     )
             elif action=='transfer':
                 token = secrets.token_urlsafe(32)
                 db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
                     (new_owner, token, now + ttl, now, actor, key),
                 )
             else:
@@ -2232,7 +2291,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 # BENCH-120: a heartbeat only renews the lease, so it must not invalidate a concurrent human edit.
                 version_step = 0 if action=='heartbeat' else 1
                 db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+?,updated_at=?,updated_by=? WHERE id=?",
+                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+                    "version=version+?,updated_at=?,updated_by=? WHERE id=?",
                     (actor, token, now + ttl, version_step, now, actor, key),
                 )
             if resumed:
@@ -2299,7 +2359,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
                 require(
                     not has_unreviewed_review_documents(db, key),
-                    'Finish document reviews before completing this task (proposal, research and decision documents need a review decision)',
+                    'Finish document reviews before completing this task (proposal, research and decision documents '
+                    'need a review decision)',
                     409,
                 )
 
@@ -2310,7 +2371,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
 
                 db.execute(
-                    '''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
+                    '''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, \
+completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
                     (result, now, actor, now, key),
                 )
                 changes = {'status': 'done', 'result': result}
@@ -2327,8 +2389,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
             sql = '''SELECT t.id FROM tasks t
                 WHERE (status='ready' OR (status='in_progress' AND claim_until<=?))
                   AND (claim_until IS NULL OR claim_until<=?)
-                  AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
-                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+                  AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
+('done','cancelled'))
+                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
+d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                   AND t.project_id IN (SELECT id FROM projects WHERE status='active')'''
             args = [now, now]
 
@@ -2354,7 +2418,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 previous = self.task(db, next_id)
                 token = secrets.token_urlsafe(32)
                 db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
                     (actor, token, now + ttl, now, actor, next_id),
                 )
                 task = self.task(db, next_id)
@@ -2403,8 +2468,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
         project=filters.get('project_id') or None
         sql = """SELECT t.id FROM tasks t WHERE t.status='ready' AND (t.claim_until IS NULL OR t.claim_until<=?)
-            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
-            AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
+            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id \
+AND dep.status NOT IN ('done','cancelled'))
+            AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
+('done','cancelled'))
             AND t.project_id IN (SELECT id FROM projects WHERE status='active')
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
         args=[time.time(),project,project,work_type,work_type]
@@ -2416,7 +2483,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             args.append(str(filters['milestone_id']).upper())
         resolved_sql = """SELECT t.id FROM tasks t WHERE t.status='blocked'
             AND EXISTS (SELECT 1 FROM dependencies d WHERE d.task_id=t.id)
-            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id \
+AND dep.status NOT IN ('done','cancelled'))
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?) ORDER BY t.priority,t.created_at,t.id"""
         with self.connect() as db:
             if project:
@@ -2460,12 +2528,17 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 + ")),updated_at)"
             )
             rows = db.execute(
-                '''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS last_activity,
+                '''SELECT id, max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE \
+e.task_id=tasks.id AND e.kind IN \
+('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at)) AS \
+last_activity,
                 '''
                 + progress
                 + ''' AS last_progress
                 FROM tasks WHERE status='in_progress'
-                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN ('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at))<?)
+                AND (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND max(updated_at,coalesce((SELECT \
+max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
+('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),updated_at))<?)
                      OR '''
                 + progress
                 + '''<?)
@@ -2589,7 +2662,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(
             receipt['default_branch'] or receipt['non_default_branch_reason'],
             f"branch '{receipt['branch']}' is not the default branch ({' or '.join(DEFAULT_BRANCHES)}). "
-            'Merge and push the commit to origin/<default branch> and deploy that, or send non_default_branch_reason explaining why this release is intentionally off the default branch.',
+            'Merge and push the commit to origin/<default branch> and deploy that, or send non_default_branch_reason '
+            'explaining why this release is intentionally off the default branch.',
         )
         with self.transaction() as db:
             task=self.task(db,key)
@@ -2687,13 +2761,22 @@ class Store(Documents, Artifacts, Planning, Schedules):
         filters = {
             '': '1',
             'dispatch': "e.kind IN ('dispatch','dispatch_failed')",
-            'activity': "e.kind IN ('comment','checkpoint') AND NOT EXISTS (SELECT 1 FROM events n WHERE n.task_id=e.task_id AND n.kind IN ('comment','checkpoint') AND n.id>e.id)",
+            'activity': (
+                "e.kind IN ('comment','checkpoint') AND NOT EXISTS (SELECT 1 FROM events n WHERE n.task_id=e.task_id "
+                "AND n.kind IN ('comment','checkpoint') AND n.id>e.id)"
+            ),
             'claim': "e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')",
             'release': "e.kind='release'",
             'created': "e.kind='created'",
             'status': "e.kind IN ('updated','review_decided')",
-            'completed': "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR (e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))",
-            'review': "e.kind IN ('review_decided','document_approve','document_answer','document_reject','document_request_changes')",
+            'completed': (
+                "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR "
+                "(e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))"
+            ),
+            'review': (
+                "e.kind IN ('review_decided','document_approve','document_answer','document_reject',"
+                "'document_request_changes')"
+            ),
             'delivery': "e.kind='task_delivered'",
             'slate': "e.kind='slate'",
             'schedule': "e.kind='schedule_triggered'",
@@ -2710,8 +2793,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             rows = db.execute(
                 """SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred','release','created','review_decided','document_approve','document_answer','document_reject','document_request_changes','task_delivered','slate','schedule_triggered') OR
-                     (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR json_type(e.body,'$.cancellation') IS NOT NULL)))
+                AND (e.kind IN \
+('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred',\
+'release','created','review_decided','document_approve','document_answer','document_reject',\
+'document_request_changes','task_delivered','slate','schedule_triggered') OR
+                     (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
+json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""
                 + filters[event_type]
                 + """) ORDER BY e.id DESC LIMIT ?""",
@@ -2779,7 +2866,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if item['kind']=='updated' and metadata.get('status')=='done':
                     # Latest claim in this completion cycle. No claim means unknown duration.
                     start = db.execute(
-                        """SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')
+                        """SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN \
+('claim','claim_recovered','claim_resumed','claim_transferred')
                         AND id>coalesce((SELECT max(id) FROM events WHERE task_id=? AND id<? AND kind='updated'
                         AND json_valid(body) AND json_extract(body,'$.status')='done'),0)
                         ORDER BY id DESC LIMIT 1""",
@@ -2839,7 +2927,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     if comp_ts >= now - 7 * 86400:
                         completed_last_7d += 1
                 claim_row = db.execute(
-                    "SELECT created_at FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered','claim_resumed','claim_transferred') ORDER BY id DESC LIMIT 1",
+                    "SELECT created_at FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered',"
+                    "'claim_resumed','claim_transferred') ORDER BY id DESC LIMIT 1",
                     (drow['id'],),
                 ).fetchone()
                 if claim_row and comp_ts is not None and comp_ts >= claim_row['created_at']:
@@ -2876,7 +2965,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                         pass
                 else:
                     has_dep = db.execute(
-                        "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status NOT IN ('done','cancelled') LIMIT 1",
+                        "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
+                        "dep.status NOT IN ('done','cancelled') LIMIT 1",
                         (brow['id'],),
                     ).fetchone()
                     if has_dep:

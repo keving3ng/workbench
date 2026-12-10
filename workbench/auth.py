@@ -352,7 +352,8 @@ class AuthStore:
             )
             if full:
                 db.execute(
-                    'UPDATE unauthenticated_writes SET count=count+1,last_seen=? WHERE actor=? AND method=? AND route=?',
+                    'UPDATE unauthenticated_writes SET count=count+1,last_seen=? WHERE actor=? AND method=? AND '
+                    'route=?',
                     (now, actor, method, route),
                 )
                 return
@@ -405,7 +406,8 @@ def token_status_for(identity: Identity, tokens: list[dict], unauthenticated_wri
 
 
 def route_template(path: str) -> str:
-    """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim -> /api/tasks/{id}/claim."""
+    """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim ->
+    /api/tasks/{id}/claim."""
     parts = path.strip('/').split('/')
     return '/' + '/'.join('{id}' if index == 2 else part for index, part in enumerate(parts))
 

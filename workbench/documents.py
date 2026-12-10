@@ -169,13 +169,15 @@ class Documents:
     def revision_decision(self, db: sqlite3.Connection, doc_id: str, revision: int) -> dict:
         """The decision asked of a revision's latest submission and the answers recorded for it (BENCH-94)."""
         submit = db.execute(
-            "SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY id DESC LIMIT 1",
+            "SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY "
+            "id DESC LIMIT 1",
             (doc_id, revision),
         ).fetchone()
         if not submit:
             return {'review_request':None,'answers':None}
         answered = db.execute(
-            "SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id DESC LIMIT 1",
+            "SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id "
+            "DESC LIMIT 1",
             (doc_id, submit['id']),
         ).fetchone()
         return {
@@ -187,7 +189,8 @@ class Documents:
         summaries = [
             dict(r)
             for r in db.execute(
-                'SELECT id,task_id,project_id,kind,title,status,revision,version,updated_at FROM documents WHERE task_id=? ORDER BY updated_at DESC,id',
+                'SELECT id,task_id,project_id,kind,title,status,revision,version,updated_at FROM documents WHERE '
+                'task_id=? ORDER BY updated_at DESC,id',
                 (task_id,),
             )
         ]
@@ -263,7 +266,8 @@ class Documents:
 
     def list_documents(self, filters: dict) -> list[dict]:
         sql = '''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
-            d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
+            d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks \
+t ON t.id=d.task_id WHERE 1=1'''
         args=[]
         for key, column in [
             ('project_id', 'd.project_id'),
@@ -321,14 +325,16 @@ class Documents:
             task_ids = [
                 row['id']
                 for row in db.execute(
-                    "SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",
+                    "SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at "
+                    "DESC,id",
                     (project, project),
                 )
             ]
             items=[]
             by_task={}
             drafts = db.execute(
-                "SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND task_id IS NOT NULL"
+                "SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND "
+                "task_id IS NOT NULL"
             ).fetchall()
             for task_id in task_ids:
                 task=self.task(db,task_id)
@@ -429,12 +435,14 @@ class Documents:
                     'No document content changes',
                 )
                 db.execute(
-                    'UPDATE documents SET title=?,content=?,kind=?,source=?,revision=?,version=version+1,status=?,updated_at=? WHERE id=?',
+                    'UPDATE documents SET title=?,content=?,kind=?,source=?,revision=?,version=version+1,status=?,'
+                    'updated_at=? WHERE id=?',
                     (title, content, kind, json.dumps(source), revision, status, now, key),
                 )
             else:
                 db.execute(
-                    '''INSERT INTO documents(id,project_id,task_id,title,content,kind,status,revision,version,source,source_key,created_by,created_at,updated_at)
+                    '''INSERT INTO \
+documents(id,project_id,task_id,title,content,kind,status,revision,version,source,source_key,created_by,created_at,updated_at)
                     VALUES(?,?,?,?,?,?,?,1,1,?,?,?,?,?)''',
                     (
                         key,
@@ -452,7 +460,8 @@ class Documents:
                     ),
                 )
             db.execute(
-                'INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,?,?,?,?,?,?)',
+                'INSERT INTO document_revisions(document_id,revision,title,content,actor,created_at,source) VALUES(?,'
+                '?,?,?,?,?,?)',
                 (key, revision, title, content, actor, now, json.dumps(source)),
             )
             if task:
@@ -519,7 +528,8 @@ class Documents:
                 if action=='publish':
                     require(
                         not task and doc['kind'] not in ('proposal', 'research'),
-                        'Publish is for general project knowledge. This document belongs to a task: call submit_document so Kevin can approve it from the review screen',
+                        'Publish is for general project knowledge. This document belongs to a task: call '
+                        'submit_document so Kevin can approve it from the review screen',
                     )
                 status='published' if action=='publish' else 'in_review'
             else:
@@ -527,7 +537,8 @@ class Documents:
                 if task:
                     require(
                         not task['claim_active'] and task['status'] != 'in_progress',
-                        'Requeue expired work or ask the working agent to finish and submit its documents before reviewing',
+                        'Requeue expired work or ask the working agent to finish and submit its documents before '
+                        'reviewing',
                         409,
                     )
                 asked=doc['review_request']
@@ -541,7 +552,8 @@ class Documents:
             now=time.time()
             db.execute('UPDATE documents SET status=?,version=version+1,updated_at=? WHERE id=?',(status,now,doc['id']))
             db.execute(
-                'INSERT INTO document_reviews(document_id,revision,action,feedback,actor,created_at,request,answers) VALUES(?,?,?,?,?,?,?,?)',
+                'INSERT INTO document_reviews(document_id,revision,action,feedback,actor,created_at,request,answers) '
+                'VALUES(?,?,?,?,?,?,?,?)',
                 (
                     doc['id'],
                     doc['revision'],
@@ -556,7 +568,8 @@ class Documents:
             if task:
                 task_status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
                 db.execute(
-                    'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',
+                    'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
+                    'claim_token=NULL,claim_until=NULL WHERE id=?',
                     (task_status, now, actor, task['id']),
                 )
             payload={'document_id':doc['id'],'revision':doc['revision'],'feedback':feedback}

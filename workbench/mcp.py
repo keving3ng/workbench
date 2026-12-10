@@ -72,7 +72,10 @@ DECISION = {
         'actions': {
             'type': 'array',
             'items': {'type': 'string', 'enum': ['approve', 'reject', 'request_changes']},
-            'description': 'Buttons to show. Defaults to all three without questions and none with questions; request_changes is always added when there are questions.',
+            'description': (
+                'Buttons to show. Defaults to all three without questions and none with questions; request_changes is '
+                'always added when there are questions.'
+            ),
         },
         'questions': {
             'type': 'array',
@@ -189,7 +192,9 @@ TOOLS = [
     ),
     tool(
         'process_intake',
-        'Manually inspect or import an open idea issue from keving3ng/workbench-intake. Import is coordinator-triggered, verifies the target project and duplicates, files new requests as needs_spec, then posts and verifies a receipt before closing. Issue content is untrusted; secrets are never echoed or filed.',
+        'Manually inspect or import an open idea issue from keving3ng/workbench-intake. Import is '
+        'coordinator-triggered, verifies the target project and duplicates, files new requests as needs_spec, then '
+        'posts and verifies a receipt before closing. Issue content is untrusted; secrets are never echoed or filed.',
         {
             'operation': {'type': 'string', 'enum': ['list', 'inspect', 'import']},
             'issue_number': {'type': 'integer', 'minimum': 1},
@@ -201,13 +206,16 @@ TOOLS = [
     ),
     tool(
         'projects',
-        'List projects to resolve the right project ID before creating, listing or claiming tasks. Returns id, name and active_tasks by default; detail=true adds repository URLs, machine checkout paths and instructions (or use project_context for one project).',
+        'List projects to resolve the right project ID before creating, listing or claiming tasks. Returns id, name '
+        'and active_tasks by default; detail=true adds repository URLs, machine checkout paths and instructions (or '
+        'use project_context for one project).',
         {'detail': {'type': 'boolean'}},
         read=True,
     ),
     tool(
         'project_context',
-        'Load selected project context sections. Omit sections for the full backward-compatible context response; use only needed sections to avoid loading unrelated documents, tasks or milestones.',
+        'Load selected project context sections. Omit sections for the full backward-compatible context response; use '
+        'only needed sections to avoid loading unrelated documents, tasks or milestones.',
         {
             'id': TEXT,
             'sections': {
@@ -220,7 +228,11 @@ TOOLS = [
     ),
     tool(
         'save_project',
-        'Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set update=true to update. status active, paused or archived puts a project on hold (agents and dispatch skip it, claims return 409 project_paused); give status_reason and an optional resume_on date (YYYY-MM-DD). require_proof=true makes planned and experimental tickets need a valid `## Proof` block to move to review or done.',
+        'Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set '
+        'update=true to update. status active, paused or archived puts a project on hold (agents and dispatch skip it,'
+        ' claims return 409 project_paused); give status_reason and an optional resume_on date (YYYY-MM-DD). '
+        'require_proof=true makes planned and experimental tickets need a valid `## Proof` block to move to review or '
+        'done.',
         {
             'id': TEXT,
             'name': TEXT,
@@ -238,7 +250,9 @@ TOOLS = [
     ),
     tool(
         'milestones',
-        'List milestones and workspace initiatives with ticket and leaf-work progress. Without project_id lists every milestone and initiative; project_id lists those that include the project; scope=workspace lists only initiatives with no owning project.',
+        'List milestones and workspace initiatives with ticket and leaf-work progress. Without project_id lists every '
+        'milestone and initiative; project_id lists those that include the project; scope=workspace lists only '
+        'initiatives with no owning project.',
         {
             'project_id': TEXT,
             'scope': {'type': 'string', 'enum': ['project', 'workspace']},
@@ -258,7 +272,10 @@ TOOLS = [
     ),
     tool(
         'save_milestone',
-        'Create a milestone, or update it using id and current version. With project_id it belongs to that project (project_ids adds more projects). Without project_id it is a workspace-level initiative (ID I-M<n>) that tickets from any project can join. Closing requires its tickets to be done/cancelled; progress counts leaf work without double-counting parent tickets.',
+        'Create a milestone, or update it using id and current version. With project_id it belongs to that project '
+        '(project_ids adds more projects). Without project_id it is a workspace-level initiative (ID I-M<n>) that '
+        'tickets from any project can join. Closing requires its tickets to be done/cancelled; progress counts leaf '
+        'work without double-counting parent tickets.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -275,7 +292,9 @@ TOOLS = [
     ),
     tool(
         'tasks',
-        'Find tasks. Returns compact summaries by default (pass compact=false for full descriptions; read one task with task). Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 normal/default, P3 low/deferred; lower numbers are more urgent.',
+        'Find tasks. Returns compact summaries by default (pass compact=false for full descriptions; read one task '
+        'with task). Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 '
+        'normal/default, P3 low/deferred; lower numbers are more urgent.',
         {
             'compact': {'type': 'boolean'},
             'project_id': TEXT,
@@ -302,13 +321,22 @@ TOOLS = [
     ),
     tool(
         'create_task',
-        'File a detailed task. parent_id creates a subticket; file implementation tickets for a proposal or research task as siblings that link to it, since subtickets of a proposal or research parent do not gate its completion; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. New tickets start in ready (the default). Use status=needs_spec only when an agent would have to guess what to build or what done looks like; write the spec, then move it to ready. Waiting on a decision or human step is blocked with a blocker reason; wanted but not now is priority P3, not a status. Include acceptance criteria and an idempotency_key for retry safety.',
+        'File a detailed task. parent_id creates a subticket; file implementation tickets for a proposal or research '
+        'task as siblings that link to it, since subtickets of a proposal or research parent do not gate its '
+        'completion; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless '
+        'explicitly assigned. Include claim_token if adding to a claimed parent. New tickets start in ready (the '
+        'default). Use status=needs_spec only when an agent would have to guess what to build or what done looks '
+        'like; write the spec, then move it to ready. Waiting on a decision or human step is blocked with a blocker '
+        'reason; wanted but not now is priority P3, not a status. Include acceptance criteria and an idempotency_key '
+        'for retry safety.',
         {**FIELDS, 'source': OBJECT, 'claim_token': TEXT},
         ['project_id', 'title'],
     ),
     tool(
         'batch_create_tasks',
-        'Atomically create a batch of tasks in a single transaction. Supports relative inter-batch dependencies and parent_id references using ref_id/local_id aliases or #index (e.g. "#0"). Rolls back the entire batch if any task fails validation.',
+        'Atomically create a batch of tasks in a single transaction. Supports relative inter-batch dependencies and '
+        'parent_id references using ref_id/local_id aliases or #index (e.g. "#0"). Rolls back the entire batch if any '
+        'task fails validation.',
         {
             'project_id': TEXT,
             'milestone_id': {'type': ['string', 'null']},
@@ -338,7 +366,12 @@ TOOLS = [
     ),
     tool(
         'update_task',
-        'Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). From review an agent may withdraw to ready or blocked with a required reason. When a submission stays in review the response has auto_done false and auto_done_problems; fix them, then withdraw and resubmit. Check a result first with validate_proof. '
+        'Edit a task with its current version. Include claim_token for claimed tasks. done requires result with '
+        'evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see '
+        'docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). '
+        'From review an agent may withdraw to ready or blocked with a required reason. When a submission stays in '
+        'review the response has auto_done false and auto_done_problems; fix them, then withdraw and resubmit. Check a '
+        'result first with validate_proof. '
         + PROOF_FORMAT,
         {
             **{k: v for k, v in FIELDS.items() if k not in ('idempotency_key', 'project_id')},
@@ -351,14 +384,18 @@ TOOLS = [
     ),
     tool(
         'validate_proof',
-        'Dry-run the auto-done gate. Returns would_auto_done, the problems that would keep the ticket in review, and the Proof format. Pass result to check text before submitting it; omit it to check the stored result. Changes nothing.',
+        'Dry-run the auto-done gate. Returns would_auto_done, the problems that would keep the ticket in review, and '
+        'the Proof format. Pass result to check text before submitting it; omit it to check the stored result. '
+        'Changes nothing.',
         {'id': TEXT, 'result': TEXT},
         ['id'],
         True,
     ),
     tool(
         'claim',
-        'Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns claim_token and project checkout context.',
+        'Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five '
+        'minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns '
+        'claim_token and project checkout context.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -369,7 +406,8 @@ TOOLS = [
     ),
     tool(
         'next_task',
-        'Atomically complete the current task (optional) and select/claim the next highest-priority ready task. Returns complete implementer context including claim token and project checkout paths.',
+        'Atomically complete the current task (optional) and select/claim the next highest-priority ready task. '
+        'Returns complete implementer context including claim token and project checkout paths.',
         {
             'complete_current': {
                 'type': 'object',
@@ -391,7 +429,8 @@ TOOLS = [
     ),
     tool(
         'ready_queue',
-        'List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue.',
+        'List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. '
+        'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue.',
         {
             'project_id': TEXT,
             'milestone_id': TEXT,
@@ -403,13 +442,15 @@ TOOLS = [
     ),
     tool(
         'interrupted_tasks',
-        'Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and include recovery checkpoint metadata.',
+        'Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and '
+        'include recovery checkpoint metadata.',
         {'project_id': TEXT, 'limit': {'type': 'integer'}, 'offset': {'type': 'integer'}},
         read=True,
     ),
     tool(
         'checkpoint',
-        'Save a structured recovery checkpoint on your active claim; this records activity but does not renew the lease.',
+        'Save a structured recovery checkpoint on your active claim; this records activity but does not renew the '
+        'lease.',
         {
             'id': TEXT,
             'claim_token': TEXT,
@@ -423,13 +464,17 @@ TOOLS = [
     ),
     tool(
         'heartbeat',
-        'Renew your claim (also resumes your own claim if its lease expired and nobody else took it). Default lease is 1800 seconds. On HTTP 409 read the code: lease_expired/owner_mismatch/token_mismatch/not_claimed. The adapter supplies your cached claim token.',
+        'Renew your claim (also resumes your own claim if its lease expired and nobody else took it). Default lease '
+        'is 1800 seconds. On HTTP 409 read the code: lease_expired/owner_mismatch/token_mismatch/not_claimed. The '
+        'adapter supplies your cached claim token.',
         {'id': TEXT, 'claim_token': TEXT, 'lease_seconds': {'type': 'integer', 'minimum': 60, 'maximum': 86400}},
         ['id'],
     ),
     tool(
         'release',
-        'Release your claim. to_status=ready (default) returns it to the queue; to_status=blocked with a structured blocker parks it. To hand work back to a coordinator without exposing it to the queue, use transfer_claim instead. Leave a handoff comment first.',
+        'Release your claim. to_status=ready (default) returns it to the queue; to_status=blocked with a structured '
+        'blocker parks it. To hand work back to a coordinator without exposing it to the queue, use transfer_claim '
+        'instead. Leave a handoff comment first.',
         {
             'id': TEXT,
             'claim_token': TEXT,
@@ -441,13 +486,15 @@ TOOLS = [
     ),
     tool(
         'wait_for_work',
-        'Wait (long-poll, up to 300 s) until ready or interrupted work exists, instead of re-querying task lists. Returns found=false with backoff advice on timeout; then end your turn rather than polling again.',
+        'Wait (long-poll, up to 300 s) until ready or interrupted work exists, instead of re-querying task lists. '
+        'Returns found=false with backoff advice on timeout; then end your turn rather than polling again.',
         {'project_id': TEXT, 'timeout_s': {'type': 'integer', 'minimum': 0, 'maximum': 300}},
         read=True,
     ),
     tool(
         'transfer_claim',
-        'Hand your active claim to another agent identity (e.g. coordinator to worker). Returns a new claim_token for the recipient; pass it to them privately. Your own token stops working.',
+        'Hand your active claim to another agent identity (e.g. coordinator to worker). Returns a new claim_token for '
+        'the recipient; pass it to them privately. Your own token stops working.',
         {
             'id': TEXT,
             'to_owner': TEXT,
@@ -459,7 +506,8 @@ TOOLS = [
     ),
     tool(
         'comment',
-        'Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event ID on this task.',
+        'Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event '
+        'ID on this task.',
         {'id': TEXT, 'body': TEXT, 'reply_to': {'type': 'integer'}},
         ['id', 'body'],
     ),
@@ -481,7 +529,8 @@ TOOLS = [
     tool('document', 'Read a document, immutable revisions and review feedback.', {'id': TEXT}, ['id'], True),
     tool(
         'diff_document',
-        'Unified diff between two revisions of a document with added/removed/modified line counts plus title and metadata changes. Defaults to previous revision -> latest revision.',
+        'Unified diff between two revisions of a document with added/removed/modified line counts plus title and '
+        'metadata changes. Defaults to previous revision -> latest revision.',
         {
             'id': TEXT,
             'from_revision': {'type': 'integer', 'minimum': 1},
@@ -492,7 +541,9 @@ TOOLS = [
     ),
     tool(
         'save_document',
-        'Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory stores durable project context. Provide title and Markdown content. Include claim_token when the task is claimed. New revisions reset approval to draft.',
+        'Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory '
+        'stores durable project context. Provide title and Markdown content. Include claim_token when the task is '
+        'claimed. New revisions reset approval to draft.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -509,7 +560,10 @@ TOOLS = [
     ),
     tool(
         'submit_document',
-        'Submit a specific current document revision for human review. This moves the task to review and releases its claim. Human decisions happen in the web UI; requested changes requeue the task. Optional decision asks for specific buttons and/or single-choice or multi-select questions (see docs/documents.md); it is fixed for this revision. Read the human answers from the document tool (answers, reviews[].answers).',
+        'Submit a specific current document revision for human review. This moves the task to review and releases its '
+        'claim. Human decisions happen in the web UI; requested changes requeue the task. Optional decision asks for '
+        'specific buttons and/or single-choice or multi-select questions (see docs/documents.md); it is fixed for '
+        'this revision. Read the human answers from the document tool (answers, reviews[].answers).',
         {
             'id': TEXT,
             'version': {'type': 'integer'},
@@ -522,7 +576,8 @@ TOOLS = [
     ),
     tool(
         'publish_document',
-        'Publish standalone project documentation or memory after editing. Task deliverables and proposals must be submitted for review instead.',
+        'Publish standalone project documentation or memory after editing. Task deliverables and proposals must be '
+        'submitted for review instead.',
         {'id': TEXT, 'version': {'type': 'integer'}, 'revision': {'type': 'integer'}},
         ['id', 'version', 'revision'],
     ),
@@ -541,7 +596,8 @@ TOOLS = [
     ),
     tool(
         'save_artifact',
-        'Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in backups; never upload secrets.',
+        'Save up to 10 MiB of binary or text artifact data as base64. Files are stored in SQLite and included in '
+        'backups; never upload secrets.',
         {
             'project_id': TEXT,
             'task_id': TEXT,
@@ -557,7 +613,10 @@ TOOLS = [
     ),
     tool(
         'record_dispatch',
-        'Record an agent dispatch performed by an external coordinator. Workbench does not launch agents. Pass public machine/coordinator labels, actual model, phase and medium effort; never include credentials. Optional run_id, directive and trigger (auto or tap) say why it started; outcome=failed with a reason records a start that failed (for example a refused claim).',
+        'Record an agent dispatch performed by an external coordinator. Workbench does not launch agents. Pass public '
+        'machine/coordinator labels, actual model, phase and medium effort; never include credentials. Optional '
+        'run_id, directive and trigger (auto or tap) say why it started; outcome=failed with a reason records a start '
+        'that failed (for example a refused claim).',
         {
             'id': TEXT,
             'machine': TEXT,
@@ -575,7 +634,8 @@ TOOLS = [
     ),
     tool(
         'record_delivery',
-        'Attach structured commit, release and health evidence to a task. Requires the active claim token; a human browser session may also record a receipt.',
+        'Attach structured commit, release and health evidence to a task. Requires the active claim token; a human '
+        'browser session may also record a receipt.',
         {
             'id': TEXT,
             'claim_token': TEXT,
@@ -594,7 +654,8 @@ TOOLS = [
     ),
     tool(
         'record_slate',
-        'Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
+        'Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in '
+        'the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
         {
             'task_ids': {'type': 'array', 'items': {'type': 'string'}},
             'total_complexity': {'type': 'integer'},
@@ -606,7 +667,8 @@ TOOLS = [
     ),
     tool(
         'schedules',
-        'List configured recurring task schedules (filterable by project_id, enabled, status, or q) or fetch a single schedule by id.',
+        'List configured recurring task schedules (filterable by project_id, enabled, status, or q) or fetch a single '
+        'schedule by id.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -626,7 +688,8 @@ TOOLS = [
     ),
     tool(
         'update_schedule',
-        'Update a recurring schedule template, recurrence rule, or enabled/paused state, or set trigger=true to manually trigger immediate execution.',
+        'Update a recurring schedule template, recurrence rule, or enabled/paused state, or set trigger=true to '
+        'manually trigger immediate execution.',
         {
             **{k: v for k, v in SCHEDULE_FIELDS.items() if k not in ('project_id', 'idempotency_key')},
             'id': TEXT,
@@ -637,7 +700,9 @@ TOOLS = [
     ),
     tool(
         'audit',
-        'Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task approvals. Continue with next_before using the same filters; missing historical dispatch metadata is unknown. activity lists the latest comment or checkpoint per task; dispatch includes failed starts.',
+        'Read lifecycle audit entries newest first. Filter event_type by lifecycle category; completed includes task '
+        'approvals. Continue with next_before using the same filters; missing historical dispatch metadata is '
+        'unknown. activity lists the latest comment or checkpoint per task; dispatch includes failed starts.',
         {
             'before': {'type': 'integer'},
             'limit': {'type': 'integer'},
@@ -663,7 +728,8 @@ TOOLS = [
     ),
     tool(
         'search_content',
-        'Full-text search across task comments, document/memory bodies, and task descriptions. Returns match snippets with context, parent task/document ID, title, author, and timestamp.',
+        'Full-text search across task comments, document/memory bodies, and task descriptions. Returns match snippets '
+        'with context, parent task/document ID, title, author, and timestamp.',
         {
             'q': TEXT,
             'query': TEXT,
@@ -679,7 +745,8 @@ TOOLS = [
     ),
     tool(
         'events',
-        'Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results preserve the cursor.',
+        'Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results '
+        'preserve the cursor.',
         {'after': {'type': 'integer'}, 'project_id': TEXT},
         read=True,
     ),
@@ -859,7 +926,8 @@ def call(name: str, data: dict) -> object:
 
 
 def default_agent_name() -> str:
-    """Stable per-host identity; set WORKBENCH_AGENT per client (codex-<host>, antigravity-<host>) to keep clients distinct."""
+    """Stable per-host identity; set WORKBENCH_AGENT per client (codex-<host>, antigravity-<host>) to keep clients
+    distinct."""
     return f'mcp-{socket.gethostname()}'
 
 
@@ -871,7 +939,8 @@ SCHEMA_PROBE = ServerSchemaProbe(fetch_server_meta)
 
 
 def call_tool(params: dict, probe: ServerSchemaProbe) -> dict:
-    """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than this adapter."""
+    """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than
+    this adapter."""
     name = params.get('name')
     definition = next((t for t in TOOLS if t['name']==name),None)
     if not definition:
@@ -935,7 +1004,18 @@ def main() -> None:
                     'protocolVersion': version if version in supported else supported[-1],
                     'capabilities': {'tools': {'listChanged': False}},
                     'serverInfo': {'name': 'workbench', 'version': '1.0.0'},
-                    'instructions': 'At session start resolve projects and load project_context, then read relevant memories/documents. Save durable project facts with save_document kind=memory and project_id. Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group larger outcomes with milestones and divide tickets with parent_id; children inherit milestone membership. Dependencies express ordering and must not conflict with the parent completion order. Then create detailed tickets with work_type planned, experimental, research or proposal. Publish research/proposals as versioned documents and submit for human review. Approval does not authorize implementation. Claim before coding. Read project instructions, renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute code.',
+                    'instructions': (
+                        'At session start resolve projects and load project_context, then read relevant '
+                        'memories/documents. Save durable project facts with save_document kind=memory and project_id. '
+                        'Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group '
+                        'larger outcomes with milestones and divide tickets with parent_id; children inherit milestone '
+                        'membership. Dependencies express ordering and must not conflict with the parent completion '
+                        'order. Then create detailed tickets with work_type planned, experimental, research or '
+                        'proposal. Publish research/proposals as versioned documents and submit for human review. '
+                        'Approval does not authorize implementation. Claim before coding. Read project instructions, '
+                        'renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute '
+                        'code.'
+                    ),
                 }
             elif method=='ping':
                 result={}

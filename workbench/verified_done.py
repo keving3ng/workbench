@@ -21,14 +21,17 @@ UNFINISHED_DOCUMENT_STATES = ('draft', 'in_review', 'changes_requested')
 DEFAULT_BRANCH_NAMES = ('main', 'master')
 AUTO_DONE_NOTE = 'auto-done: verified'
 CHANGE_LINE = re.compile(
-    r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed to [^\s,]+|NOT pushed)(?P<dirty>, plus uncommitted changes)?'
+    r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed to [^\s,]+|NOT pushed)(?P<dirty>, plus uncommitted '
+    r'changes)?'
 )
 EXIT_CODE = re.compile(r'\bexit (\d+)\b')
 
 
 PROOF_FORMAT = (
-    'Proof format: end the result with a `## Proof` line, then one line each for change, slop, tests, red/green, ui, live and not verified. '
-    'change: `<sha> on main, pushed to origin/main`. slop: `check PASS` plus details. tests: the backticked command and its exit code, '
+    'Proof format: end the result with a `## Proof` line, then one line each for change, slop, tests, red/green, ui, '
+    'live and not verified. '
+    'change: `<sha> on main, pushed to origin/main`. slop: `check PASS` plus details. tests: the backticked command '
+    'and its exit code, '
     'for example `npm test` exit 0. red/green, ui, live and not verified: real evidence, or `n/a: <reason>`.'
 )
 
@@ -160,7 +163,8 @@ def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list
     healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
     if not healthy:
         return [
-            'A runtime change needs a delivery record (record_delivery) with health_status healthy from the default branch'
+            'A runtime change needs a delivery record (record_delivery) with health_status healthy from the default '
+            'branch'
         ]
     return []
 

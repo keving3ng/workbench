@@ -64,7 +64,8 @@ TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id'}}
 
 
 def apply_argument_aliases(tool_name: str, schema: dict, args: dict) -> dict:
-    """Map common alternative names (task_id, expected_version; project_id for project_context) onto the tool's own argument names.
+    """Map common alternative names (task_id, expected_version; project_id for project_context) onto the tool's own
+    argument names.
 
     An alias is applied only when the tool does not itself define the alias name and the target is missing.
     """

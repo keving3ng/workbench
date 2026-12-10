@@ -1,4 +1,5 @@
 """Dependency-free HTTP API and human interface."""
+
 import argparse
 import json
 import logging
@@ -55,7 +56,8 @@ STATIC_FILES = {
     '/favicon.ico': 'favicon.ico',
     '/icon.png': 'icon.png',
 }
-STATIC_TYPES = {'favicon.svg':'image/svg+xml','favicon.ico':'image/x-icon','icon.png':'image/png'}
+STATIC_TYPES = {'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', 'icon.png': 'image/png'}
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
@@ -65,93 +67,110 @@ class Handler(BaseHTTPRequestHandler):
         print(f'{self.address_string()} {self.command} {urlsplit(self.path).path}', flush=True)
 
     def send(
-            self, status: int, data: object, content_type: str = 'application/json', headers: dict | None = None
+        self, status: int, data: object, content_type: str = 'application/json', headers: dict | None = None
     ) -> None:
-        body = json.dumps(data).encode() if content_type=='application/json' else data
+        body = json.dumps(data).encode() if content_type == 'application/json' else data
         self.send_response(status)
         self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length',str(len(body)))
-        self.send_header('Cache-Control','no-store')
-        self.send_header('X-Content-Type-Options','nosniff')
-        self.send_header('X-Frame-Options','DENY')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
         self.send_header(
             'Content-Security-Policy',
-            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+            "frame-ancestors 'none'",
         )
-        for k,v in (headers or {}).items():
-            self.send_header(k,v)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def body(self, maximum: int = 2*1024*1024) -> dict:
+    def body(self, maximum: int = 2 * 1024 * 1024) -> dict:
         try:
-            length = int(self.headers.get('Content-Length','0'))
+            length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= maximum:
-                raise Problem(400,'JSON body required; request exceeds the permitted size')
+                raise Problem(400, 'JSON body required; request exceeds the permitted size')
             data = json.loads(self.rfile.read(length))
-            if not isinstance(data,dict):
+            if not isinstance(data, dict):
                 raise ValueError()
             return data
         except (ValueError, UnicodeError) as parse_error:
-            raise Problem(400,'Body must be a JSON object') from parse_error
+            raise Problem(400, 'Body must be a JSON object') from parse_error
 
     def auth_settings(self) -> AuthSettings:
         # Tests build the server without settings; they get the legacy-compatible default (mode off, no login).
-        return getattr(self.server,'auth_settings',None) or AuthSettings()
+        return getattr(self.server, 'auth_settings', None) or AuthSettings()
 
     def authorize(self, path: str) -> None:
         """Set self.identity from the request's credential (BENCH-85) and record unauthenticated writes in warn mode."""
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
-        self.identity = identify(self.headers,self.command,settings,auth)
-        if self.command not in ('GET','HEAD') and not self.identity.authenticated and settings.mode=='warn':
-            auth.record_unauthenticated_write(self.identity.actor,self.command,route_template(path))
+        self.identity = identify(self.headers, self.command, settings, auth)
+        if self.command not in ('GET', 'HEAD') and not self.identity.authenticated and settings.mode == 'warn':
+            auth.record_unauthenticated_write(self.identity.actor, self.command, route_template(path))
 
     def handle_auth(self, path: str, method: str) -> bool:
         """Login, logout, session status and token administration. Returns True when the request was answered."""
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
-        if path=='/api/auth/login' and method=='POST':
+        if path == '/api/auth/login' and method == 'POST':
             if not settings.login_configured:
-                raise Problem(503,'Web sign-in is not configured on this server','login_not_configured')
-            if not LOGIN_GATE.verify(self.body().get('password'),settings.password_hash):
-                raise Problem(401,'Wrong password','login_failed')
+                raise Problem(503, 'Web sign-in is not configured on this server', 'login_not_configured')
+            if not LOGIN_GATE.verify(self.body().get('password'), settings.password_hash):
+                raise Problem(401, 'Wrong password', 'login_failed')
             session = auth.create_session(settings.password_hash)
-            self.send(200,{'signed_in':True},headers={'Set-Cookie':session_cookie_header(session,settings)})
+            self.send(200, {'signed_in': True}, headers={'Set-Cookie': session_cookie_header(session, settings)})
             return True
-        if path=='/api/auth/logout' and method=='POST':
-            auth.end_session(session_cookie(self.headers,settings))
-            self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
+        if path == '/api/auth/logout' and method == 'POST':
+            auth.end_session(session_cookie(self.headers, settings))
+            self.send(200, {'signed_in': False}, headers={'Set-Cookie': session_cookie_header('', settings, max_age=0)})
             return True
-        if path=='/api/auth/info' and method=='GET':
-            self.send(200,{'mode':settings.mode,'login_configured':settings.login_configured,'authenticated_since':auth.authenticated_since()})
+        if path == '/api/auth/info' and method == 'GET':
+            self.send(
+                200,
+                {
+                    'mode': settings.mode,
+                    'login_configured': settings.login_configured,
+                    'authenticated_since': auth.authenticated_since(),
+                },
+            )
             return True
         if not path.startswith('/api/auth/'):
             return False
         self.authorize(path)
-        if path=='/api/auth/session' and method=='GET':
+        if path == '/api/auth/session' and method == 'GET':
             identity = self.identity
-            self.send(200,{'actor':identity.actor,'authenticated':identity.authenticated,'signed_in':identity.human_session,'mode':settings.mode,'login_configured':settings.login_configured})
+            self.send(
+                200,
+                {
+                    'actor': identity.actor,
+                    'authenticated': identity.authenticated,
+                    'signed_in': identity.human_session,
+                    'mode': settings.mode,
+                    'login_configured': settings.login_configured,
+                },
+            )
             return True
-        if path=='/api/auth/tokens' and method=='GET':
+        if path == '/api/auth/tokens' and method == 'GET':
             # Migration status: metadata only. Kevin's session and his own MCP identities see every client;
             # any other token sees only its own rows (see token_status_for). Changes need the session.
-            self.send(200,token_status_for(self.identity,auth.list_tokens(),auth.unauthenticated_writes()))
+            self.send(200, token_status_for(self.identity, auth.list_tokens(), auth.unauthenticated_writes()))
             return True
         if not self.identity.human_session:
-            raise Problem(401,'Sign in to Workbench to manage tokens','login_required')
+            raise Problem(401, 'Sign in to Workbench to manage tokens', 'login_required')
         parts = path.strip('/').split('/')
-        if path=='/api/auth/sign-out-everywhere' and method=='POST':
+        if path == '/api/auth/sign-out-everywhere' and method == 'POST':
             auth.end_all_sessions()
-            self.send(200,{'signed_in':False},headers={'Set-Cookie':session_cookie_header('',settings,max_age=0)})
+            self.send(200, {'signed_in': False}, headers={'Set-Cookie': session_cookie_header('', settings, max_age=0)})
             return True
-        if path=='/api/auth/tokens' and method=='POST':
-            self.send(201,auth.mint_token(self.body(),self.identity.actor))
+        if path == '/api/auth/tokens' and method == 'POST':
+            self.send(201, auth.mint_token(self.body(), self.identity.actor))
             return True
-        if len(parts)==5 and parts[:3]==['api','auth','tokens'] and parts[4]=='revoke' and method=='POST':
-            self.send(200,auth.revoke_token(parts[3],self.identity.actor))
+        if len(parts) == 5 and parts[:3] == ['api', 'auth', 'tokens'] and parts[4] == 'revoke' and method == 'POST':
+            self.send(200, auth.revoke_token(parts[3], self.identity.actor))
             return True
-        raise Problem(404,'Endpoint not found')
+        raise Problem(404, 'Endpoint not found')
 
     def handle_request(self) -> None:
         try:
@@ -174,41 +193,41 @@ class Handler(BaseHTTPRequestHandler):
 
     def route_request(self) -> None:
         path = urlsplit(self.path).path.rstrip('/') or '/'
-        require_own_origin(self.headers,self.command)
-        if self.command=='GET' and path in ('/healthz','/readyz'):
+        require_own_origin(self.headers, self.command)
+        if self.command == 'GET' and path in ('/healthz', '/readyz'):
             return self.send_health()
-        if self.command=='GET' and path!='/api' and not path.startswith('/api/'):
+        if self.command == 'GET' and path != '/api' and not path.startswith('/api/'):
             return self.send_static(path)
-        if self.handle_auth(path,self.command):
+        if self.handle_auth(path, self.command):
             return
         self.authorize(path)
-        response = routes.handle(self.command,path.strip('/').split('/'),self.route_context())
-        self.send(response.status,response.data,response.content_type,response.headers)
+        response = routes.handle(self.command, path.strip('/').split('/'), self.route_context())
+        self.send(response.status, response.data, response.content_type, response.headers)
 
     def send_health(self) -> None:
         with self.server.store.connect() as db:
             db.execute('SELECT 1').fetchone()
-        self.send(200,{'status':'ok','service':'workbench','version':1})
+        self.send(200, {'status': 'ok', 'service': 'workbench', 'version': 1})
 
     def send_static(self, path: str) -> None:
         name = STATIC_FILES.get(path)
         if not name:
-            raise Problem(404,'Not found')
+            raise Problem(404, 'Not found')
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
-        headers = {'Cache-Control':'public, max-age=86400'} if name in STATIC_TYPES else None
-        self.send(200,(STATIC/name).read_bytes(),mime,headers)
+        headers = {'Cache-Control': 'public, max-age=86400'} if name in STATIC_TYPES else None
+        self.send(200, (STATIC / name).read_bytes(), mime, headers)
 
     def has_body(self) -> bool:
-        return int(self.headers.get('Content-Length','0') or '0') > 0
+        return int(self.headers.get('Content-Length', '0') or '0') > 0
 
     def route_context(self) -> routes.RouteContext:
         return routes.RouteContext(
             store=self.server.store,
-            actor=string({'actor':self.identity.actor},'actor',required=True,limit=120),
-            query={k:v[-1] for k,v in parse_qs(urlsplit(self.path).query).items()},
+            actor=string({'actor': self.identity.actor}, 'actor', required=True, limit=120),
+            query={k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()},
             read_body=self.body,
             has_body=self.has_body,
-            token=self.headers.get('X-Claim-Token',''),
+            token=self.headers.get('X-Claim-Token', ''),
             authenticated=self.identity.authenticated,
             human=self.identity.human,
             auth_mode=self.auth_settings().mode,
@@ -216,8 +235,10 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PATCH = do_DELETE = handle_request
 
+
 class ScheduleTicker:
     """Lightweight background timer invoking store.tick_schedules periodically."""
+
     def __init__(self, store: Store, interval: float = 30.0) -> None:
         self.store = store
         self.interval = max(0.05, float(interval))
@@ -251,22 +272,24 @@ def start_schedule_ticker(store: Store, interval: float | None = None) -> Schedu
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('--host',default=os.getenv('HOST','127.0.0.1'))
-    parser.add_argument('--port',type=int,default=int(os.getenv('PORT','8402')))
+    parser.add_argument('--host', default=os.getenv('HOST', '127.0.0.1'))
+    parser.add_argument('--port', type=int, default=int(os.getenv('PORT', '8402')))
     args = parser.parse_args()
-    data = Path(os.getenv('DATA_DIR','./data'))
-    data.mkdir(parents=True,exist_ok=True)
-    server = ThreadingHTTPServer((args.host,args.port),Handler)
-    server.store = Store(data/'workbench.db')
+    data = Path(os.getenv('DATA_DIR', './data'))
+    data.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server.store = Store(data / 'workbench.db')
     server.auth_settings = settings_from_environment()
     if server.auth_settings.mode == 'enforce':
         AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
     print(
-        f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',
+        f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; '
+        f'web login {"configured" if server.auth_settings.login_configured else "not configured"}',
         flush=True,
     )
     server.serve_forever()
 
-if __name__=='__main__':
+
+if __name__ == '__main__':
     main()

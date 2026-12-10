@@ -88,7 +88,10 @@ def main() -> int:
         '--router',
         type=Path,
         default=Path(os.environ['WORKBENCH_ROUTER_FILE']) if os.environ.get('WORKBENCH_ROUTER_FILE') else None,
-        help='Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise skipped)',
+        help=(
+            'Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise '
+            'skipped)'
+        ),
     )
     parser.add_argument('--url',help='Switch to the authoritative NAS URL instead of local database mode')
     parser.add_argument('--token-file',type=Path,default=ROOT/'data/access-key')
@@ -129,7 +132,8 @@ def main() -> int:
                 temporary.chmod(0o600 if target.name=='config.toml' else 0o644)
             temporary.replace(target)
         print(
-            'Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; this does not start a server or deploy anything.'
+            'Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; '
+            'this does not start a server or deploy anything.'
         )
     else:
         print('Preview only. Use --apply to install. No settings or shared instructions were changed.')

@@ -68,10 +68,13 @@ def main() -> None:
     manifest['restore_instructions'] = [
         'Verify snapshot SHA-256, integrity, foreign keys, row counts and artifact digests before restore.',
         'Keg owns registration/deployment/volume restore; do not upload snapshot or credential in image build inputs.',
-        'Restore workbench.db and private access-key into /data UID/GID 1000 while service is stopped or before accepting writes; remove only obsolete WAL/SHM from the destination as part of controlled restore.',
+        'Restore workbench.db and private access-key into /data UID/GID 1000 while service is stopped or before '
+        'accepting writes; remove only obsolete WAL/SHM from the destination as part of controlled restore.',
         'Do not copy agent-backend.json into the NAS runtime. It freezes the old local source only.',
-        'Start through Keg, verify counts and authenticated UI/API at assigned URL, and configure Keg Workbench integration privately.',
-        'Switch Codex/MCP clients to URL/token-file mode; leave the local staging source frozen. Do not silently fall back.',
+        'Start through Keg, verify counts and authenticated UI/API at assigned URL, and configure Keg Workbench '
+        'integration privately.',
+        'Switch Codex/MCP clients to URL/token-file mode; leave the local staging source frozen. Do not silently fall '
+        'back.',
         'Record job/release/config IDs and health/data evidence; only then complete INFRA-2 and resume BENCH-1.',
     ]
     file=args.output/'manifest.json'

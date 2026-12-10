@@ -317,7 +317,10 @@ class Schedules:
             self.require_project(db, str(filters.get('project_id') or '').strip())
             rows = db.execute(
                 sql
-                + ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? OFFSET ?',
+                + (
+                    ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? '
+                    'OFFSET ?'
+                ),
                 args + [limit, offset],
             ).fetchall()
             return [self.schedule(db, r[0]) for r in rows]
@@ -453,7 +456,8 @@ class Schedules:
         if 'version' in data and data['version'] is not None:
             require(
                 type(data['version']) is int and data['version'] == old['version'],
-                'Send the current version to prevent overwriting another edit (read the schedule and resend its version)',
+                'Send the current version to prevent overwriting another edit (read the schedule and resend its '
+                'version)',
                 409,
             )
         require('project_id' not in data or data['project_id'] == old['project_id'],

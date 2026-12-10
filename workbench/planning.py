@@ -73,7 +73,8 @@ class Planning:
             for r in db.execute(
                 '''WITH RECURSIVE tree(id) AS (
             SELECT id FROM tasks WHERE parent_id=? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
-            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type FROM tasks t JOIN tree ON tree.id=t.id''',
+            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type FROM tasks t JOIN tree \
+ON tree.id=t.id''',
                 (key,),
             )
         ]
@@ -92,7 +93,8 @@ class Planning:
         children=self.gating_children(db,task)
         if children:
             reasons.append(
-                f"{len(children)} subticket{'s' if len(children) != 1 else ''} open: {listed_ids(child['id'] for child in children)}"
+                f"{len(children)} subticket{'s' if len(children) != 1 else ''} "
+                f"open: {listed_ids(child['id'] for child in children)}"
             )
         if task['blocked_by']:
             reasons.append(f"waiting on unfinished dependencies: {listed_ids(task['blocked_by'])}")
@@ -169,7 +171,8 @@ class Planning:
         projects = [
             dict(r)
             for r in db.execute(
-                'SELECT p.id,p.name FROM milestone_projects mp JOIN projects p ON p.id=mp.project_id WHERE mp.milestone_id=? ORDER BY p.name,p.id',
+                'SELECT p.id,p.name FROM milestone_projects mp JOIN projects p ON p.id=mp.project_id WHERE '
+                'mp.milestone_id=? ORDER BY p.name,p.id',
                 (item['id'],),
             )
         ]
@@ -332,7 +335,8 @@ class Planning:
             if old:
                 key=old['id']
                 db.execute(
-                    'UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,version=version+1,updated_at=? WHERE id=?',
+                    'UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,version=version+1,'
+                    'updated_at=? WHERE id=?',
                     (title, description, outcome, values['status'], target, now, key),
                 )
             else:

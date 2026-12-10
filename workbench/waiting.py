@@ -62,6 +62,8 @@ def wait_for_work(
                 'ready': [],
                 'interrupted': [],
                 'waited_seconds': waited,
-                'advice': 'Nothing claimable. End your turn and back off (5 -> 15 -> 60 minutes) before checking again.',
+                'advice': (
+                    'Nothing claimable. End your turn and back off (5 -> 15 -> 60 minutes) before checking again.'
+                ),
             }
         sleep(min(POLL_INTERVAL_SECONDS, max(0.0, timeout - waited)))
