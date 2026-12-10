@@ -1,41 +1,8 @@
 {
-  "exceptions": [
-    {
-      "file": "workbench/static/app.js",
-      "rule": "empty-catch",
-      "owner": "showWorkspace",
-      "count": 1,
-      "ticket": "BENCH-106",
-      "note": "15 s refresh swallows load() errors"
-    },
-    {
-      "file": "workbench/static/app.js",
-      "rule": "empty-catch",
-      "owner": "#task-dialog close",
-      "count": 1,
-      "ticket": "BENCH-106",
-      "note": "refresh after closing a dialog swallows load() errors"
-    },
-    {
-      "file": "workbench/static/app.js",
-      "rule": "empty-catch",
-      "owner": "#document-dialog close",
-      "count": 1,
-      "ticket": "BENCH-106",
-      "note": "refresh after closing a dialog swallows load() errors"
-    },
-    {
-      "file": "workbench/static/app.js",
-      "rule": "empty-catch",
-      "owner": "#milestone-dialog close",
-      "count": 1,
-      "ticket": "BENCH-106",
-      "note": "refresh after closing a dialog swallows load() errors"
-    }
-  ],
+  "exceptions": [],
   "layout": {
     "workbench/static/app.js": {
-      "long_lines": 185,
+      "long_lines": 183,
       "multi_statement_lines": 265
     },
     "workbench/static/blockers.js": {

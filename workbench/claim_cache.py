@@ -4,9 +4,11 @@ Tokens are kept in memory and in a 0600 JSON file keyed by task id. The file sur
 adapter restarts and conversation compaction; the server remains the authority, so a
 stale cached token is simply rejected.
 """
+import fcntl
 import json
 import os
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
 DEFAULT_CACHE_DIRECTORY = Path.home() / '.config' / 'keg' / 'workbench-claims'
@@ -49,10 +51,25 @@ class ClaimCache:
     def get(self, task_id):
         return self.tokens.get(str(task_id).upper())
 
+    @contextmanager
+    def _locked(self):
+        """Hold an exclusive lock so adapters sharing one agent name cannot overwrite each other (BENCH-120)."""
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+        descriptor = os.open(self.path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT, FILE_MODE)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
+
     def remember(self, task_id, token):
-        self.tokens[str(task_id).upper()] = token
-        self._save()
+        with self._locked():
+            self.tokens = self._load()
+            self.tokens[str(task_id).upper()] = token
+            self._save()
 
     def forget(self, task_id):
-        if self.tokens.pop(str(task_id).upper(), None) is not None:
-            self._save()
+        with self._locked():
+            self.tokens = self._load()
+            if self.tokens.pop(str(task_id).upper(), None) is not None:
+                self._save()

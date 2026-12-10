@@ -380,6 +380,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.migrate_credentials(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
+            self.migrate_missing_completion_times(db)
             db.execute('PRAGMA user_version=13')
             self.schema_version=13
             require(not db.execute('PRAGMA foreign_key_check').fetchall(),'Database migration has invalid references',500)
@@ -395,6 +396,17 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.execute('UPDATE tasks SET status=?,version=version+1 WHERE id=?', (NEEDS_SPEC, row['id']))
             self.event(db, row['id'], row['project_id'], 'status_migrated', 'schema-migration',
                        json.dumps({'previous_status': LEGACY_NEEDS_SPEC, 'status': NEEDS_SPEC}))
+
+    def migrate_missing_completion_times(self, db):
+        """BENCH-120: annotate legacy done tasks that have no completed_at, once each.
+
+        The value stays null because no event proves when they finished (see the schema 6 backfill);
+        lists already sort them by updated_at. The event records why, so the gap is explained rather than silent.
+        """
+        for row in db.execute("""SELECT id,project_id,updated_at FROM tasks WHERE status='done' AND completed_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id=tasks.id AND e.kind='completed_at_unknown')""").fetchall():
+            self.event(db, row['id'], row['project_id'], 'completed_at_unknown', 'schema-migration',
+                       json.dumps({'reason': 'BENCH-120', 'note': 'Legacy import with no completion event; lists use updated_at', 'updated_at': row['updated_at']}))
 
     def migrate_overwritten_review_results(self, db):
         """BENCH-116: put back results that a human approval replaced with the approval text.
@@ -1247,7 +1259,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",(new_owner,token,now+ttl,now,actor,key))
             else:
                 token = token if action=='heartbeat' else secrets.token_urlsafe(32)
-                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+1,updated_at=?,updated_by=? WHERE id=?",(actor,token,now+ttl,now,actor,key))
+                # BENCH-120: a heartbeat only renews the lease, so it must not invalidate a concurrent human edit.
+                version_step = 0 if action=='heartbeat' else 1
+                db.execute("UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,version=version+?,updated_at=?,updated_by=? WHERE id=?",(actor,token,now+ttl,version_step,now,actor,key))
             if resumed:
                 self.event(db,key,task['project_id'],'claim_resumed',actor,json.dumps({'owner':actor,'via':action,'reason':reason if action=='claim' else 'heartbeat after lease expiry'}))
             elif action=='transfer':

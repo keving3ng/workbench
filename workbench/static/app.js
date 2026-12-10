@@ -24,8 +24,14 @@ const toast = message => { const dialog=Array.from(document.querySelectorAll('di
 const date = value => new Date(value*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 const time = value => new Date(value*1000).toLocaleString();
 async function api(path,method='GET',body) {
-  const response=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Workbench-Request':'1'},body:body===undefined?undefined:JSON.stringify(body)});
-  const result=await response.json();
+  let response;
+  try{response=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Workbench-Request':'1'},body:body===undefined?undefined:JSON.stringify(body)});}
+  catch(networkError){
+    const failure=Error(WorkbenchConnection.UNREACHABLE_MESSAGE);
+    failure.unreachable=true;
+    throw failure;
+  }
+  const result=await WorkbenchConnection.readJson(response);
   if(!response.ok){if(response.status===401&&result.code==='login_required')openLogin();throw Error(result.error||'Request failed');}
   return result;
 }
@@ -39,8 +45,15 @@ function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTim
   const dialogOpen=Boolean(document.querySelector('dialog[open]'));
   const next=WorkbenchRefresh.action({pageHidden:document.hidden,view,dialogOpen,writingReview:isWritingReview()});
   if(next==='badge')updateReviewBadge();
-  else if(next==='load')load().catch(()=>{});
+  else if(next==='load')refreshWorkspace();
 },15000); }
+// BENCH-120: a failed background refresh shows a banner instead of vanishing.
+function showConnectionProblem(failed,message){
+  const banner=$('#connection-banner');
+  banner.textContent=failed?message+'. Retrying every 15 seconds.':'';
+  banner.hidden=!failed;
+}
+function refreshWorkspace(){load().then(()=>showConnectionProblem(false)).catch(error=>showConnectionProblem(true,error.message));}
 function isWritingReview(){
   const fields=[...document.querySelectorAll('#task-list textarea, #task-list input[type=text]')];
   return WorkbenchRefresh.isWritingReview(view,fields,document.activeElement);
@@ -254,7 +267,7 @@ function render(){
     const locations=el('div',undefined,'project-context-locations');
     if(project.repo_url){
       const top=el('div',undefined,'project-context-top'),repo=el('a',project.repo_url,'project-context-repo');
-      repo.href=project.repo_url.startsWith('http')?project.repo_url:'#';
+      repo.href=WorkbenchLinks.repoWebUrl(project.repo_url)||'#';
       if(repo.href!=='#'){repo.target='_blank';repo.rel='noreferrer';}
       top.append(el('span','Repository','project-location-machine'),repo);
       locations.append(top);
@@ -392,7 +405,7 @@ function renderDetail(){
   if(task.delivery_receipt){
     const receipt=task.delivery_receipt,box=el('details',undefined,'detail-section delivery-receipt');box.open=true;box.append(el('summary','Delivery & Release · '+receipt.health_status));
     const lines=el('dl',undefined,'delivery-receipt-grid');[['Commit',receipt.commit_sha],['Branch',receipt.branch],['Worktree',receipt.worktree],['Keg job',receipt.keg_job_id],['Release',receipt.release_id],['Health',receipt.health_status],['Summary',receipt.summary],['Evidence',receipt.evidence]].filter(([,v])=>v).forEach(([label,value])=>lines.append(el('dt',label),el('dd',value)));
-    const commit=receipt.commit_sha,repo=task.project.repo_url||'',match=repo.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/);if(match){const link=el('a','View commit ↗');link.href='https://github.com/'+match[1]+'/commit/'+encodeURIComponent(commit);link.target='_blank';link.rel='noreferrer';lines.append(el('dt',''),el('dd').appendChild(link).parentElement);}
+    const commitLink=WorkbenchLinks.commitUrl(task.project.repo_url,receipt.commit_sha);if(commitLink){const link=el('a','View commit ↗');link.href=commitLink;link.target='_blank';link.rel='noreferrer';lines.append(el('dt',''),el('dd').appendChild(link).parentElement);}
     if(receipt.live_url){const link=el('a','Open live release ↗');link.href=receipt.live_url;link.target='_blank';link.rel='noreferrer';lines.append(el('dt','Live URL'),el('dd').appendChild(link).parentElement);}
     box.append(lines);techPanel.append(box);
   }
@@ -402,7 +415,7 @@ function renderDetail(){
   sysGrid.append(el('dt','Task ID'),el('dd',task.id),el('dt','Project'),el('dd',`${task.project.name} (${task.project_id})`),el('dt','Version'),el('dd',`v${task.version}`),el('dt','Created'),el('dd',`${time(task.created_at)} by ${task.created_by}`),el('dt','Updated'),el('dd',time(task.updated_at)));
   if(task.project.repo_url){
     const repoLink=el('a',task.project.repo_url,'project-context-repo');
-    repoLink.href=task.project.repo_url.startsWith('http')?task.project.repo_url:'#';
+    repoLink.href=WorkbenchLinks.repoWebUrl(task.project.repo_url)||'#';
     if(repoLink.href!=='#'){repoLink.target='_blank';repoLink.rel='noreferrer';}
     const dd=el('dd');dd.append(repoLink);
     sysGrid.append(el('dt','Repository'),dd);
@@ -475,7 +488,7 @@ $('#auth-button').onclick=async()=>{if($('#auth-button').dataset.signedIn){await
 $('#login-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;try{await api('/auth/login','POST',{password:form.elements.password.value});form.reset();$('#login-dialog').close();await refreshAuth();toast('Signed in');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.project_id=form.elements.project_id.value;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.labels=split(data.labels);data.depends_on=split(data.depends_on);readBlocker(form,data);try{const task=await api('/tasks','POST',data);$('#create-dialog').close();await load(true);await openTask(task.id);toast('Task created.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.locations={...JSON.parse(form.dataset.locations||'{}'),[data.machine]:data.path};delete data.machine;delete data.path;const id=form.dataset.id;try{const project=await api(id?'/projects/'+id:'/projects',id?'PATCH':'POST',data);selected=project.id;resource='';writeRoute('push');$('#project-dialog').close();await load(true);toast('Project saved.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
-$('#task-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===detail?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
+$('#task-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===detail?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 document.querySelectorAll('dialog').forEach(WorkbenchDialogs.bindBackdropClose);
 let searchTimer;
 $('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
@@ -666,7 +679,7 @@ $('#document-form').onsubmit=async event=>{
   event.preventDefault();const form=event.target,button=$('.primary',form);button.disabled=true;const body=Object.fromEntries(new FormData(form));const id=form.dataset.id;if(id){body.version=Number(form.dataset.version);delete body.task_id;}
   try{const doc=await api('/documents'+(id?'/'+id:''),id?'PATCH':'POST',body);$('#document-editor').close();await openDocument(doc.id);await load();}catch(error){toast(error.message);}finally{button.disabled=false;}
 };
-$('#document-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentDocument?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
+$('#document-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentDocument?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 $('#tasks-view').onclick=()=>navigateView('tasks');
 $('#review-view').onclick=event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigateView('reviews');}};
 $('#documents-view').onclick=()=>{documentTab='in_review';docKind='';navigateView('documents');};
@@ -763,7 +776,7 @@ function renderScheduleList(){
     main.append(top,title);
     if(sched.description)main.append(el('p',sched.description,'schedule-description muted'));
     const runInfo=el('div',undefined,'schedule-run-info');
-    const ruleText=sched.recurrence_label||sched.recurrence?.label||(sched.recurrence?.kind==='daily'?`Daily at ${sched.recurrence.time}`:sched.recurrence?.kind==='interval'?`Every ${sched.recurrence.hours||1}h`:`Cron (${sched.recurrence?.cron||''})`);
+    const ruleText=WorkbenchScheduleRule.ruleLabel(sched);
     runInfo.append(el('span','⟳ '+ruleText,'schedule-recurrence'),el('span','Next run: '+formatScheduleNextRun(sched),'schedule-next-run'));
     const lastWrap=el('span',undefined,'schedule-last-run');
     if(sched.last_task_id){
@@ -850,7 +863,7 @@ function editSchedule(sched=null){
   const kind=rec.kind||'daily';
   form.elements.recurrence_kind.value=kind;
   form.elements.daily_time.value=rec.time||'02:00';
-  form.elements.interval_hours.value=rec.hours||(rec.minutes?Math.max(1,Math.round(rec.minutes/60)):24);
+  form.elements.interval_minutes.value=WorkbenchScheduleRule.intervalMinutes(rec);
   form.elements.cron.value=rec.cron||rec.expression||'0 2 * * *';
   syncScheduleRecurrenceFields();
   $('#schedule-editor-title').textContent=sched?'Edit '+sched.id:'New schedule';
@@ -859,8 +872,7 @@ function editSchedule(sched=null){
 $('#schedule-form')?.addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.target,button=$('.primary',form),raw=Object.fromEntries(new FormData(form));
-  const kind=raw.recurrence_kind||'daily';
-  const recurrence=kind==='daily'?{kind:'daily',time:(raw.daily_time||'02:00').trim()}:kind==='interval'?{kind:'interval',hours:Number(raw.interval_hours||24)}:{kind:'cron',cron:(raw.cron||'').trim()};
+  const recurrence=WorkbenchScheduleRule.recurrenceFromForm(raw);
   const body={
     project_id:form.elements.project_id.value,
     work_type:raw.work_type||'planned',
@@ -893,7 +905,7 @@ bindFilterMenuKeys('work-type-trigger','work-type-menu');
 bindFilterMenuKeys('milestone-trigger','milestone-menu');
 document.addEventListener('click',event=>{if(!event.target.closest?.('.filter-dropdown'))closeFilterMenus();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeFilterMenus();});
-$('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentMilestone?.id)leaveResourceRoute();if(!restoringLocation)load().catch(()=>{});});
+$('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentMilestone?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
 async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}
