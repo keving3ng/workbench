@@ -215,9 +215,7 @@ def dispatch_tool(name, data):
     if name=='update_schedule':
         trigger = args.pop('trigger',False)
         if trigger:
-            if args:
-                request('PATCH','/api/schedules/'+key,args)
-            return request('POST','/api/schedules/'+key+'/trigger',{})
+            return request('POST','/api/schedules/'+key+'/trigger',args)
         return request('PATCH','/api/schedules/'+key,args)
     if name=='checkpoint':
         return request('POST','/api/tasks/'+key+'/checkpoint',args,token)

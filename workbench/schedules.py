@@ -411,51 +411,53 @@ class Schedules:
 
     def update_schedule(self, key, data, actor='human'):
         require(isinstance(data, dict), 'Schedule update payload must be a JSON object')
-        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
-
         with self.transaction() as db:
-            old = self.schedule(db, key)
-            key = old['id']
-            if 'version' in data and data['version'] is not None:
-                require(type(data['version']) is int and data['version'] == old['version'],
-                        'Send the current version to prevent overwriting another edit (read the schedule and resend its version)', 409)
-            require('project_id' not in data or data['project_id'] == old['project_id'],
-                    'Schedule project_id cannot be changed')
+            return self._apply_schedule_update(db, key, data, actor)
 
-            merged = {**old, **data}
-            if 'recurrence' not in data and any(k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')):
-                merged.pop('recurrence', None)
-            validated = self._validate_schedule_values(merged)
-            status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])
+    def _apply_schedule_update(self, db, key, data, actor):
+        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
+        old = self.schedule(db, key)
+        key = old['id']
+        if 'version' in data and data['version'] is not None:
+            require(type(data['version']) is int and data['version'] == old['version'],
+                    'Send the current version to prevent overwriting another edit (read the schedule and resend its version)', 409)
+        require('project_id' not in data or data['project_id'] == old['project_id'],
+                'Schedule project_id cannot be changed')
 
-            recurrence_changed = validated['recurrence'] != old['recurrence']
-            re_enabled = enabled_int == 1 and not old['enabled']
-            if 'next_run_at' in data:
-                if data['next_run_at'] is None:
-                    next_run_at = None
-                else:
-                    require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
-                            'next_run_at must be a timestamp or null')
-                    next_run_at = float(data['next_run_at'])
-            elif not enabled_int:
-                next_run_at = old['next_run_at']
-            elif recurrence_changed or re_enabled or old['next_run_at'] is None:
-                next_run_at = compute_next_run(validated['recurrence'], now)
+        merged = {**old, **data}
+        if 'recurrence' not in data and any(k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')):
+            merged.pop('recurrence', None)
+        validated = self._validate_schedule_values(merged)
+        status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])
+
+        recurrence_changed = validated['recurrence'] != old['recurrence']
+        re_enabled = enabled_int == 1 and not old['enabled']
+        if 'next_run_at' in data:
+            if data['next_run_at'] is None:
+                next_run_at = None
             else:
-                next_run_at = old['next_run_at']
+                require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
+                        'next_run_at must be a timestamp or null')
+                next_run_at = float(data['next_run_at'])
+        elif not enabled_int:
+            next_run_at = old['next_run_at']
+        elif recurrence_changed or re_enabled or old['next_run_at'] is None:
+            next_run_at = compute_next_run(validated['recurrence'], now)
+        else:
+            next_run_at = old['next_run_at']
 
-            db.execute('''UPDATE schedules SET
-                title=?, description=?, acceptance=?, priority=?, labels=?, work_type=?,
-                complexity=?, recurrence=?, status=?, enabled=?, next_run_at=?,
-                version=version+1, updated_at=?
-                WHERE id=?''', (
-                validated['title'], validated['description'], validated['acceptance'],
-                validated['priority'], json.dumps(validated['labels']), validated['work_type'],
-                validated['complexity'], json.dumps(validated['recurrence']),
-                status, enabled_int, next_run_at, now, key
-            ))
-            self._schedule_event(db, old['project_id'], 'schedule_updated', actor, key, validated, status, next_run_at)
-            return self.schedule(db, key)
+        db.execute('''UPDATE schedules SET
+            title=?, description=?, acceptance=?, priority=?, labels=?, work_type=?,
+            complexity=?, recurrence=?, status=?, enabled=?, next_run_at=?,
+            version=version+1, updated_at=?
+            WHERE id=?''', (
+            validated['title'], validated['description'], validated['acceptance'],
+            validated['priority'], json.dumps(validated['labels']), validated['work_type'],
+            validated['complexity'], json.dumps(validated['recurrence']),
+            status, enabled_int, next_run_at, now, key
+        ))
+        self._schedule_event(db, old['project_id'], 'schedule_updated', actor, key, validated, status, next_run_at)
+        return self.schedule(db, key)
 
     def _schedule_event(self, db, project, kind, actor, key, validated, status, next_run_at):
         self.event(db, None, project, kind, actor, json.dumps({
@@ -546,10 +548,15 @@ class Schedules:
                 spawned.append(task)
         return spawned
 
-    def trigger_schedule(self, key, actor='human', now=None):
-        """Manually trigger an immediate out-of-band task creation from a schedule."""
+    def trigger_schedule(self, key, actor='human', now=None, changes=None):
+        """Manually trigger an immediate out-of-band task creation from a schedule.
+
+        Optional `changes` are applied first in the same transaction, so a rejected change triggers nothing.
+        """
         now_ts = time.time() if now is None else float(now)
         with self.transaction() as db:
+            if changes:
+                self._apply_schedule_update(db, key, {**changes, 'now': now_ts}, actor)
             sched = self.schedule(db, key)
             task, _ = self._spawn_scheduled_task(
                 db, sched, now_ts, actor, trigger_kind='manual', due_at=now_ts, idempotency_key=None

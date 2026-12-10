@@ -182,7 +182,8 @@ def update_schedule(c):
 
 def trigger_schedule(c):
     payload = c.body() if c.has_body() else {}
-    return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now')))
+    changes = {k: v for k, v in payload.items() if k != 'now'}
+    return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now'), changes=changes))
 
 
 # --- review queue and UI views ----------------------------------------------------------------

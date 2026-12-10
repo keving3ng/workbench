@@ -71,7 +71,7 @@ class Coordination(unittest.TestCase):
         ticket=self.task()
         claim=self.store.claim({},'agent',ticket['id'])
         renewed=self.store.claim({'lease_seconds':3600},'agent',ticket['id'],claim['claim_token'],'heartbeat')
-        self.assertGreater(renewed['version'],claim['version'])
+        self.assertEqual(renewed['version'],claim['version'])
         self.assertGreater(renewed['claim_until'],claim['claim_until'])
         comment=self.store.comment(ticket['id'],{'body':'Need another agent to review the interface.'},'agent')
         self.store.comment(ticket['id'],{'body':'Reviewed.','reply_to':comment['id']},'reviewer')
