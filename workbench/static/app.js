@@ -573,10 +573,12 @@ function renderReviewQueue(){
     if(task.result)rest.push(el('h3','What was done','review-section-title'),collapsible(markdown(task.result),task.result.length,'task:'+task.id));
     if(task.description){const details=el('details','','review-description');details.append(el('summary','Task description'),el('div',task.description,'review-copy'));rest.push(details);}
     if(item.documents.length){rest.push(el('p','Decide the attached documents first; they are in this queue.','review-notice'));item.documents.forEach(doc=>{const link=el('button',`${doc.title} · revision ${doc.revision}`,'task-document');link.onclick=()=>{const index=reviewEntries.findIndex(entry=>entry.key===doc.id);if(index>=0)selectReview(index,'push');else{documentRevision=doc.revision;openDocument(doc.id);}};rest.push(link);});}
+    const drafts=item.group.drafts||[];
+    if(drafts.length){rest.push(el('p','The agent attached documents it never submitted. Submit each one for review, then decide it here before approving the task.','review-notice'));drafts.forEach(draft=>{const submit=el('button',`Submit for review: ${draft.title} · revision ${draft.revision}`,'primary');submit.onclick=async()=>{submit.disabled=true;try{await api('/documents/'+encodeURIComponent(draft.id)+'/reviews','POST',{action:'submit',version:draft.version,revision:draft.revision});toast('Submitted for review.');await load();}catch(error){toast(error.message);submit.disabled=false;}};rest.push(submit);});}
     const open=el('button','Open full task details','text-button');
     open.onclick=()=>openTask(task.id);
     rest.push(open);
-    const decision=reviewDecisionForm({kind:'task',task,blocked:item.documents.length>0});
+    const decision=reviewDecisionForm({kind:'task',task,blocked:item.documents.length>0||drafts.length>0});
     box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,task.acceptance),rest}));
   }else{
     const doc=item.document;

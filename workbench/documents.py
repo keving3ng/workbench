@@ -216,9 +216,10 @@ class Documents:
             task_ids=[row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id",(project,project))]
             items=[]
             by_task={}
+            drafts=db.execute("SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND task_id IS NOT NULL").fetchall()
             for task_id in task_ids:
                 task=self.task(db,task_id)
-                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[]}
+                item={'key':task_id,'kind':'task','project_id':task['project_id'],'project_name':projects.get(task['project_id'],task['project_id']),'task':task,'documents':[],'drafts':[dict(row) for row in drafts if row['task_id']==task_id]}
                 items.append(item)
                 by_task[task_id]=item
             docs=db.execute("""SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
@@ -309,7 +310,7 @@ class Documents:
                 if task:
                     require(not task['blocked_by'],'Resolve task dependencies before submitting review',409)
                 if action=='publish':
-                    require(not task and doc['kind'] not in ('proposal','research'),'Publish is for general project knowledge; submit task deliverables for review')
+                    require(not task and doc['kind'] not in ('proposal','research'),'Publish is for general project knowledge. This document belongs to a task: call submit_document so Kevin can approve it from the review screen')
                 status='published' if action=='publish' else 'in_review'
             else:
                 require(doc['status']=='in_review','Only a submitted document can receive a review decision',409)

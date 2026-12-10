@@ -1046,6 +1046,11 @@ class Store(Documents, Artifacts, Planning, Schedules):
         except Problem as error:
             raise Problem(409,'Marking a task done needs your active claim on it (claim, work, then complete). For work already finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '+error.message,error.code or 'claim_required_for_done',error.details) from error
 
+    def require_no_draft_documents(self,db,key):
+        """BENCH-112: refuse (rather than auto-submit) so the agent decides which revision goes to the human."""
+        drafts=[row['id'] for row in db.execute("SELECT id FROM documents WHERE task_id=? AND status='draft' ORDER BY id",(key,))]
+        require(not drafts,'Submit every attached draft document for review before moving this task to review: call submit_document on '+', '.join(drafts),409)
+
     def update_task(self,key,data,actor,token):
         data = status_input(priority_input(data))
         retroactive_reason = string(data,'retroactive_reason',limit=2000).strip() if data.get('retroactive_reason') is not None else ''
@@ -1060,6 +1065,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.validate_task(values)
             self.require_blocker_to_block(values,old)
             require(values['status']!='review' or old['status']=='review' or bool(values['result'].strip()),'Submitting a task for review requires result (summary and evidence)')
+            if values['status']=='review' and old['status']!='review':
+                self.require_no_draft_documents(db,key)
             self.require_human_to_loosen_review(old,values,actor)
             review_exit=self.check_review_exit(db,old,values,data,actor)
             auto_done_via=''
