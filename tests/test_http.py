@@ -91,7 +91,9 @@ class HTTP(unittest.TestCase):
         s_ico,h_ico,b_ico=self.call('GET','/favicon.ico',auth=False)
         self.assertEqual(s_ico,200);self.assertIn('image/x-icon',h_ico);self.assertTrue(b_ico.startswith(b'\x00\x00\x01\x00'))
         s_png,h_png,b_png=self.call('GET','/icon.png',auth=False)
-        self.assertEqual(s_png,200);self.assertIn('image/png',h_png);self.assertTrue(b_png.startswith(b'\x89PNG'))
+        self.assertEqual(s_png,200)
+        self.assertIn('image/png',h_png)
+        self.assertTrue(b_png.startswith(b'\x89PNG'))
 
     def test_mixed_review_queue_and_task_review_decisions(self):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
