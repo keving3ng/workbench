@@ -2699,15 +2699,22 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         raise Problem(409, 'Active claim and its token required to record delivery')
 
     def last_claim_holder(self, db: sqlite3.Connection, task_id: str, claim_owner: str | None) -> str | None:
-        """Name the agent that last held the claim: the kept owner, else the author of the last claim event."""
+        """Name the agent that last held the claim: the kept owner, else the owner set by the last claim event.
+
+        A claim_transferred event is written by the old owner, so its owner is body.new_owner, not the actor.
+        """
         if claim_owner:
             return claim_owner
+        placeholders = ','.join('?' for _ in CLAIM_START_KINDS)
         last_claim = db.execute(
-            "SELECT actor FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered','claim_resumed') "
-            'ORDER BY id DESC LIMIT 1',
-            (task_id,),
+            f'SELECT kind,actor,body FROM events WHERE task_id=? AND kind IN ({placeholders}) ORDER BY id DESC LIMIT 1',
+            (task_id, *CLAIM_START_KINDS),
         ).fetchone()
-        return last_claim['actor'] if last_claim else None
+        if not last_claim:
+            return None
+        if last_claim['kind'] == 'claim_transferred':
+            return json.loads(last_claim['body']).get('new_owner')
+        return last_claim['actor']
 
     def record_delivery(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         """Append a structured, auditable release receipt to a task; earlier receipts stay in the audit log."""

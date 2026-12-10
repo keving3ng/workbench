@@ -94,6 +94,21 @@ class Delivery(unittest.TestCase):
                 history=[json.loads(e['body'])['health_status'] for e in events if e['kind']=='task_delivered']
                 self.assertEqual(history,['unknown','healthy'])
 
+    def test_bench_140_transferred_claim_makes_only_the_new_owner_the_last_holder(self) -> None:
+        """BENCH-140: after A transfers the claim to B and the ticket closes, A gets 409 and B can amend."""
+        for status in ('done','review'):
+            with self.subTest(status=status):
+                task=self.store.create_task({'project_id':'app','title':'Move '+status,'status':'ready'},'human')
+                first=self.store.claim({},'agent-a',task['id'])
+                moved=self.store.claim({'to_owner':'agent-b'},'agent-a',task['id'],first['claim_token'],'transfer')
+                finished={'version':moved['version'],'status':status,'result':'Shipped'}
+                self.store.update_task(task['id'],finished,'agent-b',moved['claim_token'])
+                with self.assertRaises(Problem) as refused:
+                    self.store.record_delivery(task['id'],self.receipt,'agent-a')
+                self.assertEqual(refused.exception.status,409)
+                event=self.store.record_delivery(task['id'],self.receipt,'agent-b')
+                self.assertEqual(event['actor'],'agent-b')
+
 
 if __name__ == '__main__':
     unittest.main()
