@@ -176,7 +176,11 @@ claiming fresh work:
   not count. `record_delivery` rejects a non-default `branch` unless you send
   `non_default_branch_reason` (e.g. an intentional preview deploy). If the push
   to the default branch is rejected, rebase and push again before deploying;
-  never deploy the side branch instead. Serialize releases of the same service
+  never deploy the side branch instead. To correct a receipt after the ticket
+  is done or in review (for example health was `unknown` at the time), the
+  agent that last held the claim, or a human, calls `record_delivery` again
+  without a token; the new receipt is appended and the old one stays in the
+  audit log. Serialize releases of the same service
   (Keg per-service release lock: INFRA-25). Deploy only the scoped change to the service's approved
   owner. Runtime work is not `done` until the exact pushed commit is live and
   healthy. Record the commit, immutable image, job, release, URL, and health

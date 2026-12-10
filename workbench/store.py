@@ -128,6 +128,7 @@ def interruption_reason(task: dict, last_activity: float, last_progress: float, 
         return 'priority_stalled'
     return 'no_progress'
 RELEASE_STATUSES = ('ready', 'blocked')
+DELIVERY_AMEND_STATUSES = ('done', 'review')
 
 def require_current_version(sent: object, current: int) -> None:
     """Optimistic concurrency check with an error that says what was sent and what is current."""
@@ -2675,8 +2676,41 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             )
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
+    def require_delivery_author(self, db: sqlite3.Connection, task: dict, actor: str, token: str) -> None:
+        """Allow the active claim holder, or after the claim ended the agent that last held a done or review task."""
+        claim = db.execute(
+            'SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?', (task['id'],)
+        ).fetchone()
+        active = claim['claim_until'] and claim['claim_until'] > time.time()
+        holds_claim = (
+            active
+            and claim['claim_owner'] == actor
+            and secrets.compare_digest((claim['claim_token'] or '').encode(), (token or '').encode())
+        )
+        if holds_claim:
+            return
+        if task['status'] in DELIVERY_AMEND_STATUSES and not active:
+            require(
+                self.last_claim_holder(db, task['id'], claim['claim_owner']) == actor,
+                f"Only the agent that last held this {task['status']} task, or a human, can amend its delivery record",
+                409,
+            )
+            return
+        raise Problem(409, 'Active claim and its token required to record delivery')
+
+    def last_claim_holder(self, db: sqlite3.Connection, task_id: str, claim_owner: str | None) -> str | None:
+        """Name the agent that last held the claim: the kept owner, else the author of the last claim event."""
+        if claim_owner:
+            return claim_owner
+        last_claim = db.execute(
+            "SELECT actor FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered','claim_resumed') "
+            'ORDER BY id DESC LIMIT 1',
+            (task_id,),
+        ).fetchone()
+        return last_claim['actor'] if last_claim else None
+
     def record_delivery(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
-        """Attach a structured, auditable release receipt to a task."""
+        """Append a structured, auditable release receipt to a task; earlier receipts stay in the audit log."""
         allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence','non_default_branch_reason'}
         require(isinstance(data,dict),'Delivery receipt must be a JSON object')
         unknown=sorted(set(data).difference(allowed))
@@ -2721,17 +2755,13 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         with self.transaction() as db:
             task=self.task(db,key)
             if not human:
-                claim = db.execute(
-                    'SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?', (task['id'],)
-                ).fetchone()
-                active=claim['claim_until'] and claim['claim_until']>time.time()
-                require(
-                    active
-                    and claim['claim_owner'] == actor
-                    and secrets.compare_digest((claim['claim_token'] or '').encode(), (token or '').encode()),
-                    'Active claim and its token required to record delivery',
-                    409,
-                )
+                self.require_delivery_author(db, task, actor, token)
+            previous = db.execute(
+                "SELECT id FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1",
+                (task['id'],),
+            ).fetchone()
+            if previous and task['status'] in DELIVERY_AMEND_STATUSES:
+                receipt['amends_event_id'] = previous['id']
             event=self.event(db,task['id'],task['project_id'],'task_delivered',actor,json.dumps(receipt,sort_keys=True))
             return {
                 'id': event,
