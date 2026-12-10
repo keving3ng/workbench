@@ -21,11 +21,16 @@ END='<!-- workbench:managed:end -->'
 def instructions(text):
     return '\n'+START+'\n'+text.strip()+'\n'+END+'\n'
 
+def after_block(tail):
+    stripped=tail.strip('\n')
+    return '\n'+stripped+'\n' if stripped else ''
+
 def replace_block(original,block):
     if START in original:
         if END not in original:
             raise ValueError('Unterminated managed instruction block')
-        return original[:original.index(START)].rstrip()+'\n'+block+original[original.index(END)+len(END):]
+        # The block ends with a newline, so drop the one after the old end marker: re-applying must not grow the file.
+        return original[:original.index(START)].rstrip()+'\n'+block+after_block(original[original.index(END)+len(END):])
     return original.rstrip()+'\n'+block
 
 def config(original,database,url,token_file,connect_ip=None):
@@ -49,9 +54,18 @@ def config(original,database,url,token_file,connect_ip=None):
     assert parsed['mcp_servers']['workbench']['env']==env
     return result
 
+def report_stale(targets):
+    """Exit code 1 if an existing instructions file has an out-of-date managed block. Writes nothing."""
+    stale=[path for path,transform in targets.items() if path.name!='config.toml' and path.exists() and transform(path.read_text())!=path.read_text()]
+    for path in stale:
+        print('managed block is stale: run configure_codex.py --apply ('+str(path)+')',file=sys.stderr)
+    return 1 if stale else 0
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--apply',action='store_true')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply',action='store_true')
+    mode.add_argument('--check',action='store_true',help='Exit 1 if an installed managed instruction block differs from the template; changes nothing')
     parser.add_argument('--codex-home',type=Path,default=Path.home()/'.codex')
     parser.add_argument('--router',type=Path,default=Path(os.environ['WORKBENCH_ROUTER_FILE']) if os.environ.get('WORKBENCH_ROUTER_FILE') else None,help='Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise skipped)')
     parser.add_argument('--url',help='Switch to the authoritative NAS URL instead of local database mode')
@@ -65,6 +79,8 @@ def main():
     if args.router:
         targets[args.router]=lambda old:replace_block(old,instructions(text))
     planned=[]
+    if args.check:
+        return report_stale(targets)
     for path,transform in targets.items():
         old=path.read_text() if path.exists() else ''
         new=transform(old)
@@ -90,6 +106,7 @@ def main():
         print('Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; this does not start a server or deploy anything.')
     else:
         print('Preview only. Use --apply to install. No settings or shared instructions were changed.')
+    return 0
 
 if __name__=='__main__':
-    main()
+    sys.exit(main())
