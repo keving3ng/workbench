@@ -22,11 +22,11 @@ CRON_FIELD_CHOICES = (
 )
 
 
-def random_timestamp(rng):
+def random_timestamp(rng: random.Random) -> float:
     return FIRST_TIMESTAMP + rng.random() * TIMESTAMP_SPAN_SECONDS
 
 
-def random_interval(rng):
+def random_interval(rng: random.Random) -> dict:
     unit = rng.choice(('hours', 'minutes', 'seconds'))
     if unit == 'hours':
         return {'kind': 'interval', 'hours': rng.choice((1, 2, 6, 24, 36.5, 100))}
@@ -35,27 +35,27 @@ def random_interval(rng):
     return {'kind': 'interval', 'seconds': rng.randint(60, 200000)}
 
 
-def random_daily(rng):
+def random_daily(rng: random.Random) -> dict:
     return {'kind': 'daily', 'time': f'{rng.randint(0, 23):02d}:{rng.randint(0, 59):02d}'}
 
 
-def random_cron(rng):
+def random_cron(rng: random.Random) -> dict:
     return {'kind': 'cron', 'cron': ' '.join(rng.choice(choices) for choices in CRON_FIELD_CHOICES)}
 
 
-def random_recurrence(rng):
+def random_recurrence(rng: random.Random) -> dict:
     return rng.choice((random_interval, random_daily, random_cron))(rng)
 
 
 class RecurrencePropertyTests(unittest.TestCase):
-    def test_normalizing_twice_changes_nothing(self):
+    def test_normalizing_twice_changes_nothing(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = random_recurrence(rng)
             once = normalize_recurrence(raw)
             self.assertEqual(normalize_recurrence(once), once, raw)
 
-    def test_next_run_is_strictly_after_now_and_within_bounds(self):
+    def test_next_run_is_strictly_after_now_and_within_bounds(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = random_recurrence(rng)
@@ -64,14 +64,14 @@ class RecurrencePropertyTests(unittest.TestCase):
             self.assertGreater(next_run, now, (raw, now))
             self.assertLessEqual(next_run - now, MAX_WAIT_SECONDS, (raw, now))
 
-    def test_daily_and_cron_runs_land_on_a_whole_minute(self):
+    def test_daily_and_cron_runs_land_on_a_whole_minute(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = rng.choice((random_daily, random_cron))(rng)
             next_run = compute_next_run(raw, random_timestamp(rng))
             self.assertEqual(next_run % 60, 0, raw)
 
-    def test_daily_run_has_the_requested_time(self):
+    def test_daily_run_has_the_requested_time(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = random_daily(rng)
