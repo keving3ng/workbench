@@ -4,9 +4,9 @@ import sqlite3
 import time
 from collections.abc import Iterable
 from datetime import date
-from workbench.statuses import STATES
+
 from workbench.errors import Problem, require, string
-from workbench.statuses import TERMINAL
+from workbench.statuses import STATES, TERMINAL
 
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')
@@ -257,7 +257,7 @@ ON tree.id=t.id''',
                 self.milestone(db, r[0])
                 for r in db.execute(
                     sql + ' ORDER BY target_date IS NULL,target_date,created_at,id LIMIT ? OFFSET ?',
-                    args + [limit, offset],
+                    [*args, limit, offset],
                 )
             ]
 

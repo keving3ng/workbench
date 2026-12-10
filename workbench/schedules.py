@@ -4,6 +4,7 @@ import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
+
 from workbench.errors import Problem, require, string
 from workbench.work_types import WORK_TYPES
 
@@ -151,7 +152,7 @@ def normalize_recurrence(raw: str | dict) -> dict:
                     'Interval seconds must be a positive number')
             total_seconds += float(seconds)
         require(60 <= total_seconds <= 366 * 86400, 'Interval recurrence must be between 60 seconds and 366 days')
-        total_seconds_int = int(round(total_seconds))
+        total_seconds_int = round(total_seconds)
         result = {'kind': 'interval', 'seconds': total_seconds_int}
         if total_seconds_int % 3600 == 0:
             hrs = total_seconds_int // 3600
@@ -321,7 +322,7 @@ class Schedules:
                     ' ORDER BY enabled DESC, next_run_at IS NULL, next_run_at ASC, created_at ASC, id ASC LIMIT ? '
                     'OFFSET ?'
                 ),
-                args + [limit, offset],
+                [*args, limit, offset],
             ).fetchall()
             return [self.schedule(db, r[0]) for r in rows]
 
@@ -583,7 +584,7 @@ class Schedules:
             for row in due_rows:
                 sched = self.schedule(db, row['id'])
                 due_at = sched['next_run_at']
-                idem = f"schedule:{sched['id']}:{int(round(due_at * 1000))}"
+                idem = f"schedule:{sched['id']}:{round(due_at * 1000)}"
                 task, _ = self._spawn_scheduled_task(
                     db, sched, now_ts, actor, trigger_kind='scheduled', due_at=due_at, idempotency_key=idem
                 )

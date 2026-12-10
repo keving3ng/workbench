@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store
+
 
 class ReviewQueueBlockers(unittest.TestCase):
     """BENCH-125: the review queue never offers an Approve that the server would refuse."""

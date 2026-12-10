@@ -3,8 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 from workbench import mcp
-from workbench.store import Store, TASK_SUMMARY_FIELDS
+from workbench.store import TASK_SUMMARY_FIELDS, Store
 
 
 class CompactResponses(unittest.TestCase):

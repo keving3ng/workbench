@@ -4,6 +4,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
+
 from workbench import mcp
 from workbench.local import dispatch
 from workbench.store import Problem, Store

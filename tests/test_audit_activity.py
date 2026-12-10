@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store
 
 DISPATCH = {'machine': 'jonas', 'coordinator': 'bullpen', 'model': 'opus', 'effort': 'medium'}

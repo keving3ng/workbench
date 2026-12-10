@@ -1,11 +1,7 @@
 {
   "counts": {
-    "scripts/backup.py": {
-      "I001": 2
-    },
     "scripts/catalog.py": {
       "C901": 1,
-      "I001": 2,
       "PLR0915": 1
     },
     "scripts/check_tests.py": {
@@ -17,13 +13,11 @@
       "PLR1702": 3
     },
     "scripts/configure_codex.py": {
-      "B007": 1,
-      "I001": 1
+      "B007": 1
     },
     "scripts/cutover_sources.py": {
       "B007": 3,
       "C901": 1,
-      "I001": 1,
       "PLR0915": 1
     },
     "scripts/import_knowledge.py": {
@@ -33,14 +27,10 @@
       "PLR2004": 1
     },
     "scripts/mcp.py": {
-      "E402": 2,
-      "I001": 3
+      "E402": 2
     },
     "scripts/mcp_schema_snapshot.py": {
       "E402": 2
-    },
-    "scripts/prepare_onboarding.py": {
-      "I001": 2
     },
     "scripts/ui_fixtures.py": {
       "E402": 2,
@@ -48,268 +38,89 @@
       "SIM117": 1,
       "SLOP002": 2
     },
-    "scripts/wb.py": {
-      "I001": 2
-    },
-    "tests/test_actors.py": {
-      "I001": 1
-    },
-    "tests/test_argument_names.py": {
-      "I001": 1
-    },
-    "tests/test_audit.py": {
-      "E701": 2,
-      "E702": 2,
-      "I001": 1
-    },
-    "tests/test_audit_accuracy.py": {
-      "I001": 1
-    },
-    "tests/test_audit_activity.py": {
-      "I001": 1
-    },
     "tests/test_auth.py": {
-      "B017": 1,
-      "I001": 1
-    },
-    "tests/test_blockers.py": {
-      "E701": 4,
-      "E702": 2,
-      "I001": 1,
-      "RUF059": 1
-    },
-    "tests/test_change_marker.py": {
-      "I001": 1
-    },
-    "tests/test_claim_identity.py": {
-      "I001": 1
-    },
-    "tests/test_compact_responses.py": {
-      "I001": 1
-    },
-    "tests/test_completion_gates.py": {
-      "I001": 1
+      "B017": 1
     },
     "tests/test_coordination.py": {
-      "E701": 10,
-      "E702": 2,
-      "F841": 1,
-      "I001": 1,
       "PLR0915": 1
     },
-    "tests/test_default_branch_delivery.py": {
-      "I001": 1
-    },
-    "tests/test_delivery.py": {
-      "E701": 3,
-      "E702": 1,
-      "I001": 1
-    },
-    "tests/test_dependency_release.py": {
-      "I001": 1
-    },
     "tests/test_discovery.py": {
-      "E701": 6,
-      "E702": 4,
-      "I001": 1,
       "SIM117": 2
     },
     "tests/test_documents.py": {
-      "E701": 13,
-      "E731": 2,
-      "I001": 1,
       "UP031": 3
     },
-    "tests/test_draft_document_review.py": {
-      "I001": 1
-    },
-    "tests/test_gate_explains.py": {
-      "I001": 1
-    },
     "tests/test_http.py": {
-      "E701": 3,
-      "E702": 26,
-      "E731": 1,
-      "F841": 4,
-      "I001": 1,
-      "PLR0915": 2,
-      "RUF059": 1
-    },
-    "tests/test_intake_fixes.py": {
-      "I001": 1
-    },
-    "tests/test_knowledge.py": {
-      "E701": 9,
-      "E702": 13,
-      "I001": 1,
-      "RUF005": 1
-    },
-    "tests/test_mcp.py": {
-      "E701": 3,
-      "I001": 1
-    },
-    "tests/test_project_activity.py": {
-      "I001": 1
-    },
-    "tests/test_project_paused.py": {
-      "I001": 1
-    },
-    "tests/test_release_handoff.py": {
-      "I001": 1
-    },
-    "tests/test_require_proof.py": {
-      "I001": 1,
-      "RET504": 1
-    },
-    "tests/test_retention.py": {
-      "I001": 1
-    },
-    "tests/test_review_blockers.py": {
-      "I001": 1
-    },
-    "tests/test_review_result.py": {
-      "I001": 1
-    },
-    "tests/test_routes.py": {
-      "I001": 1
+      "PLR0915": 2
     },
     "tests/test_schedules.py": {
       "SLOP003": 1
     },
-    "tests/test_stall_detection.py": {
-      "I001": 1
-    },
-    "tests/test_statuses.py": {
-      "I001": 1
-    },
-    "tests/test_task_list_totals.py": {
-      "I001": 1
-    },
-    "tests/test_tool_arguments.py": {
-      "I001": 1
-    },
-    "tests/test_ui_fixtures.py": {
-      "I001": 1
-    },
-    "tests/test_unknown_project.py": {
-      "I001": 1
-    },
     "tests/test_verified_done.py": {
-      "I001": 1,
       "RUF015": 1
     },
     "tests/test_waiting.py": {
-      "I001": 1,
       "PLR2004": 1
     },
-    "workbench/__init__.py": {
-      "I001": 1
-    },
-    "workbench/__main__.py": {
-      "I001": 1
-    },
-    "workbench/actors.py": {
-      "I001": 1
-    },
-    "workbench/admin.py": {
-      "I001": 1
-    },
     "workbench/artifacts.py": {
-      "I001": 1,
-      "PLR2004": 2,
-      "RUF005": 1
-    },
-    "workbench/auth.py": {
-      "I001": 1,
       "PLR2004": 2
     },
-    "workbench/blockers.py": {
-      "I001": 1
-    },
-    "workbench/client.py": {
-      "I001": 1
+    "workbench/auth.py": {
+      "PLR2004": 2
     },
     "workbench/discovery.py": {
-      "B007": 2,
       "C901": 1,
       "PLR0915": 1,
       "PLR1702": 1,
       "PLR2004": 5
     },
     "workbench/documents.py": {
-      "I001": 1,
       "PLR0915": 2,
       "PLR2004": 2,
-      "RUF005": 1,
-      "UP031": 13
+      "UP031": 7
     },
     "workbench/errors.py": {
       "N818": 1
     },
     "workbench/intake.py": {
       "C901": 1,
-      "I001": 1,
       "PLR0913": 1,
       "PLR0915": 1,
       "PLR2004": 1,
-      "SIM102": 1,
-      "SIM114": 1
+      "SIM102": 1
     },
     "workbench/local.py": {
-      "I001": 1,
       "PLR0913": 1
     },
     "workbench/mcp.py": {
       "C901": 2,
-      "I001": 1,
       "PLR0915": 2,
       "PLR1702": 1
     },
     "workbench/planning.py": {
-      "I001": 1,
       "PLR0913": 1,
       "PLR0915": 1,
-      "PLR2004": 4,
-      "RUF005": 1
-    },
-    "workbench/routes.py": {
-      "UP035": 1
+      "PLR2004": 4
     },
     "workbench/schedules.py": {
       "C901": 2,
-      "I001": 1,
       "PLR0913": 3,
       "PLR0915": 2,
       "PLR1702": 2,
-      "PLR2004": 10,
-      "RUF005": 1,
-      "RUF046": 2
+      "PLR2004": 10
     },
     "workbench/server.py": {
       "C901": 1,
-      "I001": 1,
       "PLR2004": 1,
-      "RET502": 1,
       "RET503": 1
     },
     "workbench/store.py": {
       "B007": 2,
-      "B905": 3,
       "C901": 7,
-      "I001": 1,
       "PLR0913": 3,
       "PLR0915": 8,
       "PLR1702": 9,
-      "PLR2004": 34,
-      "RET504": 1,
-      "RUF005": 2,
-      "RUF021": 4
-    },
-    "workbench/tool_arguments.py": {
-      "I001": 1
-    },
-    "workbench/verified_done.py": {
-      "RUF005": 1
+      "PLR2004": 34
     }
   },
   "kit_version": "0.9.0",

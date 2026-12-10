@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
+
 from workbench.actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from workbench.errors import Problem
 

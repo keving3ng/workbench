@@ -10,10 +10,12 @@ import json
 import shutil
 import sqlite3
 import sys
-from datetime import datetime,timezone
+from datetime import datetime, timezone
 from pathlib import Path
+
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from workbench.store import Store
+
 
 def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)

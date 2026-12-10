@@ -1,7 +1,9 @@
 """BENCH-84: process_intake keeps labels, never asks the submitter for a project, maps hints."""
 import unittest
-from workbench.intake import IntakeError, priority_from_hint, process_intake, work_type_for
+
 import test_intake
+
+from workbench.intake import IntakeError, priority_from_hint, process_intake, work_type_for
 
 NO_HINTS_BODY = (
     '## Original request\n\nInvestigate faster sync.\n\n## Acceptance criteria\n\n\n\n## Context and supporting '

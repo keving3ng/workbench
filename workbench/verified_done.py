@@ -195,8 +195,9 @@ def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = guard_problems(db, task)
     values = proof_lines(task['result'])
     if values is None:
-        return problems + [
-            'the result has no `## Proof` block (run `slop.py proof` and paste its output into the result)'
+        return [
+            *problems,
+            'the result has no `## Proof` block (run `slop.py proof` and paste its output into the result)',
         ]
     problems += shape_problems(values)
     if problems:

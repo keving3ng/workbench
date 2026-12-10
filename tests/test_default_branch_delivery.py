@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store, is_default_branch
 
 RECEIPT = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy'}

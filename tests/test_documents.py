@@ -2,7 +2,9 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Problem, Store
+
 
 class DocumentWorkflow(unittest.TestCase):
     def setUp(self) -> None:
@@ -55,7 +57,8 @@ class DocumentWorkflow(unittest.TestCase):
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review')
         self.assertFalse(task['claim_active'])
-        with self.assertRaises(Problem):self.store.claim({'project_id':'app'},'next-worker')
+        with self.assertRaises(Problem):
+            self.store.claim({'project_id': 'app'}, 'next-worker')
         with self.assertRaises(Problem):
             self.store.review_document(doc['id'],{'version':submitted['version'],'revision':1,'action':'approve'},'writer')
         changed=self.decision(submitted,'request_changes',feedback='Compare storage quotas and alternatives.')
@@ -74,7 +77,8 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(revised['revision'],2)
         self.assertEqual(revised['status'],'draft')
         submitted2=self.store.review_document(doc['id'],{'version':revised['version'],'revision':2,'action':'submit'},'writer-two',second['claim_token'])
-        with self.assertRaises(Problem):self.decision(submitted,'approve')
+        with self.assertRaises(Problem):
+            self.decision(submitted, 'approve')
         approved=self.decision(submitted2,'approve',feedback='Use this recommendation.')
         self.assertEqual(approved['status'],'approved')
         self.assertEqual(
@@ -100,20 +104,24 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(revised['status'],'draft')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
         self.assertEqual(revised['reviews'][-1]['revision'],1)
-        with self.assertRaises(Problem):self.decision(approved,'approve')
+        with self.assertRaises(Problem):
+            self.decision(approved, 'approve')
 
     def test_feedback_required_and_claim_fences_document_writes(self) -> None:
         doc=self.create()
         submitted=self.decision(doc,'submit')
-        with self.assertRaises(Problem):self.decision(submitted,'request_changes')
-        with self.assertRaises(Problem):self.decision(submitted,'reject')
+        with self.assertRaises(Problem):
+            self.decision(submitted, 'request_changes')
+        with self.assertRaises(Problem):
+            self.decision(submitted, 'reject')
         changed=self.decision(submitted,'request_changes',feedback='Needs evidence')
         claim=self.store.claim({'project_id':'app'},'writer')
         with self.assertRaises(Problem):
             self.store.save_document(
                 {'version': changed['version'], 'title': 'Hijack', 'content': 'Bad'}, 'other', doc['id']
             )
-        with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(self.task['id'],))
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET claim_until=0 WHERE id=?', (self.task['id'],))
         with self.assertRaises(Problem):
             self.store.save_document(
                 {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'},
@@ -138,8 +146,10 @@ class DocumentWorkflow(unittest.TestCase):
         )
 
     def test_bench94_decision_validation(self) -> None:
-        option=lambda i:{'id':'o%d'%i,'label':'Option %d'%i}
-        question=lambda **kw:{'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
+        def option(i: int):
+            return {'id':'o%d'%i,'label':'Option %d'%i}
+        def question(**kw):
+            return {'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
         invalid = {
             'not an object': ['approve'],
             'unknown key': {'buttons': ['approve']},
@@ -161,10 +171,13 @@ class DocumentWorkflow(unittest.TestCase):
             'unknown recommended': {'questions': [question(recommended='o9')]},
         }
         for name,decision in invalid.items():
-            with self.subTest(name),self.assertRaises(Problem):self.ask(decision)
+            with self.subTest(name), self.assertRaises(Problem):
+                self.ask(decision)
         doc=self.create(title='Plain')
-        with self.assertRaises(Problem):self.decision(doc,'publish',decision={'actions':['approve']})
-        with self.assertRaises(Problem):self.decision(doc,'submit',answers=[])
+        with self.assertRaises(Problem):
+            self.decision(doc, 'publish', decision={'actions': ['approve']})
+        with self.assertRaises(Problem):
+            self.decision(doc, 'submit', answers=[])
         asked=self.ask({'actions':['approve'],'questions':[question(recommended='o2')]},doc)
         self.assertEqual(
             asked['review_request']['actions'],
@@ -217,7 +230,8 @@ class DocumentWorkflow(unittest.TestCase):
                'two single choices':[{'question_id':'transport','option_ids':['poll','hook']},complete[1]],
                'answered twice':[*complete,complete[0]]}
         for name,answers in wrong.items():
-            with self.subTest(name),self.assertRaises(Problem):self.decision(submitted,'approve',answers=answers)
+            with self.subTest(name), self.assertRaises(Problem):
+                self.decision(submitted, 'approve', answers=answers)
         for action in ('reject','answer'):
             with self.subTest(action), self.assertRaises(Problem) as offered:
                 self.decision(submitted, action, feedback='No', answers=complete)
@@ -235,7 +249,8 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual((revised['review_request'],revised['answers']),(None,None),'a new revision needs a new answer')
         plain=self.decision(revised,'submit')
         self.assertIsNone(plain['review_request'])
-        with self.assertRaises(Problem):self.decision(plain,'approve',answers=complete)
+        with self.assertRaises(Problem):
+            self.decision(plain, 'approve', answers=complete)
         self.assertEqual(self.decision(plain,'reject',feedback='No')['status'],'rejected')
         self.assertEqual(
             plain['reviews'][0]['request']['questions'][0]['id'], 'transport', 'revision 1 keeps its decision'
@@ -283,6 +298,9 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(migrated.detail(self.task['id'])['title'],self.task['title'])
         reopened=Store(self.path)
         self.assertEqual(reopened.detail(self.task['id'])['documents'],[])
-        with reopened.connect() as db:self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],13)
+        with reopened.connect() as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 13)
 
-if __name__=='__main__':unittest.main()
+
+if __name__ == '__main__':
+    unittest.main()

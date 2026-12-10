@@ -1,13 +1,15 @@
 """Small stdio MCP adapter (2025-11-25 protocol); REST remains the source of truth."""
 import json
-import sys
 import os
 import socket
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote, urlencode
+
 from workbench.claim_cache import ClaimCache, cache_path_for
 from workbench.client import request
+from workbench.intake import GitHubCLI, process_intake
 from workbench.tool_arguments import (
     ServerSchemaProbe,
     apply_argument_aliases,
@@ -15,7 +17,6 @@ from workbench.tool_arguments import (
     describe_argument_problems,
     unknown_tool_message,
 )
-from workbench.intake import GitHubCLI, process_intake
 from workbench.verified_done import PROOF_FORMAT
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'

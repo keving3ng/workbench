@@ -7,12 +7,13 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stderr,redirect_stdout
-from types import ModuleType
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
-from workbench.store import Store,Problem
+
 from workbench.client import request
+from workbench.store import Problem, Store
 
 ROOT=Path(__file__).resolve().parents[1]
 def script(name: str) -> ModuleType:
@@ -24,7 +25,12 @@ def script(name: str) -> ModuleType:
 
 class Knowledge(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.path=self.root/'store.db';self.store=Store(self.path);self.store.save_project({'id':'app','name':'App'},'human')
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.path = self.root / 'store.db'
+        self.store = Store(self.path)
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+
     def tearDown(self) -> None:self.temp.cleanup()
 
     def test_standalone_memory_context_versions_and_export(self) -> None:
@@ -38,7 +44,8 @@ class Knowledge(unittest.TestCase):
             },
             'agent',
         )
-        self.assertIsNone(doc['task_id']);self.assertEqual(doc['status'],'published')
+        self.assertIsNone(doc['task_id'])
+        self.assertEqual(doc['status'], 'published')
         self.assertEqual(self.store.project_context('app')['memories'][0]['id'],doc['id'])
         with (
             patch.object(self.store, 'milestones', side_effect=AssertionError('unrequested milestones loaded')),
@@ -67,7 +74,8 @@ class Knowledge(unittest.TestCase):
             self.store.review_document(doc['id'], {'action': 'publish', 'version': 1, 'revision': 1}, 'agent')
         submitted=self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'agent')
         approved=self.store.review_document(doc['id'],{'action':'approve','version':submitted['version'],'revision':1},'human',human=True)
-        self.assertEqual(approved['status'],'approved');self.assertEqual(self.store.listing({}),[])
+        self.assertEqual(approved['status'], 'approved')
+        self.assertEqual(self.store.listing({}), [])
 
     def test_artifact_bytes_scope_idempotency_and_backup(self) -> None:
         raw = b'\x00\x01binary report\xff'
@@ -82,9 +90,15 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.store.artifact_detail(artifact['id'],True)['content'],raw)
         self.assertNotIn('content',self.store.list_artifacts({})[0])
         self.assertEqual(base64.b64decode(self.store.export()['artifacts'][0]['content_base64']),raw)
-        self.store.backup(self.root/'backup.db');self.assertEqual(Store(self.root/'backup.db').artifact_detail(artifact['id'],True)['sha256'],hashlib.sha256(raw).hexdigest())
-        with self.assertRaises(Problem):self.store.save_artifact({**payload,'filename':'../escape'},'agent')
-        with self.assertRaises(Problem):self.store.save_artifact({**payload,'content_base64':'invalid!'},'agent')
+        self.store.backup(self.root / 'backup.db')
+        self.assertEqual(
+            Store(self.root / 'backup.db').artifact_detail(artifact['id'], True)['sha256'],
+            hashlib.sha256(raw).hexdigest(),
+        )
+        with self.assertRaises(Problem):
+            self.store.save_artifact({**payload, 'filename': '../escape'}, 'agent')
+        with self.assertRaises(Problem):
+            self.store.save_artifact({**payload, 'content_base64': 'invalid!'}, 'agent')
 
     def test_local_adapter_provides_same_agent_operations(self) -> None:
         with patch.dict(os.environ,{'WORKBENCH_DB':str(self.path),'WORKBENCH_AGENT':'local-worker'}):
@@ -109,11 +123,13 @@ REAL,updated_at REAL);
 id,task_id,title,content,status,revision,version,created_by,created_at,updated_at FROM documents;
                 DROP TABLE documents; ALTER TABLE old_docs RENAME TO documents;
                 ALTER TABLE document_revisions DROP COLUMN source; PRAGMA user_version=2;''')
-        store=Store(self.path);new=store.document_detail(doc['id'])
+        store = Store(self.path)
+        new = store.document_detail(doc['id'])
         self.assertEqual(new['project_id'], 'app')
         self.assertEqual(new['reviews'][0]['action'], 'submit')
         self.assertEqual(new['content'], 'Old bytes')
-        with store.connect() as db:self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(),[])
+        with store.connect() as db:
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
 
     def test_installer_preserves_settings_and_is_idempotent(self) -> None:
         module = script('configure_codex')
@@ -124,10 +140,14 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         (home/'config.toml').write_text('model = "existing-model"\n[mcp_servers.other]\ncommand = "other"\n')
         (home/'AGENTS.md').write_text('Keep my instructions.\n')
         argv=['configure_codex','--apply','--codex-home',str(home),'--router',str(router)]
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
-        snapshot=(home/'config.toml').read_text();self.assertIn('existing-model',snapshot);self.assertIn('mcp_servers.other',snapshot)
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+            module.main()
+        snapshot = (home / 'config.toml').read_text()
+        self.assertIn('existing-model', snapshot)
+        self.assertIn('mcp_servers.other', snapshot)
         self.assertIn('Keep my instructions.',(home/'AGENTS.md').read_text())
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+            module.main()
         self.assertEqual((home/'config.toml').read_text(),snapshot)
         self.assertEqual((home/'AGENTS.md').read_text().count(module.START),1)
         self.assert_check(module,argv[2:],0,'')  # re-applying changes nothing, so the installed block is current
@@ -139,7 +159,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
     def assert_check(self, module: ModuleType, options: list[str], code: int, message: str) -> None:
         error=io.StringIO()
         with (
-            patch('sys.argv', ['configure_codex', '--check'] + options),
+            patch('sys.argv', ['configure_codex', '--check', *options]),
             redirect_stdout(io.StringIO()),
             redirect_stderr(error),
         ):
@@ -147,7 +167,8 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         self.assertIn(message,error.getvalue())
 
     def test_onboarding_freeze_blocks_divergent_writes_and_preserves_data(self) -> None:
-        module=script('prepare_onboarding');out=self.root/'handoff'
+        module = script('prepare_onboarding')
+        out = self.root / 'handoff'
         self.store.save_document(
             {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Preserve this'}, 'writer'
         )
@@ -175,12 +196,21 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         inventory.write_text(json.dumps({'projects': [{'key': 'app', 'name': 'App', 'path': str(root)}]}))
         report = self.root / 'report.json'
         argv=['import_knowledge','--apply','--database',str(self.path),'--inventory',str(inventory),'--report',str(report)]
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
-        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):module.main()
-        self.assertEqual(len(self.store.list_documents({})),2);self.assertEqual(len(self.store.listing({})),2)
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+            module.main()
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+            module.main()
+        self.assertEqual(len(self.store.list_documents({})), 2)
+        self.assertEqual(len(self.store.listing({})), 2)
         self.assertEqual({t['status'] for t in self.store.listing({})},{'needs_spec','done'})
-        cutover=script('cutover_sources');(root/'TODO.md').write_text('New local edit')
-        with patch('sys.argv',['cutover','--apply','--url','https://workbench.example','--manifest',str(report)]),self.assertRaises(SystemExit):cutover.main()
+        cutover = script('cutover_sources')
+        (root / 'TODO.md').write_text('New local edit')
+        with (
+            patch('sys.argv', ['cutover', '--apply', '--url', 'https://workbench.example', '--manifest', str(report)]),
+            self.assertRaises(SystemExit),
+        ):
+            cutover.main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

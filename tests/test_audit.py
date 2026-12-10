@@ -4,9 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from workbench.store import Problem, Store
-from workbench import mcp
+
 import test_http
+
+from workbench import mcp
+from workbench.store import Problem, Store
 
 
 class Audit(unittest.TestCase):
@@ -48,10 +50,12 @@ class Audit(unittest.TestCase):
         self.assertIsNone(second['next_before'])
         self.store.save_project({'id':'other','name':'Other'},'human')
         self.assertEqual(self.store.audit({'project_id':'other'})['items'],[])
-        with self.assertRaises(Problem):self.store.audit({'before':'invalid'})
+        with self.assertRaises(Problem):
+            self.store.audit({'before': 'invalid'})
 
     def test_filtered_http_and_mcp_contract(self) -> None:
-        client=test_http.HTTP();client.server=type('Server',(),{'store':self.store})()
+        client = test_http.HTTP()
+        client.server = type('Server', (), {'store': self.store})()
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/dispatches',{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium'})
         self.assertEqual(status,201)
         self.assertEqual(client.call('GET','/api/audit?limit=1')[2]['items'][0]['id'],event['id'])
@@ -104,7 +108,8 @@ class Audit(unittest.TestCase):
         self.assertEqual(ids,sorted(ids,reverse=True))
         self.assertIsNone(second['next_before'])
         for value in ('unknown',"dispatch' OR 1=1 --",None,[]):
-            with self.assertRaises(Problem):self.store.audit({'event_type':value})
+            with self.assertRaises(Problem):
+                self.store.audit({'event_type': value})
 
     def test_record_slate_and_audit_filtering(self) -> None:
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')
@@ -129,7 +134,8 @@ class Audit(unittest.TestCase):
         self.assertEqual(item['metadata']['time_budget_hours'], 3.0)
         self.assertEqual(item['metadata']['rationale'], 'Planned primary and secondary features for 3-hour period')
 
-        client = test_http.HTTP(); client.server = type('Server', (), {'store': self.store})()
+        client = test_http.HTTP()
+        client.server = type('Server', (), {'store': self.store})()
         status, _, res = client.call('POST', '/api/slates', {
             'task_ids': [self.task['id']],
             'total_complexity': 3

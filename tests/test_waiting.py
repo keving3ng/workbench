@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from workbench.store import Store
 from workbench.waiting import MAX_WAIT_SECONDS, wait_for_work, wait_seconds_from
 

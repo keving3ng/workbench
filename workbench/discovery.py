@@ -107,7 +107,7 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
     config=config or load_config()
     root=Path(root).resolve()
     candidates=set()
-    for current,dirs,names in os.walk(root,followlinks=False):
+    for current,dirs,_names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
         dirs[:] = sorted(
@@ -117,7 +117,7 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
             candidates.add(path)
     git_roots=set(candidates)
     # Nongit projects are included only outside an existing repository; nested packages stay with their repository.
-    for current,dirs,names in os.walk(root,followlinks=False):
+    for current,dirs,_names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
         dirs[:] = sorted(

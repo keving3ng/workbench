@@ -5,6 +5,7 @@ import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+
 from workbench import mcp
 from workbench.claim_cache import ClaimCache
 from workbench.store import Problem, Store

@@ -11,12 +11,22 @@ from contextlib import contextmanager
 from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
-from workbench.documents import Documents
+
 from workbench.artifacts import Artifacts
+from workbench.blockers import validate_blocker
+from workbench.documents import Documents
+from workbench.errors import Problem, require, string
 from workbench.planning import Planning, listed_ids
 from workbench.schedules import Schedules
-from workbench.blockers import validate_blocker
-from workbench.errors import Problem, require, string
+from workbench.statuses import (
+    LEGACY_NEEDS_SPEC,
+    NEEDS_SPEC,
+    STATES,
+    TERMINAL,
+    canonical_status,
+    default_new_status,
+    status_input,
+)
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
@@ -27,15 +37,6 @@ from workbench.verified_done import (
     verification_problems,
 )
 from workbench.work_types import WORK_TYPES
-from workbench.statuses import (
-    LEGACY_NEEDS_SPEC,
-    NEEDS_SPEC,
-    STATES,
-    TERMINAL,
-    canonical_status,
-    default_new_status,
-    status_input,
-)
 
 # BENCH-117: default list order puts running work first, so a long list never cuts it off.
 STATUS_RANK_ORDER = (
@@ -226,13 +227,13 @@ def model_selection(value: object) -> dict | None:
     result = {'complexity': complexity, 'separate_plan': separate_plan}
     for key in ('planning_model', 'implementation_model'):
         model = value.get(key)
-        require(model is None or isinstance(model, str) and len(model) <= 120,
+        require(model is None or (isinstance(model, str) and len(model) <= 120),
                 f'model_selection.{key} must be text (maximum 120 characters) or null')
         result[key] = (model.strip() or None) if isinstance(model, str) else None
     require(separate_plan is not False or result['planning_model'] is None,
             'model_selection.planning_model must be unset when separate_plan is false')
     rationale = value.get('rationale')
-    require(rationale is None or isinstance(rationale, str) and len(rationale) <= 3000,
+    require(rationale is None or (isinstance(rationale, str) and len(rationale) <= 3000),
             'model_selection.rationale must be text (maximum 3000 characters) or null')
     result['rationale'] = (rationale.strip() or None) if isinstance(rationale, str) else None
     return result
@@ -441,10 +442,10 @@ idempotency_key FROM milestones''')
                         except (ValueError,TypeError):
                             continue
                         if isinstance(change, dict) and (
-                            event['kind'] == 'updated'
-                            and change.get('status') == 'done'
-                            or event['kind'] == 'review_decided'
-                            and change.get('to') == 'done'
+                            (event['kind'] == 'updated'
+                            and change.get('status') == 'done')
+                            or (event['kind'] == 'review_decided'
+                            and change.get('to') == 'done')
                         ):
                             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(event['created_at'],row['id']))
                             break
@@ -1068,7 +1069,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 # Missing agents remain last in either direction; ties never jump.
                 order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
-            rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
+            rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
             tasks=[self.task(db, r[0]) for r in rows]
             return {
                 'items': [task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks,
@@ -1507,7 +1508,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
             # Insert tasks first without parent_id so forward parent references in the same batch succeed,
             # then apply task_scope and dependencies and validate_work_graph across the entire batch.
-            for (p, values, source, _), scope in zip(validated_items, resolved_scopes):
+            for (p, values, source, _), scope in zip(validated_items, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 number = p['number']
@@ -1558,7 +1559,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
                 )
 
-            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes):
+            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 self.task_scope(db, key, project, scope, actor, item_token)
@@ -1567,7 +1568,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     (scope['parent_id'], scope['milestone_id'], key),
                 )
 
-            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes):
+            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 if values['blocker'] and values['blocker']['resolution']['task_id']:
@@ -2007,8 +2008,7 @@ ORDER BY e.id DESC LIMIT ?""",
         """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their
         ids."""
         with self.transaction() as db:
-            moved=self.reevaluate_reviews_in(db,actor,dry_run)
-            return moved
+            return self.reevaluate_reviews_in(db,actor,dry_run)
 
     def reevaluate_reviews_in(self, db: sqlite3.Connection, actor: str, dry_run: bool = False) -> list[str]:
         moved=[]
@@ -2493,7 +2493,7 @@ AND dep.status NOT IN ('done','cancelled'))
             items = [
                 self.task(db, r['id'])
                 for r in db.execute(
-                    sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', args + [limit, offset]
+                    sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset]
                 )
             ]
             resolved = [

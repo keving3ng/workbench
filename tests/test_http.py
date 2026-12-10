@@ -7,13 +7,17 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
 from workbench.server import Handler
 from workbench.store import Store
 
 BROWSER={'X-Workbench-Request':'1','Sec-Fetch-Site':'same-origin'}
 
 class Socket:
-    def __init__(self,request: bytes) -> None:self.input=io.BytesIO(request);self.output=bytearray()
+    def __init__(self, request: bytes) -> None:
+        self.input = io.BytesIO(request)
+        self.output = bytearray()
+
     def makefile(self,*args) -> io.BytesIO:return self.input
     def sendall(self,data: bytes) -> None:self.output.extend(data)
 
@@ -30,10 +34,12 @@ class HTTP(unittest.TestCase):
             self, method: str, path: str, body: dict | None = None, auth: bool = True, extra: dict | None = None
     ) -> tuple[int, str, object]:
         headers={'Host':'localhost','Connection':'close'}
-        if auth:headers.update({'X-Agent':'agent-one'})
+        if auth:
+            headers.update({'X-Agent': 'agent-one'})
         headers.update(extra or {})
         raw=json.dumps(body).encode() if body is not None else b''
-        if raw:headers['Content-Length']=str(len(raw))
+        if raw:
+            headers['Content-Length'] = str(len(raw))
         request = (
             method + ' ' + path + ' HTTP/1.0\r\n' + ''.join(k + ': ' + v + '\r\n' for k, v in headers.items()) + '\r\n'
         ).encode() + raw
@@ -108,9 +114,13 @@ class HTTP(unittest.TestCase):
         self.assertIn(b'href="/favicon.svg"',html)
         self.assertIn(b'href="/favicon.ico"',html)
         s_svg,h_svg,b_svg=self.call('GET','/favicon.svg',auth=False)
-        self.assertEqual(s_svg,200);self.assertIn('image/svg+xml',h_svg);self.assertIn(b'<svg',b_svg)
+        self.assertEqual(s_svg, 200)
+        self.assertIn('image/svg+xml', h_svg)
+        self.assertIn(b'<svg', b_svg)
         s_ico,h_ico,b_ico=self.call('GET','/favicon.ico',auth=False)
-        self.assertEqual(s_ico,200);self.assertIn('image/x-icon',h_ico);self.assertTrue(b_ico.startswith(b'\x00\x00\x01\x00'))
+        self.assertEqual(s_ico, 200)
+        self.assertIn('image/x-icon', h_ico)
+        self.assertTrue(b_ico.startswith(b'\x00\x00\x01\x00'))
         s_png,h_png,b_png=self.call('GET','/icon.png',auth=False)
         self.assertEqual(s_png,200)
         self.assertIn('image/png',h_png)
@@ -131,9 +141,11 @@ class HTTP(unittest.TestCase):
         )[2]
         self.call('POST','/api/documents/'+proposal['id']+'/reviews',{'action':'submit','version':1,'revision':1})
         status,_,queue=self.call('GET','/api/reviews',auth=False)
-        self.assertEqual(status,200);self.assertEqual(len(queue['items']),2)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(queue['items']), 2)
         grouped=next(item for item in queue['items'] if item['task'])
-        self.assertEqual(grouped['kind'],'task+documents');self.assertEqual(grouped['task']['id'],task['id'])
+        self.assertEqual(grouped['kind'], 'task+documents')
+        self.assertEqual(grouped['task']['id'], task['id'])
         self.assertEqual(self.call('GET','/api/reviews?project_id=app',auth=False)[2]['items'],[grouped])
         self.assertEqual(self.call('GET','/api/review-count',auth=False)[2],{'count':2})
         self.assertEqual(self.call('GET','/api/task-counts?project_id=app')[2]['counts'],{'review':1})
@@ -149,10 +161,13 @@ class HTTP(unittest.TestCase):
             auth=False,
             extra=BROWSER,
         )
-        self.assertEqual(status,200);self.assertEqual(changed['status'],'ready')
+        self.assertEqual(status, 200)
+        self.assertEqual(changed['status'], 'ready')
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review','result':'Evidence'})
         status,_,approved=self.call('POST','/api/tasks/'+t2['id']+'/review',{'version':changed['version']+1,'action':'approve'},auth=False,extra=BROWSER)
-        self.assertEqual(status,200);self.assertEqual(approved['status'],'done');self.assertTrue(approved['result'])
+        self.assertEqual(status, 200)
+        self.assertEqual(approved['status'], 'done')
+        self.assertTrue(approved['result'])
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review','result':'Evidence'})
         status, _, rejected = self.call(
@@ -162,7 +177,9 @@ class HTTP(unittest.TestCase):
             auth=False,
             extra=BROWSER,
         )
-        self.assertEqual(status,200);self.assertEqual(rejected['status'],'cancelled');self.assertEqual(rejected['result'],'Evidence')
+        self.assertEqual(status, 200)
+        self.assertEqual(rejected['status'], 'cancelled')
+        self.assertEqual(rejected['result'], 'Evidence')
         audit=self.call('GET','/api/audit?project_id=app',auth=False)[2]['items']
         self.assertTrue(any(item['kind']=='review_decided' for item in audit))
 
@@ -189,7 +206,8 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
         self.assertEqual(len(self.call('GET','/api/documents?status=in_review&work_type=proposal')[2]['items']),1)
         status,_,rejected=self.call('POST','/api/documents/'+doc['id']+'/reviews',reject,auth=False,extra=BROWSER)
-        self.assertEqual(status,200);self.assertEqual(rejected['status'],'rejected')
+        self.assertEqual(status, 200)
+        self.assertEqual(rejected['status'], 'rejected')
         self.assertEqual(rejected['reviews'][-1]['feedback'],reject['feedback'])
         doc2 = self.call(
             'POST',
@@ -232,7 +250,9 @@ class HTTP(unittest.TestCase):
         status,_,artifact=self.call('POST','/api/artifacts',{'project_id':'app','filename':'report.bin','content_base64':base64.b64encode(payload).decode()})
         self.assertEqual(status,201)
         status,head,content=self.call('GET','/api/artifacts/'+artifact['id']+'/download')
-        self.assertEqual(status,200);self.assertEqual(content,payload);self.assertIn('attachment;',head)
+        self.assertEqual(status, 200)
+        self.assertEqual(content, payload)
+        self.assertIn('attachment;', head)
         self.assertEqual(self.call('GET','/api/artifacts/'+artifact['id']+'/download',auth=False)[0],200)
 
     def test_invalid_inputs(self) -> None:
@@ -436,7 +456,7 @@ class HTTP(unittest.TestCase):
             '/api/tasks',
             {'project_id': 'app', 'title': 'Ship API', 'status': 'ready', 'priority': 0, 'work_type': 'planned'},
         )[2]
-        t2 = self.call(
+        self.call(
             'POST',
             '/api/tasks',
             {
@@ -452,7 +472,7 @@ class HTTP(unittest.TestCase):
                 },
             },
         )[2]
-        t3 = self.call(
+        self.call(
             'POST',
             '/api/tasks',
             {
@@ -544,7 +564,7 @@ class HTTP(unittest.TestCase):
                 'content': 'Always set busy_timeout and avoid long read transactions to prevent starvation.',
             },
         )[2]
-        d2 = self.call(
+        self.call(
             'POST',
             '/api/documents',
             {
@@ -600,7 +620,7 @@ class HTTP(unittest.TestCase):
         self.assertTrue(all(item['project_id']=='ops' for item in ops_res['items']))
 
         # Safe sanitization of special FTS5 characters in query
-        status,_,sanitized=self.call('GET','/api/search?q=SQLITE_BUSY%20%22OR%22%20*:(test)')
+        status,_,_sanitized=self.call('GET','/api/search?q=SQLITE_BUSY%20%22OR%22%20*:(test)')
         self.assertEqual(status,200)
 
         # Invalid kind or missing q returns 400
@@ -727,22 +747,31 @@ class HTTP(unittest.TestCase):
         d=self.call('POST','/api/documents',{'project_id':'app','kind':'memory','title':'Guide','content':'one\ntwo\nthree'})[2]
         # First-revision baseline: diffing revision 1 against itself is unchanged
         status,_,base=self.call('GET','/api/documents/'+d['id']+'/diff')
-        self.assertEqual(status,200);self.assertEqual((base['from_revision'],base['to_revision']),(1,1));self.assertFalse(base['changed']);self.assertEqual(base['stats'],{'added':0,'removed':0,'modified':0})
+        self.assertEqual(status, 200)
+        self.assertEqual((base['from_revision'], base['to_revision']), (1, 1))
+        self.assertFalse(base['changed'])
+        self.assertEqual(base['stats'], {'added': 0, 'removed': 0, 'modified': 0})
         d2 = self.call(
             'PATCH',
             '/api/documents/' + d['id'],
             {'version': d['version'], 'title': 'Guide v2', 'content': 'one\nTWO\nthree\nfour'},
         )[2]
         status,_,diff=self.call('GET','/api/documents/'+d['id']+'/diff')
-        self.assertEqual(status,200);self.assertEqual((diff['from_revision'],diff['to_revision']),(1,2))
+        self.assertEqual(status, 200)
+        self.assertEqual((diff['from_revision'], diff['to_revision']), (1, 2))
         self.assertEqual(diff['stats'],{'added':2,'removed':1,'modified':1})
-        self.assertIn('-two',diff['unified_diff']);self.assertIn('+TWO',diff['unified_diff']);self.assertIn('+four',diff['unified_diff'])
-        self.assertEqual(diff['title'],{'from':'Guide','to':'Guide v2','changed':True});self.assertTrue(diff['changed'])
+        self.assertIn('-two', diff['unified_diff'])
+        self.assertIn('+TWO', diff['unified_diff'])
+        self.assertIn('+four', diff['unified_diff'])
+        self.assertEqual(diff['title'], {'from': 'Guide', 'to': 'Guide v2', 'changed': True})
+        self.assertTrue(diff['changed'])
         self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=1&to_revision=2')[2]['stats'],diff['stats'])
         # Title-only change without content change still reports changed
-        d3=self.call('PATCH','/api/documents/'+d['id'],{'version':d2['version'],'title':'Guide v3'})[2]
+        self.call('PATCH','/api/documents/'+d['id'],{'version':d2['version'],'title':'Guide v3'})[2]
         only_title=self.call('GET','/api/documents/'+d['id']+'/diff')[2]
-        self.assertTrue(only_title['changed']);self.assertEqual(only_title['stats'],{'added':0,'removed':0,'modified':0});self.assertEqual(only_title['unified_diff'],'')
+        self.assertTrue(only_title['changed'])
+        self.assertEqual(only_title['stats'], {'added': 0, 'removed': 0, 'modified': 0})
+        self.assertEqual(only_title['unified_diff'], '')
         # Invalid revisions
         self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=1&to_revision=9')[0],404)
         self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=abc')[0],400)
@@ -751,7 +780,8 @@ class HTTP(unittest.TestCase):
     def test_ready_queue_excludes_blocked_orders_by_priority_and_claim_draws_from_it(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
-        mk=lambda **kw:self.call('POST','/api/tasks',{'project_id':'app','status':'ready',**kw})[2]
+        def mk(**kw):
+            return self.call('POST','/api/tasks',{'project_id':'app','status':'ready',**kw})[2]
         low=mk(title='Low old',priority=3)
         prereq=mk(title='Prereq P2',priority=2)
         blocked=mk(title='Blocked P0',priority=0,depends_on=[prereq['id']])
@@ -768,7 +798,9 @@ class HTTP(unittest.TestCase):
         ids=[t['id'] for t in q['items']]
         # Pending dependency, needs_spec and parent-with-open-child are excluded; strictly priority then oldest
         self.assertEqual(ids,[p1_old['id'],p1_new['id'],prereq['id'],low['id'],child['id']])
-        self.assertNotIn(blocked['id'],ids);self.assertNotIn(needs_spec['id'],ids);self.assertNotIn(parent['id'],ids)
+        self.assertNotIn(blocked['id'], ids)
+        self.assertNotIn(needs_spec['id'], ids)
+        self.assertNotIn(parent['id'], ids)
         # Filters
         self.assertEqual(
             [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],
@@ -793,4 +825,5 @@ class HTTP(unittest.TestCase):
         self.call('PATCH','/api/tasks/'+prereq['id'],{'version':third['version'],'status':'done','result':'ok'},extra={'X-Claim-Token':third['claim_token']})
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items'][0]['id'],blocked['id'])
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

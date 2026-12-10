@@ -5,9 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from workbench import client
-from workbench.auth import AuthSettings, AuthStore, LOGIN_GATE, hash_password, settings_from_environment
+
 import test_http
+
+from workbench import client
+from workbench.auth import LOGIN_GATE, AuthSettings, AuthStore, hash_password, settings_from_environment
 
 BROWSER = test_http.BROWSER
 PASSWORD = 'correct horse battery staple'

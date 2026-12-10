@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 from workbench import mcp
 from workbench.store import Problem, Store
 from workbench.verified_done import PROOF_FORMAT

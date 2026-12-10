@@ -14,7 +14,8 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from workbench.auth import AuthStore, TOKEN_SCOPES, hash_password
+
+from workbench.auth import TOKEN_SCOPES, AuthStore, hash_password
 from workbench.errors import Problem
 from workbench.store import Store
 

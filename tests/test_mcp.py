@@ -4,11 +4,13 @@ import os
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
+
+from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 from workbench import mcp
 from workbench.client import request as client_request
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.tool_arguments import ServerSchemaProbe
-from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
+
 
 class MCP(unittest.TestCase):
     def messages(self, requests: list[dict]) -> list[dict]:
@@ -120,9 +122,11 @@ class MCP(unittest.TestCase):
         with TemporaryDirectory() as temp:
             path=Path(temp)/'agent-loop.md'
             with patch.object(mcp,'AGENT_LOOP_PATH',path):
-                with self.assertRaises(FileNotFoundError): mcp.call('agent_loop',{})
+                with self.assertRaises(FileNotFoundError):
+                    mcp.call('agent_loop', {})
                 path.write_bytes(b'x'*(mcp.AGENT_LOOP_MAX_BYTES+1))
-                with self.assertRaisesRegex(ValueError,'size limit'): mcp.call('agent_loop',{})
+                with self.assertRaisesRegex(ValueError, 'size limit'):
+                    mcp.call('agent_loop', {})
 
     def test_document_tools_preserve_review_revision_and_claim_token(self) -> None:
         with patch('workbench.mcp.request',return_value={}) as request:
@@ -279,4 +283,5 @@ class MCP(unittest.TestCase):
         if problem:
             self.fail(problem)
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

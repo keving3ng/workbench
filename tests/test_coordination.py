@@ -5,7 +5,9 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
 from workbench.store import Problem, Store
+
 
 class Coordination(unittest.TestCase):
     def setUp(self) -> None:
@@ -22,8 +24,11 @@ class Coordination(unittest.TestCase):
     def test_atomic_pickup(self) -> None:
         ticket=self.task()
         def attempt(index: int) -> dict | int:
-            try: return self.store.claim({'project_id':'app'},f'agent-{index}')
-            except Problem as error: return error.status
+            try:
+                return self.store.claim({'project_id': 'app'}, f'agent-{index}')
+            except Problem as error:
+                return error.status
+
         with ThreadPoolExecutor(max_workers=12) as pool:
             results=list(pool.map(attempt,range(12)))
         winners=[result for result in results if isinstance(result,dict)]
@@ -63,7 +68,8 @@ class Coordination(unittest.TestCase):
     def test_dependency_blocks_pickup_and_prevents_cycles(self) -> None:
         first=self.task(status='needs_spec')
         second=self.task(depends_on=[first['id']])
-        with self.assertRaises(Problem): self.store.claim({'project_id':'app'},'agent')
+        with self.assertRaises(Problem):
+            self.store.claim({'project_id': 'app'}, 'agent')
         with self.assertRaises(Problem):
             self.store.update_task(first['id'],{'version':1,'depends_on':[second['id']]},'human','')
         self.store.update_task(first['id'],{'version':1,'status':'done','result':'Prerequisite complete'},'human','')
@@ -105,12 +111,14 @@ class Coordination(unittest.TestCase):
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - 5, ticket['id']))
         stalled=self.store.interrupted_tasks({'project_id':'app'})['items'][0]
-        self.assertEqual(stalled['interruption_reason'],'lease_expired');self.assertFalse(stalled['claim_active'])
+        self.assertEqual(stalled['interruption_reason'], 'lease_expired')
+        self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
         # The UI's Resume / Re-queue action: a human PATCHes status=ready with no claim token.
         current=self.store.detail(ticket['id'])
         requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
-        self.assertEqual(requeued['status'],'ready');self.assertIsNone(requeued['claim_owner'])
+        self.assertEqual(requeued['status'], 'ready')
+        self.assertIsNone(requeued['claim_owner'])
         self.assertEqual(requeued['checkpoint']['last_commit_sha'],'abc123')
         self.assertEqual(self.store.interrupted_tasks({'project_id':'app'})['items'],[])
         successor=self.store.claim({'project_id':'app'},'agent-b')
@@ -120,8 +128,10 @@ class Coordination(unittest.TestCase):
     def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self) -> None:
         ticket=self.task(priority=1)
         first=self.store.claim({},'first',ticket['id'])
-        with self.assertRaises(Problem):self.store.claim({},'second',ticket['id'])
-        with self.assertRaises(Problem):self.store.claim({'reason':'resume'},'second',ticket['id'])
+        with self.assertRaises(Problem):
+            self.store.claim({}, 'second', ticket['id'])
+        with self.assertRaises(Problem):
+            self.store.claim({'reason': 'resume'}, 'second', ticket['id'])
         with self.store.transaction() as db:
             old=time.time()-301
             db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
@@ -154,7 +164,8 @@ class Coordination(unittest.TestCase):
             first['claim_token'],
         )
         self.assertEqual(checkpoint['checkpoint']['step'],'Ready to validate')
-        with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(ticket['id'],))
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET claim_until=0 WHERE id=?', (ticket['id'],))
         interrupted=self.store.interrupted_tasks({'project_id':'app'})['items']
         self.assertEqual(interrupted[0]['id'],ticket['id'])
         second=self.store.claim({'reason':'Expired lease; continuing from checkpoint.'},'second',ticket['id'])
@@ -169,7 +180,8 @@ class Coordination(unittest.TestCase):
             old=time.time()-301
             db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
             db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
-        with self.assertRaises(Problem):self.store.claim({'reason':'attempt early recovery'},'second',ticket['id'])
+        with self.assertRaises(Problem):
+            self.store.claim({'reason': 'attempt early recovery'}, 'second', ticket['id'])
 
     def test_claim_next_can_recover_stalled_priority_work_with_reason(self) -> None:
         ticket=self.task(priority=0)
@@ -194,7 +206,8 @@ class Coordination(unittest.TestCase):
             'human',
         )
         app=self.task(depends_on=[infra['id']])
-        with self.assertRaises(Problem):self.store.claim({'project_id':'app'},'app-agent')
+        with self.assertRaises(Problem):
+            self.store.claim({'project_id': 'app'}, 'app-agent')
         claim=self.store.claim({'project_id':'infra'},'keg-agent')
         self.store.comment(infra['id'],{'body':'Integration contract is ready.'},'keg-agent')
         self.store.update_task(
@@ -211,7 +224,8 @@ class Coordination(unittest.TestCase):
 
     def test_done_requires_evidence_and_backup_is_restorable(self) -> None:
         ticket=self.task()
-        with self.assertRaises(Problem): self.store.update_task(ticket['id'],{'version':1,'status':'done'},'human','')
+        with self.assertRaises(Problem):
+            self.store.update_task(ticket['id'], {'version': 1, 'status': 'done'}, 'human', '')
         self.store.backup(Path(self.directory.name)/'backup.db')
         restored=Store(Path(self.directory.name)/'backup.db')
         self.assertEqual(restored.detail(ticket['id'])['title'],ticket['title'])
@@ -527,7 +541,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
 
         # Attached draft document blocks completion
-        doc = self.store.save_document(
+        self.store.save_document(
             {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
             'agent-fence',
             token=claim1['claim_token'],
@@ -691,4 +705,5 @@ class Coordination(unittest.TestCase):
         self.assertEqual(migrated.save_milestone({'title': 'Initiative after migration'}, 'human')['id'], 'I-M1')
         self.assertEqual(migrated.save_milestone({'project_id': 'app', 'title': 'Next'}, 'human')['id'], 'APP-M2')
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

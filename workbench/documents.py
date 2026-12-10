@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import time
+
 from workbench.errors import Problem, require, string
 from workbench.statuses import TERMINAL
 
@@ -116,15 +117,15 @@ def review_answers(request: dict | None, data: list | None, complete: bool) -> l
             'Each answer takes question_id, option_ids and an optional note',
         )
         question=questions.get(answer.get('question_id'))
-        require(question is not None,'Unknown question_id %r'%answer.get('question_id'))
+        require(question is not None,'Unknown question_id {!r}'.format(answer.get('question_id')))
         require(question['id'] not in answers,'Answer each question once')
         chosen=answer.get('option_ids')
         valid={o['id'] for o in question['options']}
         require(
             isinstance(chosen, list) and len(set(chosen)) == len(chosen) and all(o in valid for o in chosen),
-            'Answer %s with option ids from that question' % question['id'],
+            'Answer {} with option ids from that question'.format(question['id']),
         )
-        require(len(chosen)<=1 or question['type']=='multiple','%s takes a single choice'%question['id'])
+        require(len(chosen)<=1 or question['type']=='multiple','{} takes a single choice'.format(question['id']))
         note=answer.get('note') or ''
         require(isinstance(note,str) and len(note)<=MAX_NOTE,'Answer notes must be at most %d characters'%MAX_NOTE)
         if chosen or note.strip():
@@ -227,8 +228,8 @@ class Documents:
                 to_rev=doc['revision']
             if from_rev is None:
                 from_rev=max(to_rev-1,1)
-            require(to_rev in revisions,'Revision %s not found'%to_rev,404)
-            require(from_rev in revisions,'Revision %s not found'%from_rev,404)
+            require(to_rev in revisions,f'Revision {to_rev} not found',404)
+            require(from_rev in revisions,f'Revision {from_rev} not found',404)
             old,new=revisions[from_rev],revisions[to_rev]
             old_lines=old['content'].splitlines()
             new_lines=new['content'].splitlines()
@@ -291,7 +292,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             self.require_project(db,filters.get('project_id'))
             return [
                 dict(r)
-                for r in db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', args + [limit, offset])
+                for r in db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', [*args, limit, offset])
             ]
 
     def review_queue(self, filters: dict | None = None) -> list[dict]:
@@ -544,7 +545,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 asked=doc['review_request']
                 require(
                     action in allowed_actions(asked),
-                    'This revision does not offer %s; choose one of: %s' % (action, ', '.join(allowed_actions(asked))),
+                    f'This revision does not offer {action}; '
+                    f'choose one of: {", ".join(allowed_actions(asked))}',
                     409,
                 )
                 answers=review_answers(asked,data.get('answers'),complete=action in ('approve','answer'))
