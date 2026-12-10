@@ -11,6 +11,7 @@
       },
       "name": "App",
       "repo_url": "https://github.com/acme/app",
+      "require_proof": false,
       "resume_on": "",
       "status": "active",
       "status_reason": "",

@@ -16,7 +16,7 @@ from .planning import Planning, listed_ids
 from .schedules import Schedules
 from .blockers import validate_blocker
 from .errors import Problem, require, string
-from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, PROOF_FORMAT, verification_problems
+from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, PROOF_COMMAND_HINT, PROOF_EXEMPT_WORK_TYPES, PROOF_FORMAT, proof_block_problems, verification_problems
 from .work_types import WORK_TYPES
 from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
@@ -242,6 +242,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if column not in project_columns:
                     default="'active'" if column=='status' else "''"
                     db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
+            # BENCH-110: a project can require a complete Proof block before its tickets reach review or done.
+            if 'require_proof' not in project_columns:
+                db.execute('ALTER TABLE projects ADD COLUMN require_proof INTEGER NOT NULL DEFAULT 0')
             if 'project_id' not in {r[1] for r in db.execute('PRAGMA table_info(documents)')}:
                 db.execute('''CREATE TABLE documents_v3 (
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
@@ -616,6 +619,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             raise project_not_found(db, key)
         item = dict(row)
         item['locations'] = json.loads(item['locations'])
+        item['require_proof'] = bool(item.get('require_proof'))
         active_count = db.execute("SELECT count(*) FROM tasks WHERE project_id=? AND status NOT IN ('done','cancelled')", (key,)).fetchone()[0]
         item['active_tasks'] = active_count
         return item
@@ -679,15 +683,17 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     date.fromisoformat(resume_on)
                 except ValueError as parse_error:
                     raise Problem(400, 'resume_on must be a date like 2027-03-01') from parse_error
+            require_proof = values.get('require_proof', False)
+            require(isinstance(require_proof, bool), 'require_proof must be true or false')
             now = time.time()
-            db.execute('''INSERT INTO projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            db.execute('''INSERT INTO projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on,require_proof)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name,description=excluded.description,repo_url=excluded.repo_url,
                        locations=excluded.locations,instructions=excluded.instructions,updated_at=excluded.updated_at,
-                       status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.resume_on''',
+                       status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.resume_on,require_proof=excluded.require_proof''',
                        (key, string(values, 'name', required=True, limit=200), string(values, 'description'),
                         string(values, 'repo_url', limit=2000), json.dumps(locations), string(values, 'instructions'),
-                        previous['created_at'] if previous else now, now, status, status_reason, resume_on))
+                        previous['created_at'] if previous else now, now, status, status_reason, resume_on, int(require_proof)))
             self.event(db, None, key, 'project_updated' if previous else 'project_created', actor, key)
             if previous and previous['status'] != status:
                 self.event(db, None, key, 'project_status_changed', actor, json.dumps({'from': previous['status'], 'to': status, 'reason': status_reason, 'resume_on': resume_on}))
@@ -1107,6 +1113,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if values['status']=='review' and old['status']!='review':
                 self.require_no_draft_documents(db,key)
             self.require_human_to_loosen_review(old,values,actor)
+            self.require_proof_block(db,old,values)
             review_exit=self.check_review_exit(db,old,values,data,actor)
             auto_done_via=''
             submit_problems=None
@@ -1184,6 +1191,15 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 if warning:
                     result_task['warnings']=[warning]
             return result_task
+
+    def require_proof_block(self,db,old,values):
+        """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only with a valid block."""
+        if values['status'] not in ('review','done') or old['status']==values['status'] or values['work_type'] in PROOF_EXEMPT_WORK_TYPES:
+            return
+        if not self.project(db,old['project_id'])['require_proof']:
+            return
+        problems=proof_block_problems(values['result'])
+        require(not problems,f"Project {old['project_id']} requires a valid Proof block before a ticket moves to {values['status']}: "+'; '.join(problems)+'. '+PROOF_COMMAND_HINT,400)
 
     def check_review_exit(self,db,old,values,data,actor):
         """BENCH-115: how a task may leave review through update_task. Humans decide with review_task instead.
@@ -1483,6 +1499,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 require_current_version(version, old['version'])
                 self.guard_claim(db, key, actor, token, required=True)
                 require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
+                self.require_proof_block(db, old, {**old, 'status': 'done', 'result': result})
                 require(not self.gating_children(db, old),
                         'Finish or cancel all subtickets before closing the parent', 409)
                 require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
