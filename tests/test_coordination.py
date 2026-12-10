@@ -42,8 +42,18 @@ class Coordination(unittest.TestCase):
             self.store.update_task(ticket['id'],{'version':first['version'],'status':'done','result':'Finished'},'first',first['claim_token'])
         second=self.store.claim({'project_id':'app','reason':'The previous lease expired; taking over.'},'second')
         with self.assertRaises(Problem):
-            self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'Late finish'},'first',first['claim_token'])
-        completed=self.store.update_task(ticket['id'],{'version':second['version'],'status':'done','result':'Implemented; reviewed diff'},'second',second['claim_token'])
+            self.store.update_task(
+                ticket['id'],
+                {'version': second['version'], 'status': 'done', 'result': 'Late finish'},
+                'first',
+                first['claim_token'],
+            )
+        completed = self.store.update_task(
+            ticket['id'],
+            {'version': second['version'], 'status': 'done', 'result': 'Implemented; reviewed diff'},
+            'second',
+            second['claim_token'],
+        )
         self.assertEqual(completed['status'],'done')
         self.assertFalse(completed['claim_active'])
         self.assertEqual(completed['claim_owner'],'second')
@@ -64,7 +74,8 @@ class Coordination(unittest.TestCase):
         again=self.task(idempotency_key='request-a')
         self.assertEqual(first['id'],again['id'])
         self.store.update_task(first['id'],{'version':1,'title':'New title'},'human','')
-        with self.assertRaises(Problem): self.store.update_task(first['id'],{'version':1,'title':'Stale title'},'human','')
+        with self.assertRaises(Problem):
+            self.store.update_task(first['id'], {'version': 1, 'title': 'Stale title'}, 'human', '')
         self.assertEqual(self.store.detail(first['id'])['title'],'New title')
 
     def test_heartbeat_release_and_comment_threads(self) -> None:
@@ -76,7 +87,8 @@ class Coordination(unittest.TestCase):
         comment=self.store.comment(ticket['id'],{'body':'Need another agent to review the interface.'},'agent')
         self.store.comment(ticket['id'],{'body':'Reviewed.','reply_to':comment['id']},'reviewer')
         other=self.task()
-        with self.assertRaises(Problem): self.store.comment(other['id'],{'body':'Wrong ticket','reply_to':comment['id']},'reviewer')
+        with self.assertRaises(Problem):
+            self.store.comment(other['id'], {'body': 'Wrong ticket', 'reply_to': comment['id']}, 'reviewer')
         released=self.store.claim({'reason':'Handing off'},'agent',ticket['id'],claim['claim_token'],'release')
         self.assertEqual(released['status'],'ready')
         self.assertFalse(released['claim_active'])
@@ -84,8 +96,14 @@ class Coordination(unittest.TestCase):
     def test_requeued_stalled_task_keeps_checkpoint_for_successor(self) -> None:
         ticket=self.store.create_task({'project_id':'app','title':'Resume me','status':'ready','priority':2},'human')
         claim=self.store.claim({'project_id':'app','lease_seconds':60},'agent-a')
-        self.store.checkpoint(ticket['id'],{'worktree_path':'/w/x','git_branch':'task/x','last_commit_sha':'abc123','step':'Wire routes'},'agent-a',claim['claim_token'])
-        with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=? WHERE id=?',(time.time()-5,ticket['id']))
+        self.store.checkpoint(
+            ticket['id'],
+            {'worktree_path': '/w/x', 'git_branch': 'task/x', 'last_commit_sha': 'abc123', 'step': 'Wire routes'},
+            'agent-a',
+            claim['claim_token'],
+        )
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - 5, ticket['id']))
         stalled=self.store.interrupted_tasks({'project_id':'app'})['items'][0]
         self.assertEqual(stalled['interruption_reason'],'lease_expired');self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
@@ -96,7 +114,8 @@ class Coordination(unittest.TestCase):
         self.assertEqual(requeued['checkpoint']['last_commit_sha'],'abc123')
         self.assertEqual(self.store.interrupted_tasks({'project_id':'app'})['items'],[])
         successor=self.store.claim({'project_id':'app'},'agent-b')
-        self.assertEqual(successor['checkpoint']['worktree_path'],'/w/x');self.assertEqual(successor['checkpoint']['step'],'Wire routes')
+        self.assertEqual(successor['checkpoint']['worktree_path'], '/w/x')
+        self.assertEqual(successor['checkpoint']['step'], 'Wire routes')
 
     def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self) -> None:
         ticket=self.task(priority=1)
@@ -112,7 +131,9 @@ class Coordination(unittest.TestCase):
         self.assertNotEqual(first['claim_token'],second['claim_token'])
         events=self.store.detail(ticket['id'])['events']
         recovery=json.loads(next(e['body'] for e in events if e['kind']=='claim_recovered'))
-        self.assertEqual(recovery,{'old_owner':'first','new_owner':'second','reason':'Successor picked up the stale P1 claim.'})
+        self.assertEqual(
+            recovery, {'old_owner': 'first', 'new_owner': 'second', 'reason': 'Successor picked up the stale P1 claim.'}
+        )
         audited=self.store.audit({'event_type':'claim'})['items']
         self.assertTrue(any(e['kind']=='claim_recovered' and e['metadata']['old_owner']=='first' for e in audited))
         with self.assertRaises(Problem):
@@ -121,7 +142,17 @@ class Coordination(unittest.TestCase):
     def test_expired_claim_recovery_and_checkpoint_are_returned(self) -> None:
         ticket=self.task(priority=3)
         first=self.store.claim({},'first',ticket['id'])
-        checkpoint=self.store.checkpoint(ticket['id'],{'worktree_path':'/tmp/task','git_branch':'fix/one','last_commit_sha':'abc123','step':'Ready to validate'},'first',first['claim_token'])
+        checkpoint = self.store.checkpoint(
+            ticket['id'],
+            {
+                'worktree_path': '/tmp/task',
+                'git_branch': 'fix/one',
+                'last_commit_sha': 'abc123',
+                'step': 'Ready to validate',
+            },
+            'first',
+            first['claim_token'],
+        )
         self.assertEqual(checkpoint['checkpoint']['step'],'Ready to validate')
         with self.store.transaction() as db:db.execute('UPDATE tasks SET claim_until=0 WHERE id=?',(ticket['id'],))
         interrupted=self.store.interrupted_tasks({'project_id':'app'})['items']
@@ -153,12 +184,29 @@ class Coordination(unittest.TestCase):
 
     def test_infrastructure_request_can_block_an_application_ticket(self) -> None:
         self.store.save_project({'id':'infra','name':'Keg'},'human')
-        infra=self.store.create_task({'project_id':'infra','title':'Onboard application requirements','status':'ready','labels':['infrastructure']},'human')
+        infra = self.store.create_task(
+            {
+                'project_id': 'infra',
+                'title': 'Onboard application requirements',
+                'status': 'ready',
+                'labels': ['infrastructure'],
+            },
+            'human',
+        )
         app=self.task(depends_on=[infra['id']])
         with self.assertRaises(Problem):self.store.claim({'project_id':'app'},'app-agent')
         claim=self.store.claim({'project_id':'infra'},'keg-agent')
         self.store.comment(infra['id'],{'body':'Integration contract is ready.'},'keg-agent')
-        self.store.update_task(infra['id'],{'version':claim['version'],'status':'done','result':'Keg change complete; release reference recorded.'},'keg-agent',claim['claim_token'])
+        self.store.update_task(
+            infra['id'],
+            {
+                'version': claim['version'],
+                'status': 'done',
+                'result': 'Keg change complete; release reference recorded.',
+            },
+            'keg-agent',
+            claim['claim_token'],
+        )
         self.assertEqual(self.store.claim({'project_id':'app'},'app-agent')['id'],app['id'])
 
     def test_done_requires_evidence_and_backup_is_restorable(self) -> None:
@@ -297,15 +345,37 @@ class Coordination(unittest.TestCase):
         }},'human','')
         self.assertEqual(updated['cancellation']['resolution'],'wont_do')
         audit_items=migrated.audit({'project_id':'app'})['items']
-        self.assertTrue(any(item['task_id']==legacy['id'] and item['metadata'].get('cancellation',{}).get('resolution')=='wont_do' for item in audit_items))
+        self.assertTrue(
+            any(
+                item['task_id'] == legacy['id']
+                and item['metadata'].get('cancellation', {}).get('resolution') == 'wont_do'
+                for item in audit_items
+            )
+        )
         # Reopening clears cancellation automatically unless provided
         reopened=migrated.update_task(legacy['id'],{'version':updated['version'],'status':'ready'},'human','')
         self.assertIsNone(reopened['cancellation'])
         # Reject cancellation on non-cancelled task or unknown resolution
         with self.assertRaises(Problem):
-            migrated.create_task({'project_id':'app','title':'Active with cancel','status':'ready','cancellation':{'resolution':'wont_do'}},'human')
+            migrated.create_task(
+                {
+                    'project_id': 'app',
+                    'title': 'Active with cancel',
+                    'status': 'ready',
+                    'cancellation': {'resolution': 'wont_do'},
+                },
+                'human',
+            )
         with self.assertRaises(Problem):
-            migrated.create_task({'project_id':'app','title':'Bad resolution','status':'cancelled','cancellation':{'resolution':'invalid'}},'human')
+            migrated.create_task(
+                {
+                    'project_id': 'app',
+                    'title': 'Bad resolution',
+                    'status': 'cancelled',
+                    'cancellation': {'resolution': 'invalid'},
+                },
+                'human',
+            )
 
     def test_schema_9_complexity_points_and_validation(self) -> None:
         import sqlite3
@@ -336,7 +406,11 @@ class Coordination(unittest.TestCase):
 
         with sqlite3.connect(self.store.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):
-                db.execute("INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,created_by,created_at,updated_at,complexity) VALUES('APP-99','app',99,'t','d','a','ready',2,'[]','h',1,1,15)")
+                db.execute(
+                    "INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,"
+                    "created_by,created_at,updated_at,complexity) VALUES('APP-99','app',99,'t','d','a','ready',2,'[]',"
+                    "'h',1,1,15)"
+                )
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE tasks SET complexity=0 WHERE id=?", (task2['id'],))
 
@@ -358,12 +432,28 @@ class Coordination(unittest.TestCase):
             self.assertEqual(self.store.listing({'project_id':'app','compact':'true'})[0]['updated_by'],expected)
             hit=self.store.search_content({'q':'Attributed','kind':'tasks'})['items'][0]
             self.assertEqual((hit['updated_by'],hit['updated_at']),(expected,self.store.detail(key)['updated_at']))
-        steps=[
-            ('agent-a',lambda v:self.store.update_task(key,{'version':v,'description':'edited'},'agent-a','')),
-            ('kevin',lambda v:self.store.update_task(key,{'version':v,'priority':1},'kevin','')),
-            ('kevin',lambda v:self.store.update_task(key,{'version':v,'status':'blocked','blocker':{'cause':'user_input','reason':'Waiting','resolution':{'owner':'user','action':'Decide'}}},'kevin','')),
-            ('agent-b',lambda v:self.store.update_task(key,{'version':v,'status':'ready'},'agent-b','')),
-            ('bot',lambda v:self.store.claim({},'bot',key)),
+        steps = [
+            ('agent-a', lambda v: self.store.update_task(key, {'version': v, 'description': 'edited'}, 'agent-a', '')),
+            ('kevin', lambda v: self.store.update_task(key, {'version': v, 'priority': 1}, 'kevin', '')),
+            (
+                'kevin',
+                lambda v: self.store.update_task(
+                    key,
+                    {
+                        'version': v,
+                        'status': 'blocked',
+                        'blocker': {
+                            'cause': 'user_input',
+                            'reason': 'Waiting',
+                            'resolution': {'owner': 'user', 'action': 'Decide'},
+                        },
+                    },
+                    'kevin',
+                    '',
+                ),
+            ),
+            ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready'}, 'agent-b', '')),
+            ('bot', lambda v: self.store.claim({}, 'bot', key)),
         ]
         for actor,change in steps:
             with self.subTest(actor=actor):
@@ -437,7 +527,11 @@ class Coordination(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
 
         # Attached draft document blocks completion
-        doc = self.store.save_document({'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'}, 'agent-fence', token=claim1['claim_token'])
+        doc = self.store.save_document(
+            {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
+            'agent-fence',
+            token=claim1['claim_token'],
+        )
         v_after_doc = self.store.detail(t1['id'])['version']
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
@@ -466,16 +560,25 @@ class Coordination(unittest.TestCase):
     def test_cross_project_milestones_scope_validation_and_progress(self) -> None:
         for key, name in [('api', 'API'), ('ops', 'Ops')]:
             self.store.save_project({'id': key, 'name': name}, 'human')
-        milestone = self.store.save_milestone({'project_id': 'app', 'project_ids': ['api'], 'title': 'Shared outcome'}, 'human')
+        milestone = self.store.save_milestone(
+            {'project_id': 'app', 'project_ids': ['api'], 'title': 'Shared outcome'}, 'human'
+        )
         self.assertEqual(set(milestone['project_ids']), {'app', 'api'})
-        first = self.store.create_task({'project_id': 'app', 'title': 'App work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
-        second = self.store.create_task({'project_id': 'api', 'title': 'API work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
+        first = self.store.create_task(
+            {'project_id': 'app', 'title': 'App work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human'
+        )
+        second = self.store.create_task(
+            {'project_id': 'api', 'title': 'API work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human'
+        )
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {milestone['id']})
         detail = self.store.milestone_detail(milestone['id'])
         self.assertEqual({t['id'] for t in detail['tasks']}, {first['id'], second['id']})
         self.assertEqual(detail['progress']['total_tickets'], 2)
         with self.assertRaises(Problem):
-            self.store.create_task({'project_id': 'ops', 'title': 'Out of scope', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
+            self.store.create_task(
+                {'project_id': 'ops', 'title': 'Out of scope', 'status': 'ready', 'milestone_id': milestone['id']},
+                'human',
+            )
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
@@ -483,22 +586,41 @@ class Coordination(unittest.TestCase):
         for key, name in [('api', 'API'), ('ops', 'Ops')]:
             self.store.save_project({'id': key, 'name': name}, 'human')
         project_milestone = self.store.save_milestone({'project_id': 'app', 'title': 'App only'}, 'human')
-        initiative = self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')
+        initiative = self.store.save_milestone(
+            {'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human'
+        )
         self.assertIsNone(initiative['project_id'])
         self.assertEqual(initiative['scope'], 'workspace')
         self.assertEqual(initiative['id'], 'I-M1')
         self.assertEqual(initiative['project_ids'], [])
-        self.assertEqual(self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')['id'], initiative['id'])
+        self.assertEqual(
+            self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')[
+                'id'
+            ],
+            initiative['id'],
+        )
         self.assertEqual(self.store.save_milestone({'title': 'md to html workflows'}, 'human')['id'], 'I-M2')
         with self.assertRaises(Problem):
-            self.store.save_milestone({'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human')
+            self.store.save_milestone(
+                {'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human'
+            )
         # A parent with two subtickets in one project, and a single ticket in another.
-        parent = self.store.create_task({'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human')
-        child_done = self.store.create_task({'project_id': 'app', 'title': 'Child one', 'status': 'ready', 'parent_id': parent['id']}, 'human')
-        self.store.create_task({'project_id': 'app', 'title': 'Child two', 'status': 'ready', 'parent_id': parent['id']}, 'human')
+        parent = self.store.create_task(
+            {'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human'
+        )
+        child_done = self.store.create_task(
+            {'project_id': 'app', 'title': 'Child one', 'status': 'ready', 'parent_id': parent['id']}, 'human'
+        )
+        self.store.create_task(
+            {'project_id': 'app', 'title': 'Child two', 'status': 'ready', 'parent_id': parent['id']}, 'human'
+        )
         api_task = self.store.create_task({'project_id': 'api', 'title': 'API work', 'status': 'ready'}, 'human')
-        api_task = self.store.update_task(api_task['id'], {'version': api_task['version'], 'milestone_id': initiative['id']}, 'human', '')
-        self.store.update_task(child_done['id'], {'version': child_done['version'], 'status': 'done', 'result': 'shipped'}, 'human', '')
+        api_task = self.store.update_task(
+            api_task['id'], {'version': api_task['version'], 'milestone_id': initiative['id']}, 'human', ''
+        )
+        self.store.update_task(
+            child_done['id'], {'version': child_done['version'], 'status': 'done', 'result': 'shipped'}, 'human', ''
+        )
         detail = self.store.milestone_detail(initiative['id'])
         self.assertEqual({t['project_id'] for t in detail['tasks']}, {'app', 'api'})
         self.assertEqual(detail['progress']['total_tickets'], 4)
@@ -510,7 +632,9 @@ class Coordination(unittest.TestCase):
         # Listing: unfiltered returns everything, project filter finds joined projects, scope narrows.
         self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone['id'], 'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
-        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone['id'], 'I-M1'})
+        self.assertEqual(
+            {m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone['id'], 'I-M1'}
+        )
         self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'workspace'})}, {'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'project'})}, {project_milestone['id']})
         self.assertEqual(self.store.milestones({'project_id': 'ops'}), [])
@@ -521,11 +645,18 @@ class Coordination(unittest.TestCase):
             self.store.save_milestone({'version': detail['version'], 'project_id': 'app'}, 'human', initiative['id'])
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': detail['version'], 'project_ids': ['app']}, 'human', initiative['id'])
-        updated = self.store.save_milestone({'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']}, 'human', initiative['id'])
+        updated = self.store.save_milestone(
+            {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']},
+            'human',
+            initiative['id'],
+        )
         self.assertIsNone(updated['project_id'])
         self.assertEqual(set(updated['project_ids']), {'app', 'api', 'ops'})
         self.assertEqual(updated['progress']['work_items'], 3)
-        self.assertEqual({t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})}, {t['id'] for t in detail['tasks']})
+        self.assertEqual(
+            {t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
+            {t['id'] for t in detail['tasks']},
+        )
 
     def test_existing_project_milestones_migrate_to_nullable_project(self) -> None:
         import sqlite3
@@ -533,7 +664,9 @@ class Coordination(unittest.TestCase):
         legacy = Store(path)
         legacy.save_project({'id': 'app', 'name': 'App'}, 'human')
         kept = legacy.save_milestone({'project_id': 'app', 'title': 'Before initiatives'}, 'human')
-        task = legacy.create_task({'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human')
+        task = legacy.create_task(
+            {'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human'
+        )
         # Recreate the pre-BENCH-88 NOT NULL table, as an older release left it.
         with sqlite3.connect(path) as db:
             db.execute('PRAGMA foreign_keys=OFF')

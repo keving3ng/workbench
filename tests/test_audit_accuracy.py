@@ -28,7 +28,12 @@ class AuditAccuracy(unittest.TestCase):
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (1.0, task_id))
 
     def finish(self, claim: dict) -> None:
-        self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'done', 'result': 'ok'}, claim['claim_owner'], claim['claim_token'])
+        self.store.update_task(
+            claim['id'],
+            {'version': claim['version'], 'status': 'done', 'result': 'ok'},
+            claim['claim_owner'],
+            claim['claim_token'],
+        )
 
     def done_duration(self) -> float:
         return next(i for i in self.store.audit({})['items'] if i['kind'] == 'updated')['elapsed_seconds']
@@ -49,7 +54,9 @@ class AuditAccuracy(unittest.TestCase):
         """BENCH-119: a transferred claim restarts the clock for the new owner."""
         first = self.store.claim({}, 'worker-a', self.task['id'])
         self.age_events(self.task['id'])
-        moved = self.store.claim({'to_owner': 'worker-b', 'reason': 'handoff'}, 'worker-a', self.task['id'], first['claim_token'], 'transfer')
+        moved = self.store.claim(
+            {'to_owner': 'worker-b', 'reason': 'handoff'}, 'worker-a', self.task['id'], first['claim_token'], 'transfer'
+        )
         self.finish(moved)
         self.assertLess(self.done_duration(), SHORT_SECONDS)
 
@@ -70,7 +77,9 @@ class AuditAccuracy(unittest.TestCase):
         elsewhere = self.store.create_task({'project_id': 'other', 'title': 'Elsewhere'}, 'human')
         slate = self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': 2}, 'worker')
         self.assertEqual(slate['project_id'], 'app')
-        self.assertEqual([i['kind'] for i in self.store.audit({'project_id': 'app', 'event_type': 'slate'})['items']], ['slate'])
+        self.assertEqual(
+            [i['kind'] for i in self.store.audit({'project_id': 'app', 'event_type': 'slate'})['items']], ['slate']
+        )
         cases = [
             {'task_ids': [self.task['id'], elsewhere['id']], 'total_complexity': 2},
             {'task_ids': [self.task['id']], 'total_complexity': 2, 'project_id': 'other'},

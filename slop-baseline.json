@@ -52,34 +52,27 @@
       "I001": 2
     },
     "tests/test_actors.py": {
-      "E501": 6,
       "I001": 1
     },
     "tests/test_argument_names.py": {
-      "E501": 1,
       "I001": 1
     },
     "tests/test_audit.py": {
-      "E501": 4,
       "E701": 2,
       "E702": 2,
       "I001": 1
     },
     "tests/test_audit_accuracy.py": {
-      "E501": 3,
       "I001": 1
     },
     "tests/test_audit_activity.py": {
-      "E501": 2,
       "I001": 1
     },
     "tests/test_auth.py": {
       "B017": 1,
-      "E501": 26,
       "I001": 1
     },
     "tests/test_blockers.py": {
-      "E501": 3,
       "E701": 4,
       "E702": 2,
       "I001": 1,
@@ -89,27 +82,22 @@
       "I001": 1
     },
     "tests/test_claim_identity.py": {
-      "E501": 4,
       "I001": 1
     },
     "tests/test_compact_responses.py": {
-      "E501": 4,
       "I001": 1
     },
     "tests/test_completion_gates.py": {
-      "E501": 4,
       "I001": 1
     },
     "tests/test_coordination.py": {
-      "E501": 33,
-      "E701": 13,
-      "E702": 3,
+      "E701": 10,
+      "E702": 2,
       "F841": 1,
       "I001": 1,
       "PLR0915": 1
     },
     "tests/test_default_branch_delivery.py": {
-      "E501": 1,
       "I001": 1
     },
     "tests/test_delivery.py": {
@@ -118,7 +106,6 @@
       "I001": 1
     },
     "tests/test_dependency_release.py": {
-      "E501": 3,
       "I001": 1
     },
     "tests/test_discovery.py": {
@@ -128,22 +115,18 @@
       "SIM117": 2
     },
     "tests/test_documents.py": {
-      "E501": 24,
-      "E701": 19,
+      "E701": 13,
       "E731": 2,
       "I001": 1,
       "UP031": 3
     },
     "tests/test_draft_document_review.py": {
-      "E501": 4,
       "I001": 1
     },
     "tests/test_gate_explains.py": {
-      "E501": 2,
       "I001": 1
     },
     "tests/test_http.py": {
-      "E501": 32,
       "E701": 3,
       "E702": 26,
       "E731": 1,
@@ -152,41 +135,29 @@
       "PLR0915": 2,
       "RUF059": 1
     },
-    "tests/test_intake.py": {
-      "E501": 2
-    },
     "tests/test_intake_fixes.py": {
-      "E501": 1,
       "I001": 1
     },
     "tests/test_knowledge.py": {
-      "E501": 20,
-      "E701": 13,
-      "E702": 30,
+      "E701": 9,
+      "E702": 13,
       "I001": 1,
       "RUF005": 1
     },
     "tests/test_mcp.py": {
-      "E501": 5,
       "E701": 3,
       "I001": 1
-    },
-    "tests/test_paper_cuts.py": {
-      "E501": 1
     },
     "tests/test_project_activity.py": {
       "I001": 1
     },
     "tests/test_project_paused.py": {
-      "E501": 1,
       "I001": 1
     },
     "tests/test_release_handoff.py": {
-      "E501": 2,
       "I001": 1
     },
     "tests/test_require_proof.py": {
-      "E501": 7,
       "I001": 1,
       "RET504": 1
     },
@@ -194,46 +165,36 @@
       "I001": 1
     },
     "tests/test_review_blockers.py": {
-      "E501": 6,
       "I001": 1
     },
     "tests/test_review_result.py": {
-      "E501": 4,
       "I001": 1
     },
     "tests/test_routes.py": {
-      "E501": 2,
       "I001": 1
     },
     "tests/test_schedules.py": {
-      "E501": 1,
       "SLOP003": 1
     },
     "tests/test_stall_detection.py": {
-      "E501": 3,
       "I001": 1
     },
     "tests/test_statuses.py": {
-      "E501": 1,
       "I001": 1
     },
     "tests/test_task_list_totals.py": {
-      "E501": 3,
       "I001": 1
     },
     "tests/test_tool_arguments.py": {
-      "E501": 2,
       "I001": 1
     },
     "tests/test_ui_fixtures.py": {
       "I001": 1
     },
     "tests/test_unknown_project.py": {
-      "E501": 3,
       "I001": 1
     },
     "tests/test_verified_done.py": {
-      "E501": 5,
       "I001": 1,
       "RUF015": 1
     },

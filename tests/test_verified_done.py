@@ -79,7 +79,10 @@ class VerifiedDone(unittest.TestCase):
             'tests without a command': (proof(tests='all green'), 'command in backticks'),
             'not pushed': (proof(change='abc1234 on main, NOT pushed'), 'NOT pushed'),
             'side branch': (proof(change='abc1234 on feature, pushed to origin/feature'), 'default branch'),
-            'uncommitted': (proof(change='abc1234 on main, pushed to origin/main, plus uncommitted changes'), 'uncommitted'),
+            'uncommitted': (
+                proof(change='abc1234 on main, pushed to origin/main, plus uncommitted changes'),
+                'uncommitted',
+            ),
             'slop failed': (proof(slop='kit 1, check FAIL (exit 1)'), 'check PASS'),
             'red/green unproven': (proof(**{'red/green': 'NOT PROVEN: `t` fails at x'}), 'NOT PROVEN'),
             'missing line': ('## Proof\nchange: abc on main, pushed to origin/main\n', 'missing the line'),
@@ -114,9 +117,23 @@ class VerifiedDone(unittest.TestCase):
 
     def test_a_pending_document_keeps_the_task_in_review(self) -> None:
         key, token = self.start()
-        doc = self.store.save_document({'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token)
-        submitted_doc = self.store.review_document(doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token)
-        self.store.review_document(doc['id'], {'version': submitted_doc['version'], 'revision': doc['revision'], 'action': 'request_changes', 'feedback': 'Revise.'}, 'human', human=True)
+        doc = self.store.save_document(
+            {'task_id': key, 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent', token=token
+        )
+        submitted_doc = self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token
+        )
+        self.store.review_document(
+            doc['id'],
+            {
+                'version': submitted_doc['version'],
+                'revision': doc['revision'],
+                'action': 'request_changes',
+                'feedback': 'Revise.',
+            },
+            'human',
+            human=True,
+        )
         token = self.store.claim({}, 'agent', key)['claim_token']
         submitted = self.update(key, token=token, status='review', result=proof())
         self.assertEqual(submitted['status'], 'review')
@@ -168,7 +185,9 @@ class VerifiedDone(unittest.TestCase):
         }
         for name, change in attacks.items():
             with self.subTest(name):
-                key = self.submit(proof() if name != 'result' else 'Done, see PR.', work_type='proposal', labels=['human-step'])['id']
+                key = self.submit(
+                    proof() if name != 'result' else 'Done, see PR.', work_type='proposal', labels=['human-step']
+                )['id']
                 with self.assertRaises(Problem) as raised:
                     self.update(key, status='done', **change)
                 self.assertEqual(raised.exception.status, 403)

@@ -15,19 +15,31 @@ class ReviewQueueBlockers(unittest.TestCase):
         self.directory.cleanup()
 
     def task_in_review(self, work_type: str = 'planned') -> dict:
-        task=self.store.create_task({'project_id':'app','title':'Parent '+work_type,'status':'ready','work_type':work_type},'human')
+        task = self.store.create_task(
+            {'project_id': 'app', 'title': 'Parent ' + work_type, 'status': 'ready', 'work_type': work_type}, 'human'
+        )
         claim=self.store.claim({},'agent',task['id'])
-        return self.store.update_task(task['id'],{'version':claim['version'],'status':'review','result':'Done. Evidence attached.'},'agent',claim['claim_token'])
+        return self.store.update_task(
+            task['id'],
+            {'version': claim['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            'agent',
+            claim['claim_token'],
+        )
 
     def add_child(self, parent: dict, work_type: str = 'planned', title: str = 'Child') -> dict:
-        return self.store.create_task({'project_id':'app','title':title,'status':'ready','parent_id':parent['id'],'work_type':work_type},'human')
+        return self.store.create_task(
+            {'project_id': 'app', 'title': title, 'status': 'ready', 'parent_id': parent['id'], 'work_type': work_type},
+            'human',
+        )
 
     def approve(self, task: dict) -> dict:
         current=self.store.detail(task['id'])
         return self.store.review_task(task['id'],{'version':current['version'],'action':'approve'},'human',True)
 
     def queue_task_ids(self) -> list[str]:
-        return [item['task']['id'] for item in self.store.review_queue() if item['task'] and not item.get('task_blocked')]
+        return [
+            item['task']['id'] for item in self.store.review_queue() if item['task'] and not item.get('task_blocked')
+        ]
 
     def test_task_with_open_subtickets_leaves_the_queue_and_is_listed_as_waiting_with_the_reason(self) -> None:
         parent=self.task_in_review()
@@ -48,7 +60,12 @@ class ReviewQueueBlockers(unittest.TestCase):
         self.store.update_task(blocker['id'],{'version':claim['version'],'status':'done','result':'Done.'},'agent',claim['claim_token'])
         waiter=self.store.create_task({'project_id':'app','title':'Waiter','status':'ready','depends_on':[blocker['id']]},'human')
         claim=self.store.claim({},'agent',waiter['id'])
-        parent=self.store.update_task(waiter['id'],{'version':claim['version'],'status':'review','result':'Done. Evidence attached.'},'agent',claim['claim_token'])
+        parent = self.store.update_task(
+            waiter['id'],
+            {'version': claim['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            'agent',
+            claim['claim_token'],
+        )
         self.store.update_task(blocker['id'],{'version':self.store.detail(blocker['id'])['version'],'status':'ready'},'human','')
         self.assertNotIn(parent['id'],self.queue_task_ids())
         self.assertIn(blocker['id'],self.store.review_waiting()[0]['reason'])
@@ -64,7 +81,9 @@ class ReviewQueueBlockers(unittest.TestCase):
         task=self.store.create_task({'project_id':'app','title':'Plan','status':'ready','work_type':'planned'},'human')
         claim=self.store.claim({},'agent',task['id'])
         token=claim['claim_token']
-        doc=self.store.save_document({'task_id':task['id'],'kind':'proposal','title':'Plan','content':'Do it.'},'agent',token=token)
+        doc = self.store.save_document(
+            {'task_id': task['id'], 'kind': 'proposal', 'title': 'Plan', 'content': 'Do it.'}, 'agent', token=token
+        )
         self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':'submit'},'agent',token)
         parent=self.store.detail(task['id'])
         child=self.add_child(parent)

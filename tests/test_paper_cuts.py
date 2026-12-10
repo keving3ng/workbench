@@ -36,7 +36,10 @@ class PaperCuts(unittest.TestCase):
     def test_claim_cache_concurrent_remember_loses_nothing(self) -> None:
         path = self.root / 'claims' / 'busy.json'
         caches = [ClaimCache(path) for _ in range(4)]
-        threads = [threading.Thread(target=lambda c=c, n=n: [c.remember(f'APP-{n}-{i}', 't') for i in range(10)]) for n, c in enumerate(caches)]
+        threads = [
+            threading.Thread(target=lambda c=c, n=n: [c.remember(f'APP-{n}-{i}', 't') for i in range(10)])
+            for n, c in enumerate(caches)
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:

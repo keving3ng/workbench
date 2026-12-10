@@ -22,13 +22,20 @@ class ReviewKeepsResult(unittest.TestCase):
     def submit_for_review(self, result: str = EVIDENCE) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
-        return self.store.update_task(task['id'], {'version': claim['version'], 'status': 'review', 'result': result}, 'agent', claim['claim_token'])
+        return self.store.update_task(
+            task['id'],
+            {'version': claim['version'], 'status': 'review', 'result': result},
+            'agent',
+            claim['claim_token'],
+        )
 
     def test_decisions_keep_result_and_record_note_in_event(self) -> None:
         for action, status in (('approve', 'done'), ('reject', 'cancelled')):
             with self.subTest(action=action):
                 task = self.submit_for_review()
-                decided = self.store.review_task(task['id'], {'version': task['version'], 'action': action, 'feedback': 'looks fine'}, 'human', True)
+                decided = self.store.review_task(
+                    task['id'], {'version': task['version'], 'action': action, 'feedback': 'looks fine'}, 'human', True
+                )
                 self.assertEqual(decided['status'], status)
                 self.assertEqual(decided['result'], EVIDENCE)
                 event = [e for e in self.store.detail(task['id'])['events'] if e['kind'] == 'review_decided'][-1]
@@ -38,13 +45,17 @@ class ReviewKeepsResult(unittest.TestCase):
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', task['id'])
         with self.assertRaises(Problem) as raised:
-            self.store.update_task(task['id'], {'version': claim['version'], 'status': 'review'}, 'agent', claim['claim_token'])
+            self.store.update_task(
+                task['id'], {'version': claim['version'], 'status': 'review'}, 'agent', claim['claim_token']
+            )
         self.assertIn('result', raised.exception.message)
 
     def test_migration_restores_overwritten_results_once(self) -> None:
         restored_task = self.submit_for_review()
         untouched_task = self.submit_for_review('Plain evidence')
-        self.store.review_task(restored_task['id'], {'version': restored_task['version'], 'action': 'approve'}, 'human', True)
+        self.store.review_task(
+            restored_task['id'], {'version': restored_task['version'], 'action': 'approve'}, 'human', True
+        )
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET result=? WHERE id=?', (APPROVAL_TEXT, restored_task['id']))
         with self.assertLogs('workbench.store', level='INFO') as logged:

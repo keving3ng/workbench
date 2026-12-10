@@ -59,7 +59,11 @@ class ClaimIdentity(unittest.TestCase):
         claimed = self.claim()
         self.expire_lease()
         current = self.store.detail(self.ticket['id'])
-        code = self.code_of(lambda: self.store.guard_claim(self.store.connect(), self.ticket['id'], 'agent-a', claimed['claim_token'], True))
+        code = self.code_of(
+            lambda: self.store.guard_claim(
+                self.store.connect(), self.ticket['id'], 'agent-a', claimed['claim_token'], True
+            )
+        )
         self.assertEqual(code, 'lease_expired')
         self.assertEqual(current['status'], 'in_progress')
 
@@ -91,10 +95,17 @@ class ClaimIdentity(unittest.TestCase):
 
     def test_transfer_moves_claim_and_reissues_token(self) -> None:
         claimed = self.claim('coordinator')
-        moved = self.store.claim({'to_owner': 'worker-1'}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'transfer')
+        moved = self.store.claim(
+            {'to_owner': 'worker-1'}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'transfer'
+        )
         self.assertEqual(moved['claim_owner'], 'worker-1')
         self.assertNotEqual(moved['claim_token'], claimed['claim_token'])
-        self.assertEqual(self.code_of(lambda: self.store.claim({}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'heartbeat')), 'owner_mismatch')
+        self.assertEqual(
+            self.code_of(
+                lambda: self.store.claim({}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'heartbeat')
+            ),
+            'owner_mismatch',
+        )
         self.store.claim({}, 'worker-1', self.ticket['id'], moved['claim_token'], 'heartbeat')
         self.assertIn('claim_transferred', self.event_kinds())
 
@@ -211,7 +222,13 @@ class HttpConflictBody(unittest.TestCase):
             harness.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
             _, _, task = harness.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'x', 'status': 'ready'})
             harness.call('POST', '/api/tasks/' + task['id'] + '/claim', {})
-            status, _, body = harness.call('POST', '/api/tasks/' + task['id'] + '/heartbeat', {}, auth=False, extra={'X-Agent': 'agent-two', 'X-Claim-Token': 'nope'})
+            status, _, body = harness.call(
+                'POST',
+                '/api/tasks/' + task['id'] + '/heartbeat',
+                {},
+                auth=False,
+                extra={'X-Agent': 'agent-two', 'X-Claim-Token': 'nope'},
+            )
             self.assertEqual(status, 409)
             self.assertEqual(body['code'], 'owner_mismatch')
             self.assertEqual(body['claim_owner'], 'agent-one')

@@ -19,14 +19,25 @@ class DraftDocumentReview(unittest.TestCase):
         self.directory.cleanup()
 
     def draft_memory(self) -> dict:
-        return self.store.save_document({'task_id':self.task_id,'kind':'memory','title':'Lesson','content':'A durable fact.'},'writer',token=self.token)
+        return self.store.save_document(
+            {'task_id': self.task_id, 'kind': 'memory', 'title': 'Lesson', 'content': 'A durable fact.'},
+            'writer',
+            token=self.token,
+        )
 
     def move_to_review(self) -> dict:
         task=self.store.detail(self.task_id)
-        return self.store.update_task(self.task_id,{'version':task['version'],'status':'review','result':'Done. Evidence attached.'},'writer',self.token)
+        return self.store.update_task(
+            self.task_id,
+            {'version': task['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            'writer',
+            self.token,
+        )
 
     def human_review(self, doc: dict, action: str) -> dict:
-        return self.store.review_document(doc['id'],{'version':doc['version'],'revision':doc['revision'],'action':action},'human',human=True)
+        return self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': action}, 'human', human=True
+        )
 
     def test_review_is_refused_while_a_document_is_still_a_draft(self) -> None:
         doc=self.draft_memory()
@@ -38,7 +49,11 @@ class DraftDocumentReview(unittest.TestCase):
 
     def test_review_queue_lists_drafts_and_the_human_can_submit_then_approve(self) -> None:
         first=self.draft_memory()
-        stray=self.store.save_document({'task_id':self.task_id,'kind':'memory','title':'Stray','content':'Never submitted.'},'writer',token=self.token)
+        stray = self.store.save_document(
+            {'task_id': self.task_id, 'kind': 'memory', 'title': 'Stray', 'content': 'Never submitted.'},
+            'writer',
+            token=self.token,
+        )
         submitted=self.store.review_document(first['id'],{'version':first['version'],'revision':first['revision'],'action':'submit'},'writer',self.token)
         item=next(entry for entry in self.store.review_queue() if entry['task'] and entry['task']['id']==self.task_id)
         self.assertEqual([draft['id'] for draft in item['drafts']],[stray['id']])

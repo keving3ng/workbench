@@ -21,8 +21,12 @@ class AuditActivity(unittest.TestCase):
         return self.store.audit({'event_type': event_type})['items']
 
     def test_dispatch_keeps_run_context_and_a_failed_start_is_its_own_entry(self) -> None:
-        self.store.record_dispatch(self.task, {**DISPATCH, 'run_id': 'run-7', 'directive': 'nightly', 'trigger': 'auto'}, 'bullpen')
-        self.store.record_dispatch(self.task, {**DISPATCH, 'outcome': 'failed', 'reason': 'claim refused: 409 dependency'}, 'bullpen')
+        self.store.record_dispatch(
+            self.task, {**DISPATCH, 'run_id': 'run-7', 'directive': 'nightly', 'trigger': 'auto'}, 'bullpen'
+        )
+        self.store.record_dispatch(
+            self.task, {**DISPATCH, 'outcome': 'failed', 'reason': 'claim refused: 409 dependency'}, 'bullpen'
+        )
         kinds = {item['kind']: item for item in self.audit('dispatch')}
         self.assertEqual(kinds['dispatch']['metadata']['run_id'], 'run-7')
         self.assertEqual(kinds['dispatch']['metadata']['trigger'], 'auto')

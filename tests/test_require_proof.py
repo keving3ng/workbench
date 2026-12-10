@@ -11,7 +11,11 @@ LINES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
 def proof(**changes) -> str:
     values = {name: f'evidence for {name}' for name in LINES}
     values.update(changes)
-    return 'Done.\n\n## Proof\n' + '\n'.join(f'{name}: {value}' for name, value in values.items() if value is not None) + '\n'
+    return (
+        'Done.\n\n## Proof\n'
+        + '\n'.join(f'{name}: {value}' for name, value in values.items() if value is not None)
+        + '\n'
+    )
 
 
 class RequireProof(unittest.TestCase):
@@ -25,12 +29,19 @@ class RequireProof(unittest.TestCase):
         self.directory.cleanup()
 
     def start(self, project: str, work_type: str = 'planned') -> dict:
-        task = self.store.create_task({'project_id': project, 'title': 'Work', 'status': 'ready', 'work_type': work_type}, 'human')
+        task = self.store.create_task(
+            {'project_id': project, 'title': 'Work', 'status': 'ready', 'work_type': work_type}, 'human'
+        )
         claim = self.store.claim({}, 'agent', task['id'])
         return claim
 
     def submit(self, claim: dict, result: str, status: str = 'review') -> dict:
-        return self.store.update_task(claim['id'], {'version': claim['version'], 'status': status, 'result': result}, 'agent', claim['claim_token'])
+        return self.store.update_task(
+            claim['id'],
+            {'version': claim['version'], 'status': status, 'result': result},
+            'agent',
+            claim['claim_token'],
+        )
 
     def refused(self, claim: dict, result: str, status: str = 'review') -> str:
         with self.assertRaises(Problem) as raised:
@@ -62,11 +73,18 @@ class RequireProof(unittest.TestCase):
 
     def test_next_task_completion_is_held_to_the_same_rule(self) -> None:
         claim = self.start('strict')
-        complete = {'id': claim['id'], 'version': claim['version'], 'claim_token': claim['claim_token'], 'result': 'Done.'}
+        complete = {
+            'id': claim['id'],
+            'version': claim['version'],
+            'claim_token': claim['claim_token'],
+            'result': 'Done.',
+        }
         with self.assertRaises(Problem):
             self.store.next_task({'complete_current': complete}, 'agent')
         complete['result'] = proof()
-        self.assertEqual(self.store.next_task({'complete_current': complete}, 'agent')['completed_task']['status'], 'done')
+        self.assertEqual(
+            self.store.next_task({'complete_current': complete}, 'agent')['completed_task']['status'], 'done'
+        )
 
     def test_research_and_proposal_tickets_and_projects_not_opted_in_are_unchanged(self) -> None:
         for project, work_type in (('strict', 'research'), ('strict', 'proposal'), ('loose', 'planned')):
@@ -78,7 +96,12 @@ class RequireProof(unittest.TestCase):
             with self.subTest(exempt):
                 claim = self.start('strict')
                 with self.assertRaises(Problem):
-                    self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'review', 'result': 'Done.', 'work_type': exempt}, 'agent', claim['claim_token'])
+                    self.store.update_task(
+                        claim['id'],
+                        {'version': claim['version'], 'status': 'review', 'result': 'Done.', 'work_type': exempt},
+                        'agent',
+                        claim['claim_token'],
+                    )
                 self.assertEqual(self.store.detail(claim['id'])['status'], 'in_progress')
 
     def test_only_a_human_can_turn_require_proof_off(self) -> None:
@@ -86,7 +109,9 @@ class RequireProof(unittest.TestCase):
             self.store.save_project({'require_proof': False}, 'agent', 'strict')
         self.assertEqual(raised.exception.status, 403)
         self.assertTrue(self.store.project_context('strict', ['project'])['project']['require_proof'])
-        self.assertTrue(self.store.save_project({'description': 'edited by an agent'}, 'agent', 'strict')['require_proof'])
+        self.assertTrue(
+            self.store.save_project({'description': 'edited by an agent'}, 'agent', 'strict')['require_proof']
+        )
 
     def test_save_project_tool_accepts_the_setting_and_it_can_be_switched_off(self) -> None:
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']

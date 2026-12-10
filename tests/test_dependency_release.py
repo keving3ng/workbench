@@ -6,7 +6,15 @@ from workbench.store import Problem, Store
 
 
 def blocker(cause: str, task_id: str = '') -> dict:
-    return {'cause': cause, 'reason': 'Waiting', 'resolution': {'owner': 'dependency_owner' if cause == 'dependency' else 'user', 'action': 'Wait', 'task_id': task_id}}
+    return {
+        'cause': cause,
+        'reason': 'Waiting',
+        'resolution': {
+            'owner': 'dependency_owner' if cause == 'dependency' else 'user',
+            'action': 'Wait',
+            'task_id': task_id,
+        },
+    }
 
 
 class DependencyRelease(unittest.TestCase):
@@ -28,8 +36,17 @@ class DependencyRelease(unittest.TestCase):
 
     def finish(self, task: dict, status: str = 'done') -> dict:
         current = self.store.detail(task['id'])
-        return self.store.update_task(task['id'], {'version': current['version'], 'status': status, 'result': 'Finished with evidence',
-                                                   'retroactive_reason': 'test'}, 'human', '')
+        return self.store.update_task(
+            task['id'],
+            {
+                'version': current['version'],
+                'status': status,
+                'result': 'Finished with evidence',
+                'retroactive_reason': 'test',
+            },
+            'human',
+            '',
+        )
 
     def test_last_dependency_done_moves_dependency_blocked_task_to_ready(self) -> None:
         waiting = self.waiting('dependency', [self.first['id'], self.second['id']])
@@ -63,7 +80,9 @@ class DependencyRelease(unittest.TestCase):
             self.make('Stuck', status='blocked')
         self.assertIn('blocker', raised.exception.message)
         with self.assertRaises(Problem):
-            self.store.update_task(self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', '')
+            self.store.update_task(
+                self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', ''
+            )
 
 
 if __name__ == '__main__':

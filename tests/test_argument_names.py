@@ -62,7 +62,9 @@ class ErrorTexts(unittest.TestCase):
     def test_invalid_milestone_status_lists_allowed(self) -> None:
         milestone = self.store.save_milestone({'project_id': 'app', 'title': 'M1'}, 'human')
         with self.assertRaises(Problem) as raised:
-            self.store.save_milestone({'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id'])
+            self.store.save_milestone(
+                {'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id']
+            )
         self.assertIn('use one of', raised.exception.message)
         self.assertIn('done', raised.exception.message)
 
