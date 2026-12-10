@@ -1,0 +1,41 @@
+# Shared ruff config of the slop kit. A repo's ruff.toml holds one line: extend = "tools/slopkit/ruff.toml".
+# Every rule is an error; legacy findings live in slop-baseline.json, not in ignores or noqa comments.
+# slop.py runs ruff with --ignore-noqa, and its own checkers add SLOP001 to SLOP005.
+
+line-length = 120
+
+[lint]
+# PLR1702 is a preview rule in the pinned ruff; only the preview rules named in `select` are switched on.
+preview = true
+explicit-preview-rules = true
+select = [
+    "F", "E", "W",          # pyflakes and pycodestyle
+    "I",                    # import order
+    "B", "UP", "SIM", "RET", "N", "RUF",
+    "ANN001", "ANN201", "ANN401",   # typed arguments and public return types, no Any
+    "PGH003", "PGH004", "RUF100",   # no blanket or unused suppressions
+    "PLR2004",              # magic numbers
+    "BLE001", "E722", "S110", "S112", "B904", "TRY203",   # no swallowed or blind excepts, keep the cause
+    "C901", "PLR0913", "PLR0915", "PLR1702",   # size and nesting, limits below
+    "TID252",               # absolute imports
+    "ERA001",               # commented-out code
+]
+# Left out after the dry runs on real repos (AGENTCONFIG-31):
+# RUF001 to RUF003 report an en dash or other typographic character in user-facing text as a mistake.
+# TRY400 (log with the traceback) is not selected: workbench and botkit keep tracebacks out of logs on purpose.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[lint.pep8-naming]
+# http.server finds a handler method by the name do_<HTTP METHOD>.
+extend-ignore-names = ["do_[A-Z]*"]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 5
+max-statements = 40
+max-nested-blocks = 3
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"

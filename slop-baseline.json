@@ -1,0 +1,811 @@
+{
+  "counts": {
+    "scripts/backup.py": {
+      "I001": 2
+    },
+    "scripts/catalog.py": {
+      "ANN201": 1,
+      "C901": 1,
+      "E501": 7,
+      "I001": 2,
+      "PLR0915": 1
+    },
+    "scripts/check_js.py": {
+      "ANN001": 26,
+      "ANN201": 27,
+      "E501": 1
+    },
+    "scripts/check_tests.py": {
+      "ANN001": 1,
+      "ANN201": 2,
+      "E501": 1,
+      "PLR1702": 1
+    },
+    "scripts/cleanup_artifacts.py": {
+      "ANN001": 8,
+      "C901": 1,
+      "E501": 1,
+      "PLR0913": 1,
+      "PLR1702": 3
+    },
+    "scripts/configure_codex.py": {
+      "ANN001": 10,
+      "ANN201": 6,
+      "B007": 1,
+      "E501": 6,
+      "I001": 1
+    },
+    "scripts/cutover_sources.py": {
+      "ANN201": 1,
+      "B007": 3,
+      "C901": 1,
+      "E501": 4,
+      "I001": 1,
+      "PLR0915": 1
+    },
+    "scripts/import_knowledge.py": {
+      "ANN001": 2,
+      "ANN201": 3,
+      "C901": 1,
+      "E501": 15,
+      "I001": 1,
+      "PLR0915": 1,
+      "PLR1702": 9,
+      "PLR2004": 1
+    },
+    "scripts/mcp.py": {
+      "E402": 2,
+      "I001": 3
+    },
+    "scripts/mcp_schema_snapshot.py": {
+      "ANN001": 5,
+      "ANN201": 6,
+      "E402": 2,
+      "E501": 3
+    },
+    "scripts/prepare_onboarding.py": {
+      "ANN201": 1,
+      "E501": 4,
+      "I001": 2
+    },
+    "scripts/ui_fixtures.py": {
+      "ANN001": 5,
+      "ANN201": 8,
+      "E402": 2,
+      "E501": 10,
+      "PLR2004": 1,
+      "SIM117": 1,
+      "SLOP002": 2
+    },
+    "scripts/wb.py": {
+      "I001": 2
+    },
+    "tests/test_actors.py": {
+      "ANN201": 5,
+      "E501": 6,
+      "I001": 1
+    },
+    "tests/test_argument_names.py": {
+      "ANN001": 2,
+      "ANN201": 10,
+      "E501": 1,
+      "I001": 1
+    },
+    "tests/test_audit.py": {
+      "ANN201": 7,
+      "E501": 4,
+      "E701": 2,
+      "E702": 2,
+      "I001": 1
+    },
+    "tests/test_audit_accuracy.py": {
+      "ANN001": 3,
+      "ANN201": 10,
+      "E501": 3,
+      "I001": 1
+    },
+    "tests/test_audit_activity.py": {
+      "ANN001": 1,
+      "ANN201": 7,
+      "E501": 2,
+      "I001": 1
+    },
+    "tests/test_auth.py": {
+      "ANN001": 9,
+      "ANN201": 38,
+      "B017": 1,
+      "E501": 26,
+      "I001": 1
+    },
+    "tests/test_blockers.py": {
+      "ANN001": 2,
+      "ANN201": 11,
+      "E501": 3,
+      "E701": 4,
+      "E702": 2,
+      "I001": 1,
+      "RUF059": 1
+    },
+    "tests/test_change_marker.py": {
+      "ANN201": 4,
+      "I001": 1
+    },
+    "tests/test_claim_identity.py": {
+      "ANN001": 18,
+      "ANN201": 28,
+      "E501": 4,
+      "I001": 1
+    },
+    "tests/test_compact_responses.py": {
+      "ANN201": 6,
+      "E501": 4,
+      "I001": 1
+    },
+    "tests/test_completion_gates.py": {
+      "ANN001": 2,
+      "ANN201": 9,
+      "E501": 4,
+      "I001": 1
+    },
+    "tests/test_coordination.py": {
+      "ANN001": 3,
+      "ANN201": 27,
+      "E501": 33,
+      "E701": 13,
+      "E702": 3,
+      "F841": 1,
+      "I001": 1,
+      "PLR0915": 1
+    },
+    "tests/test_default_branch_delivery.py": {
+      "ANN201": 8,
+      "E501": 1,
+      "I001": 1
+    },
+    "tests/test_delivery.py": {
+      "ANN201": 6,
+      "E701": 3,
+      "E702": 1,
+      "I001": 1
+    },
+    "tests/test_dependency_release.py": {
+      "ANN001": 7,
+      "ANN201": 10,
+      "E501": 3,
+      "I001": 1
+    },
+    "tests/test_discovery.py": {
+      "ANN001": 3,
+      "ANN201": 8,
+      "E701": 6,
+      "E702": 4,
+      "I001": 1,
+      "SIM117": 2
+    },
+    "tests/test_documents.py": {
+      "ANN001": 4,
+      "ANN201": 15,
+      "E501": 24,
+      "E701": 19,
+      "E731": 2,
+      "I001": 1,
+      "UP031": 3
+    },
+    "tests/test_draft_document_review.py": {
+      "ANN001": 2,
+      "ANN201": 8,
+      "E501": 4,
+      "I001": 1
+    },
+    "tests/test_gate_explains.py": {
+      "ANN001": 1,
+      "ANN201": 9,
+      "E501": 2,
+      "I001": 1
+    },
+    "tests/test_http.py": {
+      "ANN001": 7,
+      "ANN201": 23,
+      "E501": 32,
+      "E701": 3,
+      "E702": 26,
+      "E731": 1,
+      "F841": 4,
+      "I001": 1,
+      "PLR0915": 2,
+      "RUF059": 1
+    },
+    "tests/test_intake.py": {
+      "ANN001": 13,
+      "ANN201": 16,
+      "E501": 2
+    },
+    "tests/test_intake_fixes.py": {
+      "ANN001": 3,
+      "ANN201": 10,
+      "E501": 1,
+      "I001": 1
+    },
+    "tests/test_knowledge.py": {
+      "ANN001": 5,
+      "ANN201": 12,
+      "E501": 20,
+      "E701": 13,
+      "E702": 30,
+      "I001": 1,
+      "RUF005": 1
+    },
+    "tests/test_mcp.py": {
+      "ANN001": 1,
+      "ANN201": 19,
+      "E501": 5,
+      "E701": 3,
+      "I001": 1
+    },
+    "tests/test_paper_cuts.py": {
+      "ANN201": 8,
+      "E501": 1
+    },
+    "tests/test_project_activity.py": {
+      "ANN201": 6,
+      "I001": 1
+    },
+    "tests/test_project_paused.py": {
+      "ANN201": 8,
+      "E501": 1,
+      "I001": 1
+    },
+    "tests/test_release_handoff.py": {
+      "ANN201": 9,
+      "E501": 2,
+      "I001": 1
+    },
+    "tests/test_require_proof.py": {
+      "ANN001": 8,
+      "ANN201": 14,
+      "E501": 7,
+      "I001": 1,
+      "RET504": 1
+    },
+    "tests/test_retention.py": {
+      "I001": 1
+    },
+    "tests/test_review_blockers.py": {
+      "ANN001": 5,
+      "ANN201": 11,
+      "E501": 6,
+      "I001": 1
+    },
+    "tests/test_review_result.py": {
+      "ANN001": 1,
+      "ANN201": 6,
+      "E501": 4,
+      "I001": 1
+    },
+    "tests/test_routes.py": {
+      "ANN001": 4,
+      "ANN201": 4,
+      "E501": 2,
+      "I001": 1
+    },
+    "tests/test_schedules.py": {
+      "ANN201": 7,
+      "E501": 1,
+      "SLOP003": 1
+    },
+    "tests/test_stall_detection.py": {
+      "ANN201": 8,
+      "E501": 3,
+      "I001": 1
+    },
+    "tests/test_statuses.py": {
+      "ANN201": 10,
+      "E501": 1,
+      "I001": 1
+    },
+    "tests/test_task_list_totals.py": {
+      "ANN201": 4,
+      "E501": 3,
+      "I001": 1
+    },
+    "tests/test_tool_arguments.py": {
+      "ANN001": 3,
+      "ANN201": 14,
+      "E501": 2,
+      "I001": 1
+    },
+    "tests/test_ui_fixtures.py": {
+      "ANN201": 1,
+      "I001": 1
+    },
+    "tests/test_unknown_project.py": {
+      "ANN001": 4,
+      "ANN201": 10,
+      "E501": 3,
+      "I001": 1
+    },
+    "tests/test_verified_done.py": {
+      "ANN001": 7,
+      "ANN201": 26,
+      "E501": 5,
+      "I001": 1,
+      "RUF015": 1
+    },
+    "tests/test_waiting.py": {
+      "ANN001": 2,
+      "ANN201": 10,
+      "I001": 1,
+      "PLR2004": 1
+    },
+    "workbench/__init__.py": {
+      "I001": 1
+    },
+    "workbench/__main__.py": {
+      "I001": 1,
+      "TID252": 1
+    },
+    "workbench/actors.py": {
+      "ANN001": 6,
+      "ANN201": 3,
+      "E501": 1,
+      "I001": 1,
+      "TID252": 2
+    },
+    "workbench/admin.py": {
+      "ANN001": 5,
+      "ANN201": 7,
+      "E501": 2,
+      "I001": 1,
+      "TID252": 5
+    },
+    "workbench/artifacts.py": {
+      "ANN001": 11,
+      "ANN201": 5,
+      "E501": 8,
+      "I001": 1,
+      "PLR2004": 2,
+      "RUF005": 1,
+      "TID252": 3
+    },
+    "workbench/auth.py": {
+      "ANN001": 58,
+      "ANN201": 6,
+      "E501": 14,
+      "I001": 1,
+      "PLR2004": 2,
+      "TID252": 4
+    },
+    "workbench/blockers.py": {
+      "ANN001": 1,
+      "ANN201": 1,
+      "E501": 2,
+      "I001": 1,
+      "TID252": 2
+    },
+    "workbench/claim_cache.py": {
+      "ANN001": 6,
+      "ANN201": 4
+    },
+    "workbench/client.py": {
+      "ANN001": 10,
+      "ANN201": 6,
+      "E501": 2,
+      "I001": 1,
+      "TID252": 1
+    },
+    "workbench/discovery.py": {
+      "ANN001": 12,
+      "ANN201": 8,
+      "B007": 2,
+      "C901": 1,
+      "E501": 27,
+      "PLR0915": 1,
+      "PLR1702": 1,
+      "PLR2004": 5
+    },
+    "workbench/documents.py": {
+      "ANN001": 37,
+      "ANN201": 14,
+      "E501": 49,
+      "I001": 1,
+      "PLR0915": 2,
+      "PLR2004": 2,
+      "RUF005": 1,
+      "TID252": 4,
+      "UP031": 13
+    },
+    "workbench/errors.py": {
+      "ANN001": 12,
+      "ANN201": 2,
+      "N818": 1
+    },
+    "workbench/intake.py": {
+      "ANN001": 57,
+      "ANN201": 10,
+      "C901": 1,
+      "E501": 17,
+      "I001": 1,
+      "PLR0913": 1,
+      "PLR0915": 1,
+      "PLR2004": 1,
+      "SIM102": 1,
+      "SIM114": 1
+    },
+    "workbench/local.py": {
+      "ANN001": 11,
+      "ANN201": 2,
+      "I001": 1,
+      "PLR0913": 1,
+      "TID252": 4
+    },
+    "workbench/mcp.py": {
+      "ANN001": 17,
+      "ANN201": 10,
+      "C901": 2,
+      "E501": 59,
+      "I001": 1,
+      "PLR0915": 2,
+      "PLR1702": 1,
+      "TID252": 11
+    },
+    "workbench/planning.py": {
+      "ANN001": 26,
+      "ANN201": 12,
+      "E501": 28,
+      "I001": 1,
+      "PLR0913": 1,
+      "PLR0915": 1,
+      "PLR2004": 4,
+      "RUF005": 1,
+      "TID252": 5
+    },
+    "workbench/routes.py": {
+      "ANN001": 70,
+      "ANN201": 60,
+      "E501": 8,
+      "TID252": 7,
+      "UP035": 1
+    },
+    "workbench/schedules.py": {
+      "ANN001": 55,
+      "ANN201": 10,
+      "C901": 2,
+      "E501": 10,
+      "I001": 1,
+      "PLR0913": 3,
+      "PLR0915": 2,
+      "PLR1702": 2,
+      "PLR2004": 10,
+      "RUF005": 1,
+      "RUF046": 2,
+      "TID252": 4
+    },
+    "workbench/server.py": {
+      "ANN001": 15,
+      "ANN201": 16,
+      "C901": 1,
+      "E501": 5,
+      "I001": 1,
+      "PLR2004": 1,
+      "RET502": 1,
+      "RET503": 1,
+      "TID252": 14
+    },
+    "workbench/statuses.py": {
+      "ANN001": 3,
+      "ANN201": 3
+    },
+    "workbench/store.py": {
+      "ANN001": 178,
+      "ANN201": 76,
+      "B007": 2,
+      "B905": 3,
+      "C901": 7,
+      "E501": 221,
+      "I001": 1,
+      "PLR0913": 3,
+      "PLR0915": 8,
+      "PLR1702": 9,
+      "PLR2004": 34,
+      "RET504": 1,
+      "RUF005": 2,
+      "RUF021": 4,
+      "TID252": 24
+    },
+    "workbench/tool_arguments.py": {
+      "ANN001": 13,
+      "ANN201": 7,
+      "E501": 2,
+      "I001": 1,
+      "TID252": 1
+    },
+    "workbench/verified_done.py": {
+      "ANN001": 16,
+      "ANN201": 10,
+      "E501": 12,
+      "RUF005": 1
+    },
+    "workbench/waiting.py": {
+      "ANN001": 8,
+      "ANN201": 4,
+      "E501": 2
+    }
+  },
+  "kit_version": "0.9.0",
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "ANN401",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B006",
+    "B007",
+    "B008",
+    "B009",
+    "B010",
+    "B011",
+    "B012",
+    "B013",
+    "B014",
+    "B015",
+    "B016",
+    "B017",
+    "B018",
+    "B019",
+    "B020",
+    "B021",
+    "B022",
+    "B023",
+    "B024",
+    "B025",
+    "B026",
+    "B027",
+    "B028",
+    "B029",
+    "B030",
+    "B031",
+    "B032",
+    "B033",
+    "B034",
+    "B035",
+    "B039",
+    "B904",
+    "B905",
+    "B911",
+    "B912",
+    "BLE001",
+    "C901",
+    "E101",
+    "E401",
+    "E402",
+    "E501",
+    "E701",
+    "E702",
+    "E703",
+    "E711",
+    "E712",
+    "E713",
+    "E714",
+    "E721",
+    "E722",
+    "E731",
+    "E741",
+    "E742",
+    "E743",
+    "E902",
+    "ERA001",
+    "F401",
+    "F402",
+    "F403",
+    "F404",
+    "F405",
+    "F406",
+    "F407",
+    "F501",
+    "F502",
+    "F503",
+    "F504",
+    "F505",
+    "F506",
+    "F507",
+    "F508",
+    "F509",
+    "F521",
+    "F522",
+    "F523",
+    "F524",
+    "F525",
+    "F541",
+    "F601",
+    "F602",
+    "F621",
+    "F622",
+    "F631",
+    "F632",
+    "F633",
+    "F634",
+    "F701",
+    "F702",
+    "F704",
+    "F706",
+    "F707",
+    "F722",
+    "F811",
+    "F821",
+    "F822",
+    "F823",
+    "F841",
+    "F842",
+    "F901",
+    "I001",
+    "I002",
+    "N801",
+    "N802",
+    "N803",
+    "N804",
+    "N805",
+    "N806",
+    "N807",
+    "N811",
+    "N812",
+    "N813",
+    "N814",
+    "N815",
+    "N816",
+    "N817",
+    "N818",
+    "N999",
+    "PGH003",
+    "PGH004",
+    "PLR0913",
+    "PLR0915",
+    "PLR1702",
+    "PLR2004",
+    "RET501",
+    "RET502",
+    "RET503",
+    "RET504",
+    "RET505",
+    "RET506",
+    "RET507",
+    "RET508",
+    "RUF005",
+    "RUF006",
+    "RUF007",
+    "RUF008",
+    "RUF009",
+    "RUF010",
+    "RUF012",
+    "RUF013",
+    "RUF015",
+    "RUF016",
+    "RUF017",
+    "RUF018",
+    "RUF019",
+    "RUF020",
+    "RUF021",
+    "RUF022",
+    "RUF023",
+    "RUF024",
+    "RUF026",
+    "RUF028",
+    "RUF030",
+    "RUF032",
+    "RUF033",
+    "RUF034",
+    "RUF037",
+    "RUF040",
+    "RUF041",
+    "RUF043",
+    "RUF046",
+    "RUF048",
+    "RUF049",
+    "RUF051",
+    "RUF053",
+    "RUF057",
+    "RUF058",
+    "RUF059",
+    "RUF060",
+    "RUF061",
+    "RUF064",
+    "RUF100",
+    "RUF101",
+    "RUF102",
+    "RUF103",
+    "RUF104",
+    "RUF200",
+    "S110",
+    "S112",
+    "SIM101",
+    "SIM102",
+    "SIM103",
+    "SIM105",
+    "SIM107",
+    "SIM108",
+    "SIM109",
+    "SIM110",
+    "SIM112",
+    "SIM113",
+    "SIM114",
+    "SIM115",
+    "SIM116",
+    "SIM117",
+    "SIM118",
+    "SIM201",
+    "SIM202",
+    "SIM208",
+    "SIM210",
+    "SIM211",
+    "SIM212",
+    "SIM220",
+    "SIM221",
+    "SIM222",
+    "SIM223",
+    "SIM300",
+    "SIM401",
+    "SIM905",
+    "SIM910",
+    "SIM911",
+    "SLOP001",
+    "SLOP002",
+    "SLOP003",
+    "SLOP004",
+    "SLOP005",
+    "TID252",
+    "TRY203",
+    "UP001",
+    "UP003",
+    "UP004",
+    "UP005",
+    "UP006",
+    "UP007",
+    "UP008",
+    "UP009",
+    "UP010",
+    "UP011",
+    "UP012",
+    "UP013",
+    "UP014",
+    "UP015",
+    "UP017",
+    "UP018",
+    "UP019",
+    "UP020",
+    "UP021",
+    "UP022",
+    "UP023",
+    "UP024",
+    "UP025",
+    "UP026",
+    "UP028",
+    "UP029",
+    "UP030",
+    "UP031",
+    "UP032",
+    "UP033",
+    "UP034",
+    "UP035",
+    "UP036",
+    "UP037",
+    "UP039",
+    "UP040",
+    "UP041",
+    "UP042",
+    "UP043",
+    "UP044",
+    "UP045",
+    "UP046",
+    "UP047",
+    "UP049",
+    "UP050",
+    "W191",
+    "W291",
+    "W292",
+    "W293",
+    "W505",
+    "W605",
+    "ruff/invalid-syntax"
+  ]
+}

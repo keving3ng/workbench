@@ -1,0 +1,30 @@
+{
+  "ticket_prefixes": [
+    "BENCH"
+  ],
+  "py": {
+    "paths": [
+      "workbench",
+      "scripts",
+      "tests"
+    ]
+  },
+  "timers": {
+    "allow": [
+      "workbench/waiting.py",
+      "workbench/auth.py"
+    ],
+    "use_instead": "workbench/waiting.py long-poll helpers"
+  },
+  "layers": [],
+  "unassigned_files": "off",
+  "restricted_apis": [],
+  "proof": {
+    "tests": [
+      {
+        "name": "unit",
+        "command": "npm test"
+      }
+    ]
+  }
+}

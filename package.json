@@ -5,6 +5,6 @@
   "description": "Personal agent task coordination; Python standard library runtime",
   "scripts": {
     "dev": "python3 -m workbench",
-    "test": "python3 scripts/check_lint.py && python3 scripts/check_js.py && python3 scripts/check_tests.py && python3 -m unittest discover -s tests -v && node --test tests/*.test.js"
+    "test": "python3 tools/slopkit/slop.py check && python3 scripts/check_imports.py && python3 scripts/check_js.py && python3 scripts/check_tests.py && python3 -m unittest discover -s tests -v && node --test tests/*.test.js"
   }
 }
