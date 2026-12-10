@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 12,
+  "mcp_schema_version": 13,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1959,6 +1959,21 @@
       "required": [
         "id",
         "version"
+      ],
+      "type": "object"
+    },
+    "validate_proof": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },

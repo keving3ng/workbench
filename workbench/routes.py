@@ -255,6 +255,10 @@ def update_task(c):
     return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token))
 
 
+def validate_proof(c):
+    return ok(c.store.validate_proof(c.params['id'], c.body()))
+
+
 def review_task(c):
     return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human))
 
@@ -366,6 +370,7 @@ ROUTES = (
     route('GET', '/api/tasks/interrupted', interrupted_tasks),
     route('GET', '/api/tasks/{id}', task_detail),
     route('PATCH', '/api/tasks/{id}', update_task),
+    route('POST', '/api/tasks/{id}/validate-proof', validate_proof),
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
