@@ -48,6 +48,30 @@ class CompletionGates(unittest.TestCase):
             self.complete(token=claim['claim_token'])
         self.assertIn('Finish document reviews', raised.exception.message)
 
+    def test_bench_129_result_text_with_done_in_one_update_or_error_names_the_sequence(self):
+        claim = self.store.claim({}, 'agent', self.ticket['id'])
+        for bad, expected in (({'result': {'summary': 'x'}}, 'result must be text'), ({'result': '  '}, 'requires a non-empty text result')):
+            with self.subTest(bad=bad), self.assertRaises(Problem) as raised:
+                self.complete(token=claim['claim_token'], **bad)
+            self.assertIn('same update that sets status=done', raised.exception.message)
+            self.assertIn(expected, raised.exception.message)
+        self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
+
+    def test_bench_128_child_finishes_after_its_parent_is_done(self):
+        """BULLPEN-135 got 409 'Reopen the parent hierarchy' moving to review/done because BULLPEN-67 was done."""
+        parent = self.store.create_task({'project_id': 'app', 'title': 'Survey', 'work_type': 'research'}, 'human')
+        review_child = self.store.create_task({'project_id': 'app', 'title': 'Follow-up A', 'parent_id': parent['id']}, 'human')
+        done_child = self.store.create_task({'project_id': 'app', 'title': 'Follow-up B', 'parent_id': parent['id']}, 'human')
+        claims = {child['id']: self.store.claim({}, 'agent', child['id']) for child in (review_child, done_child)}
+        self.store.update_task(parent['id'], {'version': self.store.detail(parent['id'])['version'], 'status': 'done', 'result': 'Surveyed'}, 'human', '')
+        for child, status in ((review_child, 'review'), (done_child, 'done')):
+            moved = self.store.update_task(child['id'], {'version': self.store.detail(child['id'])['version'], 'status': status, 'result': 'Shipped'}, 'agent', claims[child['id']]['claim_token'])
+            self.assertEqual(moved['status'], status)
+        self.assertEqual(self.store.detail(parent['id'])['status'], 'done')
+        with self.assertRaises(Problem) as raised:
+            self.store.update_task(done_child['id'], {'version': self.store.detail(done_child['id'])['version'], 'status': 'ready'}, 'human', '')
+        self.assertIn('Reopen the parent', raised.exception.message)
+
 
 if __name__ == '__main__':
     unittest.main()
