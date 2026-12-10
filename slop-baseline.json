@@ -88,10 +88,8 @@
       "PLR0915": 1
     },
     "workbench/schedules.py": {
-      "C901": 2,
       "PLR0913": 3,
-      "PLR0915": 2,
-      "PLR1702": 2
+      "PLR1702": 1
     },
     "workbench/server.py": {
       "C901": 1,
