@@ -41,31 +41,17 @@
     "tests/test_auth.py": {
       "B017": 1
     },
-    "tests/test_blockers.py": {
-      "RUF059": 1
-    },
     "tests/test_coordination.py": {
-      "F841": 1,
       "PLR0915": 1
     },
     "tests/test_discovery.py": {
       "SIM117": 2
     },
     "tests/test_documents.py": {
-      "E731": 2,
       "UP031": 3
     },
     "tests/test_http.py": {
-      "E731": 1,
-      "F841": 4,
-      "PLR0915": 2,
-      "RUF059": 1
-    },
-    "tests/test_knowledge.py": {
-      "RUF005": 1
-    },
-    "tests/test_require_proof.py": {
-      "RET504": 1
+      "PLR0915": 2
     },
     "tests/test_schedules.py": {
       "SLOP003": 1
@@ -77,14 +63,12 @@
       "PLR2004": 1
     },
     "workbench/artifacts.py": {
-      "PLR2004": 2,
-      "RUF005": 1
+      "PLR2004": 2
     },
     "workbench/auth.py": {
       "PLR2004": 2
     },
     "workbench/discovery.py": {
-      "B007": 2,
       "C901": 1,
       "PLR0915": 1,
       "PLR1702": 1,
@@ -93,8 +77,7 @@
     "workbench/documents.py": {
       "PLR0915": 2,
       "PLR2004": 2,
-      "RUF005": 1,
-      "UP031": 13
+      "UP031": 7
     },
     "workbench/errors.py": {
       "N818": 1
@@ -117,17 +100,14 @@
     "workbench/planning.py": {
       "PLR0913": 1,
       "PLR0915": 1,
-      "PLR2004": 4,
-      "RUF005": 1
+      "PLR2004": 4
     },
     "workbench/schedules.py": {
       "C901": 2,
       "PLR0913": 3,
       "PLR0915": 2,
       "PLR1702": 2,
-      "PLR2004": 10,
-      "RUF005": 1,
-      "RUF046": 2
+      "PLR2004": 10
     },
     "workbench/server.py": {
       "C901": 1,
@@ -136,17 +116,11 @@
     },
     "workbench/store.py": {
       "B007": 2,
-      "B905": 3,
       "C901": 7,
       "PLR0913": 3,
       "PLR0915": 8,
       "PLR1702": 9,
-      "PLR2004": 34,
-      "RET504": 1,
-      "RUF005": 2
-    },
-    "workbench/verified_done.py": {
-      "RUF005": 1
+      "PLR2004": 34
     }
   },
   "kit_version": "0.9.0",

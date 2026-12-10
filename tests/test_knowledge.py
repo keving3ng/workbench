@@ -159,7 +159,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
     def assert_check(self, module: ModuleType, options: list[str], code: int, message: str) -> None:
         error=io.StringIO()
         with (
-            patch('sys.argv', ['configure_codex', '--check'] + options),
+            patch('sys.argv', ['configure_codex', '--check', *options]),
             redirect_stdout(io.StringIO()),
             redirect_stderr(error),
         ):

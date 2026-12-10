@@ -456,7 +456,7 @@ class HTTP(unittest.TestCase):
             '/api/tasks',
             {'project_id': 'app', 'title': 'Ship API', 'status': 'ready', 'priority': 0, 'work_type': 'planned'},
         )[2]
-        t2 = self.call(
+        self.call(
             'POST',
             '/api/tasks',
             {
@@ -472,7 +472,7 @@ class HTTP(unittest.TestCase):
                 },
             },
         )[2]
-        t3 = self.call(
+        self.call(
             'POST',
             '/api/tasks',
             {
@@ -564,7 +564,7 @@ class HTTP(unittest.TestCase):
                 'content': 'Always set busy_timeout and avoid long read transactions to prevent starvation.',
             },
         )[2]
-        d2 = self.call(
+        self.call(
             'POST',
             '/api/documents',
             {
@@ -620,7 +620,7 @@ class HTTP(unittest.TestCase):
         self.assertTrue(all(item['project_id']=='ops' for item in ops_res['items']))
 
         # Safe sanitization of special FTS5 characters in query
-        status,_,sanitized=self.call('GET','/api/search?q=SQLITE_BUSY%20%22OR%22%20*:(test)')
+        status,_,_sanitized=self.call('GET','/api/search?q=SQLITE_BUSY%20%22OR%22%20*:(test)')
         self.assertEqual(status,200)
 
         # Invalid kind or missing q returns 400
@@ -767,7 +767,7 @@ class HTTP(unittest.TestCase):
         self.assertTrue(diff['changed'])
         self.assertEqual(self.call('GET','/api/documents/'+d['id']+'/diff?from_revision=1&to_revision=2')[2]['stats'],diff['stats'])
         # Title-only change without content change still reports changed
-        d3=self.call('PATCH','/api/documents/'+d['id'],{'version':d2['version'],'title':'Guide v3'})[2]
+        self.call('PATCH','/api/documents/'+d['id'],{'version':d2['version'],'title':'Guide v3'})[2]
         only_title=self.call('GET','/api/documents/'+d['id']+'/diff')[2]
         self.assertTrue(only_title['changed'])
         self.assertEqual(only_title['stats'], {'added': 0, 'removed': 0, 'modified': 0})
@@ -780,7 +780,8 @@ class HTTP(unittest.TestCase):
     def test_ready_queue_excludes_blocked_orders_by_priority_and_claim_draws_from_it(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
-        mk=lambda **kw:self.call('POST','/api/tasks',{'project_id':'app','status':'ready',**kw})[2]
+        def mk(**kw):
+            return self.call('POST','/api/tasks',{'project_id':'app','status':'ready',**kw})[2]
         low=mk(title='Low old',priority=3)
         prereq=mk(title='Prereq P2',priority=2)
         blocked=mk(title='Blocked P0',priority=0,depends_on=[prereq['id']])

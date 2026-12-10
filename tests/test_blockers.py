@@ -111,6 +111,6 @@ class Blockers(unittest.TestCase):
         status,_,changed=http.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'blocker':self.blocker(owner='external_party')})
         self.assertEqual(status,200)
         self.assertEqual(changed['blocker']['resolution']['owner'],'external_party')
-        status,headers,body=http.call('GET','/blockers.js',auth=False)
+        status,_headers,body=http.call('GET','/blockers.js',auth=False)
         self.assertEqual(status,200)
         self.assertIn(b'Why it',body)

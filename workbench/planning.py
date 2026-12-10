@@ -257,7 +257,7 @@ ON tree.id=t.id''',
                 self.milestone(db, r[0])
                 for r in db.execute(
                     sql + ' ORDER BY target_date IS NULL,target_date,created_at,id LIMIT ? OFFSET ?',
-                    args + [limit, offset],
+                    [*args, limit, offset],
                 )
             ]
 

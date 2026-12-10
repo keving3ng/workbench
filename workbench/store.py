@@ -1069,7 +1069,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 # Missing agents remain last in either direction; ties never jump.
                 order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
-            rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
+            rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
             tasks=[self.task(db, r[0]) for r in rows]
             return {
                 'items': [task_summary(t) for t in tasks] if is_truthy(filters.get('compact')) else tasks,
@@ -1508,7 +1508,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
             # Insert tasks first without parent_id so forward parent references in the same batch succeed,
             # then apply task_scope and dependencies and validate_work_graph across the entire batch.
-            for (p, values, source, _), scope in zip(validated_items, resolved_scopes):
+            for (p, values, source, _), scope in zip(validated_items, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 number = p['number']
@@ -1559,7 +1559,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
                 )
 
-            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes):
+            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 self.task_scope(db, key, project, scope, actor, item_token)
@@ -1568,7 +1568,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     (scope['parent_id'], scope['milestone_id'], key),
                 )
 
-            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes):
+            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes, strict=False):
                 key = p['key']
                 project = p['project']
                 if values['blocker'] and values['blocker']['resolution']['task_id']:
@@ -2008,8 +2008,7 @@ ORDER BY e.id DESC LIMIT ?""",
         """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their
         ids."""
         with self.transaction() as db:
-            moved=self.reevaluate_reviews_in(db,actor,dry_run)
-            return moved
+            return self.reevaluate_reviews_in(db,actor,dry_run)
 
     def reevaluate_reviews_in(self, db: sqlite3.Connection, actor: str, dry_run: bool = False) -> list[str]:
         moved=[]
@@ -2494,7 +2493,7 @@ AND dep.status NOT IN ('done','cancelled'))
             items = [
                 self.task(db, r['id'])
                 for r in db.execute(
-                    sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', args + [limit, offset]
+                    sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset]
                 )
             ]
             resolved = [

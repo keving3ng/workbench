@@ -49,7 +49,7 @@ class Artifacts:
             self.require_project(db,filters.get('project_id'))
             return [
                 self.artifact(db, r[0])
-                for r in db.execute(sql + ' ORDER BY created_at DESC,id LIMIT ? OFFSET ?', args + [limit, offset])
+                for r in db.execute(sql + ' ORDER BY created_at DESC,id LIMIT ? OFFSET ?', [*args, limit, offset])
             ]
 
     def save_artifact(self, data: dict, actor: str, token: str = '') -> dict:

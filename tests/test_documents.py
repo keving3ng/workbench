@@ -146,8 +146,10 @@ class DocumentWorkflow(unittest.TestCase):
         )
 
     def test_bench94_decision_validation(self) -> None:
-        option=lambda i:{'id':'o%d'%i,'label':'Option %d'%i}
-        question=lambda **kw:{'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
+        def option(i: int):
+            return {'id':'o%d'%i,'label':'Option %d'%i}
+        def question(**kw):
+            return {'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
         invalid = {
             'not an object': ['approve'],
             'unknown key': {'buttons': ['approve']},

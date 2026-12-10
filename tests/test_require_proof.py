@@ -33,8 +33,7 @@ class RequireProof(unittest.TestCase):
         task = self.store.create_task(
             {'project_id': project, 'title': 'Work', 'status': 'ready', 'work_type': work_type}, 'human'
         )
-        claim = self.store.claim({}, 'agent', task['id'])
-        return claim
+        return self.store.claim({}, 'agent', task['id'])
 
     def submit(self, claim: dict, result: str, status: str = 'review') -> dict:
         return self.store.update_task(

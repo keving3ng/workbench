@@ -541,7 +541,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
 
         # Attached draft document blocks completion
-        doc = self.store.save_document(
+        self.store.save_document(
             {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
             'agent-fence',
             token=claim1['claim_token'],
