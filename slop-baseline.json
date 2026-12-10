@@ -379,8 +379,6 @@
       "PLR2004": 5
     },
     "workbench/documents.py": {
-      "ANN001": 37,
-      "ANN201": 14,
       "E501": 49,
       "I001": 1,
       "PLR0915": 2,
