@@ -1,10 +1,10 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
-from . import routes
-from .actors import agent_actor
-from .errors import Problem
-from .store import Store
+from workbench import routes
+from workbench.actors import agent_actor
+from workbench.errors import Problem
+from workbench.store import Store
 
 LOCAL_NOT_FOUND = 'Unsupported local agent operation'
 

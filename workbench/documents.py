@@ -5,8 +5,8 @@ import re
 import secrets
 import sqlite3
 import time
-from .errors import Problem, require, string
-from .statuses import TERMINAL
+from workbench.errors import Problem, require, string
+from workbench.statuses import TERMINAL
 
 KINDS=('document','memory','proposal','research','decision')
 DECISION_ACTIONS=('approve','reject','request_changes')

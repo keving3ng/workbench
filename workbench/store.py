@@ -11,15 +11,15 @@ from contextlib import contextmanager
 from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
-from .documents import Documents
-from .artifacts import Artifacts
-from .planning import Planning, listed_ids
-from .schedules import Schedules
-from .blockers import validate_blocker
-from .errors import Problem, require, string
-from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, PROOF_COMMAND_HINT, PROOF_EXEMPT_WORK_TYPES, PROOF_FORMAT, proof_block_problems, verification_problems
-from .work_types import WORK_TYPES
-from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
+from workbench.documents import Documents
+from workbench.artifacts import Artifacts
+from workbench.planning import Planning, listed_ids
+from workbench.schedules import Schedules
+from workbench.blockers import validate_blocker
+from workbench.errors import Problem, require, string
+from workbench.verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, PROOF_COMMAND_HINT, PROOF_EXEMPT_WORK_TYPES, PROOF_FORMAT, proof_block_problems, verification_problems
+from workbench.work_types import WORK_TYPES
+from workbench.statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
 # BENCH-117: default list order puts running work first, so a long list never cuts it off.
 STATUS_RANK_ORDER = "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN 'needs_spec' THEN 4 ELSE 5 END"

@@ -14,9 +14,9 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from .auth import AuthStore, TOKEN_SCOPES, hash_password
-from .errors import Problem
-from .store import Store
+from workbench.auth import AuthStore, TOKEN_SCOPES, hash_password
+from workbench.errors import Problem
+from workbench.store import Store
 
 ADMIN_ACTOR = 'workbench-admin-cli'
 

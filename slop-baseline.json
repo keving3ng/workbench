@@ -258,41 +258,34 @@
       "I001": 1
     },
     "workbench/__main__.py": {
-      "I001": 1,
-      "TID252": 1
+      "I001": 1
     },
     "workbench/actors.py": {
       "E501": 1,
-      "I001": 1,
-      "TID252": 2
+      "I001": 1
     },
     "workbench/admin.py": {
       "E501": 2,
-      "I001": 1,
-      "TID252": 5
+      "I001": 1
     },
     "workbench/artifacts.py": {
       "E501": 8,
       "I001": 1,
       "PLR2004": 2,
-      "RUF005": 1,
-      "TID252": 3
+      "RUF005": 1
     },
     "workbench/auth.py": {
       "E501": 14,
       "I001": 1,
-      "PLR2004": 2,
-      "TID252": 4
+      "PLR2004": 2
     },
     "workbench/blockers.py": {
       "E501": 2,
-      "I001": 1,
-      "TID252": 2
+      "I001": 1
     },
     "workbench/client.py": {
       "E501": 2,
-      "I001": 1,
-      "TID252": 1
+      "I001": 1
     },
     "workbench/discovery.py": {
       "B007": 2,
@@ -308,7 +301,6 @@
       "PLR0915": 2,
       "PLR2004": 2,
       "RUF005": 1,
-      "TID252": 4,
       "UP031": 13
     },
     "workbench/errors.py": {
@@ -326,16 +318,14 @@
     },
     "workbench/local.py": {
       "I001": 1,
-      "PLR0913": 1,
-      "TID252": 4
+      "PLR0913": 1
     },
     "workbench/mcp.py": {
       "C901": 2,
       "E501": 59,
       "I001": 1,
       "PLR0915": 2,
-      "PLR1702": 1,
-      "TID252": 11
+      "PLR1702": 1
     },
     "workbench/planning.py": {
       "E501": 28,
@@ -343,12 +333,10 @@
       "PLR0913": 1,
       "PLR0915": 1,
       "PLR2004": 4,
-      "RUF005": 1,
-      "TID252": 5
+      "RUF005": 1
     },
     "workbench/routes.py": {
       "E501": 8,
-      "TID252": 7,
       "UP035": 1
     },
     "workbench/schedules.py": {
@@ -360,8 +348,7 @@
       "PLR1702": 2,
       "PLR2004": 10,
       "RUF005": 1,
-      "RUF046": 2,
-      "TID252": 4
+      "RUF046": 2
     },
     "workbench/server.py": {
       "C901": 1,
@@ -369,8 +356,7 @@
       "I001": 1,
       "PLR2004": 1,
       "RET502": 1,
-      "RET503": 1,
-      "TID252": 14
+      "RET503": 1
     },
     "workbench/store.py": {
       "B007": 2,
@@ -384,13 +370,11 @@
       "PLR2004": 34,
       "RET504": 1,
       "RUF005": 2,
-      "RUF021": 4,
-      "TID252": 24
+      "RUF021": 4
     },
     "workbench/tool_arguments.py": {
       "E501": 2,
-      "I001": 1,
-      "TID252": 1
+      "I001": 1
     },
     "workbench/verified_done.py": {
       "E501": 12,

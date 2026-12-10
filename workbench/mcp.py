@@ -6,11 +6,11 @@ import socket
 from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote, urlencode
-from .claim_cache import ClaimCache, cache_path_for
-from .client import request
-from .tool_arguments import ServerSchemaProbe, apply_argument_aliases, argument_problems, describe_argument_problems, unknown_tool_message
-from .intake import GitHubCLI, process_intake
-from .verified_done import PROOF_FORMAT
+from workbench.claim_cache import ClaimCache, cache_path_for
+from workbench.client import request
+from workbench.tool_arguments import ServerSchemaProbe, apply_argument_aliases, argument_problems, describe_argument_problems, unknown_tool_message
+from workbench.intake import GitHubCLI, process_intake
+from workbench.verified_done import PROOF_FORMAT
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024

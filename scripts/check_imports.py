@@ -26,15 +26,15 @@ def nested_imports(tree: ast.AST) -> list[int]:
 
 
 def package_imports(tree: ast.AST) -> set[str]:
-    """Sibling workbench modules a module imports with `from .x import` or `from . import x`."""
+    """Sibling workbench modules a module imports with `from workbench.x import` or `from workbench import x`."""
     names = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom) or node.level != 1:
+        if not isinstance(node, ast.ImportFrom) or node.level != 0:
             continue
-        if node.module:
-            names.add(node.module.split('.')[0])
-        else:
+        if node.module == PACKAGE.name:
             names.update(alias.name for alias in node.names)
+        elif node.module and node.module.startswith(PACKAGE.name + '.'):
+            names.add(node.module.split('.')[1])
     return names
 
 

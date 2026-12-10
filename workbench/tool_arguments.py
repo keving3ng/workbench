@@ -3,7 +3,7 @@ import http.client
 import sqlite3
 import time
 from collections.abc import Callable
-from .schema_version import MCP_SCHEMA_VERSION
+from workbench.schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60
 OUTDATED_GAP = 1

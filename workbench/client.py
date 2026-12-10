@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen, build_opener, HTTPSHandler, ProxyHandler
-from .local import dispatch
+from workbench.local import dispatch
 
 DEFAULT_TIMEOUT_SECONDS=30
 TOKEN_PREFIX='wbt_'

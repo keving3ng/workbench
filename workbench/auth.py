@@ -20,8 +20,8 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
-from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
-from .errors import Problem
+from workbench.actors import HUMAN_ACTOR, agent_actor, require_browser_origin
+from workbench.errors import Problem
 
 AUTH_MODES = ('off', 'warn', 'enforce')
 AUTH_MODE_ENV = 'WORKBENCH_AUTH_MODE'
