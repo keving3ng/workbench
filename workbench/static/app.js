@@ -41,12 +41,15 @@ audit.state.type=initialRoute.auditType||'';
 // BENCH-85: web sign-in. The session cookie is HttpOnly; the page only learns whether it is signed in.
 async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
 function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
-function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>{
-  const dialogOpen=Boolean(document.querySelector('dialog[open]'));
-  const next=WorkbenchRefresh.action({pageHidden:document.hidden,view,dialogOpen,writingReview:isWritingReview()});
-  if(next==='badge')updateReviewBadge();
-  else if(next==='load')refreshWorkspace();
-},15000); }
+// BENCH-106: the single refresh scheduler. It polls one change marker and redraws only when it moved.
+const refresher=WorkbenchRefresh.createRefresher({
+  fetchMarker:async()=>(await api('/change-marker')).marker,
+  redraw:()=>load(),
+  pageHidden:()=>document.hidden,
+  onFailure:(error,first)=>{showConnectionProblem(true,error.message);if(first)toast('Refresh failed: '+error.message);},
+  onRecovered:()=>showConnectionProblem(false),
+});
+function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>refresher.tick(),15000); }
 // BENCH-120: a failed background refresh shows a banner instead of vanishing.
 function showConnectionProblem(failed,message){
   const banner=$('#connection-banner');
@@ -54,10 +57,6 @@ function showConnectionProblem(failed,message){
   banner.hidden=!failed;
 }
 function refreshWorkspace(){load().then(()=>showConnectionProblem(false)).catch(error=>showConnectionProblem(true,error.message));}
-function isWritingReview(){
-  const fields=[...document.querySelectorAll('#task-list textarea, #task-list input[type=text]')];
-  return WorkbenchRefresh.isWritingReview(view,fields,document.activeElement);
-}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
 function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource};}
 function writeRoute(mode='push'){WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);resourceHistory=Boolean(resource);}
@@ -72,6 +71,7 @@ function dot(state){const node=el('span','','status-dot '+state);node.title=name
 function empty(title,text){const box=el('div',undefined,'empty');box.append(el('div','▤','empty-icon'),el('h3',title),el('p',text));return box;}
 async function load(reset=false){
   const sequence=++loadSequence;
+  const seenMarker=(await api('/change-marker')).marker;
   if(reset){page=0;audit.reset();}
   updateReviewBadge();
   if(view==='audit'&&!audit.state.items.length){const result=await api('/audit?'+audit.query());if(sequence!==loadSequence)return;audit.receive(result);}
@@ -97,6 +97,7 @@ async function load(reset=false){
   if(view==='stats'){const statsQuery=new URLSearchParams();if(selected)statsQuery.set('project_id',selected);statsData=await api('/stats'+(statsQuery.toString()?'?'+statsQuery:''));}
   if(sequence!==loadSequence)return;
   more=view==='tasks'?t.more:(view==='schedules'||view==='stats')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
+  refresher.remember(seenMarker);
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
 function changeTaskTab(next){tab=next;taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
@@ -641,6 +642,7 @@ function renderReviewQueue(){
   }
   card.append(box);
   list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),autoDone:buildAutoDone()}));
+  list.querySelector('[data-restore-focus]')?.focus();
 }
 function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
 const {collapsible}=WorkbenchReviewText.create({el});
@@ -654,7 +656,8 @@ async function loadReviewContent(doc,host){
 }
 function reviewDecisionForm({kind,task,document:doc,blocked=false}){
   const item=kind==='task'?{kind,task}:{kind,document:doc},title=kind==='task'?task.title:doc.title;
-  return WorkbenchReview.form(document,{effects:WorkbenchReview.effects(item),request:kind==='document'?doc.review_request:null,disabled:blocked,notice:blocked?'Resolve the attached submitted documents before deciding this task.':'',onDecide:async(action,feedback,answers)=>{
+  const draftKey=kind==='task'?'task:'+task.id:'document:'+doc.id+'@'+doc.revision;
+  return WorkbenchReview.form(document,{draftKey,effects:WorkbenchReview.effects(item),request:kind==='document'?doc.review_request:null,disabled:blocked,notice:blocked?'Resolve the attached submitted documents before deciding this task.':'',onDecide:async(action,feedback,answers)=>{
     try{
       if(kind==='task')await api('/tasks/'+encodeURIComponent(task.id)+'/review','POST',{action,feedback,version:task.version});
       else await api('/documents/'+encodeURIComponent(doc.id)+'/reviews','POST',{action,feedback,answers,version:doc.version,revision:doc.revision});

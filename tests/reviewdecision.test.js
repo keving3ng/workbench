@@ -67,3 +67,26 @@ test('BENCH-94: a document chooses its buttons and asks single and multi-select 
   await visible(asked).find(n=>n.textContent==='Send: request changes').onclick();
   assert.deepEqual(calls.at(-1),['request_changes','Neither',[]],'request changes never forces a listed option');
 });
+test('BENCH-106: typed feedback and chosen answers survive a redraw; sending or cancelling clears them',async()=>{
+  const request={actions:['approve','request_changes'],questions:[{id:'transport',prompt:'Transport?',type:'single',options:[{id:'poll',label:'Poll'},{id:'hook',label:'Webhook'}]}]};
+  const calls=[];
+  const build=key=>R.form(doc,{effects:R.effects({kind:'document',document:{revision:1}}),request,draftKey:key,onDecide:async(...args)=>{calls.push(args);}});
+  const choices=form=>visible(form).filter(n=>n.tag==='input'&&n.type!=='text');
+  const first=build('document:DOC-1@1');
+  button(first,'Request changes').onclick();
+  textarea(first).value='half typed';textarea(first).oninput();
+  const radios=choices(first);radios[1].checked=true;radios[1].onchange();
+  const redrawn=build('document:DOC-1@1');
+  assert.equal(textarea(redrawn).value,'half typed');
+  assert.equal(textarea(redrawn).attrs['data-restore-focus'],'true');
+  assert.deepEqual(choices(redrawn).map(n=>n.checked),[false,true]);
+  assert.equal(textarea(build('document:DOC-2@1')),undefined,'another item gets no draft');
+  button(redrawn,'Cancel').onclick();
+  assert.equal(textarea(build('document:DOC-1@1')),undefined,'cancel drops the typed text');
+  assert.deepEqual(choices(build('document:DOC-1@1')).map(n=>n.checked),[false,true],'chosen answers stay until sent');
+  const sending=build('document:DOC-1@1');
+  button(sending,'Request changes').onclick();textarea(sending).value='Please add tests';
+  await visible(sending).find(n=>n.tag==='button'&&n.textContent.startsWith('Send')).onclick();
+  assert.equal(calls.length,1);
+  assert.deepEqual(choices(build('document:DOC-1@1')).map(n=>n.checked),[false,false],'a sent decision clears its draft');
+});

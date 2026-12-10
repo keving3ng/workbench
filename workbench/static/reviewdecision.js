@@ -8,6 +8,8 @@
   const prompts={approve:'Note for the record (optional)',answer:'Note for the record (optional)',request_changes:'What should change?',reject:'Why are you rejecting this?'};
   const sends={approve:'Approve with note',answer:'Send answers with note',request_changes:'Send: request changes',reject:'Send: reject'};
   const DEFAULT=['approve','request_changes','reject'];
+  // BENCH-106: what a reader has typed or chosen, kept by item key so a redraw puts it back.
+  const drafts=new Map();
   // Buttons a submitted revision offers; mirrors allowed_actions in workbench/documents.py.
   function actionsFor(request){
     if(!request)return DEFAULT;
@@ -41,7 +43,7 @@
 
   // onDecide(action,feedback,answers) must return a promise; buttons stay disabled while it runs.
   // request is the document's review_request (null for the default three buttons).
-  function form(doc,{effects:outcome,onDecide,disabled=false,notice='',request=null}){
+  function form(doc,{effects:outcome,onDecide,disabled=false,notice='',request=null,draftKey=''}){
     const make=(tag,text,className)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
     const button=(text,className)=>{const node=make('button',text,className);node.type='button';return node;};
     const box=make('div',undefined,'review-decision-form');
@@ -55,9 +57,9 @@
         const text=make('span',undefined,'review-option-text');text.append(make('span',option.label,'review-option-label'));
         if(option.id===question.recommended)text.append(make('span','Recommended','review-recommended'));
         if(option.description)text.append(make('span',option.description,'review-option-description'));
-        label.append(input,text);set.append(label);input.onchange=()=>{error.hidden=true;};return input;
+        label.append(input,text);set.append(label);input.onchange=()=>{error.hidden=true;saveDraft();};return input;
       });
-      const note=make('input',undefined,'review-question-note');note.type='text';note.setAttribute('aria-label',`Note on: ${question.prompt}`);note.placeholder='Note (optional)';note.maxLength=2000;set.append(note);
+      const note=make('input',undefined,'review-question-note');note.type='text';note.setAttribute('aria-label',`Note on: ${question.prompt}`);note.placeholder='Note (optional)';note.maxLength=2000;note.oninput=()=>saveDraft();set.append(note);
       return {question,set,inputs,note};
     });
     const answers=()=>questions.map(({question,inputs,note})=>({question_id:question.id,option_ids:inputs.filter(input=>input.checked).map(input=>input.value),note:note.value.trim()}))
@@ -79,10 +81,20 @@
     if(notice)box.append(make('p',notice,'review-notice'));
     const all=[...Object.values(buttons),note,send,cancel,...questions.flatMap(({inputs,note:field})=>[...inputs,field])];
     let mode=null,busy=false;
+    const hasDraft=()=>Boolean(mode)||questions.some(({inputs,note:field})=>field.value.trim()||inputs.some(input=>input.checked));
+    function saveDraft(){
+      if(!draftKey)return;
+      if(!hasDraft()){
+        drafts.delete(draftKey);
+        return;
+      }
+      const chosen=questions.map(({inputs,note:field})=>({checked:inputs.map(input=>input.checked),note:field.value}));
+      drafts.set(draftKey,{mode,text:feedback.value,questions:chosen});
+    }
     const sync=()=>{all.forEach(node=>node.disabled=busy||disabled);actions.hidden=Boolean(mode);effect.hidden=Boolean(mode);panel.hidden=!mode;};
     const complete=action=>action==='approve'||action==='answer';
-    const open=action=>{mode=action;caption.textContent=prompts[action];send.textContent=sends[action];panelEffect.textContent=outcome[action];feedback.setAttribute('aria-required',complete(action)?'false':'true');panelError.hidden=true;error.hidden=true;sync();feedback.focus();};
-    const close=()=>{mode=null;feedback.value='';panelError.hidden=true;sync();};
+    const open=action=>{mode=action;saveDraft();caption.textContent=prompts[action];send.textContent=sends[action];panelEffect.textContent=outcome[action];feedback.setAttribute('aria-required',complete(action)?'false':'true');panelError.hidden=true;error.hidden=true;sync();feedback.focus();};
+    const close=()=>{mode=null;feedback.value='';panelError.hidden=true;sync();saveDraft();};
     const decide=async(action,text)=>{
       const missing=complete(action)?unanswered():[];
       if(missing.length){mode=null;sync();error.textContent=`Answer every question first: ${missing.join('; ')}`;error.hidden=false;questions.find(({inputs})=>!inputs.some(input=>input.checked))?.inputs[0].focus();return;}
@@ -90,6 +102,7 @@
       feedback.removeAttribute?.('aria-invalid');error.hidden=true;busy=true;sync();
       try{
         await (questions.length?onDecide(action,text,answers()):onDecide(action,text));
+        if(draftKey)drafts.delete(draftKey);
       }catch(failure){
         error.textContent=failure.message||'The decision was not saved.';
         error.hidden=false;
@@ -98,12 +111,30 @@
         sync();
       }
     };
+    function restoreDraft(){
+      const saved=draftKey&&drafts.get(draftKey);
+      if(!saved)return;
+      saved.questions.forEach((answer,index)=>{
+        const field=questions[index];
+        if(!field)return;
+        field.inputs.forEach((input,position)=>{input.checked=Boolean(answer.checked[position]);});
+        field.note.value=answer.note;
+      });
+      if(!saved.mode||!offered.includes(saved.mode))return;
+      open(saved.mode);
+      feedback.value=saved.text;
+      feedback.setAttribute('data-restore-focus','true');
+    }
     offered.forEach(action=>{buttons[action].onclick=complete(action)?()=>decide(action,''):()=>open(action);});
     note.onclick=()=>open(positive);
     send.onclick=()=>decide(mode,feedback.value);
     cancel.onclick=close;
-    feedback.oninput=()=>{panelError.hidden=true;};
+    feedback.oninput=()=>{
+      panelError.hidden=true;
+      saveDraft();
+    };
     sync();
+    restoreDraft();
     return box;
   }
   const api={effects:item=>withAnswer(effects(item),item),form,actionsFor,describeAnswers};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WorkbenchReview=api;
