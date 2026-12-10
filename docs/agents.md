@@ -118,7 +118,7 @@ Default lease: 30 minutes. Renew at least every 10 minutes during long work. An 
 
 Submitting a `planned` or `experimental` task to `review` (or an agent moving it from `review` to `done`) lands it in `done` when the server verifies all of this itself; the done is recorded as an `auto_done` event ("auto-done: verified") and listed under `recently_auto_done` in `GET /api/reviews`, where a human can reopen it:
 
-- the result has a `## Proof` block in the `slop.py proof` format (kegclaude `slopkit/`): lines `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`, each filled in or `n/a: <reason>`;
+- the result has a `## Proof` block in the `slop.py proof` format (kegclaude `slopkit/`): lines `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`, each filled in or `n/a: <reason>`. A submission that stays in review returns `auto_done: false` and `auto_done_problems`; `validate_proof` dry-runs a result first;
 - `tests:` names each command in backticks with `exit 0`; `slop:` (unless n/a) says `check PASS`; `red/green:` is not `NOT PROVEN` and is required for tickets labelled `bug` or `fix`;
 - `change:` reads `<sha> on <branch>, pushed to <remote>/<branch>` on `main`/`master` (or a healthy default-branch delivery is recorded);
 - a runtime change (a real `live:` line or any delivery record) has a `record_delivery` receipt with `health_status` healthy from the default branch;

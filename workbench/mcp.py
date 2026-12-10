@@ -9,6 +9,7 @@ from .claim_cache import ClaimCache, cache_path_for
 from .client import request
 from .tool_arguments import ServerSchemaProbe, apply_argument_aliases, argument_problems, describe_argument_problems, unknown_tool_message
 from .intake import GitHubCLI, process_intake
+from .verified_done import PROOF_FORMAT
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024
@@ -90,8 +91,9 @@ TOOLS = [
     tool('create_task','File a detailed task. parent_id creates a subticket; file implementation tickets for a proposal or research task as siblings that link to it, since subtickets of a proposal or research parent do not gate its completion; milestone_id groups feature work, and children inherit the nearest ancestor milestone unless explicitly assigned. Include claim_token if adding to a claimed parent. New tickets start in ready (the default). Use status=needs_spec only when an agent would have to guess what to build or what done looks like; write the spec, then move it to ready. Waiting on a decision or human step is blocked with a blocker reason; wanted but not now is priority P3, not a status. Include acceptance criteria and an idempotency_key for retry safety.',{**FIELDS,'source':OBJECT,'claim_token':TEXT},['project_id','title']),
     tool('batch_create_tasks','Atomically create a batch of tasks in a single transaction. Supports relative inter-batch dependencies and parent_id references using ref_id/local_id aliases or #index (e.g. "#0"). Rolls back the entire batch if any task fails validation.',
          {'project_id':TEXT,'milestone_id':{'type':['string','null']},'idempotency_key':TEXT,'claim_token':TEXT,'tasks':{'type':'array','minItems':1,'maxItems':100,'items':{'type':'object','properties':{**{k:v for k,v in FIELDS.items() if k != 'version'},'ref_id':TEXT,'local_id':TEXT,'parent_id':{'type':['string','integer','null']},'depends_on':{'type':'array','items':{'type':['string','integer']}},'source':OBJECT,'claim_token':TEXT},'required':['title'],'additionalProperties':False}}},['tasks']),
-    tool('update_task','Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). From review an agent may withdraw to ready or blocked with a required reason.',
+    tool('update_task','Edit a task with its current version. Include claim_token for claimed tasks. done requires result with evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). From review an agent may withdraw to ready or blocked with a required reason. When a submission stays in review the response has auto_done false and auto_done_problems; fix them, then withdraw and resubmit. Check a result first with validate_proof. '+PROOF_FORMAT,
          {**{k:v for k,v in FIELDS.items() if k not in ('idempotency_key','project_id')},'id':TEXT,'claim_token':TEXT,'retroactive_reason':TEXT,'reason':TEXT},['id','version']),
+    tool('validate_proof','Dry-run the auto-done gate. Returns would_auto_done, the problems that would keep the ticket in review, and the Proof format. Pass result to check text before submitting it; omit it to check the stored result. Changes nothing.',{'id':TEXT,'result':TEXT},['id'],True),
     tool('claim','Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns claim_token and project checkout context.',
          {'id':TEXT,'project_id':TEXT,'work_type':FIELDS['work_type'],'lease_seconds':{'type':'integer','minimum':60,'maximum':86400},'reason':TEXT}),
     tool('next_task','Atomically complete the current task (optional) and select/claim the next highest-priority ready task. Returns complete implementer context including claim token and project checkout paths.',
@@ -227,6 +229,8 @@ def dispatch_tool(name, data):
         return request('POST','/api/tasks/batch',args,token) if token else request('POST','/api/tasks/batch',args)
     if name=='update_task':
         return request('PATCH','/api/tasks/'+key,args,token)
+    if name=='validate_proof':
+        return request('POST','/api/tasks/'+key+'/validate-proof',args)
     if name=='claim':
         return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
     if name=='next_task':

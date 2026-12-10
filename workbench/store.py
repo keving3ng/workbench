@@ -15,7 +15,7 @@ from .planning import Planning, listed_ids
 from .schedules import Schedules
 from .blockers import validate_blocker
 from .errors import Problem, require, string
-from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, verification_problems
+from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, PROOF_FORMAT, verification_problems
 from .work_types import WORK_TYPES
 from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
@@ -1070,11 +1070,14 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.require_human_to_loosen_review(old,values,actor)
             review_exit=self.check_review_exit(db,old,values,data,actor)
             auto_done_via=''
+            submit_problems=None
             if review_exit=='auto_done':
                 auto_done_via='review'
-            elif old['status']=='in_progress' and values['status']=='review' and self.may_auto_done_on_submit(db,old,values,actor):
-                values['status']='done'
-                auto_done_via='submit'
+            elif old['status']=='in_progress' and values['status']=='review':
+                submit_problems=self.submit_auto_done_problems(db,old,values,actor)
+                if not submit_problems:
+                    values['status']='done'
+                    auto_done_via='submit'
             self.guard_claim(db,key,actor,token,required=bool(token) or (old['status']=='in_progress' and values['status'] in ('in_progress','review','done')))
             require(values['status'] != 'in_progress' or old['claim_active'], 'Claim this task before starting it', 409)
             if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
@@ -1132,6 +1135,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
             if auto_done_via:
                 self.event(db,key,old['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':auto_done_via,'actor':actor}))
             result_task=self.task(db,key)
+            if submit_problems is not None:
+                result_task['auto_done']=not submit_problems
+                result_task['auto_done_problems']=submit_problems
             if values['status'] in TERMINAL and old['status']!=values['status']:
                 self.release_dependants(db,key,actor)
             if values['status']=='cancelled' and old['status']!='cancelled':
@@ -1153,7 +1159,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         submitter=self.review_submitter(db,old['id'])
         require(actor in (HUMAN_ACTOR,submitter),f'Only the agent that submitted this task for review ({submitter or "unknown"}) or a human can move it out of review',403)
         if target in ('ready','blocked'):
-            require(isinstance(data.get('reason'),str) and data['reason'].strip(),'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged yet)')
+            require(isinstance(data.get('reason'),str) and data['reason'].strip(),'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged yet). If your update_task tool has no reason field, reconnect your Workbench MCP: the adapter is out of date')
             return 'withdrawn'
         if target=='done':
             changed=[key for key in ('work_type','labels','result') if values[key]!=old[key]]
@@ -1183,11 +1189,22 @@ class Store(Documents, Artifacts, Planning, Schedules):
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403)
         require(old['status']!='review' or values['work_type']==old['work_type'],'A task waiting in review cannot be retyped by an agent',403)
 
-    def may_auto_done_on_submit(self,db,old,values,actor):
-        """Submit-time auto-done is judged on the stored work_type and labels, plus the result being submitted."""
-        if actor==HUMAN_ACTOR or values['work_type']!=old['work_type'] or values['labels']!=old['labels']:
-            return False
-        return not verification_problems(db,values)
+    def submit_auto_done_problems(self,db,old,values,actor):
+        """BENCH-123: why a submission cannot skip review (empty when it can). Judged on the stored work_type and labels, plus the result being submitted."""
+        if actor==HUMAN_ACTOR:
+            return ['a human submission always waits for a human decision']
+        if values['work_type']!=old['work_type'] or values['labels']!=old['labels']:
+            return ['this update also changes work_type or labels; save those first, then submit']
+        return verification_problems(db,values)
+
+    def validate_proof(self,key,data):
+        """BENCH-123: dry-run the auto-done gate on a task's stored result, or on a result supplied to check before submitting."""
+        with self.connect() as db:
+            task=self.task(db,key)
+            result=data.get('result',task['result'])
+            require(isinstance(result,str),'result must be text')
+            problems=verification_problems(db,{**task,'result':result})
+            return {'id':task['id'],'would_auto_done':not problems,'problems':problems,'proof_format':PROOF_FORMAT}
 
     def recently_auto_done(self,project=None,days=14,limit=20):
         """BENCH-115: tasks the server closed without review, newest first, so a human can reopen any of them."""

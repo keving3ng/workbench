@@ -21,6 +21,13 @@ CHANGE_LINE = re.compile(r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed
 EXIT_CODE = re.compile(r'\bexit (\d+)\b')
 
 
+PROOF_FORMAT = (
+    'Proof format: end the result with a `## Proof` line, then one line each for change, slop, tests, red/green, ui, live and not verified. '
+    'change: `<sha> on main, pushed to origin/main`. slop: `check PASS` plus details. tests: the backticked command and its exit code, '
+    'for example `npm test` exit 0. red/green, ui, live and not verified: real evidence, or `n/a: <reason>`.'
+)
+
+
 def proof_lines(result):
     """Values per line name from the Proof block, or None when the result has no `## Proof` header."""
     lines = (result or '').splitlines()
