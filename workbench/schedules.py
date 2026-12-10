@@ -94,99 +94,112 @@ def parse_cron(expression: str) -> dict:
     }
 
 
+INTERVAL_KEYS = (
+    'hours',
+    'every_hours',
+    'interval_hours',
+    'minutes',
+    'every_minutes',
+    'interval_minutes',
+    'seconds',
+    'interval_seconds',
+)
+DAILY_RE = re.compile(r'(?:daily(?:\s+at|\s*@)?\s*)(\d{1,2}:\d{2})(?:\s*utc)?')
+INTERVAL_RE = re.compile(
+    r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)'
+)
+MAX_INTERVAL_SECONDS = 366 * 86400
+SECONDS_PER_HOUR = 3600
+SECONDS_PER_MINUTE = 60
+
+
+def _recurrence_from_string(raw: str) -> dict:
+    text = raw.strip()
+    require(bool(text), 'recurrence is required')
+    lower = text.lower()
+    daily_match = DAILY_RE.fullmatch(lower)
+    if daily_match:
+        return {'kind': 'daily', 'time': daily_match.group(1)}
+    interval_match = INTERVAL_RE.fullmatch(lower)
+    if not interval_match:
+        return {'kind': 'cron', 'cron': text}
+    amount = float(interval_match.group(1))
+    unit = interval_match.group(2)[0]
+    if unit == 'd':
+        return {'kind': 'interval', 'hours': amount * 24}
+    if unit == 'h':
+        return {'kind': 'interval', 'hours': amount}
+    return {'kind': 'interval', 'minutes': amount}
+
+
+def _recurrence_kind(raw: dict) -> str:
+    kind = (raw.get('kind') or raw.get('type') or '').strip().lower()
+    if kind:
+        return kind
+    if any(key in raw for key in INTERVAL_KEYS):
+        return 'interval'
+    if any(key in raw for key in ('time', 'at')):
+        return 'daily'
+    if any(key in raw for key in ('cron', 'expression')):
+        return 'cron'
+    return kind
+
+
+def _positive_number(value: object, message: str) -> float:
+    require(isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0, message)
+    return float(value)
+
+
+def _interval_total_seconds(raw: dict) -> float:
+    hours = raw.get('hours', raw.get('every_hours', raw.get('interval_hours')))
+    minutes = raw.get('minutes', raw.get('every_minutes', raw.get('interval_minutes')))
+    seconds = raw.get('seconds', raw.get('interval_seconds'))
+    total_seconds = 0.0
+    if hours is not None or minutes is not None:
+        if hours is not None:
+            total_seconds += _positive_number(hours, 'Interval hours must be a positive number') * SECONDS_PER_HOUR
+        if minutes is not None:
+            total_seconds += (
+                _positive_number(minutes, 'Interval minutes must be a positive number') * SECONDS_PER_MINUTE
+            )
+    elif seconds is not None:
+        total_seconds += _positive_number(seconds, 'Interval seconds must be a positive number')
+    return total_seconds
+
+
+def _normalize_interval(raw: dict) -> dict:
+    total_seconds = _interval_total_seconds(raw)
+    require(
+        MIN_INTERVAL_SECONDS <= total_seconds <= MAX_INTERVAL_SECONDS,
+        'Interval recurrence must be between 60 seconds and 366 days',
+    )
+    total_seconds_int = round(total_seconds)
+    result = {'kind': 'interval', 'seconds': total_seconds_int}
+    if total_seconds_int % SECONDS_PER_HOUR == 0:
+        hrs = total_seconds_int // SECONDS_PER_HOUR
+        result['hours'] = hrs
+        result['label'] = f'Every {hrs} hour' + ('' if hrs == 1 else 's')
+    elif total_seconds_int % SECONDS_PER_MINUTE == 0:
+        mins = total_seconds_int // SECONDS_PER_MINUTE
+        result['minutes'] = mins
+        result['label'] = f'Every {mins} minute' + ('' if mins == 1 else 's')
+    else:
+        result['label'] = f'Every {total_seconds_int} seconds'
+    return result
+
+
 def normalize_recurrence(raw: str | dict) -> dict:
     """Normalize flexible recurrence input (dict or string) into a canonical dictionary."""
     if isinstance(raw, str):
-        text = raw.strip()
-        require(bool(text), 'recurrence is required')
-        lower = text.lower()
-        daily_match = re.fullmatch(r'(?:daily(?:\s+at|\s*@)?\s*)(\d{1,2}:\d{2})(?:\s*utc)?', lower)
-        if daily_match:
-            raw = {'kind': 'daily', 'time': daily_match.group(1)}
-        else:
-            interval_match = re.fullmatch(
-                r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)', lower
-            )
-            if interval_match:
-                amount = float(interval_match.group(1))
-                unit = interval_match.group(2)[0]
-                if unit == 'd':
-                    raw = {'kind': 'interval', 'hours': amount * 24}
-                elif unit == 'h':
-                    raw = {'kind': 'interval', 'hours': amount}
-                else:
-                    raw = {'kind': 'interval', 'minutes': amount}
-            else:
-                raw = {'kind': 'cron', 'cron': text}
-
+        raw = _recurrence_from_string(raw)
     require(isinstance(raw, dict), 'recurrence must be an object or recurrence string')
-    kind = (raw.get('kind') or raw.get('type') or '').strip().lower()
-    if not kind:
-        if any(
-            k in raw
-            for k in (
-                'hours',
-                'every_hours',
-                'interval_hours',
-                'minutes',
-                'every_minutes',
-                'interval_minutes',
-                'seconds',
-                'interval_seconds',
-            )
-        ):
-            kind = 'interval'
-        elif any(k in raw for k in ('time', 'at')):
-            kind = 'daily'
-        elif any(k in raw for k in ('cron', 'expression')):
-            kind = 'cron'
-
+    kind = _recurrence_kind(raw)
     require(kind in ('interval', 'daily', 'cron'), 'recurrence.kind must be interval, daily, or cron')
-
     if kind == 'interval':
-        hours = raw.get('hours', raw.get('every_hours', raw.get('interval_hours')))
-        minutes = raw.get('minutes', raw.get('every_minutes', raw.get('interval_minutes')))
-        seconds = raw.get('seconds', raw.get('interval_seconds'))
-        total_seconds = 0.0
-        if hours is not None or minutes is not None:
-            if hours is not None:
-                require(isinstance(hours, (int, float)) and not isinstance(hours, bool) and hours > 0,
-                        'Interval hours must be a positive number')
-                total_seconds += float(hours) * 3600.0
-            if minutes is not None:
-                require(isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0,
-                        'Interval minutes must be a positive number')
-                total_seconds += float(minutes) * 60.0
-        elif seconds is not None:
-            require(isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0,
-                    'Interval seconds must be a positive number')
-            total_seconds += float(seconds)
-        require(
-            MIN_INTERVAL_SECONDS <= total_seconds <= 366 * 86400,
-            'Interval recurrence must be between 60 seconds and 366 days',
-        )
-        total_seconds_int = round(total_seconds)
-        result = {'kind': 'interval', 'seconds': total_seconds_int}
-        if total_seconds_int % 3600 == 0:
-            hrs = total_seconds_int // 3600
-            result['hours'] = hrs
-            result['label'] = f'Every {hrs} hour' + ('' if hrs == 1 else 's')
-        elif total_seconds_int % 60 == 0:
-            mins = total_seconds_int // 60
-            result['minutes'] = mins
-            result['label'] = f'Every {mins} minute' + ('' if mins == 1 else 's')
-        else:
-            result['label'] = f'Every {total_seconds_int} seconds'
-        return result
-
+        return _normalize_interval(raw)
     if kind == 'daily':
         hhmm, _, _ = _parse_hhmm(raw.get('time') or raw.get('at'))
-        return {
-            'kind': 'daily',
-            'time': hhmm,
-            'label': f'Daily at {hhmm}',
-        }
-
+        return {'kind': 'daily', 'time': hhmm, 'label': f'Daily at {hhmm}'}
     expr = (raw.get('cron') or raw.get('expression') or '').strip()
     parse_cron(expr)
     return {
@@ -197,62 +210,64 @@ def normalize_recurrence(raw: str | dict) -> dict:
     }
 
 
+def _next_daily_run(spec: dict, now_ts: float) -> float:
+    _, hour, minute = _parse_hhmm(spec['time'])
+    current_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+    candidate = current_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if candidate.timestamp() <= now_ts:
+        candidate += timedelta(days=1)
+    return candidate.timestamp()
+
+
+def _cron_day_matches(parsed: dict, dt: datetime) -> bool:
+    cron_dow = (dt.weekday() + 1) % 7
+    dom_match = dt.day in parsed['days']
+    dow_match = cron_dow in parsed['weekdays']
+    if parsed['dom_wild'] and parsed['dow_wild']:
+        return True
+    if parsed['dom_wild']:
+        return dow_match
+    if parsed['dow_wild']:
+        return dom_match
+    return dom_match or dow_match
+
+
+def _advance_cron_candidate(parsed: dict, dt: datetime) -> datetime | None:
+    """Return the next candidate to try, or None when dt already matches."""
+    if dt.month not in parsed['months']:
+        if dt.month == DECEMBER:
+            return dt.replace(year=dt.year + 1, month=1, day=1, hour=0, minute=0)
+        return dt.replace(month=dt.month + 1, day=1, hour=0, minute=0)
+    if not _cron_day_matches(parsed, dt):
+        return (dt + timedelta(days=1)).replace(hour=0, minute=0)
+    if dt.hour not in parsed['hours']:
+        return (dt + timedelta(hours=1)).replace(minute=0)
+    if dt.minute not in parsed['minutes']:
+        return dt + timedelta(minutes=1)
+    return None
+
+
+def _next_cron_run(spec: dict, now_ts: float) -> float:
+    parsed = parse_cron(spec['cron'])
+    dt = datetime.fromtimestamp(now_ts, tz=timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    max_year = dt.year + 5
+    while dt.year <= max_year:
+        advanced = _advance_cron_candidate(parsed, dt)
+        if advanced is None:
+            return dt.timestamp()
+        dt = advanced
+    raise Problem(400, 'Cron expression does not match any date within the next 5 years')
+
+
 def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
     """Calculate the next execution timestamp strictly after `now`."""
     now_ts = time.time() if now is None else float(now)
     spec = normalize_recurrence(recurrence)
-    kind = spec['kind']
-
-    if kind == 'interval':
+    if spec['kind'] == 'interval':
         return now_ts + float(spec['seconds'])
-
-    if kind == 'daily':
-        _, hour, minute = _parse_hhmm(spec['time'])
-        current_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-        candidate = current_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if candidate.timestamp() <= now_ts:
-            candidate += timedelta(days=1)
-        return candidate.timestamp()
-
-    parsed = parse_cron(spec['cron'])
-    dt = datetime.fromtimestamp(now_ts, tz=timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
-    max_year = dt.year + 5
-
-    while dt.year <= max_year:
-        if dt.month not in parsed['months']:
-            if dt.month == DECEMBER:
-                dt = dt.replace(year=dt.year + 1, month=1, day=1, hour=0, minute=0)
-            else:
-                dt = dt.replace(month=dt.month + 1, day=1, hour=0, minute=0)
-            continue
-
-        cron_dow = (dt.weekday() + 1) % 7
-        dom_match = dt.day in parsed['days']
-        dow_match = cron_dow in parsed['weekdays']
-        if parsed['dom_wild'] and parsed['dow_wild']:
-            day_ok = True
-        elif parsed['dom_wild']:
-            day_ok = dow_match
-        elif parsed['dow_wild']:
-            day_ok = dom_match
-        else:
-            day_ok = dom_match or dow_match
-
-        if not day_ok:
-            dt = (dt + timedelta(days=1)).replace(hour=0, minute=0)
-            continue
-
-        if dt.hour not in parsed['hours']:
-            dt = (dt + timedelta(hours=1)).replace(minute=0)
-            continue
-
-        if dt.minute not in parsed['minutes']:
-            dt += timedelta(minutes=1)
-            continue
-
-        return dt.timestamp()
-
-    raise Problem(400, 'Cron expression does not match any date within the next 5 years')
+    if spec['kind'] == 'daily':
+        return _next_daily_run(spec, now_ts)
+    return _next_cron_run(spec, now_ts)
 
 
 class Schedules:
