@@ -84,12 +84,22 @@ def evidence(path: Path, repository_roots: set[Path]) -> list[str]:
                        not (current/d).is_symlink() and (current/d) not in repository_roots)
         for name in sorted(names):
             rel=(current/name).relative_to(path)
-            if name in CONFIG or name=='keg.json' or name.startswith('Dockerfile') or name.startswith('wrangler.') or name in ('netlify.toml','vercel.json','fly.toml'):
+            if (
+                name in CONFIG
+                or name == 'keg.json'
+                or name.startswith('Dockerfile')
+                or name.startswith('wrangler.')
+                or name in ('netlify.toml', 'vercel.json', 'fly.toml')
+            ):
                 files.append(str(rel))
         # GitHub workflows are useful deployment evidence, without reading secrets or values.
     workflows=path/'.github/workflows'
     if workflows.is_dir():
-        files.extend(str(p.relative_to(path)) for p in sorted(workflows.iterdir()) if p.suffix in ('.yml','.yaml') and p.is_file())
+        files.extend(
+            str(p.relative_to(path))
+            for p in sorted(workflows.iterdir())
+            if p.suffix in ('.yml', '.yaml') and p.is_file()
+        )
     return sorted(set(files))
 
 
@@ -100,7 +110,9 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
     for current,dirs,names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
-        dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<6 and not (path/d).is_symlink())
+        dirs[:] = sorted(
+            d for d in dirs if d not in SKIP and not d.startswith('.') and depth < 6 and not (path / d).is_symlink()
+        )
         if depth and (path/'.git').exists():
             candidates.add(path)
     git_roots=set(candidates)
@@ -108,7 +120,15 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
     for current,dirs,names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
-        dirs[:]=sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and depth<4 and not (path/d).is_symlink() and (path/d) not in git_roots)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in SKIP
+            and not d.startswith('.')
+            and depth < 4
+            and not (path / d).is_symlink()
+            and (path / d) not in git_roots
+        )
         if depth and not any(parent in git_roots for parent in (path,*path.parents)) and source_at(path):
             candidates.add(path)
             dirs[:]=[]
@@ -134,16 +154,25 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
             try:
                 package=json.loads((path/name).read_text())
                 description=package.get('description','')
-                if isinstance(description,str) and description and not re.search(r'(token|password|secret|api.key)',description,re.I):
+                if (
+                    isinstance(description, str)
+                    and description
+                    and not re.search(r'(token|password|secret|api.key)', description, re.I)
+                ):
                     metadata.append(description[:200])
             except (ValueError,OSError):
                 pass
         root_text=''
         for name in instructions:
             root_text+=(path/name).read_text(errors='replace')[:12000]+'\n'
-        cloud=bool(any(Path(f).name.startswith('wrangler.') for f in files) or re.search(r'Cloudflare Pages|Cloudflare Workers|cloudflare pages',root_text))
+        cloud = bool(
+            any(Path(f).name.startswith('wrangler.') for f in files)
+            or re.search(r'Cloudflare Pages|Cloudflare Workers|cloudflare pages', root_text)
+        )
         container=any('Dockerfile' in Path(f).name or 'compose' in Path(f).name for f in files)
-        library=rel in config['non_service'] or (rel.startswith(tuple(config['non_service_prefixes'])) and not container)
+        library = rel in config['non_service'] or (
+            rel.startswith(tuple(config['non_service_prefixes'])) and not container
+        )
         legacy=rel.startswith(tuple(config['legacy_prefixes']))
         if rel in config['strategy_overrides']:
             strategy=config['strategy_overrides'][rel]
@@ -155,20 +184,42 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
             strategy='container'
         else:
             strategy='application-assessment'
-        phase='legacy' if legacy else 'archived' if rel in config['archived'] else 'current' if rel in config['active'] or rel in config['also_current'] else 'prototype-or-unconfirmed'
+        phase = (
+            'legacy'
+            if legacy
+            else 'archived'
+            if rel in config['archived']
+            else 'current'
+            if rel in config['active'] or rel in config['also_current']
+            else 'prototype-or-unconfirmed'
+        )
         name=rel if '/' in rel else config['display_names'].get(rel,path.name)
-        results.append({'key':key_for(rel,config),'name':name,'relative_path':rel,'path':str(path),
-                        'repo_url':remote_url(path) if path in git_roots else '',
-                        'strategy':strategy,'phase':phase,'evidence':files,'instructions':instructions,
-                        'description':(' / '.join(metadata)[:350] if metadata else f'{name}: {strategy.replace("-"," ")}; {phase.replace("-"," ")}.')[:1000],
-                        'related_checkouts':[str(p) for p in paths if p!=path]})
+        results.append(
+            {
+                'key': key_for(rel, config),
+                'name': name,
+                'relative_path': rel,
+                'path': str(path),
+                'repo_url': remote_url(path) if path in git_roots else '',
+                'strategy': strategy,
+                'phase': phase,
+                'evidence': files,
+                'instructions': instructions,
+                'description': (
+                    ' / '.join(metadata)[:350]
+                    if metadata
+                    else f'{name}: {strategy.replace("-", " ")}; {phase.replace("-", " ")}.'
+                )[:1000],
+                'related_checkouts': [str(p) for p in paths if p != path],
+            }
+        )
     results.sort(key=lambda p:p['relative_path'])
     covered={Path(p['path']).relative_to(root).parts[0] for p in results}|{Path(a['path']).parts[0] for a in aliases}
     excluded=[]
     for path in sorted(root.iterdir()):
         if not path.is_dir() or path.name.startswith('.') or path.name in covered:
             continue
-        reason='No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories.'
+        reason = 'No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories.'
         excluded.append({'path':path.name,'reason':reason})
     return {'root':str(root),'projects':results,'aliases':aliases,'excluded_roots':excluded}
 
@@ -183,22 +234,26 @@ def migration_task(project: dict, config: dict | None = None) -> dict:
            'Define the Keg deployment boundary and migrate applicable delivery' if strategy=='non-service' else
            'Migrate deployment workflow to Keg')+' · '+project['name']
     paths=', '.join('`'+p+'`' for p in project['evidence'][:35]) or 'No deployment descriptor found in source metadata.'
-    notes={
-        'container':'Inspect the current container/Compose and CI ownership. Identify application ports, health checks, persistent paths, secrets by name, and dependencies. Keg supports one HTTP container and optional /data volume. Preserve and back up existing data before any adoption; do not point a new empty volume at a stateful service and call it migrated.',
-        'external-host':'The source indicates an existing external/Cloudflare deployment. Preserve its public hostname, edge features, storage, and publishing behavior. Do not move it to the NAS merely to fit Keg. Determine which delivery responsibilities Keg should coordinate; if the current profile cannot represent them, publish a migration proposal and file the required infra capability request before a cutover.',
-        'non-service':'This is a library, CLI, device tool, configuration/documentation repository, or practice/spec project without an established standalone HTTP service. Identify any real deployable component or release workflow first. Migrate applicable consumers/docs to the Keg contract. If there is no deployment to migrate, attach a short document explaining that boundary and mark the ticket complete with evidence; do not manufacture a server or deploy archived/client materials.',
-        'infrastructure':'Keg itself is already implemented. Inventory services and legacy ownership, bring the deployment runbooks/router/templates into agreement with the contract, and onboard supported services incrementally. Keep the privileged control plane on its own documented install/upgrade path. Unsupported managed profiles require infrastructure design work; never adopt Unraid or legacy containers by force.',
-        'device-and-web':'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
-        'application-assessment':'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before creating infrastructure.',
+    notes = {
+        'container': 'Inspect the current container/Compose and CI ownership. Identify application ports, health checks, persistent paths, secrets by name, and dependencies. Keg supports one HTTP container and optional /data volume. Preserve and back up existing data before any adoption; do not point a new empty volume at a stateful service and call it migrated.',
+        'external-host': 'The source indicates an existing external/Cloudflare deployment. Preserve its public hostname, edge features, storage, and publishing behavior. Do not move it to the NAS merely to fit Keg. Determine which delivery responsibilities Keg should coordinate; if the current profile cannot represent them, publish a migration proposal and file the required infra capability request before a cutover.',
+        'non-service': 'This is a library, CLI, device tool, configuration/documentation repository, or practice/spec project without an established standalone HTTP service. Identify any real deployable component or release workflow first. Migrate applicable consumers/docs to the Keg contract. If there is no deployment to migrate, attach a short document explaining that boundary and mark the ticket complete with evidence; do not manufacture a server or deploy archived/client materials.',
+        'infrastructure': 'Keg itself is already implemented. Inventory services and legacy ownership, bring the deployment runbooks/router/templates into agreement with the contract, and onboard supported services incrementally. Keep the privileged control plane on its own documented install/upgrade path. Unsupported managed profiles require infrastructure design work; never adopt Unraid or legacy containers by force.',
+        'device-and-web': 'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
+        'application-assessment': 'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before creating infrastructure.',
     }[strategy]
     if rel=='workbench':
-        notes+=' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, /readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg → Workbench delivery through the administrator integration endpoint, without recording the access key in tickets.'
+        notes += ' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, /readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg → Workbench delivery through the administrator integration endpoint, without recording the access key in tickets.'
     if verify:
-        notes+=' This repo already has keg.json and Keg owns the running container according to current source documentation. Reconcile live context/releases and finish missing documentation or provenance only; do not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
+        notes += ' This repo already has keg.json and Keg owns the running container according to current source documentation. Reconcile live context/releases and finish missing documentation or provenance only; do not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
     if project['phase'] in ('legacy','archived'):
-        notes+=' This project is legacy/archived. Confirm its current ownership and whether it should be revived; otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal infrastructure.'
-    reference=''.join(f'{label}: {value}\n' for label,value in (('Contract',config['contract']),('Keg implementation/runbook',config['runbook'])) if value)
-    description=f'''Source checkout: {project['path']}
+        notes += ' This project is legacy/archived. Confirm its current ownership and whether it should be revived; otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal infrastructure.'
+    reference = ''.join(
+        f'{label}: {value}\n'
+        for label, value in (('Contract', config['contract']), ('Keg implementation/runbook', config['runbook']))
+        if value
+    )
+    description = f'''Source checkout: {project['path']}
 Project classification: {project['strategy']}; {project['phase']}.
 Read root instructions: {', '.join(project['instructions']) or 'none found; inspect repository conventions'}.
 {reference}Discovery evidence (paths only): {paths}
@@ -208,7 +263,7 @@ Read root instructions: {', '.join(project['instructions']) or 'none found; insp
 For supported deployments, keep only local preparation and an explicit build allowlist in keg.json. Read keg context and keg inspect before acting. Keg owns host ports, networking, credentials, routes, config revisions, builds, jobs and releases. Set WORKBENCH_TASK_ID to this ticket and a unique KEG_AGENT. Keep renewing the Workbench claim while awaiting jobs; on lost ownership stop initiating new work and reconcile durable Keg job IDs before retrying.
 
 If Keg queues an infrastructure request, poll keg request-status until it returns the infra Workbench task ID. The owning worker must link that dependency with its own claim token and current version, leave a handoff, and mark the application task blocked. Completion of the infra ticket requires a fresh configuration read before retrying. Never include credentials, raw environment dumps, private runtime data, .git or dependency directories in ticket evidence or build uploads.'''
-    acceptance='''1. Current deployment/release mechanism, owners, data, dependencies, and Keg applicability are documented from current source and live context when accessible.
+    acceptance = '''1. Current deployment/release mechanism, owners, data, dependencies, and Keg applicability are documented from current source and live context when accessible.
 2. For a supported app: a minimal keg.json allowlist, correct container requirements, Keg registration/config, and updated runbook replace competing deployment ownership. Preserve existing data and retain a recovery path.
 3. For external-host, device, library, archived or unsupported profiles: a reviewable document identifies the correct boundary; any required capability change is tracked in infra and linked before a cutover. No forced NAS migration or unrequested publishing.
 4. A completed cutover records Keg job_id, release_id, immutable image, URL and health evidence. Otherwise the task records the explicit applicability/no-cutover decision or remains blocked on a documented dependency. Never report a proposed migration as deployed.

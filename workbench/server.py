@@ -10,7 +10,17 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from workbench import routes
 from workbench.actors import require_own_origin
-from workbench.auth import AuthSettings, AuthStore, LOGIN_GATE, identify, route_template, token_status_for, session_cookie, session_cookie_header, settings_from_environment
+from workbench.auth import (
+    AuthSettings,
+    AuthStore,
+    LOGIN_GATE,
+    identify,
+    route_template,
+    token_status_for,
+    session_cookie,
+    session_cookie_header,
+    settings_from_environment,
+)
 from workbench.errors import Problem, string
 from workbench.store import Store
 
@@ -64,7 +74,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('X-Frame-Options','DENY')
-        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+        self.send_header(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+        )
         for k,v in (headers or {}).items():
             self.send_header(k,v)
         self.end_headers()
@@ -144,12 +157,20 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.route_request()
         except Problem as error:
-            self.send(error.status,{'error':error.message,**({'code':error.code} if error.code else {}),**error.details})
-        except (ConnectionError,BrokenPipeError):
+            self.send(
+                error.status, {'error': error.message, **({'code': error.code} if error.code else {}), **error.details}
+            )
+        except (ConnectionError, BrokenPipeError):
             pass
         except Exception as error:
-            LOG.error('Request failed: %s %s %s',type(error).__name__,self.command,route_template(urlsplit(self.path).path),exc_info=LOG_TRACEBACKS)
-            self.send(500,{'error':'Internal error; inspect service logs'})
+            LOG.error(
+                'Request failed: %s %s %s',
+                type(error).__name__,
+                self.command,
+                route_template(urlsplit(self.path).path),
+                exc_info=LOG_TRACEBACKS,
+            )
+            self.send(500, {'error': 'Internal error; inspect service logs'})
 
     def route_request(self) -> None:
         path = urlsplit(self.path).path.rstrip('/') or '/'
@@ -241,7 +262,10 @@ def main() -> None:
     if server.auth_settings.mode == 'enforce':
         AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
-    print(f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',flush=True)
+    print(
+        f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; web login {"configured" if server.auth_settings.login_configured else "not configured"}',
+        flush=True,
+    )
     server.serve_forever()
 
 if __name__=='__main__':

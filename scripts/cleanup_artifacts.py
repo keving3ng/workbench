@@ -54,7 +54,11 @@ def category_of(path: Path, brain_root: Path | None, protected: set[Path]) -> st
         return "transcript_or_log"
     if path.name.endswith(TEMP_FILE_SUFFIXES):
         return "temp_file"
-    if brain_root is not None and path.is_relative_to(brain_root) and path.relative_to(brain_root).parts[:1] == ("temp",):
+    if (
+        brain_root is not None
+        and path.is_relative_to(brain_root)
+        and path.relative_to(brain_root).parts[:1] == ("temp",)
+    ):
         return "temp_file"
     return None
 

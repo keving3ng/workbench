@@ -35,7 +35,11 @@ def claimable_work(store: WorkSource, project_id: str) -> tuple[list[dict], list
     """Ready (dependency-safe) and interrupted tasks, summarized."""
     filters = {'project_id': project_id, 'limit': 20} if project_id else {'limit': 20}
     ready = store.ready_queue(filters)['items']
-    interrupted = [task for task in store.interrupted_tasks(filters)['items'] if task.get('interruption_reason') in RECOVERABLE_REASONS]
+    interrupted = [
+        task
+        for task in store.interrupted_tasks(filters)['items']
+        if task.get('interruption_reason') in RECOVERABLE_REASONS
+    ]
     return summarize(ready), summarize(interrupted)
 
 
@@ -53,6 +57,11 @@ def wait_for_work(
         if ready or interrupted:
             return {'found': True, 'ready': ready, 'interrupted': interrupted, 'waited_seconds': waited}
         if waited >= timeout:
-            return {'found': False, 'ready': [], 'interrupted': [], 'waited_seconds': waited,
-                    'advice': 'Nothing claimable. End your turn and back off (5 -> 15 -> 60 minutes) before checking again.'}
+            return {
+                'found': False,
+                'ready': [],
+                'interrupted': [],
+                'waited_seconds': waited,
+                'advice': 'Nothing claimable. End your turn and back off (5 -> 15 -> 60 minutes) before checking again.',
+            }
         sleep(min(POLL_INTERVAL_SECONDS, max(0.0, timeout - waited)))

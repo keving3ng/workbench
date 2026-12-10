@@ -49,7 +49,15 @@ def config(original: str, database: Path | str, url: str, token_file: Path | str
         import ipaddress
         ipaddress.ip_address(connect_ip)
         env['WORKBENCH_CONNECT_IP']=connect_ip
-    block='\n[mcp_servers.workbench]\ncommand = '+json.dumps(sys.executable)+'\nargs = ['+json.dumps(str(ROOT/'scripts/mcp.py'))+']\nenv = { '+', '.join(k+' = '+json.dumps(v) for k,v in env.items())+' }\n'
+    block = (
+        '\n[mcp_servers.workbench]\ncommand = '
+        + json.dumps(sys.executable)
+        + '\nargs = ['
+        + json.dumps(str(ROOT / 'scripts/mcp.py'))
+        + ']\nenv = { '
+        + ', '.join(k + ' = ' + json.dumps(v) for k, v in env.items())
+        + ' }\n'
+    )
     result=''.join(output).rstrip()+'\n'+block
     parsed=tomllib.loads(result)
     assert parsed['mcp_servers']['workbench']['env']==env
@@ -57,7 +65,11 @@ def config(original: str, database: Path | str, url: str, token_file: Path | str
 
 def report_stale(targets: dict[Path, Callable[[str], str]]) -> int:
     """Exit code 1 if an existing instructions file has an out-of-date managed block. Writes nothing."""
-    stale=[path for path,transform in targets.items() if path.name!='config.toml' and path.exists() and transform(path.read_text())!=path.read_text()]
+    stale = [
+        path
+        for path, transform in targets.items()
+        if path.name != 'config.toml' and path.exists() and transform(path.read_text()) != path.read_text()
+    ]
     for path in stale:
         print('managed block is stale: run configure_codex.py --apply ('+str(path)+')',file=sys.stderr)
     return 1 if stale else 0
@@ -66,17 +78,29 @@ def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--apply',action='store_true')
-    mode.add_argument('--check',action='store_true',help='Exit 1 if an installed managed instruction block differs from the template; changes nothing')
+    mode.add_argument(
+        '--check',
+        action='store_true',
+        help='Exit 1 if an installed managed instruction block differs from the template; changes nothing',
+    )
     parser.add_argument('--codex-home',type=Path,default=Path.home()/'.codex')
-    parser.add_argument('--router',type=Path,default=Path(os.environ['WORKBENCH_ROUTER_FILE']) if os.environ.get('WORKBENCH_ROUTER_FILE') else None,help='Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise skipped)')
+    parser.add_argument(
+        '--router',
+        type=Path,
+        default=Path(os.environ['WORKBENCH_ROUTER_FILE']) if os.environ.get('WORKBENCH_ROUTER_FILE') else None,
+        help='Optional shared router/instructions file to update too (default: $WORKBENCH_ROUTER_FILE, otherwise skipped)',
+    )
     parser.add_argument('--url',help='Switch to the authoritative NAS URL instead of local database mode')
     parser.add_argument('--token-file',type=Path,default=ROOT/'data/access-key')
     parser.add_argument('--connect-ip',help='Optional private IP override; TLS still verifies the URL hostname')
     args=parser.parse_args()
     text=(ROOT/'config/agent-instructions.md').read_text()
-    targets={args.codex_home/'AGENTS.md':lambda old:replace_block(old,instructions(text)),
-             args.codex_home/'config.toml':lambda old:config(old,ROOT/'data/workbench.db',args.url,args.token_file,args.connect_ip),
-             }
+    targets = {
+        args.codex_home / 'AGENTS.md': lambda old: replace_block(old, instructions(text)),
+        args.codex_home / 'config.toml': lambda old: config(
+            old, ROOT / 'data/workbench.db', args.url, args.token_file, args.connect_ip
+        ),
+    }
     if args.router:
         targets[args.router]=lambda old:replace_block(old,instructions(text))
     planned=[]
@@ -104,7 +128,9 @@ def main() -> int:
             else:
                 temporary.chmod(0o600 if target.name=='config.toml' else 0o644)
             temporary.replace(target)
-        print('Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; this does not start a server or deploy anything.')
+        print(
+            'Installed. Restart Codex to load the new MCP configuration. Workbench remains on the selected backend; this does not start a server or deploy anything.'
+        )
     else:
         print('Preview only. Use --apply to install. No settings or shared instructions were changed.')
     return 0

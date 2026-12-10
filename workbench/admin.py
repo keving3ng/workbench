@@ -31,7 +31,9 @@ def command_list(args: argparse.Namespace) -> None:
 
 
 def command_mint(args: argparse.Namespace) -> None:
-    minted = AuthStore(Store(args.db)).mint_token({'agent': args.agent, 'scope': args.scope, 'label': args.label}, ADMIN_ACTOR)
+    minted = AuthStore(Store(args.db)).mint_token(
+        {'agent': args.agent, 'scope': args.scope, 'label': args.label}, ADMIN_ACTOR
+    )
     print(minted['token'])
     print(f"minted {minted['id']} for {minted['agent']} ({minted['scope']})", file=sys.stderr)
 
@@ -59,7 +61,9 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument('--label', default='')
         if name == 'revoke':
             sub.add_argument('--id', required=True)
-    reevaluate = commands.add_parser('reevaluate-reviews', help='BENCH-115: close tasks in review that already meet the auto-done rule')
+    reevaluate = commands.add_parser(
+        'reevaluate-reviews', help='BENCH-115: close tasks in review that already meet the auto-done rule'
+    )
     reevaluate.add_argument('--db', type=Path, required=True)
     reevaluate.add_argument('--dry-run', action='store_true')
     reevaluate.set_defaults(run=command_reevaluate_reviews)

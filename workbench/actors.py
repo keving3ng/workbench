@@ -28,7 +28,10 @@ def require_browser_origin(headers: Headers) -> None:
     if headers.get('X-Workbench-Request') != '1':
         raise Problem(403, 'X-Workbench-Request header required for browser writes')
     if headers.get('Sec-Fetch-Site', '').strip().lower() not in BROWSER_FETCH_SITES:
-        raise Problem(403, 'Writes without X-Agent must come from the Workbench web UI (same-origin browser request); agents must send a unique X-Agent')
+        raise Problem(
+            403,
+            'Writes without X-Agent must come from the Workbench web UI (same-origin browser request); agents must send a unique X-Agent',
+        )
 
 
 def require_own_origin(headers: Headers, method: str) -> None:

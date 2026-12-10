@@ -65,20 +65,59 @@ def get_json(server: SimpleNamespace, path: str) -> object:
 
 def seed(store: Store) -> None:
     """A project with a task awaiting review, a proposal with a submitted document and a draft, and a blocked parent."""
-    store.save_project({'id': 'app', 'name': 'App', 'repo_url': 'https://github.com/acme/app', 'locations': {'mac': '/code/app'}}, 'human')
-    first = store.create_task({'project_id': 'app', 'title': 'Ship the feature', 'description': 'Build it.', 'acceptance': 'It works.', 'status': 'ready'}, 'human')
+    store.save_project(
+        {'id': 'app', 'name': 'App', 'repo_url': 'https://github.com/acme/app', 'locations': {'mac': '/code/app'}},
+        'human',
+    )
+    first = store.create_task(
+        {
+            'project_id': 'app',
+            'title': 'Ship the feature',
+            'description': 'Build it.',
+            'acceptance': 'It works.',
+            'status': 'ready',
+        },
+        'human',
+    )
     claim = store.claim({}, 'agent-one', first['id'])
-    store.update_task(first['id'], {'version': claim['version'], 'status': 'review', 'result': 'Done in abc1234.'}, 'agent-one', claim['claim_token'])
-    proposal = store.create_task({'project_id': 'app', 'title': 'Plan the work', 'status': 'ready', 'work_type': 'proposal'}, 'human')
+    store.update_task(
+        first['id'],
+        {'version': claim['version'], 'status': 'review', 'result': 'Done in abc1234.'},
+        'agent-one',
+        claim['claim_token'],
+    )
+    proposal = store.create_task(
+        {'project_id': 'app', 'title': 'Plan the work', 'status': 'ready', 'work_type': 'proposal'}, 'human'
+    )
     claim = store.claim({}, 'agent-two', proposal['id'])
     token = claim['claim_token']
-    document = store.save_document({'task_id': proposal['id'], 'kind': 'proposal', 'title': 'The plan', 'content': 'Step one.\n\nStep two.'}, 'agent-two', token=token)
-    store.save_document({'task_id': proposal['id'], 'kind': 'memory', 'title': 'A lesson', 'content': 'Remember this.'}, 'agent-two', token=token)
-    store.review_document(document['id'], {'version': document['version'], 'revision': document['revision'], 'action': 'submit'}, 'agent-two', token)
+    document = store.save_document(
+        {'task_id': proposal['id'], 'kind': 'proposal', 'title': 'The plan', 'content': 'Step one.\n\nStep two.'},
+        'agent-two',
+        token=token,
+    )
+    store.save_document(
+        {'task_id': proposal['id'], 'kind': 'memory', 'title': 'A lesson', 'content': 'Remember this.'},
+        'agent-two',
+        token=token,
+    )
+    store.review_document(
+        document['id'],
+        {'version': document['version'], 'revision': document['revision'], 'action': 'submit'},
+        'agent-two',
+        token,
+    )
     parent = store.create_task({'project_id': 'app', 'title': 'Parent with open work', 'status': 'ready'}, 'human')
     claim = store.claim({}, 'agent-one', parent['id'])
-    store.update_task(parent['id'], {'version': claim['version'], 'status': 'review', 'result': 'Parent done.'}, 'agent-one', claim['claim_token'])
-    store.create_task({'project_id': 'app', 'title': 'Open child', 'status': 'ready', 'parent_id': parent['id']}, 'human')
+    store.update_task(
+        parent['id'],
+        {'version': claim['version'], 'status': 'review', 'result': 'Parent done.'},
+        'agent-one',
+        claim['claim_token'],
+    )
+    store.create_task(
+        {'project_id': 'app', 'title': 'Open child', 'status': 'ready', 'parent_id': parent['id']}, 'human'
+    )
     store.create_task({'project_id': 'app', 'title': 'Not started', 'status': 'ready', 'priority': 1}, 'human')
 
 
@@ -93,7 +132,10 @@ def generate() -> dict[str, str]:
             store = Store(Path(directory) / 'fixtures.db')
             seed(store)
             server = SimpleNamespace(store=store)
-            return {name: json.dumps(get_json(server, path), indent=2, sort_keys=True) + '\n' for name, path in ENDPOINTS.items()}
+            return {
+                name: json.dumps(get_json(server, path), indent=2, sort_keys=True) + '\n'
+                for name, path in ENDPOINTS.items()
+            }
 
 
 def stale_fixtures() -> list[str]:

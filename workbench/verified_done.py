@@ -10,7 +10,9 @@ import sqlite3
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
 # Labels that keep a ticket in front of a human: human-only steps, the security core and design choices.
-HUMAN_ONLY_LABELS = frozenset({'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'})
+HUMAN_ONLY_LABELS = frozenset(
+    {'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'}
+)
 FIX_LABELS = frozenset({'bug', 'fix'})
 PROOF_HEADER = '## Proof'
 PROOF_LINE_NAMES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
@@ -18,7 +20,9 @@ NOT_APPLICABLE = 'n/a:'
 UNFINISHED_DOCUMENT_STATES = ('draft', 'in_review', 'changes_requested')
 DEFAULT_BRANCH_NAMES = ('main', 'master')
 AUTO_DONE_NOTE = 'auto-done: verified'
-CHANGE_LINE = re.compile(r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed to [^\s,]+|NOT pushed)(?P<dirty>, plus uncommitted changes)?')
+CHANGE_LINE = re.compile(
+    r'^(?P<sha>\S+) on (?P<branch>[^,]+), (?P<pushed>pushed to [^\s,]+|NOT pushed)(?P<dirty>, plus uncommitted changes)?'
+)
 EXIT_CODE = re.compile(r'\bexit (\d+)\b')
 
 
@@ -102,7 +106,9 @@ def check_problems(values: dict[str, list[str]], labels: set[str]) -> list[str]:
             problems.append(f'Proof test line must name the command in backticks and its exit code: {value[:80]}')
         elif any(code != '0' for code in codes):
             problems.append(f'Proof shows a failing test command: {value[:80]}')
-    if applies(values['slop']) and any('check PASS' not in value for value in values['slop'] if not value.startswith(NOT_APPLICABLE)):
+    if applies(values['slop']) and any(
+        'check PASS' not in value for value in values['slop'] if not value.startswith(NOT_APPLICABLE)
+    ):
         problems.append('Proof line `slop:` does not say `check PASS`')
     red_green = values['red/green']
     if any(value.startswith('NOT PROVEN') for value in red_green):
@@ -119,7 +125,9 @@ def change_problems(values: dict[str, list[str]], delivered_default_branch: bool
         return ['Proof line `change:` may not be n/a; name the commit, branch and where it is pushed']
     match = CHANGE_LINE.match(change[0])
     if not match:
-        return ['Proof line `change:` must read `<sha> on <branch>, pushed to <remote>/<branch>` (the slop.py proof format)']
+        return [
+            'Proof line `change:` must read `<sha> on <branch>, pushed to <remote>/<branch>` (the slop.py proof format)'
+        ]
     problems = []
     if match['pushed'] == 'NOT pushed':
         problems.append('Proof says the change is NOT pushed; push and merge it to the default branch first')
@@ -127,13 +135,20 @@ def change_problems(values: dict[str, list[str]], delivered_default_branch: bool
         problems.append('Proof says there were uncommitted changes; commit them and regenerate the Proof')
     on_default = match['branch'].strip() in DEFAULT_BRANCH_NAMES
     if not on_default and not delivered_default_branch:
-        problems.append(f"Proof names branch '{match['branch']}', not the default branch ({' or '.join(DEFAULT_BRANCH_NAMES)}); "
-                        'merge it, then regenerate the Proof or record a delivery from the default branch')
+        problems.append(
+            f"Proof names branch '{match['branch']}', not the default branch ({' or '.join(DEFAULT_BRANCH_NAMES)}); "
+            'merge it, then regenerate the Proof or record a delivery from the default branch'
+        )
     return problems
 
 
 def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
-    return [json.loads(row['body']) for row in db.execute("SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id", (task_id,))]
+    return [
+        json.loads(row['body'])
+        for row in db.execute(
+            "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id", (task_id,)
+        )
+    ]
 
 
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
@@ -144,7 +159,9 @@ def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list
         return []
     healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
     if not healthy:
-        return ['A runtime change needs a delivery record (record_delivery) with health_status healthy from the default branch']
+        return [
+            'A runtime change needs a delivery record (record_delivery) with health_status healthy from the default branch'
+        ]
     return []
 
 
@@ -160,7 +177,9 @@ def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     if db.execute(f"SELECT 1 FROM documents WHERE task_id=? AND status IN ({states})",
                   (task['id'], *UNFINISHED_DOCUMENT_STATES)).fetchone():
         problems.append('an attached document is still waiting on review')
-    if db.execute("SELECT 1 FROM tasks WHERE parent_id=? AND status NOT IN ('done','cancelled')", (task['id'],)).fetchone():
+    if db.execute(
+        "SELECT 1 FROM tasks WHERE parent_id=? AND status NOT IN ('done','cancelled')", (task['id'],)
+    ).fetchone():
         problems.append('open subtickets remain')
     if task['blocked_by']:
         problems.append('unfinished dependencies remain')
@@ -172,11 +191,18 @@ def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = guard_problems(db, task)
     values = proof_lines(task['result'])
     if values is None:
-        return problems + ['the result has no `## Proof` block (run `slop.py proof` and paste its output into the result)']
+        return problems + [
+            'the result has no `## Proof` block (run `slop.py proof` and paste its output into the result)'
+        ]
     problems += shape_problems(values)
     if problems:
         return problems
     labels = {label.lower() for label in task['labels']}
     receipts = delivery_receipts(db, task['id'])
     delivered_default = any(r.get('default_branch') and r.get('health_status') == 'healthy' for r in receipts)
-    return problems + check_problems(values, labels) + change_problems(values, delivered_default) + runtime_problems(values, receipts)
+    return (
+        problems
+        + check_problems(values, labels)
+        + change_problems(values, delivered_default)
+        + runtime_problems(values, receipts)
+    )

@@ -54,7 +54,10 @@ def main() -> int:
     for problem in problems:
         print('check_tests:', problem, file=sys.stderr)
     if problems:
-        print('check_tests: see "Testing" in AGENTS.md; raise a ceiling in scripts/check_tests.py only on purpose.', file=sys.stderr)
+        print(
+            'check_tests: see "Testing" in AGENTS.md; raise a ceiling in scripts/check_tests.py only on purpose.',
+            file=sys.stderr,
+        )
         return 1
     print(f'check_tests: {cases} test cases, {lines} test lines (ceilings {MAX_TEST_CASES} / {MAX_TEST_LINES})')
     return 0
