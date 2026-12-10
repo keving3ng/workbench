@@ -27,6 +27,7 @@ from workbench.errors import Problem, string
 from workbench.store import Store
 
 REVOKE_PATH_PARTS = 5
+LISTEN_BACKLOG = 128
 
 LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
@@ -278,6 +279,16 @@ def start_schedule_ticker(store: Store, interval: float | None = None) -> Schedu
     return ScheduleTicker(store, interval=tick_seconds).start()
 
 
+class WorkbenchServer(ThreadingHTTPServer):
+    """Threaded server with a listen backlog sized for a browser's burst of requests.
+
+    BENCH-141: the default backlog of 5 dropped connections when one page load
+    opened about 20 at once, and each dropped connection retried a second later.
+    """
+
+    request_queue_size = LISTEN_BACKLOG
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default=os.getenv('HOST', '127.0.0.1'))
@@ -285,7 +296,7 @@ def main() -> None:
     args = parser.parse_args()
     data = Path(os.getenv('DATA_DIR', './data'))
     data.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server = WorkbenchServer((args.host, args.port), Handler)
     server.store = Store(data / 'workbench.db')
     server.auth_settings = settings_from_environment()
     if server.auth_settings.mode == 'enforce':
