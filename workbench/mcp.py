@@ -3,6 +3,7 @@ import json
 import sys
 import os
 import socket
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote, urlencode
 from .claim_cache import ClaimCache, cache_path_for
@@ -69,7 +70,7 @@ SCHEDULE_FIELDS = {
     'idempotency_key': TEXT,
 }
 
-def tool(name, description, properties, required=(), read=False):
+def tool(name: str, description: str, properties: dict, required: Sequence[str] = (), read: bool = False) -> dict:
     return {'name':name,'description':description,'inputSchema':{'type':'object','properties':properties,'required':list(required),'additionalProperties':False},
             'annotations':{'readOnlyHint':read,'destructiveHint':False,'openWorldHint':False}}
 
@@ -145,7 +146,7 @@ TOOLS = [
 # This tool can write to GitHub only when explicitly called with operation=import.
 next(t for t in TOOLS if t['name']=='process_intake')['annotations']['openWorldHint']=True
 
-def dispatch_tool(name, data):
+def dispatch_tool(name: str, data: dict) -> object:
     args = dict(data)
     token = args.pop('claim_token',None)
     key = quote(str(args.pop('id','')),safe='')
@@ -249,7 +250,7 @@ TASK_TOKEN_TOOLS = frozenset({'update_task','heartbeat','release','checkpoint','
 CLAIM_CACHE = None
 
 
-def inject_cached_token(name, data):
+def inject_cached_token(name: str, data: dict) -> dict:
     """Fill claim_token from the adapter cache when the agent did not pass one."""
     if CLAIM_CACHE is None or name not in TASK_TOKEN_TOOLS or data.get('claim_token') or not data.get('id'):
         return data
@@ -257,7 +258,7 @@ def inject_cached_token(name, data):
     return {**data, 'claim_token': token} if token else data
 
 
-def remember_claim_tokens(name, data, result):
+def remember_claim_tokens(name: str, data: dict, result: object) -> None:
     """Keep the cache in step with claims this agent holds."""
     if CLAIM_CACHE is None or not isinstance(result, dict):
         return
@@ -280,7 +281,7 @@ STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
 HTTP_CONFLICT_PREFIX = 'HTTP 409: '
 
 
-def is_stale_token_error(error):
+def is_stale_token_error(error: Exception) -> bool:
     """True when the server says the claim token we sent belongs to no current claim."""
     message = str(error)
     if not message.startswith(HTTP_CONFLICT_PREFIX):
@@ -292,7 +293,7 @@ def is_stale_token_error(error):
     return isinstance(body, dict) and body.get('code') in STALE_TOKEN_CODES
 
 
-def call(name, data):
+def call(name: str, data: dict) -> object:
     prepared = inject_cached_token(name, data)
     token_was_injected = prepared is not data
     try:
@@ -309,19 +310,19 @@ def call(name, data):
     return result
 
 
-def default_agent_name():
+def default_agent_name() -> str:
     """Stable per-host identity; set WORKBENCH_AGENT per client (codex-<host>, antigravity-<host>) to keep clients distinct."""
     return f'mcp-{socket.gethostname()}'
 
 
-def fetch_server_meta():
+def fetch_server_meta() -> object:
     return request('GET','/api/meta')
 
 
 SCHEMA_PROBE = ServerSchemaProbe(fetch_server_meta)
 
 
-def call_tool(params, probe):
+def call_tool(params: dict, probe: ServerSchemaProbe) -> dict:
     """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than this adapter."""
     name = params.get('name')
     definition = next((t for t in TOOLS if t['name']==name),None)
@@ -354,7 +355,7 @@ def call_tool(params, probe):
         return {'content':content,'isError':True}
 
 
-def main():
+def main() -> None:
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT',default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
