@@ -20,6 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workbench.store import Store
 
+MAX_FILE_CHARS = 1000000
+
 TEXT = {'.md', '.mdx', '.rst', '.txt'}
 ARTIFACT = {
     '.pdf',
@@ -162,7 +164,7 @@ def main() -> None:
                 except UnicodeDecodeError:
                     report['skipped'].append({**record, 'reason': 'Non UTF-8 text'})
                     continue
-                if len(content) > 1000000:
+                if len(content) > MAX_FILE_CHARS:
                     report['skipped'].append({**record, 'reason': 'Document exceeds 1 million characters'})
                     continue
                 kind = 'memory' if rel.name in ROOT_MEMORY or 'memory' in rel.stem.lower() else 'document'

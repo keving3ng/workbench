@@ -8,6 +8,16 @@ from datetime import datetime, timedelta, timezone
 from workbench.errors import Problem, require, string
 from workbench.work_types import WORK_TYPES
 
+CRON_FIELD_COUNT = 5
+DECEMBER = 12
+MAX_COMPLEXITY = 10
+MAX_HOUR = 23
+MAX_LABELS = 30
+MAX_LABEL_LENGTH = 100
+MAX_MINUTE = 59
+MIN_INTERVAL_SECONDS = 60
+SUNDAY_ALIAS = 7
+
 SCHEDULE_STATES = ('enabled', 'paused')
 SCHEDULE_PRIORITIES = (1, 2)
 CRON_ALIASES = {
@@ -24,7 +34,7 @@ def _parse_hhmm(value: object) -> tuple[str, int, int]:
     match = re.fullmatch(r'(\d{1,2}):(\d{2})', value.strip())
     require(match is not None, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
     hour, minute = int(match.group(1)), int(match.group(2))
-    require(0 <= hour <= 23 and 0 <= minute <= 59, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
+    require(0 <= hour <= MAX_HOUR and 0 <= minute <= MAX_MINUTE, 'Daily recurrence time must be HH:MM (00:00 to 23:59)')
     return f'{hour:02d}:{minute:02d}', hour, minute
 
 
@@ -49,14 +59,14 @@ def _parse_cron_field(field: str, minimum: int, maximum: int, is_dow: bool = Fal
         else:
             require(base.isdigit(), f'Invalid cron value: {part}')
             val = int(base)
-            if is_dow and val == 7:
+            if is_dow and val == SUNDAY_ALIAS:
                 val = 0
             start = end = val
         max_allowed = 7 if is_dow else maximum
         require(minimum <= start <= max_allowed and minimum <= end <= max_allowed and start <= end,
                 f'Cron value out of range ({minimum}-{maximum}): {part}')
         for v in range(start, end + 1, step):
-            values.add(0 if (is_dow and v == 7) else v)
+            values.add(0 if (is_dow and v == SUNDAY_ALIAS) else v)
     require(bool(values), 'Cron field matched no values')
     return sorted(values)
 
@@ -67,7 +77,7 @@ def parse_cron(expression: str) -> dict:
     raw = expression.strip()
     normalized = CRON_ALIASES.get(raw.lower(), raw)
     parts = normalized.split()
-    require(len(parts) == 5, 'Cron expression must have 5 fields (minute hour day month weekday)')
+    require(len(parts) == CRON_FIELD_COUNT, 'Cron expression must have 5 fields (minute hour day month weekday)')
     minutes = _parse_cron_field(parts[0], 0, 59)
     hours = _parse_cron_field(parts[1], 0, 23)
     days = _parse_cron_field(parts[2], 1, 31)
@@ -151,7 +161,10 @@ def normalize_recurrence(raw: str | dict) -> dict:
             require(isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0,
                     'Interval seconds must be a positive number')
             total_seconds += float(seconds)
-        require(60 <= total_seconds <= 366 * 86400, 'Interval recurrence must be between 60 seconds and 366 days')
+        require(
+            MIN_INTERVAL_SECONDS <= total_seconds <= 366 * 86400,
+            'Interval recurrence must be between 60 seconds and 366 days',
+        )
         total_seconds_int = round(total_seconds)
         result = {'kind': 'interval', 'seconds': total_seconds_int}
         if total_seconds_int % 3600 == 0:
@@ -207,7 +220,7 @@ def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
 
     while dt.year <= max_year:
         if dt.month not in parsed['months']:
-            if dt.month == 12:
+            if dt.month == DECEMBER:
                 dt = dt.replace(year=dt.year + 1, month=1, day=1, hour=0, minute=0)
             else:
                 dt = dt.replace(month=dt.month + 1, day=1, hour=0, minute=0)
@@ -355,8 +368,8 @@ class Schedules:
         labels = values.get('labels', [])
         require(
             isinstance(labels, list)
-            and len(labels) <= 30
-            and all(isinstance(v, str) and 0 < len(v) <= 100 for v in labels),
+            and len(labels) <= MAX_LABELS
+            and all(isinstance(v, str) and 0 < len(v) <= MAX_LABEL_LENGTH for v in labels),
             'labels must be a list of up to 30 short strings',
         )
         work_type = values.get('work_type', 'planned')
@@ -364,7 +377,7 @@ class Schedules:
         complexity = values.get('complexity')
         require(
             complexity is None
-            or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= 10),
+            or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= MAX_COMPLEXITY),
             'complexity must be an integer from 1 to 10 or null',
         )
         raw_recurrence = values.get('recurrence')

@@ -7,6 +7,8 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
+BASE_ISSUE_EDIT_ARGS = 4
+
 REPOSITORY = 'keving3ng/workbench-intake'
 INTAKE_LABEL = 'intake'
 CLARIFICATION_LABEL = 'needs-clarification'
@@ -207,7 +209,7 @@ class GitHubCLI:
             args.extend(['--add-label', label])
         for label in remove:
             args.extend(['--remove-label', label])
-        if len(args) > 4:
+        if len(args) > BASE_ISSUE_EDIT_ARGS:
             self._run(args)
 
     def close(self, number: int) -> None:

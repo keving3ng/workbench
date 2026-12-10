@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT))
 from workbench.server import Handler  # noqa: E402
 from workbench.store import Store  # noqa: E402
 
+HTTP_OK = 200
+
 FIXTURE_DIRECTORY = ROOT / 'tests' / 'fixtures' / 'api'
 REGENERATE_COMMAND = 'python3 scripts/ui_fixtures.py'
 CLOCK_START = 1_800_000_000.0
@@ -58,7 +60,7 @@ def get_json(server: SimpleNamespace, path: str) -> object:
     QuietHandler(socket, ('127.0.0.1', 1234), server)
     head, content = bytes(socket.output).split(b'\r\n\r\n', 1)
     status = int(head.split()[1])
-    if status != 200:
+    if status != HTTP_OK:
         raise RuntimeError(f'GET {path} returned {status}: {content[:200]!r}')
     return json.loads(content)
 
