@@ -16,6 +16,10 @@ from sloplib.findings import VENDORED_KIT_PREFIX
 from sloplib.gitread import changed_paths, file_at, present_paths
 
 LINT_CONFIG_NAME = re.compile(r"(eslint\.config\.(js|mjs|cjs|ts|mts|cts)|\.eslintignore|\.?ruff\.toml)", re.IGNORECASE)
+# Ignore files decide which files ruff and eslint see (ruff's walker honours .gitignore and .ignore; .rgignore is
+# the same family), so a change to one (root or nested) is a lint-scope change. They are only lint config for
+# change detection: a nested ignore file is normal and never "a nested lint config".
+LINT_SCOPE_NAMES = frozenset({".gitignore", ".ignore", ".rgignore"})
 PYPROJECT_NAME = "pyproject.toml"
 UNREADABLE = "unreadable"
 ROOT = PurePosixPath(".")
@@ -43,6 +47,10 @@ def _is_lint_config_name(path: str) -> bool:
     return LINT_CONFIG_NAME.fullmatch(PurePosixPath(path).name) is not None
 
 
+def _is_lint_scope_file(path: str) -> bool:
+    return PurePosixPath(path).name.lower() in LINT_SCOPE_NAMES
+
+
 def _pyproject_changed(root: Path, commit: str, path: str) -> bool:
     before = _ruff_table(file_at(root, commit, path))
     after = _ruff_table(_read_text(root / path))
@@ -65,7 +73,10 @@ def _change_problem(root: Path, commit: str, path: str) -> str | None:
             f"vendored kit file {path} changed (a kit upgrade is its own change: only tools/slopkit, made by "
             "sync.py, merged by Kevin after `sync.py drift` passes from kegclaude)"
         )
-    is_changed_config = _pyproject_changed(root, commit, path) if _is_pyproject(path) else _is_lint_config_name(path)
+    if _is_pyproject(path):
+        is_changed_config = _pyproject_changed(root, commit, path)
+    else:
+        is_changed_config = _is_lint_config_name(path) or _is_lint_scope_file(path)
     if is_changed_config:
         return f"lint config {path} changed (a lint config change is merged on its own by Kevin, not inside other work)"
     return None

@@ -34,8 +34,15 @@ def raised_entries(base: Baseline, head: Baseline, renames: dict[str, str]) -> l
     for path, rule in sorted(keys_of(head.counts)):
         allowed = _allowed_at_base(base, renames, path, rule)
         found = count_at(head.counts, path, rule)
-        if rule in base.rules and found > allowed:
-            problems.append(f"{path}: {rule} is {found} in {BASELINE_NAME} but {allowed} on the base branch")
+        if found <= allowed:
+            continue
+        if rule not in base.rules or rule not in head.rules:
+            problems.append(
+                f"{path}: {rule} is {found} in {BASELINE_NAME} but {rule} is not in the rules list of both "
+                "the base branch and the working tree (a rule is added only by a kit upgrade)"
+            )
+            continue
+        problems.append(f"{path}: {rule} is {found} in {BASELINE_NAME} but {allowed} on the base branch")
     return problems
 
 
