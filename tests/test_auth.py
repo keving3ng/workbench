@@ -96,7 +96,7 @@ class Credentials(unittest.TestCase):
     def test_spoofed_trusted_agent_is_never_authenticated(self):
         for mode in ('off', 'warn'):
             self.use_mode(mode)
-            for name in ('claude-mac', 'bullpen-audit', 'keg-config'):
+            for name in ('claude-mac', 'agent-a-audit', 'agent-b'):
                 status, _, task = self.create({'X-Agent': name})
                 self.assertEqual(status, 201)
                 self.assertEqual(task['created_by'], name)
@@ -141,7 +141,7 @@ class Credentials(unittest.TestCase):
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
 
     def test_token_with_mismatching_x_agent_is_rejected(self):
-        token = self.mint('bullpen-leon')
+        token = self.mint('agent-a-leon')
         for mode in ('off', 'warn', 'enforce'):
             self.use_mode(mode)
             status, _, body = self.create(self.bearer(token, 'claude-mac'))
@@ -149,13 +149,13 @@ class Credentials(unittest.TestCase):
             self.assertEqual(body['code'], 'agent_mismatch')
 
     def test_prefix_token_covers_only_its_namespace(self):
-        token = self.mint('bullpen', scope='prefix')
-        for name in ('bullpen', 'bullpen-leon', 'bullpen-coord-overpour-OVER-3'):
+        token = self.mint('agent-a', scope='prefix')
+        for name in ('agent-a', 'agent-a-leon', 'agent-a-coord-proj-3'):
             status, _, task = self.create(self.bearer(token, name))
             self.assertEqual(status, 201, name)
             self.assertEqual(task['created_by'], name)
             self.assertTrue(task['created_by_authenticated'])
-        for name in ('bullpenx', 'claude-mac', 'human'):
+        for name in ('agent-ax', 'claude-mac', 'human'):
             status, _, _ = self.create(self.bearer(token, name))
             self.assertIn(status, (400, 403), name)
         exact = self.mint('claude-mac')
@@ -167,7 +167,7 @@ class Credentials(unittest.TestCase):
         status, _, task = self.create(self.bearer(token, 'claude-mac'))
         self.assertEqual(status, 201)
         self.assertFalse(task['created_by_authenticated'])
-        legacy = self.create({'X-Agent': 'keg-config', 'Authorization': 'Bearer legacy-access-key-value'})
+        legacy = self.create({'X-Agent': 'agent-b', 'Authorization': 'Bearer legacy-access-key-value'})
         self.assertEqual(legacy[0], 201)
         self.assertFalse(legacy[2]['created_by_authenticated'])
         self.use_mode('enforce')
@@ -306,30 +306,30 @@ class Credentials(unittest.TestCase):
     def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self):
         self.use_mode('warn')
         token = self.mint('claude-mac')
-        bullpen = self.mint('bullpen', scope='prefix')
-        keg = self.mint('keg-config')
+        prefixed = self.mint('agent-a', scope='prefix')
+        keg = self.mint('agent-b')
         self.create({'X-Agent': 'codex-mac'})
-        self.create({'X-Agent': 'bullpen-leon'})
+        self.create({'X-Agent': 'agent-a-leon'})
         self.create(BROWSER)
         self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra={'X-Agent': 'claude-mac'})[0], 401)
         status, _, listing = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(token, 'claude-mac'))
         self.assertEqual(status, 200)
         self.assertEqual(listing['scope'], 'all')
-        self.assertEqual(sorted(item['agent'] for item in listing['items']), ['bullpen', 'claude-mac', 'keg-config'])
-        self.assertEqual(sorted(row['actor'] for row in listing['unauthenticated_writes']), ['bullpen-leon', 'codex-mac', 'human'])
+        self.assertEqual(sorted(item['agent'] for item in listing['items']), ['agent-a', 'agent-b', 'claude-mac'])
+        self.assertEqual(sorted(row['actor'] for row in listing['unauthenticated_writes']), ['agent-a-leon', 'codex-mac', 'human'])
         exposed = json.dumps(listing)
-        for raw in (token['token'], bullpen['token'], keg['token']):
+        for raw in (token['token'], prefixed['token'], keg['token']):
             self.assertNotIn(raw, exposed)
             self.assertNotIn(raw[:12], exposed)
         self.assertNotIn('token_hash', exposed)
         self.assertEqual(set(listing['unauthenticated_writes'][0]), {'actor', 'method', 'route', 'count', 'first_seen', 'last_seen'})
-        status, _, own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(bullpen, 'bullpen-leon'))
+        status, _, own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefixed, 'agent-a-leon'))
         self.assertEqual(status, 200)
         self.assertEqual(own['scope'], 'own')
-        self.assertEqual([item['agent'] for item in own['items']], ['bullpen'])
-        self.assertEqual([row['actor'] for row in own['unauthenticated_writes']], ['bullpen-leon'])
-        own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'keg-config'))[2]
-        self.assertEqual(([item['agent'] for item in own['items']], own['unauthenticated_writes']), (['keg-config'], []))
+        self.assertEqual([item['agent'] for item in own['items']], ['agent-a'])
+        self.assertEqual([row['actor'] for row in own['unauthenticated_writes']], ['agent-a-leon'])
+        own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'agent-b'))[2]
+        self.assertEqual(([item['agent'] for item in own['items']], own['unauthenticated_writes']), (['agent-b'], []))
         prefix_named_like_kevin = self.mint('claude-mac', scope='prefix')
         self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x'))[2]['scope'], 'own')
 
@@ -340,14 +340,14 @@ class Credentials(unittest.TestCase):
 
     def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self):
         agent_token = self.mint('claude-mac')
-        request = {'agent': 'keg-config', 'label': 'Keg'}
+        request = {'agent': 'agent-b', 'label': 'Keg'}
         self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0], 401)
         self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=BROWSER)[0], 401)
         admin = {**BROWSER, **self.login()}
         status, _, minted = self.call('POST', '/api/auth/tokens', request, auth=False, extra=admin)
         self.assertEqual(status, 201)
         self.assertTrue(minted['token'].startswith('wbt_'))
-        self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[2]['created_by'], 'keg-config')
+        self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[2]['created_by'], 'agent-b')
         listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
         exposed = json.dumps([listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2], self.call('GET', '/api/audit')[2]])
         for raw in (minted['token'], agent_token['token']):
@@ -356,7 +356,7 @@ class Credentials(unittest.TestCase):
         status, _, revoked = self.call('POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin)
         self.assertEqual(status, 200)
         self.assertIsNotNone(revoked['revoked_at'])
-        self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'keg-config'})[2]['created_by_authenticated'])
+        self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'agent-b'})[2]['created_by_authenticated'])
 
 
 class Cutover(unittest.TestCase):

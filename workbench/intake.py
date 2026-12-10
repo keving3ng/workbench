@@ -75,7 +75,6 @@ def _clean_value(value):
     return value.strip() if isinstance(value, str) else ''
 
 
-DEFAULT_WORKBENCH_URL = 'https://workbench.keglab.dev'
 HINT_PRIORITY_FLOOR = 1  # a submitter hint never creates a P0
 HINT_PRIORITY_CEILING = 3
 DEFAULT_PRIORITY = 2
@@ -288,11 +287,17 @@ def _duplicates(request, project_id, parsed, key):
     return [], matches
 
 
+def _workbench_base_url():
+    base = os.getenv('WORKBENCH_URL', '').rstrip('/')
+    if not base.startswith('https://'):
+        raise IntakeError('Set WORKBENCH_URL to the https URL of the Workbench web UI; intake receipts link to it.')
+    return base
+
+
 def _task_url(task):
     # The frontend opens a task with ?project=<id>#<task-id>; the base is the configured Workbench URL.
-    base = os.getenv('WORKBENCH_URL', DEFAULT_WORKBENCH_URL).rstrip('/')
     query = urlencode({'project': task['project_id']})
-    return f'{base}/?{query}#{quote(task["id"], safe="")}'
+    return f'{_workbench_base_url()}/?{query}#{quote(task["id"], safe="")}'
 
 
 def _verify_task(request, task_id, project_id, key, issue_number, issue_url, original):
@@ -368,6 +373,8 @@ def process_intake(args, request, github=None):
 
     if operation not in {'inspect', 'import'}:
         raise IntakeError('operation must be list, inspect or import.')
+    if operation == 'import':
+        _workbench_base_url()
     number = _issue_number(args.get('issue_number'))
     issue = github.get_issue(number)
     if issue.get('number') != number:

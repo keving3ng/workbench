@@ -43,6 +43,9 @@ def idea(number=64, body=None):
 
 class IntakeTests(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict('os.environ', {'WORKBENCH_URL': 'https://workbench.example.test'})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.github = FakeGitHub(idea())
         self.tasks = []
         self.task = None
@@ -97,6 +100,12 @@ class IntakeTests(unittest.TestCase):
         self.assertNotIn(secret, str(result))
         self.assertIsNone(self.task)
         self.assertFalse(any(call[0] == 'comment' for call in self.github.calls))
+
+    def test_import_without_workbench_url_fails_before_creating_a_task(self):
+        """BENCH-111: the ticket URL has no built-in default, so a missing WORKBENCH_URL is an error."""
+        with patch.dict('os.environ', {}, clear=True), self.assertRaises(IntakeError):
+            process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'}, self.request, self.github)
+        self.assertIsNone(self.task)
 
     def test_issue_number_is_bounded_and_no_github_call_occurs(self):
         with self.assertRaises(IntakeError):

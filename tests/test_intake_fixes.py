@@ -11,6 +11,7 @@ class IntakeFixes(unittest.TestCase):
     def setUp(self):
         self.harness = test_intake.IntakeTests('setUp')
         self.harness.setUp()
+        self.addCleanup(self.harness.doCleanups)
         self.posted = []
         original = self.harness.request
 

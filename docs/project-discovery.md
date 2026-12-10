@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | Catalog policy: which projects are tracked and which get deployment tickets | `data/catalog-policy.json` | `--policy` or `WORKBENCH_CATALOG_POLICY` | `catalog-policy.example.json` |
 | Project inventory: discovery report, also the input of `scripts/import_knowledge.py` | `data/project-inventory.json` | `--report` / `--inventory`, or `WORKBENCH_PROJECT_INVENTORY` | `docs/project-inventory.example.json` |
+| Discovery config: project keys, active/legacy/non-service sets, strategy overrides, contract and runbook references | `data/discovery-config.json` | `WORKBENCH_DISCOVERY_CONFIG` | `docs/discovery-config.example.json` |
 
 Filesystem discovery alone never registers a project or authorizes deployment. The policy defaults to excluding everything it does not list, so re-running discovery does not recreate excluded projects or migration tickets for projects without deployment eligibility.
 
