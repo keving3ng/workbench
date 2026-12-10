@@ -11,7 +11,7 @@ let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
 const projectSortModes=[
-  {key:'updated',label:'Last updated',symbol:'⇅'},
+  {key:'updated',label:'Last activity',symbol:'⇅'},
   {key:'name',label:'A–Z',symbol:'↓'},
   {key:'name_desc',label:'Z–A',symbol:'↑'},
   {key:'active',label:'Most active',symbol:'★'},
@@ -116,7 +116,7 @@ function renderTaskHeaders(){
 }
 const {taskRow}=WorkbenchTaskRow.create({document,el,dot,date,time,labels:WorkbenchLabels,blockers:WorkbenchBlockers,recovery:WorkbenchRecovery,
   openTask,taskHref:resourceHref,isDoneTab:()=>tab==='done',findProject:id=>projects.find(item=>item.id===id)});
-function projectTimestamp(project){if(project.updated_at===null||project.updated_at===undefined||project.updated_at==='')return null;const value=Number(project.updated_at);return Number.isFinite(value)&&value>0?value:null;}
+function projectTimestamp(project){const raw=project.last_activity_at??project.updated_at;if(raw===null||raw===undefined||raw==='')return null;const value=Number(raw);return Number.isFinite(value)&&value>0?value:null;}
 function projectCreatedTimestamp(project){if(project.created_at===null||project.created_at===undefined||project.created_at==='')return null;const value=Number(project.created_at);return Number.isFinite(value)&&value>0?value:null;}
 function projectAgeSeconds(project){const timestamp=projectTimestamp(project);return timestamp===null?Infinity:Math.max(0,Date.now()/1000-timestamp);}
 function projectAge(project){const age=projectAgeSeconds(project);return age<86400?0:age<7*86400?1:age<30*86400?2:age<183*86400?3:4;}

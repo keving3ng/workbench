@@ -613,13 +613,23 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 'offset': offset,
             }
 
-    def project(self, db, key):
+    def project_activity(self, db, key=None):
+        """BENCH-113: project id -> newest of its own update, its tasks, its events and its documents, in one query."""
+        rows = db.execute('''SELECT p.id, max(p.updated_at,
+                coalesce((SELECT max(updated_at) FROM tasks WHERE project_id=p.id), 0),
+                coalesce((SELECT max(created_at) FROM events WHERE project_id=p.id), 0),
+                coalesce((SELECT max(updated_at) FROM documents WHERE project_id=p.id), 0))
+            FROM projects p WHERE (? IS NULL OR p.id=?)''', (key, key))
+        return {row[0]: row[1] for row in rows}
+
+    def project(self, db, key, activity=None):
         row = db.execute('SELECT * FROM projects WHERE id=?', (key,)).fetchone()
         if row is None:
             raise project_not_found(db, key)
         item = dict(row)
         item['locations'] = json.loads(item['locations'])
         item['require_proof'] = bool(item.get('require_proof'))
+        item['last_activity_at'] = (activity or self.project_activity(db, key))[key]
         active_count = db.execute("SELECT count(*) FROM tasks WHERE project_id=? AND status NOT IN ('done','cancelled')", (key,)).fetchone()[0]
         item['active_tasks'] = active_count
         return item
@@ -662,7 +672,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
 
     def projects(self, compact=False):
         with self.connect() as db:
-            items = [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects ORDER BY name')]
+            activity = self.project_activity(db)
+            items = [self.project(db, r[0], activity) for r in db.execute('SELECT id FROM projects ORDER BY name')]
         return [project_summary(p) for p in items] if compact else items
 
     def save_project(self, data, actor, key=None):
