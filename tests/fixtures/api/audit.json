@@ -1,0 +1,144 @@
+{
+  "items": [
+    {
+      "actor": "human",
+      "created_at": 1800000000.043,
+      "elapsed_seconds": null,
+      "id": 14,
+      "kind": "created",
+      "metadata": {
+        "cancellation": null,
+        "status": "ready"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-5",
+      "task_title": "Not started"
+    },
+    {
+      "actor": "human",
+      "created_at": 1800000000.041,
+      "elapsed_seconds": null,
+      "id": 13,
+      "kind": "created",
+      "metadata": {
+        "cancellation": null,
+        "status": "ready"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-4",
+      "task_title": "Open child"
+    },
+    {
+      "actor": "agent-one",
+      "created_at": 1800000000.039,
+      "elapsed_seconds": null,
+      "id": 12,
+      "kind": "updated",
+      "metadata": {
+        "status": "review"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-3",
+      "task_title": "Parent with open work"
+    },
+    {
+      "actor": "agent-one",
+      "created_at": 1800000000.033,
+      "elapsed_seconds": null,
+      "id": 11,
+      "kind": "claim",
+      "metadata": {},
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-3",
+      "task_title": "Parent with open work"
+    },
+    {
+      "actor": "human",
+      "created_at": 1800000000.031,
+      "elapsed_seconds": null,
+      "id": 10,
+      "kind": "created",
+      "metadata": {
+        "cancellation": null,
+        "status": "ready"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-3",
+      "task_title": "Parent with open work"
+    },
+    {
+      "actor": "agent-two",
+      "created_at": 1800000000.016,
+      "elapsed_seconds": null,
+      "id": 6,
+      "kind": "claim",
+      "metadata": {},
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-2",
+      "task_title": "Plan the work"
+    },
+    {
+      "actor": "human",
+      "created_at": 1800000000.014,
+      "elapsed_seconds": null,
+      "id": 5,
+      "kind": "created",
+      "metadata": {
+        "cancellation": null,
+        "status": "ready"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-2",
+      "task_title": "Plan the work"
+    },
+    {
+      "actor": "agent-one",
+      "created_at": 1800000000.012,
+      "elapsed_seconds": null,
+      "id": 4,
+      "kind": "updated",
+      "metadata": {
+        "status": "review"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-1",
+      "task_title": "Ship the feature"
+    },
+    {
+      "actor": "agent-one",
+      "created_at": 1800000000.006,
+      "elapsed_seconds": null,
+      "id": 3,
+      "kind": "claim",
+      "metadata": {},
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-1",
+      "task_title": "Ship the feature"
+    },
+    {
+      "actor": "human",
+      "created_at": 1800000000.004,
+      "elapsed_seconds": null,
+      "id": 2,
+      "kind": "created",
+      "metadata": {
+        "cancellation": null,
+        "status": "ready"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-1",
+      "task_title": "Ship the feature"
+    }
+  ],
+  "next_before": null
+}

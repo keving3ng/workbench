@@ -584,11 +584,7 @@ function renderReviewQueue(){
   const kind=el('select');kind.setAttribute('aria-label','Filter review type');[['all','All reviews'],['tasks','Tasks'],['documents','Documents']].forEach(([value,label])=>{const option=el('option',label);option.value=value;kind.append(option);});kind.value=reviewFilter;kind.onchange=()=>{reviewFilter=kind.value;reviewIndex=0;reviewKey='';writeRoute('push');renderReviewQueue();};
   const project=el('select');project.setAttribute('aria-label','Filter reviews by project');const all=el('option','All projects');all.value='';project.append(all);projects.forEach(item=>{const option=el('option',item.name);option.value=item.id;project.append(option);});project.value=selected||'';project.onchange=()=>{selected=project.value||null;reviewIndex=0;reviewKey='';writeRoute('push');load(true).catch(error=>toast(error.message));};
   controls.append(kind,project);
-  reviewEntries=[];
-  reviewItems.forEach(group=>{
-    if(reviewFilter!=='tasks')group.documents.forEach(doc=>reviewEntries.push({key:doc.id,type:'document',group,document:doc,task:group.task,project_name:group.project_name}));
-    if(group.task&&!group.task_blocked&&reviewFilter!=='documents')reviewEntries.push({key:group.task.id,type:'task',group,task:group.task,project_name:group.project_name,documents:group.documents});
-  });
+  reviewEntries=WorkbenchReviewCard.buildEntries(reviewItems,reviewFilter);
   if(reviewKey){const found=reviewEntries.findIndex(item=>item.key===reviewKey);if(found>=0)reviewIndex=found;else reviewKey='';}
   reviewIndex=reviewEntries.length?Math.max(0,Math.min(reviewIndex,reviewEntries.length-1)):0;
   const selectedKey=reviewEntries[reviewIndex]?.key||'';if(selectedKey!==reviewKey){reviewKey=selectedKey;writeRoute('replace');}
@@ -602,50 +598,37 @@ function renderReviewQueue(){
     return;
   }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
-  reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',entry.type==='task'?entry.task.title:entry.document.title,'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
+  reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',WorkbenchReviewCard.entryTitle(entry),'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
   queue.append(queueList);
   const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),autoDone:buildAutoDone()}));return;}
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');
-  if(item.type==='task'){
-    const task=item.task;
-    const header=[el('p',`Task review · ${item.project_name||task.project_id}`,'review-kind-line'),el('h2',task.title)];
-    header.push(el('p',`Submitted by ${task.claim_owner||task.created_by} · ${time(task.updated_at)}`,'review-who'));
-    header.push(el('p',`${task.id} · ${workTypes[task.work_type||'planned']}`,'review-meta'));
-    const rest=[];
-    if(task.result)rest.push(el('h3','What was done','review-section-title'),collapsible(markdown(task.result),task.result.length,'task:'+task.id));
-    if(task.description){const details=el('details','','review-description');details.append(el('summary','Task description'),el('div',task.description,'review-copy'));rest.push(details);}
-    if(item.documents.length){rest.push(el('p','Decide the attached documents first; they are in this queue.','review-notice'));item.documents.forEach(doc=>{const link=el('button',`${doc.title} · revision ${doc.revision}`,'task-document');link.onclick=()=>{const index=reviewEntries.findIndex(entry=>entry.key===doc.id);if(index>=0)selectReview(index,'push');else{documentRevision=doc.revision;openDocument(doc.id);}};rest.push(link);});}
-    const drafts=item.group.drafts||[];
-    if(drafts.length){rest.push(el('p','The agent attached documents it never submitted. Submit each one for review, then decide it here before approving the task.','review-notice'));drafts.forEach(draft=>{const submit=el('button',`Submit for review: ${draft.title} · revision ${draft.revision}`,'primary');submit.onclick=async()=>{submit.disabled=true;try{await api('/documents/'+encodeURIComponent(draft.id)+'/reviews','POST',{action:'submit',version:draft.version,revision:draft.revision});toast('Submitted for review.');await load();}catch(error){toast(error.message);submit.disabled=false;}};rest.push(submit);});}
-    const open=el('button','Open full task details','text-button');
-    open.onclick=()=>openTask(task.id);
-    rest.push(open);
-    const decision=reviewDecisionForm({kind:'task',task,blocked:item.documents.length>0||drafts.length>0});
-    box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,task.acceptance),rest}));
-  }else{
-    const doc=item.document;
-    const header=[el('p',`${documentKindLabel(doc.kind)} review · ${item.project_name}`,'review-kind-line'),el('h2',doc.title)];
-    header.push(el('p',`Submitted by ${doc.created_by} · ${time(doc.updated_at)}`,'review-who'));
-    header.push(el('p',`${doc.id} · revision ${doc.revision}${item.task?` · task ${item.task.id}`:''}`,'review-meta'));
-    const rest=[];
-    if(item.task){const taskLink=el('button',`Part of ${item.task.id}: ${item.task.title}`,'text-button');taskLink.onclick=()=>openTask(item.task.id);rest.push(taskLink);}
-    const content=el('div',undefined,'review-document-content');
-    content.append(el('p','Loading document…','muted'));
-    rest.push(content);
-    loadReviewContent(doc,content);
-    const openDoc=el('button','Open revision history','text-button');
-    openDoc.onclick=()=>{documentRevision=doc.revision;openDocument(doc.id);};
-    rest.push(openDoc);
-    const decision=reviewDecisionForm({kind:'document',document:doc});
-    box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,item.task?.acceptance),rest}));
-  }
+  box.append(...reviewCard.cardContents(item));
   card.append(box);
   list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),autoDone:buildAutoDone()}));
   list.querySelector('[data-restore-focus]')?.focus();
 }
-function documentKindLabel(kind){return {proposal:'Proposal',research:'Research',decision:'Decision',memory:'Project memory'}[kind]||'Document';}
 const {collapsible}=WorkbenchReviewText.create({el});
+async function submitDraftDocument(draft,button){
+  button.disabled=true;
+  try{
+    await api('/documents/'+encodeURIComponent(draft.id)+'/reviews','POST',{action:'submit',version:draft.version,revision:draft.revision});
+    toast('Submitted for review.');
+    await load();
+  }catch(error){
+    toast(error.message);
+    button.disabled=false;
+  }
+}
+function selectReviewDocument(id){
+  const index=reviewEntries.findIndex(entry=>entry.key===id);
+  if(index<0)return false;
+  selectReview(index,'push');
+  return true;
+}
+const reviewCard=WorkbenchReviewCard.create({el,time,workTypes,markdown,collapsible,layout:WorkbenchReviewLayout,
+  decisionForm:reviewDecisionForm,openTask,selectDocument:selectReviewDocument,submitDraft:submitDraftDocument,
+  openDocument:doc=>{documentRevision=doc.revision;openDocument(doc.id);},loadContent:loadReviewContent});
 async function loadReviewContent(doc,host){
   // Show the exact submitted revision the decision is bound to, not whatever is newest.
   const key=doc.id+'@'+doc.revision;
