@@ -127,7 +127,9 @@ Submitting a `planned` or `experimental` task to `review` (or an agent moving it
 
 Anything else still goes to review (submit) or is refused with 403 listing the problems (review to done). In-progress to done with your claim is unchanged.
 
-Withdrawing from review: any agent may `PATCH` a task in `review` to `ready` or `blocked` with a required `reason` (blocked also needs its `blocker`). It records a `review_withdrawn` event with who and why. Approving, rejecting and requesting changes stay human.
+Auto-done is judged on the stored task: a request that also changes `work_type`, `labels` or `result` is refused, only a human removes human-only labels or retypes a task in review, and only the agent that submitted the task (or a human) may complete or withdraw it.
+
+Withdrawing from review: the submitting agent (or a human) may `PATCH` a task in `review` to `ready` or `blocked` with a required `reason` (blocked also needs its `blocker`). It records a `review_withdrawn` event with who and why. Approving, rejecting and requesting changes stay human.
 
 Operators: `python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]` closes tasks already in review that meet this rule. It also runs once, at the first start of the release that introduced the rule.
 

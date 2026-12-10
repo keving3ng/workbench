@@ -15,7 +15,7 @@ from .planning import Planning
 from .schedules import Schedules
 from .blockers import validate_blocker
 from .errors import Problem, require, string
-from .verified_done import AUTO_DONE_NOTE, verification_problems
+from .verified_done import AUTO_DONE_NOTE, HUMAN_ONLY_LABELS, verification_problems
 from .work_types import WORK_TYPES
 from .statuses import LEGACY_NEEDS_SPEC, NEEDS_SPEC, STATES, TERMINAL, canonical_status, default_new_status, status_input
 
@@ -1060,11 +1060,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.validate_task(values)
             self.require_blocker_to_block(values,old)
             require(values['status']!='review' or old['status']=='review' or bool(values['result'].strip()),'Submitting a task for review requires result (summary and evidence)')
+            self.require_human_to_loosen_review(old,values,actor)
             review_exit=self.check_review_exit(db,old,values,data,actor)
             auto_done_via=''
             if review_exit=='auto_done':
                 auto_done_via='review'
-            elif old['status']=='in_progress' and values['status']=='review' and actor!=HUMAN_ACTOR and not verification_problems(db,values):
+            elif old['status']=='in_progress' and values['status']=='review' and self.may_auto_done_on_submit(db,old,values,actor):
                 values['status']='done'
                 auto_done_via='submit'
             self.guard_claim(db,key,actor,token,required=bool(token) or (old['status']=='in_progress' and values['status'] in ('in_progress','review','done')))
@@ -1141,16 +1142,45 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if old['status']!='review' or values['status']=='review':
             return None
         target=values['status']
-        require(actor!=HUMAN_ACTOR,'Use the explicit human review decision actions to approve, reject or request changes',403)
+        require(actor!=HUMAN_ACTOR or target in ('ready','blocked'),'Use the explicit human review decision actions to approve, reject or request changes',403)
+        submitter=self.review_submitter(db,old['id'])
+        require(actor in (HUMAN_ACTOR,submitter),f'Only the agent that submitted this task for review ({submitter or "unknown"}) or a human can move it out of review',403)
         if target in ('ready','blocked'):
             require(isinstance(data.get('reason'),str) and data['reason'].strip(),'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged yet)')
             return 'withdrawn'
         if target=='done':
-            problems=verification_problems(db,values)
+            changed=[key for key in ('work_type','labels','result') if values[key]!=old[key]]
+            require(not changed,f"Auto-done is judged on the stored task; this request also changes {', '.join(changed)}. Save those first, then complete.",403)
+            problems=verification_problems(db,old)
             if problems:
                 raise Problem(403,'Not verified for auto-done, so a human must approve it: '+'; '.join(problems),'not_verified',{'problems':problems})
             return 'auto_done'
         raise Problem(403,'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. Approving, rejecting or requesting changes is a human decision',None)
+
+    def review_submitter(self,db,key):
+        """The agent whose update last moved this task into review, read from its audit trail."""
+        for event in db.execute("SELECT actor,body FROM events WHERE task_id=? AND kind='updated' ORDER BY id DESC",(key,)):
+            try:
+                if json.loads(event['body']).get('status')=='review':
+                    return event['actor']
+            except (ValueError,AttributeError):
+                continue
+        return ''
+
+    def require_human_to_loosen_review(self,old,values,actor):
+        """Only a human removes a human-only label, or retypes a task that is waiting in review."""
+        if actor==HUMAN_ACTOR:
+            return
+        kept={label.lower() for label in values['labels']}
+        removed=sorted(({label.lower() for label in old['labels']}&HUMAN_ONLY_LABELS)-kept)
+        require(not removed,f"Only a human can remove the label {', '.join(removed)}",403)
+        require(old['status']!='review' or values['work_type']==old['work_type'],'A task waiting in review cannot be retyped by an agent',403)
+
+    def may_auto_done_on_submit(self,db,old,values,actor):
+        """Submit-time auto-done is judged on the stored work_type and labels, plus the result being submitted."""
+        if actor==HUMAN_ACTOR or values['work_type']!=old['work_type'] or values['labels']!=old['labels']:
+            return False
+        return not verification_problems(db,values)
 
     def recently_auto_done(self,project=None,days=14,limit=20):
         """BENCH-115: tasks the server closed without review, newest first, so a human can reopen any of them."""
