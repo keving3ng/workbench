@@ -49,6 +49,16 @@ class HTTP(unittest.TestCase):
         status=int(head.split()[1])
         return status,head.decode(),json.loads(content) if b'application/json' in head else content
 
+    def test_static_files_revalidate_with_etag_and_api_stays_uncached(self) -> None:
+        """BENCH-144: static files were no-store, so every load re-downloaded them."""
+        _, head, _body = self.call('GET', '/app.js', auth=False)
+        etag = next(line.split(': ', 1)[1] for line in head.split('\r\n') if line.lower().startswith('etag:'))
+        self.assertIn('Cache-Control: no-cache', head)
+        status, _head, body = self.call('GET', '/app.js', auth=False, extra={'If-None-Match': etag})
+        self.assertEqual((status, body), (304, b''))
+        _status, head, _body = self.call('GET', '/api/projects')
+        self.assertIn('Cache-Control: no-store', head)
+
     def test_internal_error_log_omits_exception_message_and_traceback(self) -> None:
         """BENCH-103: a 500 logs only error type, method and route template; request data in the message stays out."""
         secret='wbt_'+'s3cret-value'

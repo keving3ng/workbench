@@ -1,6 +1,7 @@
 """Dependency-free HTTP API and human interface."""
 
 import argparse
+import hashlib
 import json
 import logging
 import mimetypes
@@ -77,7 +78,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
+        if 'Cache-Control' not in (headers or {}):
+            self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header(
@@ -223,8 +225,17 @@ class Handler(BaseHTTPRequestHandler):
         if not name:
             raise Problem(404, 'Not found')
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
-        headers = {'Cache-Control': 'public, max-age=86400'} if name in STATIC_TYPES else None
-        self.send(200, (STATIC / name).read_bytes(), mime, headers)
+        body = (STATIC / name).read_bytes()
+        if name in STATIC_TYPES:
+            self.send(200, body, mime, {'Cache-Control': 'public, max-age=86400'})
+            return
+        # BENCH-144: revalidate on every load; an unchanged file costs a 304 and a deploy shows at once.
+        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        headers = {'Cache-Control': 'no-cache', 'ETag': etag}
+        if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
+            self.send(304, b'', mime, headers)
+            return
+        self.send(200, body, mime, headers)
 
     def has_body(self) -> bool:
         return int(self.headers.get('Content-Length', '0') or '0') > 0
