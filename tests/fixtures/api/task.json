@@ -68,6 +68,7 @@
     "description": "",
     "id": "app",
     "instructions": "",
+    "last_activity_at": 1800000000.043,
     "locations": {
       "mac": "/code/app"
     },
