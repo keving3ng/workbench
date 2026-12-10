@@ -120,12 +120,35 @@ function projectCreatedTimestamp(project){if(project.created_at===null||project.
 function projectAgeSeconds(project){const timestamp=projectTimestamp(project);return timestamp===null?Infinity:Math.max(0,Date.now()/1000-timestamp);}
 function projectAge(project){const age=projectAgeSeconds(project);return age<86400?0:age<7*86400?1:age<30*86400?2:age<183*86400?3:4;}
 function projectAgeLabel(project){const age=projectAgeSeconds(project);if(!Number.isFinite(age))return 'never';if(age<60)return 'just now';if(age<3600)return `${Math.floor(age/60)}m`;if(age<86400)return `${Math.floor(age/3600)}h`;if(age<7*86400)return `${Math.floor(age/86400)}d`;if(age<30*86400)return `${Math.floor(age/(7*86400))}w`;if(age<183*86400)return `${Math.floor(age/(30*86400))}mo`;return '6mo+';}
+function statusLabel(status){return status==='paused'?'Paused':'Archived';}
+function projectStatusBanner(project){
+  const reason=project.status_reason?' '+project.status_reason:'';
+  const resume=project.resume_on?' Resumes '+project.resume_on+'.':'';
+  const banner=el('p',`${statusLabel(project.status)}: agents and dispatch skip this project.${reason}${resume}`,'project-status-banner');
+  banner.setAttribute('role','status');
+  return banner;
+}
+async function toggleProjectPause(button){
+  const project=projects.find(p=>p.id===selected);
+  if(!project)return;
+  const pausing=project.status!=='paused';
+  const reason=pausing?prompt('Why pause this project? Agents will see this.',''):'';
+  if(reason===null)return;
+  button.disabled=true;
+  try{
+    await api('/projects/'+encodeURIComponent(project.id),'PATCH',pausing?{status:'paused',status_reason:reason}:{status:'active'});
+    await load(true);
+    toast(pausing?'Project paused.':'Project resumed.');
+  }catch(error){toast(error.message);}
+  finally{button.disabled=false;}
+}
 function appendProjectGroup(parent,label,items){
   if(!items.length)return;
   if(label){const heading=el('div',label,'project-group-title');parent.append(heading);}
   items.forEach((p)=>{
     const button=el('button',undefined,'nav-item'+(selected===p.id?' active':''));
     button.append(el('span','','project-mark'),el('span',p.name,'project-nav-name'));
+    if(p.status&&p.status!=='active')button.append(el('span',statusLabel(p.status),'project-status-badge'));
     if(projectSort==='updated')button.append(el('span',projectAgeLabel(p),'project-age'));
     else if(projectSort==='active')button.append(el('span',`${p.active_tasks??0} active`,'project-age'));
     else if(projectSort==='created'&&p.created_at)button.append(el('span',date(p.created_at),'project-age'));
@@ -260,9 +283,15 @@ function render(){
   }
   updateProjectSortUI();
   const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.hidden=!project;
+  const pauseBtn=$('#toggle-project-pause');
+  if(pauseBtn){
+    pauseBtn.hidden=!project||project.status==='archived';
+    pauseBtn.textContent=project?.status==='paused'?'Resume project':'Pause project';
+  }
   const context=$('#project-context');context.hidden=!project;
   if(project){
     context.replaceChildren();
+    if(project.status&&project.status!=='active')context.append(projectStatusBanner(project));
     const details=el('details',undefined,'agent-project-details');
     const summary=el('summary','Technical details & repository','project-tech-summary');
     const body=el('div',undefined,'project-tech-body');
@@ -483,6 +512,8 @@ if(projectSortBtn){
 }
 const allProjectsBtn=$('#all-projects');if(allProjectsBtn)allProjectsBtn.onclick=()=>{selected=null;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));};
 $('#review-badge').addEventListener('click',event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=null;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey='';navigateView('reviews');});
+const pauseProjectBtn=$('#toggle-project-pause');
+if(pauseProjectBtn)pauseProjectBtn.onclick=()=>toggleProjectPause(pauseProjectBtn);
 const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.onclick=()=>{const project=projects.find(p=>p.id===selected);if(project)editProject(project);};
 $('#new-task').onclick=()=>{if(view==='milestones'){editMilestone();return;}if(view==='schedules'){editSchedule();return;}if(view==='artifacts'){openArtifactForm();return;}if(view==='documents'){editDocument();return;}openTaskForm();};
 document.querySelectorAll('.close-dialog').forEach(button=>button.onclick=()=>button.closest('dialog').close());

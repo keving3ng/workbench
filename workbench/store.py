@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 from .documents import Documents
@@ -38,6 +39,7 @@ def priority_input(data):
         values['priority'] = LEGACY_PRIORITIES[old]
     return values
 
+PROJECT_STATUSES = ('active', 'paused', 'archived')
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
 REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
@@ -130,7 +132,7 @@ def project_not_found(db, key):
     return Problem(404, message, 'project_not_found', {'project_id': key, 'suggestion': match[0] if match else None})
 
 def project_summary(project):
-    return {'id': project['id'], 'name': project['name'], 'active_tasks': project['active_tasks']}
+    return {'id': project['id'], 'name': project['name'], 'active_tasks': project['active_tasks'], 'status': project['status']}
 
 def model_selection(value):
     """Normalize optional recommendations without turning them into dispatch facts."""
@@ -233,6 +235,12 @@ class Store(Documents, Artifacts, Planning, Schedules):
             previous_schema_version = db.execute('PRAGMA user_version').fetchone()[0]
             if 'work_type' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute("ALTER TABLE tasks ADD COLUMN work_type TEXT NOT NULL DEFAULT 'planned'")
+            project_columns={r[1] for r in db.execute('PRAGMA table_info(projects)')}
+            # BENCH-124: a project can be paused or archived so agents and dispatchers leave it alone.
+            for column in ('status','status_reason','resume_on'):
+                if column not in project_columns:
+                    default="'active'" if column=='status' else "''"
+                    db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
             if 'project_id' not in {r[1] for r in db.execute('PRAGMA table_info(documents)')}:
                 db.execute('''CREATE TABLE documents_v3 (
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
@@ -635,6 +643,13 @@ class Store(Documents, Artifacts, Planning, Schedules):
         item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
         return self.hierarchy(db,item)
 
+    def require_project_open(self, db, key):
+        """BENCH-124: claims on a paused or archived project are refused; heartbeat, release and transfer stay allowed."""
+        project = self.project(db, key)
+        if project['status'] != 'active':
+            detail = f": {project['status_reason']}" if project['status_reason'] else ''
+            raise Problem(409, f"Project {key} is {project['status']}{detail}", 'project_paused', {'project_id': key, 'status': project['status'], 'resume_on': project['resume_on']})
+
     def require_project(self, db, key):
         """Reject an unknown project filter instead of silently matching nothing."""
         if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
@@ -654,14 +669,27 @@ class Store(Documents, Artifacts, Planning, Schedules):
             values = {**(previous or {}), **data}
             locations = values.get('locations', {})
             require(isinstance(locations, dict) and all(isinstance(k, str) and isinstance(v, str) and len(k) < 100 and len(v) < 2000 for k,v in locations.items()), 'locations must map machine names to repository paths')
+            status = values.get('status', 'active')
+            require(status in PROJECT_STATUSES, 'status must be one of: ' + ', '.join(PROJECT_STATUSES))
+            status_reason = string(values, 'status_reason', limit=500) if status != 'active' else ''
+            resume_on = string(values, 'resume_on', limit=10) if status != 'active' else ''
+            if resume_on:
+                try:
+                    date.fromisoformat(resume_on)
+                except ValueError as parse_error:
+                    raise Problem(400, 'resume_on must be a date like 2027-03-01') from parse_error
             now = time.time()
-            db.execute('''INSERT INTO projects VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            db.execute('''INSERT INTO projects(id,name,description,repo_url,locations,instructions,created_at,updated_at,status,status_reason,resume_on)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name,description=excluded.description,repo_url=excluded.repo_url,
-                       locations=excluded.locations,instructions=excluded.instructions,updated_at=excluded.updated_at''',
+                       locations=excluded.locations,instructions=excluded.instructions,updated_at=excluded.updated_at,
+                       status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.resume_on''',
                        (key, string(values, 'name', required=True, limit=200), string(values, 'description'),
                         string(values, 'repo_url', limit=2000), json.dumps(locations), string(values, 'instructions'),
-                        previous['created_at'] if previous else now, now))
+                        previous['created_at'] if previous else now, now, status, status_reason, resume_on))
             self.event(db, None, key, 'project_updated' if previous else 'project_created', actor, key)
+            if previous and previous['status'] != status:
+                self.event(db, None, key, 'project_status_changed', actor, json.dumps({'from': previous['status'], 'to': status, 'reason': status_reason, 'resume_on': resume_on}))
             return self.project(db, key)
 
     def listing(self, filters):
@@ -1352,6 +1380,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
                     AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                     ORDER BY priority,created_at,id LIMIT 1''',(project,work_type,work_type,now,now,stale_after)).fetchone()
+                self.require_project_open(db,project)
                 require(row is not None,'No ready tasks available',404)
                 key = row[0]
             task = self.task(db,key)
@@ -1361,6 +1390,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 resumed=action=='heartbeat' and not task['claim_active']
                 self.guard_claim(db,key,actor,token,True,allow_expired_owner=action=='heartbeat')
             else:
+                self.require_project_open(db,task['project_id'])
                 require(not any(child['status'] not in TERMINAL for child in self.descendants(db,key)),'Work on unfinished subtickets before claiming their parent',409)
                 require(task['status'] in ('ready','in_progress') and not task['blocked_by'], 'Task is not ready or has unfinished dependencies',409)
                 recovering=task['status']=='in_progress'
@@ -1471,7 +1501,8 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 WHERE (status='ready' OR (status='in_progress' AND claim_until<=?))
                   AND (claim_until IS NULL OR claim_until<=?)
                   AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
-                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
+                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+                  AND t.project_id IN (SELECT id FROM projects WHERE status='active')'''
             args = [now, now]
 
             if project_id:
@@ -1539,6 +1570,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
         sql="""SELECT t.id FROM tasks t WHERE t.status='ready' AND (t.claim_until IS NULL OR t.claim_until<=?)
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN ('done','cancelled'))
+            AND t.project_id IN (SELECT id FROM projects WHERE status='active')
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
         args=[time.time(),project,project,work_type,work_type]
         if filters.get('milestone_id'):
