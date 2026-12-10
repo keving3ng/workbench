@@ -533,24 +533,34 @@ function renderReviewQueue(){
   const box=el('section',undefined,'review-subject');
   if(item.type==='task'){
     const task=item.task;
-    box.append(el('p',`Task review · ${item.project_name||task.project_id}`,'review-kind-line'),el('h2',task.title));
-    box.append(el('p',`Submitted by ${task.claim_owner||task.created_by} · ${time(task.updated_at)}`,'review-who'));
-    box.append(el('p',`${task.id} · ${workTypes[task.work_type||'planned']}`,'review-meta'));
-    if(task.result){box.append(el('h3','What was done','review-section-title'));box.append(collapsible(markdown(task.result),task.result.length,'task:'+task.id));}
-    if(task.acceptance){box.append(el('h3','Acceptance criteria','review-section-title'));box.append(el('div',task.acceptance,'review-acceptance'));}
-    if(task.description){const details=el('details','','review-description');details.append(el('summary','Task description'),el('div',task.description,'review-copy'));box.append(details);}
-    if(item.documents.length){box.append(el('p','Decide the attached documents first; they are in this queue.','review-notice'));item.documents.forEach(doc=>{const link=el('button',`${doc.title} · revision ${doc.revision}`,'task-document');link.onclick=()=>{const index=reviewEntries.findIndex(entry=>entry.key===doc.id);if(index>=0)selectReview(index,'push');else{documentRevision=doc.revision;openDocument(doc.id);}};box.append(link);});}
-    box.append(reviewDecisionForm({kind:'task',task,blocked:item.documents.length>0}));
-    const open=el('button','Open full task details','text-button');open.onclick=()=>openTask(task.id);box.append(open);
+    const header=[el('p',`Task review · ${item.project_name||task.project_id}`,'review-kind-line'),el('h2',task.title)];
+    header.push(el('p',`Submitted by ${task.claim_owner||task.created_by} · ${time(task.updated_at)}`,'review-who'));
+    header.push(el('p',`${task.id} · ${workTypes[task.work_type||'planned']}`,'review-meta'));
+    const rest=[];
+    if(task.result)rest.push(el('h3','What was done','review-section-title'),collapsible(markdown(task.result),task.result.length,'task:'+task.id));
+    if(task.description){const details=el('details','','review-description');details.append(el('summary','Task description'),el('div',task.description,'review-copy'));rest.push(details);}
+    if(item.documents.length){rest.push(el('p','Decide the attached documents first; they are in this queue.','review-notice'));item.documents.forEach(doc=>{const link=el('button',`${doc.title} · revision ${doc.revision}`,'task-document');link.onclick=()=>{const index=reviewEntries.findIndex(entry=>entry.key===doc.id);if(index>=0)selectReview(index,'push');else{documentRevision=doc.revision;openDocument(doc.id);}};rest.push(link);});}
+    const open=el('button','Open full task details','text-button');
+    open.onclick=()=>openTask(task.id);
+    rest.push(open);
+    const decision=reviewDecisionForm({kind:'task',task,blocked:item.documents.length>0});
+    box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,task.acceptance),rest}));
   }else{
     const doc=item.document;
-    box.append(el('p',`${documentKindLabel(doc.kind)} review · ${item.project_name}`,'review-kind-line'),el('h2',doc.title));
-    box.append(el('p',`Submitted by ${doc.created_by} · ${time(doc.updated_at)}`,'review-who'));
-    box.append(el('p',`${doc.id} · revision ${doc.revision}${item.task?` · task ${item.task.id}`:''}`,'review-meta'));
-    if(item.task){const taskLink=el('button',`Part of ${item.task.id}: ${item.task.title}`,'text-button');taskLink.onclick=()=>openTask(item.task.id);box.append(taskLink);}
-    const content=el('div',undefined,'review-document-content');content.append(el('p','Loading document…','muted'));box.append(content);loadReviewContent(doc,content);
-    box.append(reviewDecisionForm({kind:'document',document:doc}));
-    const openDoc=el('button',`Open revision history`,'text-button');openDoc.onclick=()=>{documentRevision=doc.revision;openDocument(doc.id);};box.append(openDoc);
+    const header=[el('p',`${documentKindLabel(doc.kind)} review · ${item.project_name}`,'review-kind-line'),el('h2',doc.title)];
+    header.push(el('p',`Submitted by ${doc.created_by} · ${time(doc.updated_at)}`,'review-who'));
+    header.push(el('p',`${doc.id} · revision ${doc.revision}${item.task?` · task ${item.task.id}`:''}`,'review-meta'));
+    const rest=[];
+    if(item.task){const taskLink=el('button',`Part of ${item.task.id}: ${item.task.title}`,'text-button');taskLink.onclick=()=>openTask(item.task.id);rest.push(taskLink);}
+    const content=el('div',undefined,'review-document-content');
+    content.append(el('p','Loading document…','muted'));
+    rest.push(content);
+    loadReviewContent(doc,content);
+    const openDoc=el('button','Open revision history','text-button');
+    openDoc.onclick=()=>{documentRevision=doc.revision;openDocument(doc.id);};
+    rest.push(openDoc);
+    const decision=reviewDecisionForm({kind:'document',document:doc});
+    box.append(...WorkbenchReviewLayout.arrange({header,decision,acceptance:WorkbenchReviewLayout.acceptanceSection(el,item.task?.acceptance),rest}));
   }
   card.append(box);list.append(card);
 }
@@ -627,21 +637,21 @@ function renderDocument(revisionNumber){
   const doc=currentDocument,root=$('#document-detail');root.replaceChildren();const revision=doc.revisions.find(r=>r.revision===revisionNumber);const latest=revisionNumber===doc.revision;
   const head=el('div',undefined,'dialog-heading');head.append(el('span',`${doc.task_id||doc.project_id} / ${doc.kind||'document'} / ${doc.id}`,'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close document');close.onclick=()=>$('#document-dialog').close();head.append(close);root.append(head,el('h1',revision.title));
   const meta=el('div',undefined,'document-toolbar');meta.append(el('span',latest?documentStates[doc.status]:'Historical revision','document-status '+(latest?doc.status:'draft')));const select=el('select');select.setAttribute('aria-label','Document revision');doc.revisions.forEach(r=>{const option=el('option',`Revision ${r.revision} · ${r.actor} · ${date(r.created_at)}`);option.value=r.revision;select.append(option);});select.value=revisionNumber;select.onchange=()=>{documentRevision=Number(select.value);writeRoute('push');renderDocument(documentRevision);};meta.append(select);const task=el('button','Open '+doc.task_id,'secondary');task.onclick=()=>{$('#document-dialog').close();openTask(doc.task_id);};if(doc.task_id)meta.append(task);const refresh=el('button','Refresh','secondary');refresh.onclick=()=>openDocument(doc.id);meta.append(refresh);root.append(meta);
+  const closed=['done','cancelled'].includes(doc.task_status),busy=doc.task_status==='in_progress';
+  if(latest&&doc.status==='in_review'&&!closed){
+    root.append(WorkbenchReview.form(document,{effects:WorkbenchReview.effects({kind:'document',document:doc}),request:doc.review_request,disabled:busy,onDecide:(action,feedback,answers)=>documentDecision(action,feedback,answers)}));
+  }
   if(!latest)root.append(el('p','This is a historical revision. Review decisions apply only to the latest submitted revision.','review-notice'));
   if(revision.source?.path||doc.source?.path){const source=revision.source?.path?revision.source:doc.source;root.append(el('p',`Imported from ${source.path}${source.git_revision?' · Git '+source.git_revision.slice(0,12):''}${source.working_tree_modified?' · working copy had changes':''}. Historical context; verify before acting.`,'review-notice'));}
   if(revisionNumber>1){const toggle=el('button','Show changes from revision '+(revisionNumber-1),'secondary');toggle.setAttribute('aria-expanded','false');const diffHost=el('div');toggle.onclick=async()=>{if(diffHost.childNodes.length){diffHost.replaceChildren();toggle.setAttribute('aria-expanded','false');toggle.textContent='Show changes from revision '+(revisionNumber-1);return;}try{const diff=await api('/documents/'+encodeURIComponent(doc.id)+'/diff?from_revision='+(revisionNumber-1)+'&to_revision='+revisionNumber);diffHost.append(WorkbenchDiff.render(document,diff));toggle.setAttribute('aria-expanded','true');toggle.textContent='Hide changes';}catch(error){toast(error.message);}};root.append(toggle,diffHost);}
   root.append(markdown(revision.content));
   const reviews=doc.reviews.filter(review=>review.revision===revisionNumber);const decisions=el('section',undefined,'detail-section');decisions.append(el('h3','Review history · revision '+revisionNumber));reviews.forEach(review=>{const entry=el('div',undefined,'event');entry.append(el('div',`${review.actor} · ${review.action.replaceAll('_',' ')} · ${time(review.created_at)}`,'event-header'));if(review.feedback)entry.append(el('div',review.feedback,'prose'));if(review.answers)entry.append(answerList(askedBefore(doc.reviews,review),review.answers));decisions.append(entry);});if(!reviews.length)decisions.append(el('p','No review decisions on this revision.','muted'));root.append(decisions);
   if(!latest)return;
-  const closed=['done','cancelled'].includes(doc.task_status),busy=doc.task_status==='in_progress';
   if(busy)root.append(el('p','An agent is working on this task. Ask it to submit its documents before editing or reviewing here. Requeue the task first if its claim has expired.','review-notice'));
   const actions=el('div',undefined,'detail-actions');const edit=el('button','Write a new revision','secondary');edit.disabled=closed||busy;edit.onclick=()=>editDocument(doc);actions.append(edit);
   if(['draft','changes_requested','published'].includes(doc.status)&&!closed){const submit=el('button','Submit for review ↗','primary');submit.disabled=busy;submit.onclick=()=>documentDecision('submit');actions.append(submit);}
   if(!doc.task_id&&['draft','changes_requested'].includes(doc.status)&&!['proposal','research'].includes(doc.kind)){const publish=el('button','Publish document','primary');publish.onclick=()=>documentDecision('publish');actions.append(publish);}
   root.append(actions);
-  if(doc.status==='in_review'&&!closed){
-    root.append(WorkbenchReview.form(document,{effects:WorkbenchReview.effects({kind:'document',document:doc}),request:doc.review_request,disabled:busy,onDecide:(action,feedback,answers)=>documentDecision(action,feedback,answers)}));
-  }
   if(doc.task_id&&['approved','answered'].includes(doc.status)&&!closed){
     if(doc.task_status==='review'){
       const review=el('button','Review task in queue','primary');review.onclick=()=>{resource='';selected=doc.project_id;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey=doc.task_id;writeRoute('push');$('#document-dialog').close();closeOpenResource();load(true).catch(error=>toast(error.message));};
