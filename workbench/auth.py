@@ -13,9 +13,13 @@ import hmac
 import json
 import os
 import secrets
+import sqlite3
 import threading
 import time
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import Protocol
 from .actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from .errors import Problem
 
@@ -50,6 +54,15 @@ LOGIN_FAILURE_DELAY_SECONDS = 1.0
 LOGIN_QUEUE_TIMEOUT_SECONDS = 5.0
 
 
+class AuthBackingStore(Protocol):
+    """The part of Store that AuthStore uses; named here because auth.py must not import store."""
+    def connect(self) -> sqlite3.Connection: ...
+
+    def transaction(self) -> AbstractContextManager[sqlite3.Connection]: ...
+
+    event: Callable[[sqlite3.Connection, str | None, str | None, str, str, str], int]
+
+
 @dataclass(frozen=True)
 class AuthSettings:
     """Process-wide authentication settings, read once at startup."""
@@ -79,7 +92,7 @@ class Identity:
     token: dict | None = None
 
 
-def settings_from_environment(environ=None) -> AuthSettings:
+def settings_from_environment(environ: Mapping[str, str] | None = None) -> AuthSettings:
     """Read the rollout mode and the admin password hash. A bad mode refuses to start; a bad hash disables login."""
     environ = os.environ if environ is None else environ
     mode = (environ.get(AUTH_MODE_ENV) or DEFAULT_AUTH_MODE).strip().lower()
@@ -94,15 +107,15 @@ def settings_from_environment(environ=None) -> AuthSettings:
 
 # --- password hashing -------------------------------------------------------------------------
 
-def _b64(raw):
+def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
 
-def _unb64(text):
+def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
 
 
-def hash_password(password, iterations=PASSWORD_ITERATIONS) -> str:
+def hash_password(password: str, iterations: int = PASSWORD_ITERATIONS) -> str:
     """Return `pbkdf2_sha256$<iterations>$<salt>$<hash>` for storing in the password-hash secret."""
     if len(password) < PASSWORD_MIN_LENGTH:
         raise ValueError(f'Password must have at least {PASSWORD_MIN_LENGTH} characters')
@@ -111,12 +124,12 @@ def hash_password(password, iterations=PASSWORD_ITERATIONS) -> str:
     return f'{PASSWORD_SCHEME}${iterations}${_b64(salt)}${_b64(digest)}'
 
 
-def is_password_hash(encoded) -> bool:
+def is_password_hash(encoded: str) -> bool:
     parts = encoded.split('$')
     return len(parts) == 4 and parts[0] == PASSWORD_SCHEME and parts[1].isdigit() and all(parts[2:])
 
 
-def verify_password(password, encoded) -> bool:
+def verify_password(password: str, encoded: str) -> bool:
     if not is_password_hash(encoded):
         return False
     _, iterations, salt, expected = encoded.split('$')
@@ -131,12 +144,16 @@ class LoginGate:
     and parallel requests cannot race past it. There is no lockout, so nobody can lock Kevin out by
     sending wrong passwords; a flood only makes his own sign-in wait its turn.
     """
-    def __init__(self, failure_delay=LOGIN_FAILURE_DELAY_SECONDS, queue_timeout=LOGIN_QUEUE_TIMEOUT_SECONDS):
+    def __init__(
+        self,
+        failure_delay: float = LOGIN_FAILURE_DELAY_SECONDS,
+        queue_timeout: float = LOGIN_QUEUE_TIMEOUT_SECONDS,
+    ) -> None:
         self.failure_delay = failure_delay
         self.queue_timeout = queue_timeout
         self.lock = threading.Lock()
 
-    def verify(self, password, encoded) -> bool:
+    def verify(self, password: str, encoded: str) -> bool:
         # A bounded wait keeps a flood from piling up request threads.
         if not self.lock.acquire(timeout=self.queue_timeout):
             raise Problem(429, 'Sign-in is busy; try again in a moment', 'login_busy')
@@ -154,23 +171,23 @@ LOGIN_GATE = LoginGate()
 
 # --- request parsing ----------------------------------------------------------------------------
 
-def secret_digest(value) -> str:
+def secret_digest(value: str) -> str:
     """Tokens and session ids are high-entropy random values, so a plain SHA-256 is a safe stored form."""
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def bearer_token(headers) -> str:
+def bearer_token(headers: Mapping[str, str]) -> str:
     value = (headers.get('Authorization') or '').strip()
     scheme, _, credential = value.partition(' ')
     return credential.strip() if scheme.lower() == 'bearer' else ''
 
 
-def session_cookie_name(settings) -> str:
+def session_cookie_name(settings: AuthSettings) -> str:
     # Plain HTTP development cannot set Secure cookies, which the prefix requires.
     return HOST_ONLY_PREFIX + SESSION_COOKIE if settings.cookie_secure else SESSION_COOKIE
 
 
-def session_cookie(headers, settings) -> str:
+def session_cookie(headers: Mapping[str, str], settings: AuthSettings) -> str:
     expected = session_cookie_name(settings)
     for part in (headers.get('Cookie') or '').split(';'):
         name, _, value = part.strip().partition('=')
@@ -179,19 +196,19 @@ def session_cookie(headers, settings) -> str:
     return ''
 
 
-def session_cookie_header(value, settings, max_age=SESSION_TTL_SECONDS) -> str:
+def session_cookie_header(value: str, settings: AuthSettings, max_age: int = SESSION_TTL_SECONDS) -> str:
     secure = '; Secure' if settings.cookie_secure else ''
     return f'{session_cookie_name(settings)}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}'
 
 
-def token_allows(token, claimed) -> bool:
+def token_allows(token: dict, claimed: str) -> bool:
     """A token's X-Agent may be empty, its agent name, or (prefix scope only) `<agent>-<anything>`."""
     if not claimed or claimed == token['agent']:
         return True
     return token['scope'] == 'prefix' and claimed.startswith(token['agent'] + PREFIX_SEPARATOR)
 
 
-def validate_agent_name(name):
+def validate_agent_name(name: str | None) -> str:
     name = (name or '').strip()
     if not name or len(name) > AGENT_NAME_LIMIT or any(c.isspace() for c in name):
         raise Problem(400, 'agent must be a non-empty name without spaces')
@@ -204,10 +221,10 @@ def validate_agent_name(name):
 
 class AuthStore:
     """Token, session and straggler records. Raw tokens and session ids are never stored or returned twice."""
-    def __init__(self, store):
+    def __init__(self, store: AuthBackingStore) -> None:
         self.store = store
 
-    def mint_token(self, data, actor) -> dict:
+    def mint_token(self, data: dict, actor: str) -> dict:
         agent = validate_agent_name(data.get('agent'))
         scope = data.get('scope', 'exact')
         if scope not in TOKEN_SCOPES:
@@ -225,7 +242,7 @@ class AuthStore:
             row = self._token(db, token_id)
         return {**row, 'token': raw}
 
-    def revoke_token(self, token_id, actor) -> dict:
+    def revoke_token(self, token_id: str, actor: str) -> dict:
         with self.store.transaction() as db:
             row = self._token(db, token_id)
             if row['revoked_at'] is None:
@@ -237,7 +254,7 @@ class AuthStore:
         with self.store.connect() as db:
             return [self._public(row) for row in db.execute('SELECT * FROM agent_tokens ORDER BY created_at')]
 
-    def lookup_token(self, raw):
+    def lookup_token(self, raw: str) -> dict | None:
         """Return the active token row for a raw bearer value, or None."""
         if not raw.startswith(TOKEN_PREFIX):
             return None
@@ -251,7 +268,7 @@ class AuthStore:
                 db.commit()
             return self._public(row)
 
-    def create_session(self, password_hash) -> str:
+    def create_session(self, password_hash: str) -> str:
         """Start a session bound to the current password hash: changing the password ends every session."""
         raw = secrets.token_urlsafe(SESSION_BYTES)
         now = time.time()
@@ -262,7 +279,7 @@ class AuthStore:
             self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, '{}')
         return raw
 
-    def session_valid(self, raw, password_hash) -> bool:
+    def session_valid(self, raw: str, password_hash: str) -> bool:
         if not raw or not password_hash:
             return False
         with self.store.connect() as db:
@@ -270,18 +287,18 @@ class AuthStore:
         return (row is not None and row['expires_at'] > time.time()
                 and hmac.compare_digest(row['credential_digest'], secret_digest(password_hash)))
 
-    def end_all_sessions(self):
+    def end_all_sessions(self) -> None:
         with self.store.transaction() as db:
             db.execute('DELETE FROM human_sessions')
             self.store.event(db, None, None, 'auth_signed_out_everywhere', HUMAN_ACTOR, '{}')
 
-    def end_session(self, raw):
+    def end_session(self, raw: str) -> None:
         if not raw:
             return
         with self.store.transaction() as db:
             db.execute('DELETE FROM human_sessions WHERE session_hash=?', (secret_digest(raw),))
 
-    def record_cutover(self, mode) -> float:
+    def record_cutover(self, mode: str) -> float:
         """Fix `authenticated_since` the first time the server runs in enforce; it never changes afterwards.
 
         Trust lists grandfather tickets created before it and require created_by_authenticated for every
@@ -299,12 +316,12 @@ class AuthStore:
             self.store.event(db, None, None, 'auth_cutover', 'workbench', json.dumps({'authenticated_since': now, 'mode': mode}))
             return now
 
-    def authenticated_since(self):
+    def authenticated_since(self) -> float | None:
         with self.store.connect() as db:
             row = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
         return row['authenticated_since'] if row is not None else None
 
-    def record_unauthenticated_write(self, actor, method, route):
+    def record_unauthenticated_write(self, actor: str, method: str, route: str) -> None:
         """Count one unauthenticated write. Actor and route come from the caller, so the table is capped:
         once it holds UNAUTHENTICATED_WRITE_ROWS_LIMIT rows, only existing rows are still counted."""
         now = time.time()
@@ -322,20 +339,20 @@ class AuthStore:
         with self.store.connect() as db:
             return [dict(row) for row in db.execute('SELECT * FROM unauthenticated_writes ORDER BY last_seen DESC')]
 
-    def _token(self, db, token_id):
+    def _token(self, db: sqlite3.Connection, token_id: str) -> dict:
         row = db.execute('SELECT * FROM agent_tokens WHERE id=?', (token_id,)).fetchone()
         if row is None:
             raise Problem(404, 'Token not found')
         return self._public(row)
 
     @staticmethod
-    def _public(row) -> dict:
+    def _public(row: sqlite3.Row) -> dict:
         item = dict(row)
         item.pop('token_hash')
         return item
 
 
-def _event_body(token_id, agent, scope, label):
+def _event_body(token_id: str, agent: str, scope: str, label: str) -> str:
     return json.dumps({'token_id': token_id, 'agent': agent, 'scope': scope, 'label': label})
 
 
@@ -344,7 +361,7 @@ def _event_body(token_id, agent, scope, label):
 FULL_STATUS_AGENTS = frozenset({'claude-mac', 'codex-mac'})
 
 
-def token_status_for(identity, tokens, unauthenticated_writes) -> dict:
+def token_status_for(identity: Identity, tokens: list[dict], unauthenticated_writes: list[dict]) -> dict:
     """Token status visible to this caller. Rows carry metadata only, never a token or its hash."""
     if identity.human_session:
         return {'items': tokens, 'unauthenticated_writes': unauthenticated_writes, 'scope': 'all'}
@@ -358,7 +375,7 @@ def token_status_for(identity, tokens, unauthenticated_writes) -> dict:
     return {'items': own_tokens, 'unauthenticated_writes': own_writes, 'scope': 'own'}
 
 
-def route_template(path) -> str:
+def route_template(path: str) -> str:
     """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim -> /api/tasks/{id}/claim."""
     parts = path.strip('/').split('/')
     return '/' + '/'.join('{id}' if index == 2 else part for index, part in enumerate(parts))
@@ -369,7 +386,7 @@ def route_template(path) -> str:
 READ_METHODS = ('GET', 'HEAD')
 
 
-def identify(headers, method, settings, auth) -> Identity:
+def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, auth: AuthStore) -> Identity:
     """Derive the request's actor from its credential, applying the rollout mode to requests without one."""
     is_write = method not in READ_METHODS
     claimed = (headers.get('X-Agent') or '').strip()
@@ -389,13 +406,13 @@ def identify(headers, method, settings, auth) -> Identity:
     return Identity(actor=actor, authenticated=False, human=False, human_session=False)
 
 
-def _token_identity(token, claimed) -> Identity:
+def _token_identity(token: dict, claimed: str) -> Identity:
     if not token_allows(token, claimed):
         raise Problem(403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch')
     return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False, token=token)
 
 
-def _browser_identity(headers, is_write, settings, auth) -> Identity:
+def _browser_identity(headers: Mapping[str, str], is_write: bool, settings: AuthSettings, auth: AuthStore) -> Identity:
     if is_write:
         require_browser_origin(headers)
     if settings.login_configured and auth.session_valid(session_cookie(headers, settings), settings.password_hash):
