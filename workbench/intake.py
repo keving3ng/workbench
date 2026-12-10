@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, urlencode, urlsplit, parse_qsl
 
 REPOSITORY = 'keving3ng/workbench-intake'
@@ -11,6 +12,9 @@ INTAKE_LABEL = 'intake'
 CLARIFICATION_LABEL = 'needs-clarification'
 WORK_TYPES = {'planned', 'experimental', 'research', 'proposal'}
 MAX_ISSUE_NUMBER = 2**31 - 1
+
+# request(method, path, body=None): the Workbench API call that process_intake receives from its caller.
+Request = Callable[..., object]
 
 # Screen for common credentials/identifiers without returning the matching text.
 _SECRET_PATTERNS = (
@@ -37,7 +41,7 @@ class IntakeError(RuntimeError):
     """A safe error string suitable for MCP output; never contains issue text."""
 
 
-def has_secret(value):
+def has_secret(value: object) -> bool:
     """Return True for likely secrets; never return or log a matched snippet."""
     if not isinstance(value, str):
         return False
@@ -57,7 +61,7 @@ def has_secret(value):
     return False
 
 
-def _section(body, wanted):
+def _section(body: str | None, wanted: set[str]) -> str:
     headings = list(_HEADING.finditer(body or ''))
     for index, heading in enumerate(headings):
         name = heading.group(1).strip().casefold()
@@ -71,7 +75,7 @@ def _section(body, wanted):
     return ''
 
 
-def _clean_value(value):
+def _clean_value(value: object) -> str:
     return value.strip() if isinstance(value, str) else ''
 
 
@@ -80,21 +84,21 @@ HINT_PRIORITY_CEILING = 3
 DEFAULT_PRIORITY = 2
 
 
-def priority_from_hint(hint):
+def priority_from_hint(hint: int | str | None) -> int:
     """Map an advisory priority_hint (0-3) to a ticket priority bounded to P1-P3."""
     if hint is None:
         return DEFAULT_PRIORITY
     return max(HINT_PRIORITY_FLOOR, min(HINT_PRIORITY_CEILING, int(hint)))
 
 
-def work_type_for(hint, acceptance_criteria):
+def work_type_for(hint: str | None, acceptance_criteria: str | None) -> str:
     """Use the submitter's work_type hint; with no hint and no acceptance criteria, file a proposal."""
     if hint:
         return hint
     return 'planned' if (acceptance_criteria or '').strip() else 'proposal'
 
 
-def _hints(context):
+def _hints(context: str | None) -> tuple[dict, list[str]]:
     values = {'work_type': [], 'priority_hint': []}
     for line in (context or '').splitlines():
         match = re.match(r'^\s*(?:[-*]\s*)?(work_type|priority_hint)\s*:\s*(.*?)\s*$', line, re.I)
@@ -119,7 +123,7 @@ def _hints(context):
     return parsed, invalid
 
 
-def parse_issue(issue):
+def parse_issue(issue: dict) -> dict:
     """Extract template fields and classify validation without altering request text."""
     if not isinstance(issue, dict):
         raise IntakeError('GitHub returned an invalid issue record.')
@@ -157,10 +161,10 @@ def parse_issue(issue):
 
 class GitHubCLI:
     """Small allowlisted wrapper around the host's already-configured `gh` CLI."""
-    def __init__(self, runner=None):
+    def __init__(self, runner: Callable[..., subprocess.CompletedProcess] | None = None) -> None:
         self.runner = runner or subprocess.run
 
-    def _run(self, args, json_output=False):
+    def _run(self, args: list[str], json_output: bool = False) -> object:
         try:
             result = self.runner(['gh', *args], capture_output=True, text=True, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired):
@@ -175,24 +179,24 @@ class GitHubCLI:
         except (ValueError, TypeError):
             raise IntakeError('GitHub returned an unreadable response; no success was recorded.') from None
 
-    def list_open(self):
+    def list_open(self) -> list:
         issues = self._run(['issue', 'list', '--repo', REPOSITORY, '--state', 'open', '--label', INTAKE_LABEL,
                             '--limit', '100', '--json', 'number,title,url,body,labels'], True)
         if not isinstance(issues, list):
             raise IntakeError('GitHub returned an invalid issue list.')
         return issues
 
-    def get_issue(self, number):
+    def get_issue(self, number: int) -> dict:
         issue = self._run(['issue', 'view', str(number), '--repo', REPOSITORY,
                            '--json', 'number,title,url,body,state,labels,comments'], True)
         if not isinstance(issue, dict):
             raise IntakeError('GitHub returned an invalid issue record.')
         return issue
 
-    def add_comment(self, number, body):
+    def add_comment(self, number: int, body: str) -> None:
         self._run(['issue', 'comment', str(number), '--repo', REPOSITORY, '--body', body])
 
-    def edit_labels(self, number, add=(), remove=()):
+    def edit_labels(self, number: int, add: Iterable[str] = (), remove: Iterable[str] = ()) -> None:
         args = ['issue', 'edit', str(number), '--repo', REPOSITORY]
         for label in add:
             args.extend(['--add-label', label])
@@ -201,25 +205,25 @@ class GitHubCLI:
         if len(args) > 4:
             self._run(args)
 
-    def close(self, number):
+    def close(self, number: int) -> None:
         self._run(['issue', 'close', str(number), '--repo', REPOSITORY, '--reason', 'completed'])
 
 
-def _issue_number(value):
+def _issue_number(value: object) -> int:
     if type(value) is not int or not (1 <= value <= MAX_ISSUE_NUMBER):
         raise IntakeError('issue_number must be a positive integer.')
     return value
 
 
-def _labels(issue):
+def _labels(issue: dict) -> set[str]:
     return {str(label).casefold() for label in issue.get('labels', [])}
 
 
-def _clarification_marker(number, field):
+def _clarification_marker(number: int, field: str) -> str:
     return f'<!-- workbench-intake:clarification:{number}:{field} -->'
 
 
-def _ask_for_clarification(github, issue, field, question):
+def _ask_for_clarification(github: GitHubCLI, issue: dict, field: str, question: str) -> dict:
     number = issue['number']
     marker = _clarification_marker(number, field)
     if not any(marker in body for body in issue.get('clarifications', [])):
@@ -230,7 +234,7 @@ def _ask_for_clarification(github, issue, field, question):
             'message': 'The issue remains open. A clarification request was recorded without creating a Workbench ticket.'}
 
 
-def _project_context(request, project_id):
+def _project_context(request: Request, project_id: str) -> dict | None:
     projects = request('GET', '/api/projects')
     items = projects.get('items', []) if isinstance(projects, dict) else []
     project = next((item for item in items if item.get('id') == project_id), None)
@@ -242,7 +246,7 @@ def _project_context(request, project_id):
     return context.get('project') if isinstance(context, dict) else None
 
 
-def _tasks(request, project_id=None, q=None):
+def _tasks(request: Request, project_id: str | None = None, q: str | None = None) -> list[dict]:
     items, offset, limit = [], 0, 500
     while True:
         params = {'limit': limit, 'offset': offset}
@@ -260,11 +264,11 @@ def _tasks(request, project_id=None, q=None):
         offset += limit
 
 
-def _normalized(text):
+def _normalized(text: str | None) -> str:
     return ' '.join(re.findall(r'[a-z0-9]+', (text or '').casefold()))
 
 
-def _duplicates(request, project_id, parsed, key):
+def _duplicates(request: Request, project_id: str, parsed: dict, key: str) -> tuple[list[dict], list[dict]]:
     # Intake keys are globally unique. Search across projects for a prior filing
     # before applying project-scoped semantic matching, so a misrouted earlier
     # attempt cannot be hidden by the selected project filter.
@@ -287,20 +291,21 @@ def _duplicates(request, project_id, parsed, key):
     return [], matches
 
 
-def _workbench_base_url():
+def _workbench_base_url() -> str:
     base = os.getenv('WORKBENCH_URL', '').rstrip('/')
     if not base.startswith('https://'):
         raise IntakeError('Set WORKBENCH_URL to the https URL of the Workbench web UI; intake receipts link to it.')
     return base
 
 
-def _task_url(task):
+def _task_url(task: dict) -> str:
     # The frontend opens a task with ?project=<id>#<task-id>; the base is the configured Workbench URL.
     query = urlencode({'project': task['project_id']})
     return f'{_workbench_base_url()}/?{query}#{quote(task["id"], safe="")}'
 
 
-def _verify_task(request, task_id, project_id, key, issue_number, issue_url, original):
+def _verify_task(request: Request, task_id: str, project_id: str, key: str, issue_number: int,
+                 issue_url: str, original: str) -> dict:
     task = request('GET', '/api/tasks/' + quote(task_id, safe=''))
     source = task.get('source') or {} if isinstance(task, dict) else {}
     if (not isinstance(task, dict) or task.get('id') != task_id or task.get('project_id') != project_id
@@ -311,7 +316,7 @@ def _verify_task(request, task_id, project_id, key, issue_number, issue_url, ori
     return task
 
 
-def _verify_duplicate_provenance(request, task_id, project_id, key, issue_url):
+def _verify_duplicate_provenance(request: Request, task_id: str, project_id: str, key: str, issue_url: str) -> dict:
     task = request('GET', '/api/tasks/' + quote(task_id, safe=''))
     marker = f'GitHub issue #{key.rsplit("#", 1)[1]} ({issue_url}); deduplication key `{key}`.'
     events = task.get('events', []) if isinstance(task, dict) else []
@@ -321,7 +326,7 @@ def _verify_duplicate_provenance(request, task_id, project_id, key, issue_url):
     return task
 
 
-def _receipt_comment(task, filing_outcome, key):
+def _receipt_comment(task: dict, filing_outcome: str, key: str) -> str:
     filed_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
     return '\n'.join((
         'Workbench intake receipt',
@@ -333,7 +338,7 @@ def _receipt_comment(task, filing_outcome, key):
     ))
 
 
-def _read_receipt(issue):
+def _read_receipt(issue: dict) -> tuple[str, dict | None]:
     receipts = []
     for comment in issue.get('clarifications', []):
         key = _RECEIPT_KEY.search(comment)
@@ -357,7 +362,7 @@ def _read_receipt(issue):
     return 'valid', receipts[0]
 
 
-def process_intake(args, request, github=None):
+def process_intake(args: dict, request: Request, github: GitHubCLI | None = None) -> dict:
     """Run list/inspect/import operations. External mutations require operation=import."""
     github = github or GitHubCLI()
     operation = args.get('operation')
