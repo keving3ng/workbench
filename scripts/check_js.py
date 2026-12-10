@@ -80,28 +80,28 @@ OWNER_PATTERNS = (
 class Scanner:
     """Blanks string, template, regex and comment contents so the rules only see code."""
 
-    def __init__(self, text):
+    def __init__(self, text: str) -> None:
         self.text = text
         self.out = []
         self.index = 0
         self.template_depths = []
         self.brace_depth = 0
 
-    def previous_code_char(self):
+    def previous_code_char(self) -> str:
         for char in reversed(self.out):
             if not char.isspace():
                 return char
         return ''
 
-    def previous_word(self):
+    def previous_word(self) -> str:
         match = re.search(r'([A-Za-z_$][\w$]*)\s*$', ''.join(self.out[-20:]))
         return match.group(1) if match else ''
 
-    def regex_allowed(self):
+    def regex_allowed(self) -> bool:
         previous = self.previous_code_char()
         return previous == '' or previous in REGEX_PRECEDERS or self.previous_word() in REGEX_KEYWORDS
 
-    def blank(self, char) -> None:
+    def blank(self, char: str) -> None:
         self.out.append('\n' if char == '\n' else '_')
 
     def skip_line_comment(self) -> None:
@@ -116,7 +116,7 @@ class Scanner:
             self.out.append('\n' if char == '\n' else ' ')
         self.index = end
 
-    def skip_quoted(self, quote) -> None:
+    def skip_quoted(self, quote: str) -> None:
         self.out.append(quote)
         self.index += 1
         while self.index < len(self.text):
@@ -179,7 +179,7 @@ class Scanner:
             self.blank(char)
             self.index += 1
 
-    def scan_code_char(self, char) -> None:
+    def scan_code_char(self, char: str) -> None:
         following = self.text[self.index + 1] if self.index + 1 < len(self.text) else ''
         if char == '/' and following == '/':
             self.skip_line_comment()
@@ -196,7 +196,7 @@ class Scanner:
         else:
             self.scan_brace(char)
 
-    def scan_brace(self, char) -> None:
+    def scan_brace(self, char: str) -> None:
         if char == '{':
             self.brace_depth += 1
         elif char == '}':
@@ -210,13 +210,13 @@ class Scanner:
         self.out.append(char)
         self.index += 1
 
-    def code(self):
+    def code(self) -> str:
         while self.index < len(self.text):
             self.scan_code_char(self.text[self.index])
         return ''.join(self.out)
 
 
-def owner_of(line):
+def owner_of(line: str) -> str | None:
     for pattern in OWNER_PATTERNS:
         match = pattern.match(line)
         if not match:
@@ -228,13 +228,13 @@ def owner_of(line):
     return None
 
 
-def is_module_wrapper(raw_lines):
+def is_module_wrapper(raw_lines: list[str]) -> bool:
     """True for files whose code sits inside one `(function (root) { ... })` wrapper."""
     code = [line for line in raw_lines if line.strip() and line.strip() not in ("'use strict';", '"use strict";')]
     return bool(code) and bool(MODULE_WRAPPER.match(code[0]))
 
 
-def declaration_text(line, wrapped):
+def declaration_text(line: str, wrapped: bool) -> str:
     """The text to match owner patterns against: column 0, or the wrapper body's own indent."""
     if not wrapped:
         return line
@@ -243,7 +243,7 @@ def declaration_text(line, wrapped):
     return ''
 
 
-def owners_by_line(raw_lines):
+def owners_by_line(raw_lines: list[str]) -> list[str | None]:
     wrapped = is_module_wrapper(raw_lines)
     owners, current = [], '<top level>'
     for line in raw_lines:
@@ -254,12 +254,12 @@ def owners_by_line(raw_lines):
     return owners
 
 
-def is_multi_statement(code_line):
+def is_multi_statement(code_line: str) -> bool:
     without_for = FOR_HEADER.sub('for()', code_line)
     return bool(SECOND_STATEMENT.search(without_for))
 
 
-def rule_findings(name, raw_lines, code_lines):
+def rule_findings(name: str, raw_lines: list[str], code_lines: list[str]) -> list[tuple]:
     owners = owners_by_line(raw_lines)
     findings = []
     for number, code_line in enumerate(code_lines, 1):
@@ -276,34 +276,34 @@ def rule_findings(name, raw_lines, code_lines):
     return findings
 
 
-def layout_counts(raw_lines, code_lines):
+def layout_counts(raw_lines: list[str], code_lines: list[str]) -> dict[str, int]:
     return {
         'long_lines': sum(1 for line in raw_lines if len(line) > MAX_LINE_LENGTH),
         'multi_statement_lines': sum(1 for line in code_lines if is_multi_statement(line)),
     }
 
 
-def analyse(path):
+def analyse(path: Path) -> tuple[list[tuple], dict[str, int]]:
     text = path.read_text(encoding='utf-8')
     raw_lines = text.splitlines()
     code_lines = Scanner(text).code().splitlines()
     return rule_findings(path.name, raw_lines, code_lines), layout_counts(raw_lines, code_lines)
 
 
-def load_baseline():
+def load_baseline() -> dict:
     if not BASELINE.exists():
         return {'exceptions': [], 'layout': {}}
     return json.loads(BASELINE.read_text(encoding='utf-8'))
 
 
-def exception_allowance(baseline):
+def exception_allowance(baseline: dict) -> dict:
     allowed = {}
     for entry in baseline['exceptions']:
         allowed[(entry['file'], entry['rule'], entry['owner'])] = entry['count']
     return allowed
 
 
-def rule_problems(results, baseline):
+def rule_problems(results: dict, baseline: dict) -> tuple[list[str], dict]:
     allowed = exception_allowance(baseline)
     grouped = {}
     for file, (findings, _) in results.items():
@@ -318,7 +318,7 @@ def rule_problems(results, baseline):
     return problems, grouped
 
 
-def layout_problems(results, baseline):
+def layout_problems(results: dict, baseline: dict) -> list[str]:
     problems = []
     for file, (_, counts) in sorted(results.items()):
         for rule, count in sorted(counts.items()):
@@ -328,7 +328,7 @@ def layout_problems(results, baseline):
     return problems
 
 
-def lowered_baseline(results, grouped, baseline):
+def lowered_baseline(results: dict, grouped: dict, baseline: dict) -> dict:
     exceptions = []
     for entry in baseline['exceptions']:
         count = len(grouped.get((entry['file'], entry['rule'], entry['owner']), []))
@@ -338,7 +338,7 @@ def lowered_baseline(results, grouped, baseline):
     return {'exceptions': exceptions, 'layout': layout}
 
 
-def test_problems():
+def test_problems() -> list[str]:
     problems = []
     for path in sorted(TESTS.glob('*.js')):
         for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -348,7 +348,7 @@ def test_problems():
     return problems
 
 
-def main(argv) -> int:
+def main(argv: list[str]) -> int:
     results = {path.relative_to(ROOT).as_posix(): analyse(path) for path in sorted(STATIC.glob('*.js'))}
     baseline = load_baseline()
     problems, grouped = rule_problems(results, baseline)

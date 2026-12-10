@@ -21,7 +21,7 @@ TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
 
 
-def python_problems(path):
+def python_problems(path: Path) -> tuple[list[str], int]:
     problems, count = [], 0
     for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), str(path))):
         if not isinstance(node, ast.ClassDef):

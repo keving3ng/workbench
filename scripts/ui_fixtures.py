@@ -36,14 +36,14 @@ ENDPOINTS = {
 
 
 class Socket:
-    def __init__(self, request):
+    def __init__(self, request: bytes):
         self.input = io.BytesIO(request)
         self.output = bytearray()
 
-    def makefile(self, *args):
+    def makefile(self, *args) -> io.BytesIO:
         return self.input
 
-    def sendall(self, data) -> None:
+    def sendall(self, data: bytes) -> None:
         self.output.extend(data)
 
 
@@ -52,7 +52,7 @@ class QuietHandler(Handler):
         pass
 
 
-def get_json(server, path):
+def get_json(server: SimpleNamespace, path: str) -> object:
     request = f'GET {path} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\nX-Agent: fixture-reader\r\n\r\n'.encode()
     socket = Socket(request)
     QuietHandler(socket, ('127.0.0.1', 1234), server)
@@ -63,7 +63,7 @@ def get_json(server, path):
     return json.loads(content)
 
 
-def seed(store) -> None:
+def seed(store: Store) -> None:
     """A project with a task awaiting review, a proposal with a submitted document and a draft, and a blocked parent."""
     store.save_project({'id': 'app', 'name': 'App', 'repo_url': 'https://github.com/acme/app', 'locations': {'mac': '/code/app'}}, 'human')
     first = store.create_task({'project_id': 'app', 'title': 'Ship the feature', 'description': 'Build it.', 'acceptance': 'It works.', 'status': 'ready'}, 'human')
@@ -82,7 +82,7 @@ def seed(store) -> None:
     store.create_task({'project_id': 'app', 'title': 'Not started', 'status': 'ready', 'priority': 1}, 'human')
 
 
-def generate():
+def generate() -> dict[str, str]:
     """Fixture file name -> JSON text, from a fixed clock and fixed random ids."""
     clock = itertools.count()
     counter = itertools.count(1)
@@ -96,7 +96,7 @@ def generate():
             return {name: json.dumps(get_json(server, path), indent=2, sort_keys=True) + '\n' for name, path in ENDPOINTS.items()}
 
 
-def stale_fixtures():
+def stale_fixtures() -> list[str]:
     """Names of fixture files that differ from what the API produces now."""
     expected = generate()
     stale = []

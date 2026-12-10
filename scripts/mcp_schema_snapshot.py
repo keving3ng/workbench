@@ -26,7 +26,7 @@ REGENERATE_COMMAND = 'python3 scripts/mcp_schema_snapshot.py --write'
 KEPT_KEYS = ('type', 'enum', 'required', 'additionalProperties', 'minItems', 'maxItems')
 
 
-def argument_shape(schema):
+def argument_shape(schema: dict) -> dict:
     shape = {key: schema[key] for key in KEPT_KEYS if key in schema}
     if 'properties' in schema:
         shape['properties'] = {name: argument_shape(value) for name, value in sorted(schema['properties'].items())}
@@ -35,18 +35,18 @@ def argument_shape(schema):
     return shape
 
 
-def live_surface():
+def live_surface() -> dict:
     surface = {}
     for definition in TOOLS:
         surface[definition['name']] = argument_shape(definition['inputSchema'])
     return dict(sorted(surface.items()))
 
 
-def load_snapshot():
+def load_snapshot() -> dict:
     return json.loads(SNAPSHOT.read_text(encoding='utf-8'))
 
 
-def surface_problem(snapshot, surface, version) -> str | None:
+def surface_problem(snapshot: dict, surface: dict, version: int) -> str | None:
     """Return the failure message for a stale snapshot, or None when it is current."""
     if snapshot['tools'] == surface and snapshot['mcp_schema_version'] == version:
         return None
@@ -69,7 +69,7 @@ def write_snapshot() -> int:
     return 0
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if '--write' in argv:
         return write_snapshot()
     problem = surface_problem(load_snapshot(), live_surface(), MCP_SCHEMA_VERSION)

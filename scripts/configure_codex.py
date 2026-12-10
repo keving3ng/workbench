@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tomllib
+from collections.abc import Callable
 from datetime import datetime,timezone
 from pathlib import Path
 
@@ -18,14 +19,14 @@ ROOT=Path(__file__).resolve().parents[1]
 START='<!-- workbench:managed:start -->'
 END='<!-- workbench:managed:end -->'
 
-def instructions(text):
+def instructions(text: str) -> str:
     return '\n'+START+'\n'+text.strip()+'\n'+END+'\n'
 
-def after_block(tail):
+def after_block(tail: str) -> str:
     stripped=tail.strip('\n')
     return '\n'+stripped+'\n' if stripped else ''
 
-def replace_block(original,block):
+def replace_block(original: str, block: str) -> str:
     if START in original:
         if END not in original:
             raise ValueError('Unterminated managed instruction block')
@@ -33,7 +34,7 @@ def replace_block(original,block):
         return original[:original.index(START)].rstrip()+'\n'+block+after_block(original[original.index(END)+len(END):])
     return original.rstrip()+'\n'+block
 
-def config(original,database,url,token_file,connect_ip=None):
+def config(original: str, database: Path | str, url: str, token_file: Path | str, connect_ip: str | None = None) -> str:
     tomllib.loads(original)
     output=[]
     skip=False
@@ -54,14 +55,14 @@ def config(original,database,url,token_file,connect_ip=None):
     assert parsed['mcp_servers']['workbench']['env']==env
     return result
 
-def report_stale(targets) -> int:
+def report_stale(targets: dict[Path, Callable[[str], str]]) -> int:
     """Exit code 1 if an existing instructions file has an out-of-date managed block. Writes nothing."""
     stale=[path for path,transform in targets.items() if path.name!='config.toml' and path.exists() and transform(path.read_text())!=path.read_text()]
     for path in stale:
         print('managed block is stale: run configure_codex.py --apply ('+str(path)+')',file=sys.stderr)
     return 1 if stale else 0
 
-def main():
+def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--apply',action='store_true')
