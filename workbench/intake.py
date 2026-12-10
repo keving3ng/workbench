@@ -473,13 +473,15 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     if not isinstance(project_id, str) or not project_id.strip():
         # Choosing the project is the coordinator's job; never ask the submitter.
         raise IntakeError(
-            'project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass it. Nothing was posted to GitHub.'
+            'project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass '
+            'it. Nothing was posted to GitHub.'
         )
     project_id = project_id.strip().lower()
     project = _project_context(request, project_id)
     if not project:
         raise IntakeError(
-            f"Workbench project '{project_id}' was not found; pass an existing project id (projects tool). Nothing was posted to GitHub."
+            f"Workbench project '{project_id}' was not found; pass an existing "
+            "project id (projects tool). Nothing was posted to GitHub."
         )
 
     key = f'github:{REPOSITORY}#{number}'
@@ -503,7 +505,9 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
                 'status': 'possible_duplicate',
                 'issue_number': number,
                 'candidates': [{'id': t['id'], 'title': t['title'], 'status': t['status']} for t in candidates[:10]],
-                'message': 'Confirm one matching ticket for provenance or confirm_new=true before creating another ticket.',
+                'message': (
+                    'Confirm one matching ticket for provenance or confirm_new=true before creating another ticket.'
+                ),
             }
         if selected_duplicate is not None:
             task = next((t for t in candidates if t.get('id') == selected_duplicate), None)
@@ -574,7 +578,10 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
                 'status': 'receipt_pending',
                 'issue_number': number,
                 'task_id': task['id'],
-                'message': 'Workbench filing is verified; new sensitive issue content requires private remediation before receipt.',
+                'message': (
+                    'Workbench filing is verified; new sensitive issue content requires private remediation before '
+                    'receipt.'
+                ),
             }
         latest_state, latest_receipt = _read_receipt(current_parsed)
         if latest_state == 'valid':

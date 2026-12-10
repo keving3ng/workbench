@@ -2,7 +2,8 @@
 """Snapshot of the MCP tool surface, checked by tests/test_mcp.py.
 
 The surface is every tool's input schema without descriptions: argument names, types, accepted
-values, required arguments and size limits. Running adapters compare MCP_SCHEMA_VERSION with the server to tell agents to reload,
+values, required arguments and size limits. Running adapters compare MCP_SCHEMA_VERSION with the server to tell agents
+to reload,
 so any surface change needs a version bump.
 
     python3 scripts/mcp_schema_snapshot.py --write
@@ -53,7 +54,8 @@ def surface_problem(snapshot: dict, surface: dict, version: int) -> str | None:
     if snapshot['tools'] != surface and snapshot['mcp_schema_version'] == version:
         return ('MCP tool surface changed: bump MCP_SCHEMA_VERSION in workbench/schema_version.py '
                 f'and regenerate the snapshot with {REGENERATE_COMMAND}')
-    return f'MCP_SCHEMA_VERSION is {version} but the snapshot records {snapshot["mcp_schema_version"]}: regenerate the snapshot with {REGENERATE_COMMAND}'
+    return (f'MCP_SCHEMA_VERSION is {version} but the snapshot records {snapshot["mcp_schema_version"]}: '
+            f'regenerate the snapshot with {REGENERATE_COMMAND}')
 
 
 def write_snapshot() -> int:
@@ -62,7 +64,8 @@ def write_snapshot() -> int:
         snapshot = load_snapshot()
         if snapshot['tools'] != surface and snapshot['mcp_schema_version'] == MCP_SCHEMA_VERSION:
             print(
-                'mcp_schema_snapshot: the tool surface changed; bump MCP_SCHEMA_VERSION in workbench/schema_version.py first',
+                'mcp_schema_snapshot: the tool surface changed; bump MCP_SCHEMA_VERSION in '
+                'workbench/schema_version.py first',
                 file=sys.stderr,
             )
             return 1

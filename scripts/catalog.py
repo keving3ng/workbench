@@ -26,7 +26,10 @@ def main() -> None:
                 'WORKBENCH_CATALOG_POLICY', Path(__file__).resolve().parents[1] / 'data' / 'catalog-policy.json'
             )
         ),
-        help='Explicit curated project and migration allowlist (default: $WORKBENCH_CATALOG_POLICY or data/catalog-policy.json; see catalog-policy.example.json)',
+        help=(
+            'Explicit curated project and migration allowlist (default: $WORKBENCH_CATALOG_POLICY or '
+            'data/catalog-policy.json; see catalog-policy.example.json)'
+        ),
     )
     parser.add_argument('--migration-tasks',action='store_true')
     parser.add_argument('--database',type=Path,help='Explicit offline Workbench DB; otherwise use the API')
@@ -84,7 +87,13 @@ def main() -> None:
             'description': project['description'],
             'repo_url': project['repo_url'],
             'locations': {args.machine: project['path']},
-            'instructions': f"Canonical checkout on {args.machine}: {project['path']}. Read root and nested AGENTS.md/CLAUDE.md and inspect git status; preserve existing edits. Keg owns infrastructure; Workbench owns tasks and claims. Do not assume the NAS can access this local checkout. Classification: {project['strategy']}; {project['phase']}."
+            'instructions': (
+                f"Canonical checkout on {args.machine}: {project['path']}. Read "
+                "root and nested AGENTS.md/CLAUDE.md and inspect git status; "
+                "preserve existing edits. Keg owns infrastructure; Workbench "
+                "owns tasks and claims. Do not assume the NAS can access this "
+                f"local checkout. Classification: {project['strategy']}; {project['phase']}."
+            )
             + (
                 ' Related Git worktrees (same project): ' + ', '.join(project['related_checkouts'])
                 if project['related_checkouts']
@@ -105,7 +114,9 @@ def main() -> None:
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps(catalog,indent=2)+'\n')
     print(
-        f"{len(catalog['projects'])} canonical projects; {len(catalog['aliases'])} related worktrees; {len(catalog['excluded_roots'])} non-project roots accounted for; {len(catalog['excluded_projects'])} unselected project candidates excluded."
+        f"{len(catalog['projects'])} canonical projects; {len(catalog['aliases'])} "
+        f"related worktrees; {len(catalog['excluded_roots'])} non-project roots "
+        f"accounted for; {len(catalog['excluded_projects'])} unselected project candidates excluded."
     )
 
 if __name__=='__main__':

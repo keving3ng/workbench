@@ -219,7 +219,10 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
     for path in sorted(root.iterdir()):
         if not path.is_dir() or path.name.startswith('.') or path.name in covered:
             continue
-        reason = 'No independent source project; workspace metadata, runtime data, empty folder, or container for separately discovered repositories.'
+        reason = (
+            'No independent source project; workspace metadata, runtime data, empty folder, or container for '
+            'separately discovered repositories.'
+        )
         excluded.append({'path':path.name,'reason':reason})
     return {'root':str(root),'projects':results,'aliases':aliases,'excluded_roots':excluded}
 
@@ -235,19 +238,64 @@ def migration_task(project: dict, config: dict | None = None) -> dict:
            'Migrate deployment workflow to Keg')+' · '+project['name']
     paths=', '.join('`'+p+'`' for p in project['evidence'][:35]) or 'No deployment descriptor found in source metadata.'
     notes = {
-        'container': 'Inspect the current container/Compose and CI ownership. Identify application ports, health checks, persistent paths, secrets by name, and dependencies. Keg supports one HTTP container and optional /data volume. Preserve and back up existing data before any adoption; do not point a new empty volume at a stateful service and call it migrated.',
-        'external-host': 'The source indicates an existing external/Cloudflare deployment. Preserve its public hostname, edge features, storage, and publishing behavior. Do not move it to the NAS merely to fit Keg. Determine which delivery responsibilities Keg should coordinate; if the current profile cannot represent them, publish a migration proposal and file the required infra capability request before a cutover.',
-        'non-service': 'This is a library, CLI, device tool, configuration/documentation repository, or practice/spec project without an established standalone HTTP service. Identify any real deployable component or release workflow first. Migrate applicable consumers/docs to the Keg contract. If there is no deployment to migrate, attach a short document explaining that boundary and mark the ticket complete with evidence; do not manufacture a server or deploy archived/client materials.',
-        'infrastructure': 'Keg itself is already implemented. Inventory services and legacy ownership, bring the deployment runbooks/router/templates into agreement with the contract, and onboard supported services incrementally. Keep the privileged control plane on its own documented install/upgrade path. Unsupported managed profiles require infrastructure design work; never adopt Unraid or legacy containers by force.',
-        'device-and-web': 'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data in a web build context. Document the device/web boundary and migrate only the hosting component that is actually applicable.',
-        'application-assessment': 'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before creating infrastructure.',
+        'container': (
+            'Inspect the current container/Compose and CI ownership. Identify application ports, health checks, '
+            'persistent paths, secrets by name, and dependencies. Keg supports one HTTP container and optional /data '
+            'volume. Preserve and back up existing data before any adoption; do not point a new empty volume at a '
+            'stateful service and call it migrated.'
+        ),
+        'external-host': (
+            'The source indicates an existing external/Cloudflare deployment. Preserve its public hostname, edge '
+            'features, storage, and publishing behavior. Do not move it to the NAS merely to fit Keg. Determine which '
+            'delivery responsibilities Keg should coordinate; if the current profile cannot represent them, publish a '
+            'migration proposal and file the required infra capability request before a cutover.'
+        ),
+        'non-service': (
+            'This is a library, CLI, device tool, configuration/documentation repository, or practice/spec project '
+            'without an established standalone HTTP service. Identify any real deployable component or release '
+            'workflow first. Migrate applicable consumers/docs to the Keg contract. If there is no deployment to '
+            'migrate, attach a short document explaining that boundary and mark the ticket complete with evidence; do '
+            'not manufacture a server or deploy archived/client materials.'
+        ),
+        'infrastructure': (
+            'Keg itself is already implemented. Inventory services and legacy ownership, bring the deployment '
+            'runbooks/router/templates into agreement with the contract, and onboard supported services incrementally. '
+            'Keep the privileged control plane on its own documented install/upgrade path. Unsupported managed '
+            'profiles require infrastructure design work; never adopt Unraid or legacy containers by force.'
+        ),
+        'device-and-web': (
+            'Keep Garmin Connect IQ build/install/signing on the device workflow. Assess the browser designer '
+            'separately for optional Keg hosting. Do not upload signing keys, device artifacts, or local runtime data '
+            'in a web build context. Document the device/web boundary and migrate only the hosting component that is '
+            'actually applicable.'
+        ),
+        'application-assessment': (
+            'Inspect the actual entry point, build and current hosting before choosing a profile. If this is a '
+            'deployable HTTP app, define a health endpoint and minimal build allowlist, then onboard it through Keg. '
+            'If it is a prototype or lacks a deployable runtime, publish a short applicability/migration plan before '
+            'creating infrastructure.'
+        ),
     }[strategy]
     if rel=='workbench':
-        notes += ' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, /readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg → Workbench delivery through the administrator integration endpoint, without recording the access key in tickets.'
+        notes += (
+            ' For Workbench use only Dockerfile, workbench/, and scripts/backup.py as build inputs; container 8402, '
+            '/readyz, /data UID/GID 1000. Preserve the existing local project/task/document database through a '
+            'verified SQLite backup and a Keg-owned data migration before onboarding. Register infra and configure Keg '
+            '→ Workbench delivery through the administrator integration endpoint, without recording the access key in '
+            'tickets.'
+        )
     if verify:
-        notes += ' This repo already has keg.json and Keg owns the running container according to current source documentation. Reconcile live context/releases and finish missing documentation or provenance only; do not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
+        notes += (
+            ' This repo already has keg.json and Keg owns the running container according to current source '
+            'documentation. Reconcile live context/releases and finish missing documentation or provenance only; do '
+            'not re-adopt it with Compose or repeat a successful deployment just to satisfy this ticket.'
+        )
     if project['phase'] in ('legacy','archived'):
-        notes += ' This project is legacy/archived. Confirm its current ownership and whether it should be revived; otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal infrastructure.'
+        notes += (
+            ' This project is legacy/archived. Confirm its current ownership and whether it should be revived; '
+            'otherwise record a no-cutover decision. Do not publish client code, fixtures, or credentials to personal '
+            'infrastructure.'
+        )
     reference = ''.join(
         f'{label}: {value}\n'
         for label, value in (('Contract', config['contract']), ('Keg implementation/runbook', config['runbook']))
@@ -260,14 +308,28 @@ Read root instructions: {', '.join(project['instructions']) or 'none found; insp
 
 {notes}
 
-For supported deployments, keep only local preparation and an explicit build allowlist in keg.json. Read keg context and keg inspect before acting. Keg owns host ports, networking, credentials, routes, config revisions, builds, jobs and releases. Set WORKBENCH_TASK_ID to this ticket and a unique KEG_AGENT. Keep renewing the Workbench claim while awaiting jobs; on lost ownership stop initiating new work and reconcile durable Keg job IDs before retrying.
+For supported deployments, keep only local preparation and an explicit build allowlist in keg.json. Read keg context \
+and keg inspect before acting. Keg owns host ports, networking, credentials, routes, config revisions, builds, jobs \
+and releases. Set WORKBENCH_TASK_ID to this ticket and a unique KEG_AGENT. Keep renewing the Workbench claim while \
+awaiting jobs; on lost ownership stop initiating new work and reconcile durable Keg job IDs before retrying.
 
-If Keg queues an infrastructure request, poll keg request-status until it returns the infra Workbench task ID. The owning worker must link that dependency with its own claim token and current version, leave a handoff, and mark the application task blocked. Completion of the infra ticket requires a fresh configuration read before retrying. Never include credentials, raw environment dumps, private runtime data, .git or dependency directories in ticket evidence or build uploads.'''
-    acceptance = '''1. Current deployment/release mechanism, owners, data, dependencies, and Keg applicability are documented from current source and live context when accessible.
-2. For a supported app: a minimal keg.json allowlist, correct container requirements, Keg registration/config, and updated runbook replace competing deployment ownership. Preserve existing data and retain a recovery path.
-3. For external-host, device, library, archived or unsupported profiles: a reviewable document identifies the correct boundary; any required capability change is tracked in infra and linked before a cutover. No forced NAS migration or unrequested publishing.
-4. A completed cutover records Keg job_id, release_id, immutable image, URL and health evidence. Otherwise the task records the explicit applicability/no-cutover decision or remains blocked on a documented dependency. Never report a proposed migration as deployed.
-5. Handoff explains what changed, what remains, and validation performed; secrets and private data stay out of Workbench and build contexts.'''
+If Keg queues an infrastructure request, poll keg request-status until it returns the infra Workbench task ID. The \
+owning worker must link that dependency with its own claim token and current version, leave a handoff, and mark the \
+application task blocked. Completion of the infra ticket requires a fresh configuration read before retrying. Never \
+include credentials, raw environment dumps, private runtime data, .git or dependency directories in ticket evidence \
+or build uploads.'''
+    acceptance = '''1. Current deployment/release mechanism, owners, data, dependencies, and Keg applicability are \
+documented from current source and live context when accessible.
+2. For a supported app: a minimal keg.json allowlist, correct container requirements, Keg registration/config, and \
+updated runbook replace competing deployment ownership. Preserve existing data and retain a recovery path.
+3. For external-host, device, library, archived or unsupported profiles: a reviewable document identifies the correct \
+boundary; any required capability change is tracked in infra and linked before a cutover. No forced NAS migration or \
+unrequested publishing.
+4. A completed cutover records Keg job_id, release_id, immutable image, URL and health evidence. Otherwise the task \
+records the explicit applicability/no-cutover decision or remains blocked on a documented dependency. Never report a \
+proposed migration as deployed.
+5. Handoff explains what changed, what remains, and validation performed; secrets and private data stay out of \
+Workbench and build contexts.'''
     return {'project_id':project['key'],'title':title,'work_type':'planned','description':description,
             'acceptance':acceptance,'status':'ready' if rel in config['active'] else 'needs_spec','priority':2,
             'labels':['keg','deployment-migration','discovered',project['strategy'],project['phase']],

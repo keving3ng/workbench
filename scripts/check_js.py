@@ -315,7 +315,8 @@ def rule_problems(results: dict, baseline: dict) -> tuple[list[str], dict]:
             file, rule, owner = key
             lines = ', '.join(f'{file}:{number}' for number in numbers)
             problems.append(
-                f'{rule} in {owner} ({lines}): {len(numbers)} found, baseline allows {allowed.get(key, 0)}. Fix: {GUIDANCE[rule]}'
+                f'{rule} in {owner} ({lines}): {len(numbers)} found, baseline '
+                f'allows {allowed.get(key, 0)}. Fix: {GUIDANCE[rule]}'
             )
     return problems, grouped
 
