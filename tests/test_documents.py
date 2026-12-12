@@ -105,7 +105,8 @@ class DocumentWorkflow(unittest.TestCase):
             doc['id'],
         )
         self.assertEqual(revised['status'],'draft')
-        self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
+        # BENCH-145: the human submitted this review, so an agent's revision waits beside it instead of pulling it out
+        self.assertEqual(self.store.detail(self.task['id'])['status'],'review')
         self.assertEqual(revised['reviews'][-1]['revision'],1)
         with self.assertRaises(Problem):
             self.decision(approved, 'approve')

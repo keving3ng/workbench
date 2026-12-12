@@ -238,6 +238,40 @@ class ReviewReasons(unittest.TestCase):
         self.assertEqual((new.split('-')[0], cancelled['status']), ('APP_2', 'cancelled'))
 
 
+    def test_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
+        """Security review of BENCH-145: held labels and same-request edits could auto-close a ticket."""
+        key, token = self.start(work_type='research', labels=['security'])
+        self.submitted_document(key, token)
+        held = self.store.detail(key)
+        self.assertEqual((held['status'], held['review_reason']), ('review', 'security_close'),
+                         'a security ticket waits for the human')
+        key, token = self.start(title='Ship caching')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
+                                       'agent', token=token)
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE documents SET status='approved' WHERE id=?", (doc['id'],))
+        for change in ({'title': 'Investigate: caching'}, {'work_type': 'research'}):
+            with self.subTest(str(change)):
+                refused = self.refused(key, token, review_reason='proposal_review', **change)
+                self.assertNotEqual(refused.status, 200)
+                self.assertEqual(self.store.detail(key)['title'], 'Ship caching')
+
+    def test_review_6_a_document_submit_on_a_task_in_review_keeps_its_submitter(self) -> None:
+        """Re-review of BENCH-145: any agent submitting a document on a task in review became its submitter."""
+        key, token = self.start()
+        self.submit(key, token, review_reason='decision', reason='Ship?')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
+                                       'agent-b')
+        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
+                                   'agent-b')
+        with self.store.connect() as db:
+            self.assertEqual(self.store.review_submitter(db, key), 'agent')
+        self.assertEqual(self.store.detail(key)['review_reason'], 'decision')
+        with self.assertRaises(Problem) as raised:
+            self.update(key, actor='agent-b', authenticated=True, status='ready', reason='Mine now')
+        self.assertEqual(raised.exception.status, 403)
+
+
 class YourActionsAndReviewLimit(unittest.TestCase):
     setUp = test_http.HTTP.setUp
     tearDown = test_http.HTTP.tearDown

@@ -7,7 +7,13 @@ import sqlite3
 import time
 
 from workbench.errors import Problem, require, string
-from workbench.review_reasons import HUMAN_ACTOR, PROPOSAL_REVIEW, proposal_close_problems
+from workbench.review_reasons import (
+    HUMAN_ACTOR,
+    PROPOSAL_REVIEW,
+    SECURITY_CLOSE,
+    is_security_ticket,
+    proposal_close_problems,
+)
 from workbench.statuses import TERMINAL
 from workbench.verified_done import AUTO_DONE_NOTE
 
@@ -475,12 +481,15 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 (key, revision, title, content, actor, now, json.dumps(source)),
             )
             if task:
-                if task['status']=='review':
+                # BENCH-145: only the review's submitter (or a human) pulls a task out of review by writing a
+                # document; another agent's document waits beside it, so it cannot take over the review.
+                if task['status']=='review' and actor in (HUMAN_ACTOR, self.review_submitter(db,task['id'])):
                     db.execute(
                         "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
                         "updated_at=?,updated_by=? WHERE id=?",
                         (now, actor, task['id']),
                     )
+                    self.event(db,task['id'],project,'updated',actor,json.dumps({'status':'ready'}))
                 else:
                     db.execute(
                         'UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?', (now, actor, task['id'])
@@ -500,9 +509,12 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
 
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         """A submission puts the task in review; requested changes send it back to ready. Other decisions leave a
-        task's status alone, and a decision on the document of a done task leaves the task untouched."""
+        task's status alone; a decision on the document of a done task, or a submission on a task already in review,
+        leaves the task untouched."""
         if task['status']=='done' and action!='request_changes':
             return
+        if task['status']=='review' and action=='submit':
+            return  # BENCH-145: a further document leaves the review, its reason and its submitter as they are
         status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
         now=time.time()
         db.execute(
@@ -510,7 +522,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             'claim_token=NULL,claim_until=NULL,completed_at=NULL WHERE id=?',
             (status, now, actor, task['id']),
         )
-        if status!=task['status'] or action=='submit':
+        if status!=task['status']:
             # BENCH-145: the audit trail names who put the task in review, so review_submitter reads this cycle.
             self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':status}))
         if action=='submit':
@@ -525,8 +537,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         """BENCH-145: a submitted document puts its task in review for proposal_review. An investigation an agent
         submits with nothing else open completes instead, recorded as auto-done; the document stays in the review
         queue. A human's submission waits for the human's own decision, as task submissions do."""
-        db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(PROPOSAL_REVIEW,task_id))
         task=self.task(db,task_id)
+        reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
+        db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(reason,task_id))
         if actor==HUMAN_ACTOR or proposal_close_problems(db,task):
             return
         result=task['result'].strip() or (
