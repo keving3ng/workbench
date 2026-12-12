@@ -21,6 +21,19 @@
 			.filter(Boolean);
 	}
 
+	// Only http(s) links render: a stored javascript: or data: URL must never become a clickable href.
+	function httpUrl(value) {
+		if (!value) return null;
+		try {
+			const parsed = new URL(String(value));
+			return parsed.protocol === "https:" || parsed.protocol === "http:"
+				? parsed.href
+				: null;
+		} catch {
+			return null;
+		}
+	}
+
 	// deps: el(tag, text, className), empty(title, text), openTask(id), markDone(item, button).
 	function create(deps) {
 		const { el } = deps;
@@ -38,9 +51,10 @@
 			const open = el("button", `${item.id} · ${item.title}`, "text-button");
 			open.onclick = () => deps.openTask(item.id);
 			article.append(open, el("p", item.reason, "muted"), stepList(item));
-			if (item.url) {
+			const safeUrl = httpUrl(item.url);
+			if (safeUrl) {
 				const link = el("a", item.url);
-				link.href = item.url;
+				link.href = safeUrl;
 				link.target = "_blank";
 				link.rel = "noreferrer";
 				article.append(link);
@@ -68,7 +82,7 @@
 		return { render };
 	}
 
-	const api = { create, splitSteps };
+	const api = { create, splitSteps, httpUrl };
 	root.WorkbenchYourActions = api;
 	if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window === "undefined" ? globalThis : window);

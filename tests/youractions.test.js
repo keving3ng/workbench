@@ -62,3 +62,15 @@ test("BENCH-145: the lane lists each ticket with its steps and a done control th
 	lane.render(list, { items: [], count: 0 });
 	assert.equal(list.children[0].textContent, "Nothing waiting on you");
 });
+
+test("BENCH-145: only http(s) blocker links become hrefs", () => {
+	const cases = [
+		["https://example.com/a", "https://example.com/a"],
+		["http://example.com/", "http://example.com/"],
+		["javascript:alert(1)", null],
+		["data:text/html,x", null],
+		["not a url", null],
+		["", null],
+	];
+	for (const [input, expected] of cases) assert.equal(Actions.httpUrl(input), expected, input);
+});
