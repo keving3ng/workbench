@@ -76,9 +76,25 @@ capture, not approval to implement.
    Only proposal, research and decision documents gate `done`; memories and
    notes attached to a task never block it.
 5. Record the result with concrete evidence: changed scope, checks, commit, and
-   any release IDs. Use `review` when a human decision is required. Submit
-   research and proposals for review; approval alone does not authorize
-   implementation. Use `done` only after the acceptance criteria are met.
+   any release IDs. Leave the work through one of four exits (BENCH-145):
+   - **done**: acceptance criteria met, result with the Proof block.
+   - **blocked, owner agent**: merged but not live yet (cause `dependency`),
+     or stay `in_progress` until the release lands.
+   - **blocked, owner user**: Kevin's hands are needed; `user_action` gives
+     the exact commands and click paths as numbered steps. It appears in his
+     "Your actions" lane (`your_actions`); when he marks it done the ticket
+     returns to `ready` for you.
+   - **review**, only with `review_reason`: `decision` (put the question and
+     options in `reason`), `security_close` (security-labelled tickets) or
+     `proposal_review` (the ticket's document is submitted).
+   A review submission without `review_reason` is refused unless the server
+   verifies it for done. Research, proposal and `Investigate:` tickets: file
+   the follow-up tickets, then `submit_document`; the ticket completes and the
+   document's review stays Kevin's gate. Approval alone does not authorize
+   implementation. A ticket stuck in review whose submitter is unknown or idle
+   for 24 hours may be withdrawn or completed by any authenticated agent
+   (not `security_close`); a superseded ticket is cancelled with resolution
+   `superseded` and the superseding ticket id in the reason.
    A deploy-only or ops close writes `n/a: <reason>` (naming the merged PR that
    carried its own proof) for the `slop:`, `red/green:` and `ui:` Proof lines;
    `live:` is never `n/a` once a delivery is recorded.

@@ -7,7 +7,9 @@ import sqlite3
 import time
 
 from workbench.errors import Problem, require, string
+from workbench.review_reasons import HUMAN_ACTOR, PROPOSAL_REVIEW, proposal_close_problems
 from workbench.statuses import TERMINAL
+from workbench.verified_done import AUTO_DONE_NOTE
 
 MAX_SOURCE_JSON_CHARS = 10000
 MIN_OPTIONS = 2
@@ -375,7 +377,8 @@ t ON t.id=d.task_id WHERE 1=1'''
                 if item['task']:
                     timestamps.append(item['task']['updated_at'])
                 item['updated_at']=max(timestamps,default=0)
-            items.sort(key=lambda item:(-item['updated_at'],item['key']))
+            # BENCH-145: oldest first, so the longest wait is decided first.
+            items.sort(key=lambda item:(item['updated_at'],item['key']))
             return items
 
     def save_document(self, data: dict, actor: str, key: str | None = None, token: str = '') -> dict:
@@ -474,7 +477,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             if task:
                 if task['status']=='review':
                     db.execute(
-                        "UPDATE tasks SET status='ready',version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                        "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
+                        "updated_at=?,updated_by=? WHERE id=?",
                         (now, actor, task['id']),
                     )
                 else:
@@ -493,6 +497,44 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
             )
             return self.document(db,key,True)
+
+    def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
+        """A submission puts the task in review; requested changes send it back to ready. Other decisions leave a
+        task's status alone, and a decision on the document of a done task leaves the task untouched."""
+        if task['status']=='done' and action!='request_changes':
+            return
+        status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
+        now=time.time()
+        db.execute(
+            'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
+            'claim_token=NULL,claim_until=NULL,completed_at=NULL WHERE id=?',
+            (status, now, actor, task['id']),
+        )
+        if action=='submit':
+            self.close_investigation_on_submit(db,task['id'],doc,actor,now)
+        else:
+            db.execute('UPDATE tasks SET review_reason=NULL,review_question=NULL WHERE id=? AND status!=?',
+                       (task['id'], 'review'))
+
+    def close_investigation_on_submit(
+            self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, now: float
+    ) -> None:
+        """BENCH-145: a submitted document puts its task in review for proposal_review. An investigation an agent
+        submits with nothing else open completes instead, recorded as auto-done; the document stays in the review
+        queue. A human's submission waits for the human's own decision, as task submissions do."""
+        db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(PROPOSAL_REVIEW,task_id))
+        task=self.task(db,task_id)
+        if actor==HUMAN_ACTOR or proposal_close_problems(db,task):
+            return
+        result=task['result'].strip() or (
+            f"Document {doc['id']} (revision {doc['revision']}) submitted for review; its review is the human gate."
+        )
+        db.execute(
+            "UPDATE tasks SET status='done',result=?,review_reason=NULL,completed_at=? WHERE id=?",
+            (result, now, task_id),
+        )
+        self.event(db,task_id,task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':PROPOSAL_REVIEW,'actor':actor}))
+        self.release_dependants(db,task_id,actor)
 
     def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         action=string(data,'action',required=True)
@@ -520,7 +562,14 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 409,
             )
             if task:
-                require(task['status'] not in TERMINAL,'Reopen the task before reviewing a document',409)
+                # BENCH-145: an investigation completes once its document is submitted; the document's own review
+                # stays the human's gate, so a decision on it is still taken when the task is done.
+                decided_after_done=task['status']=='done' and action not in ('submit','publish')
+                require(
+                    task['status'] not in TERMINAL or decided_after_done,
+                    'Reopen the task before reviewing a document',
+                    409,
+                )
             answers=None
             if action in ('submit','publish'):
                 if task:
@@ -574,12 +623,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 ),
             )
             if task:
-                task_status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
-                db.execute(
-                    'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
-                    'claim_token=NULL,claim_until=NULL WHERE id=?',
-                    (task_status, now, actor, task['id']),
-                )
+                self.move_task_with_document(db,task,doc,action,actor)
             payload={'document_id':doc['id'],'revision':doc['revision'],'feedback':feedback}
             if answers:
                 payload['answers']=answers

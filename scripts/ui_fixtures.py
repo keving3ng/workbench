@@ -22,6 +22,9 @@ sys.path.insert(0, str(ROOT))
 from workbench.server import Handler  # noqa: E402
 from workbench.store import Store  # noqa: E402
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 HTTP_OK = 200
 
 FIXTURE_DIRECTORY = ROOT / 'tests' / 'fixtures' / 'api'
@@ -84,12 +87,12 @@ def seed(store: Store) -> None:
     claim = store.claim({}, 'agent-one', first['id'])
     store.update_task(
         first['id'],
-        {'version': claim['version'], 'status': 'review', 'result': 'Done in abc1234.'},
+        {'version': claim['version'], 'status': 'review', **DECIDE, 'result': 'Done in abc1234.'},
         'agent-one',
         claim['claim_token'],
     )
     proposal = store.create_task(
-        {'project_id': 'app', 'title': 'Plan the work', 'status': 'ready', 'work_type': 'proposal'}, 'human'
+        {'project_id': 'app', 'title': 'Plan the work', 'status': 'ready', 'work_type': 'planned'}, 'human'
     )
     claim = store.claim({}, 'agent-two', proposal['id'])
     token = claim['claim_token']
@@ -113,7 +116,7 @@ def seed(store: Store) -> None:
     claim = store.claim({}, 'agent-one', parent['id'])
     store.update_task(
         parent['id'],
-        {'version': claim['version'], 'status': 'review', 'result': 'Parent done.'},
+        {'version': claim['version'], 'status': 'review', **DECIDE, 'result': 'Parent done.'},
         'agent-one',
         claim['claim_token'],
     )

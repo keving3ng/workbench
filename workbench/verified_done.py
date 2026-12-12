@@ -113,11 +113,27 @@ def check_problems(values: dict[str, list[str]], labels: set[str]) -> list[str]:
         'check PASS' not in value for value in values['slop'] if not value.startswith(NOT_APPLICABLE)
     ):
         problems.append('Proof line `slop:` does not say `check PASS`')
+    problems += lint_substitute_problems(values['slop'])
     red_green = values['red/green']
     if any(value.startswith('NOT PROVEN') for value in red_green):
         problems.append('Proof line `red/green:` says NOT PROVEN')
     if labels & FIX_LABELS and not applies(red_green):
         problems.append('A fix needs a Proof `red/green:` line showing the test fails before and passes after')
+    return problems
+
+
+def lint_substitute_problems(slop: list[str]) -> list[str]:
+    """BENCH-145: a repo without the slop kit writes `slop: n/a: no slopkit in this repo; `<lint>` exit 0`. Once the
+    line names a command, it is held to the tests line's rule: the command in backticks and every exit code 0."""
+    problems = []
+    for value in slop:
+        if not value.startswith(NOT_APPLICABLE) or ('`' not in value and not EXIT_CODE.search(value)):
+            continue
+        codes = EXIT_CODE.findall(value)
+        if '`' not in value or not codes:
+            problems.append(f'Proof slop line must name the lint command in backticks and its exit code: {value[:80]}')
+        elif any(code != '0' for code in codes):
+            problems.append(f'Proof slop line shows a failing lint command: {value[:80]}')
     return problems
 
 

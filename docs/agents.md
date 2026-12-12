@@ -22,7 +22,7 @@ The read-only MCP tool `agent_loop` returns the repository-maintained [agent-tic
 
 Copy or link this paragraph in the workspace's agent instructions after connecting the tool:
 
-> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. New tickets start in `ready`; use `needs_spec` only if an agent would have to guess what to build or what done looks like. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Use `review` when human review is needed. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable.
+> Use Workbench for explicitly requested coding work and task coordination. Resolve the canonical project with `projects` before filing tickets. Capture each actionable request with context, acceptance criteria, priority, dependencies, and `work_type`: `planned`, `experimental`, `research`, or `proposal`. Requests to investigate or prepare a proposal are preparation work; publish a document and submit it for human review. Do not infer permission to implement from a request to propose, or from document approval. New tickets start in `ready`; use `needs_spec` only if an agent would have to guess what to build or what done looks like. When asked to work, claim the task atomically before editing code. Read its project instructions and resolve a checkout for the current machine; never assume the NAS has access to Mac paths. Renew the claim during work, check ticket replies at checkpoints, and stop changing the task if ownership is lost. Post blockers, questions, handoffs, and evidence on the ticket. Leave work through one of four exits: `done` with proof; `blocked` with owner `agent` while merged work awaits release; `blocked` with owner `user` and exact step-by-step `user_action` when Kevin's hands are needed; `review` only with `review_reason` `decision`, `security_close` or `proposal_review`. The user's standing instruction is that runtime implementation tickets reach their live service before they are marked `done`; local verification is intermediate. The user has authorized release by default, so do not ask for per-ticket deployment approval. Follow the service's recorded owner and catalog policy, use Keg/CI/the documented host route, and record immutable image, job, release, URL and health evidence. Never include unrelated dirty work or discard/stash user edits to force a release. Keep the ticket in progress until healthy live evidence exists, or blocked with an infrastructure dependency and handoff. Research, proposals and documentation-only tasks can complete locally with deployment marked not applicable.
 
 ## File work
 
@@ -114,12 +114,26 @@ Default lease: 30 minutes. Renew at least every 10 minutes during long work. An 
 
 `review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
 
+### The four exits from work (BENCH-145)
+
+Review is only for human decisions. When work stops, it leaves through exactly one of these:
+
+1. **Finished:** `status=done` with a result holding the `## Proof` block (or a submission the server verifies, below).
+2. **Merged, not live yet:** stay `in_progress`, or `status=blocked` with a blocker whose `cause` is `dependency` and resolution `owner` is `agent`.
+3. **Needs Kevin's hands:** `status=blocked` with resolution `owner` `user` (or `shared`) and a `user_action` holding the exact commands and click paths, numbered (`1. Open … 2. Run \`…\``), not a summary. These tickets form the "Your actions" lane: `GET /api/your-actions` (MCP `your_actions`, read-only) lists them oldest first with a `count`. Only Kevin, signed in to the web UI, marks one done (`POST /api/tasks/{id}/user-action-done`, optional `note`): the ticket returns to `ready` for its agent, the blocker is cleared and a `Kevin: done` comment is recorded.
+4. **A human decision:** `status=review` with `review_reason`:
+   - `decision`: Kevin must choose. Put the question and the options in `reason`; it is stored as `review_question` and shown in the review queue.
+   - `security_close`: only for tickets labelled `security`.
+   - `proposal_review`: the ticket's document is submitted. A research or proposal ticket, or a planned ticket titled `Investigate:`, completes instead of waiting (recorded as `auto_done` via `proposal_review`) once a linked document is submitted or approved and no proposal/research/decision draft, open subticket or dependency remains. File follow-up tickets before you submit the document. `submit_document` does this by itself for an agent; the document stays in the review queue, Kevin's decision on it is still taken after the ticket is done, and requesting changes reopens the ticket to `ready`.
+
+A submission to `review` without `review_reason` is accepted only when it auto-completes (below); otherwise it is refused with 400 `review_reason_required`, listing the problems and these exits. A human's own submission from the web UI needs no reason. The review queue (`GET /api/reviews`) lists items oldest first; `review_load` counts tasks in review across all projects and carries a `warning` once there are more than 5.
+
 ### Verified work skips human review (BENCH-115)
 
 Submitting a `planned` or `experimental` task to `review` (or an agent moving it from `review` to `done`) lands it in `done` when the server verifies all of this itself; the done is recorded as an `auto_done` event ("auto-done: verified") and listed under `recently_auto_done` in `GET /api/reviews`, where a human can reopen it:
 
 - the result has a `## Proof` block in the `slop.py proof` format (kegclaude `slopkit/`): lines `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`, each filled in or `n/a: <reason>` (an empty `n/a:` is refused). A deploy-only or ops close writes `n/a: <reason>` for `slop:`, `red/green:` and `ui:`, naming the merged PR that carried its own proof (BENCH-132). `live:` may never be `n/a` once a delivery is recorded. A submission that stays in review returns `auto_done: false` and `auto_done_problems`; `validate_proof` dry-runs a result first;
-- `tests:` names each command in backticks with `exit 0`; `slop:` (unless n/a) says `check PASS`; `red/green:` is not `NOT PROVEN` and is required for tickets labelled `bug` or `fix`;
+- `tests:` names each command in backticks with `exit 0`; `slop:` (unless n/a) says `check PASS`. A repo without the slop kit writes `slop: n/a: no slopkit in this repo; \`<lint command>\` exit 0`; once an n/a slop line names a command it must be in backticks with every exit code 0 (BENCH-145); `red/green:` is not `NOT PROVEN` and is required for tickets labelled `bug` or `fix`;
 - `change:` reads `<sha> on <branch>, pushed to <remote>/<branch>` on `main`/`master` (or a healthy default-branch delivery is recorded);
 - a runtime change (a real `live:` line or any delivery record) has a `record_delivery` receipt with `health_status` healthy from the default branch;
 - no document is still in draft, in review or awaiting changes, no open subtickets or dependencies;
@@ -127,9 +141,9 @@ Submitting a `planned` or `experimental` task to `review` (or an agent moving it
 
 Anything else still goes to review (submit) or is refused with 403 listing the problems (review to done). In-progress to done with your claim is unchanged.
 
-Auto-done is judged on the stored task: a request that also changes `work_type`, `labels` or `result` is refused, only a human removes human-only labels or retypes a task in review, and only the agent that submitted the task (or a human) may complete or withdraw it.
+Auto-done is judged on the stored task: a request that also changes `work_type`, `labels` or `result` is refused, only a human removes human-only labels or retypes a task in review, and only the agent that submitted the task (or a human) may complete or withdraw it. BENCH-145: any authenticated agent (a bearer token, not a bare `X-Agent` header) may also do so once the submitter is unknown or has had no Workbench activity for 24 hours; a `security_close` ticket stays with the human.
 
-Withdrawing from review: the submitting agent (or a human) may `PATCH` a task in `review` to `ready` or `blocked` with a required `reason` (blocked also needs its `blocker`). It records a `review_withdrawn` event with who and why. Approving, rejecting and requesting changes stay human.
+Withdrawing from review: the submitting agent (or a human, or any authenticated agent when the submitter is stale) may `PATCH` a task in `review` to `ready` or `blocked` with a required `reason` (blocked also needs its `blocker`). It records a `review_withdrawn` event with who and why. Superseded work: any agent may cancel a ticket (in review or not) with `cancellation` `{"resolution":"superseded","reason":"Replaced by APP-12"}`; the reason must name an existing, non-cancelled ticket other than itself. Approving, rejecting and requesting changes stay human.
 
 Operators: `python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]` closes tasks already in review that meet this rule. It also runs once, at the first start of the release that introduced the rule.
 
@@ -171,6 +185,8 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | POST | `/api/tasks/{id}/checkpoint` | Save a fenced recovery checkpoint without renewing the lease |
 | POST | `/api/tasks/{id}/release` | Return work to ready |
 | GET | `/api/tasks/interrupted` | Find expired or stalled in-progress claims |
+| GET | `/api/your-actions` | Blocked tickets waiting on the user (owner `user` or `shared`), oldest first, with `user_action` and `count` |
+| POST | `/api/tasks/{id}/user-action-done` | Signed-in human only: the manual step is done; the ticket returns to `ready` |
 | POST | `/api/tasks/{id}/comments` | Discuss and reply |
 | GET | `/api/events?after={id}` | Consume activity by cursor |
 | GET, POST | `/api/documents` | List/filter documents or create a task document |
@@ -290,7 +306,8 @@ is free text and can describe any blocker. Prefer a structured cause when it fit
 Resolution owners: `agent`, `user`, `dependency_owner`, `external_party`, `shared`.
 Always give a specific `action`; for `shared`, also give a separate `user_action`
 so the human knows their part. For `user`, `user_action` may refine the overall
-action. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
+action. `user_action` holds the exact commands and click paths as numbered steps,
+not a summary; the "Your actions" lane renders it step by step. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
 without embedded credentials. Existing `depends_on`/`blocked_by` links remain the
 source of truth for task prerequisites; a blocker reference does not add an edge.
 

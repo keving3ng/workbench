@@ -1,6 +1,6 @@
 'use strict';
 (function (root) {
-  const views = new Set(['tasks', 'milestones', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'stats']);
+  const views = new Set(['tasks', 'milestones', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'actions', 'stats']);
   const statuses = new Set(['active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
 
   // Bookmarks from before BENCH-91 may still say status=backlog.

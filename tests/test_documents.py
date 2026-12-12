@@ -12,8 +12,9 @@ class DocumentWorkflow(unittest.TestCase):
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
+        # Planned, so submitting its document leaves it in review (BENCH-145 completes investigations instead).
         self.task = self.store.create_task(
-            {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'proposal'},
+            {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'},
             'human',
         )
 
@@ -39,10 +40,12 @@ class DocumentWorkflow(unittest.TestCase):
         )
 
     def test_work_types_and_pickup_filter(self) -> None:
-        planned=self.store.create_task({'project_id':'app','title':'Implement thing','status':'ready'},'human')
-        self.assertEqual(planned['work_type'],'planned')
-        self.assertEqual(self.store.listing({'work_type':'proposal'})[0]['id'],self.task['id'])
-        self.assertEqual(self.store.claim({'project_id':'app','work_type':'planned'},'builder')['id'],planned['id'])
+        proposal = self.store.create_task(
+            {'project_id': 'app', 'title': 'Propose', 'status': 'ready', 'work_type': 'proposal'}, 'human'
+        )
+        self.assertEqual(self.task['work_type'],'planned')
+        self.assertEqual(self.store.listing({'work_type':'proposal'})[0]['id'],proposal['id'])
+        self.assertEqual(self.store.claim({'project_id':'app','work_type':'proposal'},'builder')['id'],proposal['id'])
         with self.assertRaises(Problem):
             self.store.create_task({'project_id': 'app', 'title': 'Invalid', 'work_type': 'other'}, 'human')
 
@@ -133,7 +136,7 @@ class DocumentWorkflow(unittest.TestCase):
     def test_document_filters(self) -> None:
         doc=self.create()
         self.decision(doc,'submit')
-        listing=self.store.list_documents({'project_id':'app','work_type':'proposal','status':'in_review','q':'Cache'})
+        listing=self.store.list_documents({'project_id':'app','work_type':'planned','status':'in_review','q':'Cache'})
         self.assertEqual(listing[0]['id'],doc['id'])
         self.assertNotIn('content',listing[0])
 

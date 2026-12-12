@@ -11,6 +11,9 @@ import test_http
 from workbench import client
 from workbench.auth import LOGIN_GATE, AuthSettings, AuthStore, hash_password, settings_from_environment
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 BROWSER = test_http.BROWSER
 PASSWORD = 'correct horse battery staple'
 TEST_ITERATIONS = 1000
@@ -321,7 +324,7 @@ class Credentials(unittest.TestCase):
         reviewed = self.call(
             'PATCH',
             '/api/tasks/' + task['id'],
-            {'version': task['version'], 'status': 'review', 'result': 'Evidence'},
+            {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'},
             auth=False,
             extra=agent,
         )[2]

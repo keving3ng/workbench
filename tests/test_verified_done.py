@@ -15,6 +15,7 @@ PROOF_LINES = {
     'live': 'n/a: not a runtime change',
     'not verified': 'n/a: nothing outstanding',
 }
+NO_SLOPKIT = 'n/a: no slopkit in this repo; '
 RECEIPT = {'commit_sha': 'abc1234', 'branch': 'main', 'health_status': 'healthy'}
 BLOCKER = {'cause': 'verification', 'reason': 'PR not merged', 'resolution': {'owner': 'agent', 'action': 'merge it'}}
 
@@ -46,9 +47,21 @@ class VerifiedDone(unittest.TestCase):
         key, token = self.start(**fields)
         return self.update(key, token=token, status='review', result=result)
 
-    def in_review(self, **fields) -> str:
-        """A task waiting in review, as one submitted without a Proof would be."""
-        return self.submit('Done, see PR.', **fields)['id']
+    def in_review(self, result: str = 'Done, see PR.', **fields) -> str:
+        """A task waiting in review for a decision (BENCH-145: a submission without a reason must auto-complete)."""
+        key, token = self.start(**fields)
+        submitted = self.update(key, token=token, status='review', result=result, review_reason='decision',
+                                reason='Ship it as is?')
+        return submitted['id']
+
+    def refused_submit(self, result: str, **fields) -> str:
+        """BENCH-145: a submission without review_reason that cannot auto-complete is refused, naming why."""
+        key, token = self.start(**fields)
+        with self.assertRaises(Problem) as raised:
+            self.update(key, token=token, status='review', result=result)
+        self.assertEqual(raised.exception.status, 400)
+        self.assertEqual(self.store.detail(key)['status'], 'in_progress')
+        return raised.exception.message
 
     def kinds(self, key: str) -> list[str]:
         return [event['kind'] for event in self.store.detail(key)['events']]
@@ -60,6 +73,8 @@ class VerifiedDone(unittest.TestCase):
         return raised.exception.message
 
     def test_valid_proof_on_submit_lands_in_done_with_the_audit_event(self) -> None:
+        lint_instead = self.submit(proof(slop=NO_SLOPKIT + '`ruff check .` exit 0'))
+        self.assertEqual(lint_instead['status'], 'done', 'BENCH-145: a repo without the slop kit names its lint')
         task = self.submit(proof())
         self.assertEqual(task['status'], 'done')
         events = {event['kind']: event['body'] for event in self.store.detail(task['id'])['events']}
@@ -73,7 +88,7 @@ class VerifiedDone(unittest.TestCase):
         self.assertEqual(self.update(key, status='done')['status'], 'done')
         self.assertIn('auto_done', self.kinds(key))
 
-    def test_invalid_proofs_stay_in_review_and_name_the_problem(self) -> None:
+    def test_invalid_proofs_are_refused_and_name_the_problem(self) -> None:
         cases = {
             'failing tests': (proof(tests='`npm test` exit 1, 3 failed'), 'failing test'),
             'tests n/a': (proof(tests='n/a: no tests'), 'tests'),
@@ -90,31 +105,29 @@ class VerifiedDone(unittest.TestCase):
             'empty line': (proof(ui=''), 'is empty'),
             'BENCH-132 empty n/a on slop': (proof(slop='n/a:'), 'slop'),
             'BENCH-132 empty n/a on red/green': (proof(**{'red/green': 'n/a:'}), 'red/green'),
+            'BENCH-145 failing lint': (proof(slop=NO_SLOPKIT + '`ruff check .` exit 1'), 'failing lint'),
+            'BENCH-145 lint without backticks': (proof(slop=NO_SLOPKIT + 'ruff check . exit 0'), 'lint command'),
         }
         for name, (result, expected) in cases.items():
             with self.subTest(name):
-                submitted = self.submit(result)
-                self.assertEqual(submitted['status'], 'review')
-                self.assertIn(expected, self.refused(submitted['id'], result))
+                self.assertIn(expected, self.refused_submit(result))
 
     def test_a_fix_needs_red_green_evidence(self) -> None:
-        self.assertEqual(self.submit(proof(), labels=['bug'])['status'], 'review')
+        self.assertIn('red/green', self.refused_submit(proof(), labels=['bug']))
         proven = proof(**{'red/green': '`pytest t` fails at abc (exit 1), passes at def (exit 0)'})
         self.assertEqual(self.submit(proven, labels=['bug'])['status'], 'done')
 
-    def test_proposals_and_research_always_go_to_review(self) -> None:
+    def test_proposals_and_research_never_auto_complete_on_proof(self) -> None:
         for work_type in ('proposal', 'research'):
             with self.subTest(work_type):
-                submitted = self.submit(proof(), work_type=work_type)
-                self.assertEqual(submitted['status'], 'review')
-                self.assertIn(work_type, self.refused(submitted['id'], proof()))
+                self.assertIn(work_type, self.refused_submit(proof(), work_type=work_type))
+                self.assertIn(work_type, self.refused(self.in_review(proof(), work_type=work_type), proof()))
 
     def test_human_only_and_security_labels_stay_with_a_human(self) -> None:
         for label in ('human-step', 'human-only', 'security-core'):
             with self.subTest(label):
-                submitted = self.submit(proof(), labels=[label])
-                self.assertEqual(submitted['status'], 'review')
-                self.assertIn(label, self.refused(submitted['id'], proof()))
+                self.assertIn(label, self.refused_submit(proof(), labels=[label]))
+                self.assertIn(label, self.refused(self.in_review(proof(), labels=[label]), proof()))
 
     def test_a_pending_document_keeps_the_task_in_review(self) -> None:
         key, token = self.start()
@@ -136,15 +149,13 @@ class VerifiedDone(unittest.TestCase):
             human=True,
         )
         token = self.store.claim({}, 'agent', key)['claim_token']
-        submitted = self.update(key, token=token, status='review', result=proof())
-        self.assertEqual(submitted['status'], 'review')
-        self.assertIn('document', self.refused(key, proof()))
+        with self.assertRaises(Problem) as raised:
+            self.update(key, token=token, status='review', result=proof())
+        self.assertIn('document', raised.exception.message)
 
     def test_runtime_change_needs_a_healthy_default_branch_delivery(self) -> None:
         live = proof(live='https://workbench.example/readyz returned 200 on release rel-1')
-        key, token = self.start()
-        self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'review')
-        self.assertIn('delivery record', self.refused(key, live))
+        self.assertIn('delivery record', self.refused_submit(live))
         key, token = self.start()
         self.store.record_delivery(key, RECEIPT, 'agent', token)
         self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'done')
@@ -152,8 +163,9 @@ class VerifiedDone(unittest.TestCase):
     def test_bench_132_live_may_not_be_n_a_when_a_delivery_was_recorded(self) -> None:
         key, token = self.start()
         self.store.record_delivery(key, RECEIPT, 'agent', token)
-        self.assertEqual(self.update(key, token=token, status='review', result=proof())['status'], 'review')
-        self.assertIn('live', self.refused(key, proof()))
+        with self.assertRaises(Problem) as raised:
+            self.update(key, token=token, status='review', result=proof())
+        self.assertIn('live', raised.exception.message)
 
     def test_agents_cannot_approve_reject_or_use_the_human_path(self) -> None:
         key = self.in_review()
@@ -186,9 +198,9 @@ class VerifiedDone(unittest.TestCase):
         }
         for name, change in attacks.items():
             with self.subTest(name):
-                key = self.submit(
+                key = self.in_review(
                     proof() if name != 'result' else 'Done, see PR.', work_type='proposal', labels=['human-step']
-                )['id']
+                )
                 with self.assertRaises(Problem) as raised:
                     self.update(key, status='done', **change)
                 self.assertEqual(raised.exception.status, 403)
@@ -207,8 +219,9 @@ class VerifiedDone(unittest.TestCase):
         for name, change in {'work_type': {'work_type': 'planned'}, 'labels': {'labels': ['docs']}}.items():
             with self.subTest(name):
                 key, token = self.start(work_type='proposal')
-                submitted = self.update(key, token=token, status='review', result=proof(), **change)
-                self.assertEqual(submitted['status'], 'review')
+                with self.assertRaises(Problem) as raised:
+                    self.update(key, token=token, status='review', result=proof(), **change)
+                self.assertIn('save those first', raised.exception.message)
 
     def test_submit_cannot_strip_a_human_only_label_to_auto_done(self) -> None:
         key, token = self.start(labels=['security-core'])

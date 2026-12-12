@@ -43,13 +43,16 @@ class GateExplains(unittest.TestCase):
             self.claim['claim_token'],
         )
 
-    def test_submit_that_stays_in_review_returns_every_problem(self) -> None:
-        task = self.submit(BAD_PROOF)
-        self.assertEqual(task['status'], 'review')
-        self.assertIs(task['auto_done'], False)
-        joined = ' '.join(task['auto_done_problems'])
+    def test_bench_145_submit_without_reason_is_refused_with_every_problem_and_the_exits(self) -> None:
+        with self.assertRaises(Problem) as raised:
+            self.submit(BAD_PROOF)
+        self.assertEqual((raised.exception.status, raised.exception.code), (400, 'review_reason_required'))
+        joined = ' '.join(raised.exception.details['problems'])
         self.assertIn('change:', joined)
         self.assertIn('exit code', joined)
+        for exit_named in ('blocked', 'owner is agent', 'owner user', 'user_action', 'done', 'review_reason'):
+            self.assertIn(exit_named, raised.exception.message)
+        self.assertEqual(self.store.detail(self.claim['id'])['status'], 'in_progress')
 
     def test_submit_that_auto_completes_says_so(self) -> None:
         task = self.submit(GOOD_PROOF)

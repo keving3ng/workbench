@@ -8,6 +8,9 @@ import test_http
 from workbench.local import dispatch
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 BROWSER = test_http.BROWSER
 
 CROSS_SITE = {'X-Workbench-Request': '1', 'Sec-Fetch-Site': 'cross-site'}
@@ -45,7 +48,9 @@ class ActorAttribution(unittest.TestCase):
         self.create_project()
         _, _, task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'needs review', 'status': 'ready'})
         _, _, task = self.call(
-            'PATCH', '/api/tasks/' + task['id'], {'version': task['version'], 'status': 'review', 'result': 'Evidence'}
+            'PATCH',
+            '/api/tasks/' + task['id'],
+            {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'},
         )
         decision = {'action': 'approve', 'version': task['version']}
         self.assertEqual(

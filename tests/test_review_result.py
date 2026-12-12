@@ -6,6 +6,9 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 APPROVAL_TEXT = 'Approved by human review.'
 EVIDENCE = 'Shipped in abc123; tests green.'
 
@@ -25,7 +28,7 @@ class ReviewKeepsResult(unittest.TestCase):
         claim = self.store.claim({}, 'agent', task['id'])
         return self.store.update_task(
             task['id'],
-            {'version': claim['version'], 'status': 'review', 'result': result},
+            {'version': claim['version'], 'status': 'review', **DECIDE, 'result': result},
             'agent',
             claim['claim_token'],
         )

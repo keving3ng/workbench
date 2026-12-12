@@ -10,6 +10,9 @@ import test_http
 from workbench import mcp
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
+DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
+
 
 class Delivery(unittest.TestCase):
     def setUp(self) -> None:
@@ -82,7 +85,7 @@ class Delivery(unittest.TestCase):
                 task=self.store.create_task({'project_id':'app','title':'Ship '+status,'status':'ready'},'human')
                 claim=self.store.claim({},'worker',task['id'])
                 first=self.store.record_delivery(task['id'],unknown,'worker',claim['claim_token'])
-                finished={'version':claim['version'],'status':status,'result':'Shipped'}
+                finished={'version':claim['version'],'status':status,'result':'Shipped',**DECISION.get(status,{})}
                 self.store.update_task(task['id'],finished,'worker',claim['claim_token'])
                 with self.assertRaises(Problem) as refused:
                     self.store.record_delivery(task['id'],self.receipt,'other')
@@ -101,7 +104,7 @@ class Delivery(unittest.TestCase):
                 task=self.store.create_task({'project_id':'app','title':'Move '+status,'status':'ready'},'human')
                 first=self.store.claim({},'agent-a',task['id'])
                 moved=self.store.claim({'to_owner':'agent-b'},'agent-a',task['id'],first['claim_token'],'transfer')
-                finished={'version':moved['version'],'status':status,'result':'Shipped'}
+                finished={'version':moved['version'],'status':status,'result':'Shipped',**DECISION.get(status,{})}
                 self.store.update_task(task['id'],finished,'agent-b',moved['claim_token'])
                 with self.assertRaises(Problem) as refused:
                     self.store.record_delivery(task['id'],self.receipt,'agent-a')

@@ -4,6 +4,9 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 
 class ReviewQueueBlockers(unittest.TestCase):
     """BENCH-125: the review queue never offers an Approve that the server would refuse."""
@@ -23,7 +26,7 @@ class ReviewQueueBlockers(unittest.TestCase):
         claim=self.store.claim({},'agent',task['id'])
         return self.store.update_task(
             task['id'],
-            {'version': claim['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            {'version': claim['version'], 'status': 'review', **DECIDE, 'result': 'Done. Evidence attached.'},
             'agent',
             claim['claim_token'],
         )
@@ -64,7 +67,7 @@ class ReviewQueueBlockers(unittest.TestCase):
         claim=self.store.claim({},'agent',waiter['id'])
         parent = self.store.update_task(
             waiter['id'],
-            {'version': claim['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            {'version': claim['version'], 'status': 'review', **DECIDE, 'result': 'Done. Evidence attached.'},
             'agent',
             claim['claim_token'],
         )

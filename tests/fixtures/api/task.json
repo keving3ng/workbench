@@ -68,7 +68,7 @@
     "description": "",
     "id": "app",
     "instructions": "",
-    "last_activity_at": 1800000000.043,
+    "last_activity_at": 1800000000.044,
     "locations": {
       "mac": "/code/app"
     },
@@ -83,6 +83,8 @@
   "project_id": "app",
   "recovery_checkpoint": null,
   "result": "Done in abc1234.",
+  "review_question": "Merge it?",
+  "review_reason": "decision",
   "source": {},
   "status": "review",
   "subtask_progress": {

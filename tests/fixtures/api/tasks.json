@@ -30,6 +30,8 @@
       "project_id": "app",
       "recovery_checkpoint": null,
       "result": "Done in abc1234.",
+      "review_question": "Merge it?",
+      "review_reason": "decision",
       "source": {},
       "status": "review",
       "subtask_progress": {
@@ -85,6 +87,8 @@
       "project_id": "app",
       "recovery_checkpoint": null,
       "result": "",
+      "review_question": null,
+      "review_reason": "proposal_review",
       "source": {},
       "status": "review",
       "subtask_progress": {
@@ -105,10 +109,10 @@
         "work_items": 0
       },
       "title": "Plan the work",
-      "updated_at": 1800000000.028,
+      "updated_at": 1800000000.029,
       "updated_by": "agent-two",
       "version": 3,
-      "work_type": "proposal"
+      "work_type": "planned"
     },
     {
       "acceptance": "",
@@ -124,7 +128,7 @@
       "claim_until": null,
       "completed_at": null,
       "complexity": null,
-      "created_at": 1800000000.03,
+      "created_at": 1800000000.031,
       "created_by": "human",
       "created_by_authenticated": false,
       "delivery_receipt": null,
@@ -142,6 +146,8 @@
       "project_id": "app",
       "recovery_checkpoint": null,
       "result": "Parent done.",
+      "review_question": "Merge it?",
+      "review_reason": "decision",
       "source": {},
       "status": "review",
       "subtask_progress": {
@@ -162,7 +168,7 @@
         "work_items": 1
       },
       "title": "Parent with open work",
-      "updated_at": 1800000000.038,
+      "updated_at": 1800000000.039,
       "updated_by": "agent-one",
       "version": 3,
       "work_type": "planned"
@@ -179,7 +185,7 @@
       "claim_until": null,
       "completed_at": null,
       "complexity": null,
-      "created_at": 1800000000.042,
+      "created_at": 1800000000.043,
       "created_by": "human",
       "created_by_authenticated": false,
       "delivery_receipt": null,
@@ -197,6 +203,8 @@
       "project_id": "app",
       "recovery_checkpoint": null,
       "result": "",
+      "review_question": null,
+      "review_reason": null,
       "source": {},
       "status": "ready",
       "subtask_progress": {
@@ -217,7 +225,7 @@
         "work_items": 0
       },
       "title": "Not started",
-      "updated_at": 1800000000.042,
+      "updated_at": 1800000000.043,
       "updated_by": "human",
       "version": 1,
       "work_type": "planned"
@@ -234,7 +242,7 @@
       "claim_until": null,
       "completed_at": null,
       "complexity": null,
-      "created_at": 1800000000.04,
+      "created_at": 1800000000.041,
       "created_by": "human",
       "created_by_authenticated": false,
       "delivery_receipt": null,
@@ -252,6 +260,8 @@
       "project_id": "app",
       "recovery_checkpoint": null,
       "result": "",
+      "review_question": null,
+      "review_reason": null,
       "source": {},
       "status": "ready",
       "subtask_progress": {
@@ -272,7 +282,7 @@
         "work_items": 0
       },
       "title": "Open child",
-      "updated_at": 1800000000.04,
+      "updated_at": 1800000000.041,
       "updated_by": "human",
       "version": 1,
       "work_type": "planned"
