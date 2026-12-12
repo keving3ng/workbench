@@ -12,11 +12,11 @@ let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
 const projectSortModes=[
-  {key:'updated',label:'Last activity',symbol:'⇅'},
-  {key:'name',label:'A–Z',symbol:'↓'},
-  {key:'name_desc',label:'Z–A',symbol:'↑'},
-  {key:'active',label:'Most active',symbol:'★'},
-  {key:'created',label:'Newest',symbol:'✦'}
+  {key:'updated',label:'Last activity',symbol:'⇅',description:'latest ticket, comment or document change first'},
+  {key:'name',label:'A–Z',symbol:'↓',description:'by name, A to Z'},
+  {key:'name_desc',label:'Z–A',symbol:'↑',description:'by name, Z to A'},
+  {key:'active',label:'Most active',symbol:'★',description:'most open tickets first'},
+  {key:'created',label:'Newest',symbol:'✦',description:'by date created, newest first'}
 ];
 const validProjectSorts=new Set(projectSortModes.map(m=>m.key));
 let projectSort=initialRoute.sort||(validProjectSorts.has(localStorage.getItem('workbench-project-sort'))?localStorage.getItem('workbench-project-sort'):'updated');
@@ -137,7 +137,6 @@ const {taskRow}=WorkbenchTaskRow.create({document,el,dot,date,time,labels:Workbe
 function projectTimestamp(project){const raw=project.last_activity_at??project.updated_at;if(raw===null||raw===undefined||raw==='')return null;const value=Number(raw);return Number.isFinite(value)&&value>0?value:null;}
 function projectCreatedTimestamp(project){if(project.created_at===null||project.created_at===undefined||project.created_at==='')return null;const value=Number(project.created_at);return Number.isFinite(value)&&value>0?value:null;}
 function projectAgeSeconds(project){const timestamp=projectTimestamp(project);return timestamp===null?Infinity:Math.max(0,Date.now()/1000-timestamp);}
-function projectAge(project){const age=projectAgeSeconds(project);return age<86400?0:age<7*86400?1:age<30*86400?2:age<183*86400?3:4;}
 function projectAgeLabel(project){const age=projectAgeSeconds(project);if(!Number.isFinite(age))return 'never';if(age<60)return 'just now';if(age<3600)return `${Math.floor(age/60)}m`;if(age<86400)return `${Math.floor(age/3600)}h`;if(age<7*86400)return `${Math.floor(age/86400)}d`;if(age<30*86400)return `${Math.floor(age/(7*86400))}w`;if(age<183*86400)return `${Math.floor(age/(30*86400))}mo`;return '6mo+';}
 function statusLabel(status){return status==='paused'?'Paused':'Archived';}
 function projectStatusBanner(project){
@@ -161,9 +160,7 @@ async function toggleProjectPause(button){
   }catch(error){toast(error.message);}
   finally{button.disabled=false;}
 }
-function appendProjectGroup(parent,label,items){
-  if(!items.length)return;
-  if(label){const heading=el('div',label,'project-group-title');parent.append(heading);}
+function appendProjectList(parent,items){
   items.forEach((p)=>{
     const button=el('button',undefined,'nav-item'+(selected===p.id?' active':''));
     button.append(el('span','','project-mark'),el('span',p.name,'project-nav-name'));
@@ -183,8 +180,9 @@ function updateProjectSortUI(){
   const idx=projectSortModes.indexOf(current);
   const next=projectSortModes[(idx+1)%projectSortModes.length];
   btn.textContent=current.symbol;
-  btn.setAttribute('aria-label',`Sort projects: currently ${current.label}`);
-  btn.title=`Sort projects: ${current.label} (click to switch to ${next.label})`;
+  btn.setAttribute('aria-label',`Sort projects: ${current.label}, ${current.description}. Click to switch to ${next.label}.`);
+  btn.dataset.tooltip=`${current.label}: ${current.description}. Click for ${next.label}.`;
+  btn.removeAttribute('title');
   btn.dataset.sort=projectSort;
   btn.classList.toggle('active',projectSort!=='updated');
   if('value' in btn)btn.value=projectSort;
@@ -295,13 +293,7 @@ function render(){
     if(projectSort==='created')return ((projectCreatedTimestamp(b)??-Infinity)-(projectCreatedTimestamp(a)??-Infinity))||a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id);
     return ((projectTimestamp(b)??-Infinity)-(projectTimestamp(a)??-Infinity))||a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id);
   });
-  if(projectSort==='updated'){
-    const groups=[['Today',[]],['This week',[]],['This month',[]],['Within six months',[]],['Older',[]]];
-    orderedProjects.forEach(p=>groups[projectAge(p)][1].push(p));
-    groups.forEach(([label,items])=>appendProjectGroup(nav,label,items));
-  }else{
-    appendProjectGroup(nav,'',orderedProjects);
-  }
+  appendProjectList(nav,orderedProjects);
   updateProjectSortUI();
   const editProjectBtn=$('#edit-project');if(editProjectBtn)editProjectBtn.hidden=!project;
   const pauseBtn=$('#toggle-project-pause');
