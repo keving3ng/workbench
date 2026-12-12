@@ -23,6 +23,7 @@ class ServerSchemaProbe:
         self.clock = clock
         self.cached_version = None
         self.fetched_at = None
+        self.adapter_version = MCP_SCHEMA_VERSION  # raised when a ToolCatalog syncs to the server's catalog
 
     def server_version(self) -> int | None:
         now = self.clock()
@@ -39,25 +40,78 @@ class ServerSchemaProbe:
 
     def adapter_is_stale(self) -> bool:
         reported = self.server_version()
-        return reported is not None and reported > MCP_SCHEMA_VERSION
+        return reported is not None and reported > self.adapter_version
 
     def outdated_warning(self) -> dict[str, object] | None:
         """BENCH-133: a warning for every response once the server schema is over one version ahead."""
         reported = self.server_version()
-        if reported is None or reported - MCP_SCHEMA_VERSION <= OUTDATED_GAP:
+        if reported is None or reported - self.adapter_version <= OUTDATED_GAP:
             return None
         return {
             'warning': 'adapter_outdated',
-            'adapter_schema_version': MCP_SCHEMA_VERSION,
+            'adapter_schema_version': self.adapter_version,
             'server_schema_version': reported,
             'action': RELOAD_HINT,
         }
 
     def stale_message(self) -> str:
         return (
-            f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{MCP_SCHEMA_VERSION}). '
+            f'Workbench schema v{self.cached_version} is newer than this MCP adapter (v{self.adapter_version}). '
             + RELOAD_HINT
         )
+
+
+ROUTE_METHODS = frozenset({'GET', 'POST', 'PATCH'})
+
+
+def valid_route(spec: object) -> bool:
+    return (
+        isinstance(spec, dict)
+        and spec.get('method') in ROUTE_METHODS
+        and isinstance(spec.get('path'), str)
+        and spec['path'].startswith('/api/')
+        and isinstance(spec.get('claim_token', ''), str)
+    )
+
+
+class ToolCatalog:
+    """The tools this adapter lists and calls: its own at start, the server's once the server is newer (BENCH-138).
+
+    A session started before a server release keeps pace without a restart: when the probe reports a newer schema,
+    sync() fetches GET /api/mcp/tools, adopts its tool definitions and REST routes, and raises the probe's adapter
+    version so adapter_outdated stops. Calls still go through the ordinary REST API with the agent's own credentials.
+    """
+
+    def __init__(self, tools: list[dict], routes: dict[str, dict], fetch: Callable[[], object] | None = None) -> None:
+        self.tools = tools
+        self.routes = routes
+        self.version = MCP_SCHEMA_VERSION
+        self.fetch = fetch
+
+    def definition(self, name: object) -> dict | None:
+        return next((t for t in self.tools if t['name'] == name), None)
+
+    def sync(self, probe: ServerSchemaProbe) -> bool:
+        """Adopt the server's catalog when its schema is newer; True when the tool list changed."""
+        reported = probe.server_version()
+        if self.fetch is None or reported is None or reported <= self.version:
+            return False
+        try:
+            fetched = self.fetch()
+        except META_FETCH_ERRORS:  # keep the tools we have; adapter_outdated still tells the agent to reload
+            return False
+        if not isinstance(fetched, dict):
+            return False
+        version, tools, routes = fetched.get('mcp_schema_version'), fetched.get('tools'), fetched.get('routes')
+        if not (isinstance(version, int) and version > self.version and isinstance(tools, list)
+                and isinstance(routes, dict)):
+            return False
+        self.tools = [t for t in tools if isinstance(t, dict) and isinstance(t.get('name'), str)
+                      and isinstance(t.get('inputSchema'), dict)]
+        self.routes = {name: spec for name, spec in routes.items() if valid_route(spec)}
+        self.version = version
+        probe.adapter_version = version
+        return True
 
 
 ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version'}

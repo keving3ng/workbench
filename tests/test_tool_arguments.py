@@ -1,10 +1,20 @@
 """BENCH-73: field-named argument errors, stale-adapter detection and pass-through."""
+import base64
+import io
+import json
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from typing import NoReturn
+from unittest.mock import patch
 
 from workbench import mcp
+from workbench.mcp_tools import ROUTES, TOOLS
 from workbench.schema_version import MCP_SCHEMA_VERSION
-from workbench.tool_arguments import ServerSchemaProbe
+from workbench.store import Store
+from workbench.tool_arguments import ServerSchemaProbe, ToolCatalog
 
 
 def probe_reporting(version: int) -> ServerSchemaProbe:
@@ -21,7 +31,7 @@ class ToolArguments(unittest.TestCase):
     def setUp(self) -> None:
         self.calls = []
         self.original_call = mcp.call
-        mcp.call = lambda name, args: self.calls.append((name, args)) or {'ok': True}
+        mcp.call = lambda name, args, spec=None: self.calls.append((name, args)) or {'ok': True}
 
     def tearDown(self) -> None:
         mcp.call = self.original_call
@@ -88,6 +98,52 @@ class ToolArguments(unittest.TestCase):
         probe.server_version()
         probe.server_version()
         self.assertEqual(len(fetches), 1)
+
+
+class AdapterKeepsPace(unittest.TestCase):
+    NEWER_TOOLS = ('save_artifact', 'validate_proof', 'record_delivery')
+
+    def test_bench_138_adapter_five_versions_behind_adopts_server_tools_and_keeps_claim_cache(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        database = Path(directory.name) / 'workbench.db'
+        store = Store(database)
+        store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        ticket = store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
+        old = ToolCatalog([t for t in TOOLS if t['name'] not in self.NEWER_TOOLS],
+                          {k: v for k, v in ROUTES.items() if k not in self.NEWER_TOOLS}, mcp.fetch_tool_catalog)
+        old.version = MCP_SCHEMA_VERSION - 5
+        probe = ServerSchemaProbe(mcp.fetch_server_meta)
+        probe.adapter_version = old.version
+        content = base64.b64encode(b'log').decode()
+        calls = [
+            ('claim', {'task_id': ticket['id']}),
+            ('save_artifact', {'project_id': 'app', 'task_id': ticket['id'], 'filename': 'a.txt',
+                               'content_base64': content}),
+            ('validate_proof', {'id': ticket['id'], 'result': 'no proof'}),
+        ]
+        requests = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
+                    {'jsonrpc': '2.0', 'method': 'notifications/initialized'}]
+        requests += [{'jsonrpc': '2.0', 'id': n, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}
+                     for n, (name, args) in enumerate(calls, 2)]
+        requests.append({'jsonrpc': '2.0', 'id': 9, 'method': 'tools/list'})
+        environment = {'WORKBENCH_DB': str(database), 'WORKBENCH_AGENT': 'agent-a',
+                       'WORKBENCH_CLAIM_CACHE': str(Path(directory.name) / 'claims.json')}
+        output = io.StringIO()
+        stdin = io.StringIO('\n'.join(map(json.dumps, requests)))
+        with (patch.dict(os.environ, environment), patch('sys.stdin', stdin),
+              patch.object(mcp, 'CATALOG', old), patch.object(mcp, 'SCHEMA_PROBE', probe), redirect_stdout(output)):
+            mcp.main()
+        replies = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertIn('notifications/tools/list_changed', [r.get('method') for r in replies])
+        results = {r['id']: r['result'] for r in replies if 'id' in r}
+        for number, (name, _) in enumerate(calls, 2):
+            with self.subTest(tool=name):
+                self.assertFalse(results[number]['isError'], results[number]['content'])
+                self.assertFalse(any('adapter_outdated' in c['text'] for c in results[number]['content']))
+        self.assertIn('would_auto_done', json.loads(results[4]['content'][0]['text']))
+        self.assertTrue(set(self.NEWER_TOOLS) <= {t['name'] for t in results[9]['tools']})
+        self.assertEqual(len(store.list_artifacts({'task_id': ticket['id']})), 1)
 
 
 class MetaReportsSchemaVersion(unittest.TestCase):

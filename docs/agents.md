@@ -229,7 +229,30 @@ configuration or private prompt content in dispatch metadata. `X-Agent` records
 who reported the event; `machine` and `coordinator` explicitly describe the
 origin. Recording a dispatch does not claim a ticket or launch an agent. The
 worker must still claim it before coding. Supported dispatch reasoning effort
-is `medium`. Tool changes require reloading the MCP adapter after release. An adapter whose schema is more than one version behind the server adds an `adapter_outdated` JSON warning (adapter and server versions, and the reload step) to every tool response (BENCH-133).
+is `medium`.
+
+### When the server is newer than the MCP adapter
+
+A running MCP adapter keeps pace with server releases without a session restart (BENCH-138). Each tool call checks the
+server's `mcp_schema_version` (`GET /api/meta`, cached for a minute); when the server is newer, the adapter fetches
+`GET /api/mcp/tools`, adopts the server's tool definitions, argument schemas and REST routes, and sends
+`notifications/tools/list_changed` so the client lists tools again. Calls still go through the ordinary REST API with
+the agent's own credentials, and the claim-token cache keeps filling `claim_token` for routed tools (`update_task`,
+`heartbeat`, `release`, `checkpoint`, `record_delivery`, `transfer_claim`, and `save_artifact` by `task_id`).
+
+The adapter fetches the catalog rather than passing unknown tools and arguments through because the server owns the
+tool surface: new tools need the adapter to know their route and schema, and validated schemas keep the field-named
+argument errors. Arguments it still does not know are forwarded with a note only when the catalog could not be fetched.
+
+If a response carries the `adapter_outdated` warning (BENCH-133: adapter and server versions and a reload step), the
+adapter could not adopt the server's catalog: it predates BENCH-138, the catalog request failed, or a new tool needs
+adapter code. Then:
+
+1. Call `tools/list` again (or the client's tool refresh) once; if the warning stops, carry on.
+2. Otherwise stop and ask the user to reload the Workbench MCP server (restart the client or reconnect the MCP). Do not
+   route around it with curl, `wb.py` or the web UI: `wb.py` has no claim-token cache, and a missing tool such as
+   `validate_proof` or `save_artifact` is worth the reload. Keep the claim; the token survives the reload in the
+   claim-token cache.
 `phase` may be `planning` or `implementation`; older dispatch callers may omit it, and historical events then show an unknown phase.
 
 `GET /api/audit?limit=50&before={event_id}&project_id={project_key}&event_type={type}` returns

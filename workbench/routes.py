@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from workbench.errors import Problem
+from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
 from workbench.store import CANCELLATION_RESOLUTIONS, is_truthy
@@ -25,6 +26,7 @@ CLAIM_ACTIONS = ('claim', 'heartbeat', 'release', 'transfer')
 API_INDEX = {
     'documentation': 'See README.md and docs/agents.md in the Workbench repository',
     'endpoints': [
+        'GET /api/mcp/tools (MCP tool catalog for adapters older than the server)',
         'GET/POST /api/milestones',
         'GET/PATCH /api/milestones/{id}',
         'GET/POST /api/schedules',
@@ -175,6 +177,10 @@ def api_meta(c: RouteContext) -> Response:
             'auth_mode': c.auth_mode,
         }
     )
+
+
+def mcp_tools(c: RouteContext) -> Response:
+    return ok(mcp_catalog())
 
 
 def api_index(c: RouteContext) -> Response:
@@ -424,6 +430,7 @@ def route(method: str, path: str, handler: Callable[[RouteContext], Response], s
 ROUTES = (
     route('GET', '/api', api_index, server_only=True),
     route('GET', '/api/meta', api_meta),
+    route('GET', '/api/mcp/tools', mcp_tools),
     route('GET', '/api/projects', list_projects),
     route('POST', '/api/projects', create_project),
     route('PATCH', '/api/projects/{id}', update_project),

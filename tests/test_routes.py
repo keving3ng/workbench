@@ -38,6 +38,7 @@ def requested_routes() -> list[tuple[str, str]]:
             for arguments in argument_sets(tool):
                 mcp.dispatch_tool(tool['name'], arguments)
         mcp.fetch_server_meta()
+        mcp.fetch_tool_catalog()
     return sorted(set(calls))
 
 
@@ -46,6 +47,7 @@ class RouteParity(unittest.TestCase):
         calls = requested_routes()
         self.assertIn(('GET', '/api/schedules'), calls)
         self.assertIn(('GET', '/api/meta'), calls)
+        self.assertIn(('GET', '/api/mcp/tools'), calls)
         for method, path in calls:
             parts = [unquote(part) for part in urlsplit(path).path.strip('/').split('/')]
             for local in (False, True):
