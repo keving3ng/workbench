@@ -6,6 +6,9 @@ from pathlib import Path
 from workbench import mcp
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
+DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
+
 LINES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
 
 
@@ -38,7 +41,7 @@ class RequireProof(unittest.TestCase):
     def submit(self, claim: dict, result: str, status: str = 'review') -> dict:
         return self.store.update_task(
             claim['id'],
-            {'version': claim['version'], 'status': status, 'result': result},
+            {'version': claim['version'], 'status': status, 'result': result, **DECISION.get(status, {})},
             'agent',
             claim['claim_token'],
         )

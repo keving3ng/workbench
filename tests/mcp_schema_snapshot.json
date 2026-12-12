@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 16,
+  "mcp_schema_version": 17,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1970,6 +1970,14 @@
         "retroactive_reason": {
           "type": "string"
         },
+        "review_reason": {
+          "enum": [
+            "decision",
+            "security_close",
+            "proposal_review"
+          ],
+          "type": "string"
+        },
         "status": {
           "enum": [
             "needs_spec",
@@ -2026,6 +2034,16 @@
         },
         "timeout_s": {
           "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "your_actions": {
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "string"
         }
       },
       "required": [],

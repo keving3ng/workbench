@@ -6,6 +6,7 @@ const {workTypes,documentStates,milestoneNames,priorities,priorityHelp}=Workbenc
 let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
+let reviewLoad=null,yourActions={items:[],count:0};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
@@ -68,12 +69,27 @@ function resourceHref(id){return WorkbenchNavigation.build({...routeState(),reso
 function leaveResourceRoute(){if(resourceHistory){resourceHistory=false;history.back();return;}resource='';writeRoute('replace');}
 function navigateView(next){view=next==='memories'?'documents':next;if(next==='memories')docKind='memory';else if(next!=='documents')docKind='';if(next==='reviews'){reviewIndex=0;reviewKey='';}resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
 function dot(state){const node=el('span','','status-dot '+state);node.title=names[state]||state;return node;}
+async function updateActionsCount(){
+  const count=$('#actions-count');
+  try{
+    const result=await api('/your-actions');
+    count.textContent=String(result.count);
+  }catch{
+    count.textContent='';
+  }
+}
+function hideChromeForActions(){
+  ['#new-task','.kind-filter','.toolbar','.list-footer','#tabs'].forEach(selector=>{
+    $(selector).hidden=true;
+  });
+}
 function empty(title,text){const box=el('div',undefined,'empty');box.append(el('div','▤','empty-icon'),el('h3',title),el('p',text));return box;}
 async function load(reset=false){
   const sequence=++loadSequence;
   const seenMarker=(await api('/change-marker')).marker;
   if(reset){page=0;audit.reset();}
   updateReviewBadge();
+  updateActionsCount();
   if(view==='audit'&&!audit.state.items.length){const result=await api('/audit?'+audit.query());if(sequence!==loadSequence)return;audit.receive(result);}
   const query=new URLSearchParams({limit:String((page+1)*100)});
   if(selected)query.set('project_id',selected);
@@ -89,6 +105,8 @@ async function load(reset=false){
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
   reviewWaiting=reviews?.waiting||[];
+  reviewLoad=reviews?.review_load||null;
+  if(view==='actions')yourActions=await api('/your-actions'+(selected?'?'+new URLSearchParams({project_id:selected}):''));
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   milestones=[];for(let offset=0;;offset+=500){const batch=(await api('/milestones?'+new URLSearchParams({limit:'500',offset:String(offset)}))).items;milestones.push(...batch);if(batch.length<500)break;}
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
@@ -261,7 +279,9 @@ function render(){
   $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='schedules'?'+ New schedule':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
   $('#stats').hidden=view!=='tasks';$('#tabs').hidden=view==='tasks';$('.table-head').hidden=view!=='tasks';$('#review-controls').hidden=view!=='reviews';$('#milestone-task-filter').hidden=view!=='tasks';
   $('#breadcrumb-project').textContent=project?.name||'All projects';
-  const titleText=view==='reviews'?'Review queue':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='stats'?'Stats':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
+  $('#actions-view').classList.toggle('active',view==='actions');
+  if(view==='actions')hideChromeForActions();
+  const titleText=view==='reviews'?'Review queue':view==='actions'?'Your actions':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='stats'?'Stats':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
   $('#page-title')?.replaceChildren(document.createTextNode(titleText),el('span','.','title-dot'));
   $('#page-eyebrow')?.remove();
   $('#page-description')?.remove();
@@ -315,6 +335,10 @@ function render(){
   if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));audit.render();return;}
   if(view==='stats'){$('#stats-view-link')?.setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode(project?`${project.name} · Stats`:'Workspace stats'),el('span','.','title-dot'));renderStatsDashboard();return;}
   if(view==='reviews'){renderReviewQueue();return;}
+  if(view==='actions'){
+    renderYourActions();
+    return;
+  }
   if(view==='milestones'){renderMilestoneList();return;}
   if(view==='schedules'){renderScheduleList();return;}
   if(view==='documents'){renderDocumentList();return;}
@@ -592,6 +616,7 @@ function renderReviewQueue(){
   const next=el('button','Next →','secondary');next.disabled=reviewIndex>=reviewEntries.length-1;next.onclick=()=>selectReview(reviewIndex+1,'push');
   const progress=el('strong',reviewEntries.length?`Review ${reviewIndex+1} of ${reviewEntries.length}`:'Review 0 of 0','review-progress');progress.setAttribute('aria-label',reviewEntries.length?`Review ${reviewIndex+1} of ${reviewEntries.length}`:'No pending reviews');
   controls.append(previous,progress,next);
+  if(reviewLoad?.warning)list.append(el('p',reviewLoad.warning,'review-notice review-limit'));
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
   if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
     list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),autoDone:buildAutoDone()}));
@@ -755,6 +780,26 @@ $('#document-form').onsubmit=async event=>{
 };
 $('#document-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentDocument?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 $('#tasks-view').onclick=()=>navigateView('tasks');
+const yourActionsLane=WorkbenchYourActions.create({el,empty,openTask,markDone:markUserActionDone});
+function renderYourActions(){
+  yourActionsLane.render($('#task-list'),yourActions);
+}
+async function markUserActionDone(item,button){
+  button.disabled=true;
+  try{
+    await api('/tasks/'+encodeURIComponent(item.id)+'/user-action-done','POST',{version:item.version});
+    toast(`${item.id} is back with its agent.`);
+    await load(true);
+  }catch(error){
+    toast(error.message);
+    button.disabled=false;
+  }
+}
+$('#actions-view').onclick=event=>{
+  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
+  navigateView('actions');
+};
 $('#review-view').onclick=event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigateView('reviews');}};
 $('#documents-view').onclick=()=>{documentTab='in_review';docKind='';navigateView('documents');};
 $('#work-type-filter').onchange=()=>{workType=$('#work-type-filter').value;updateFilterDropdownUI();resource='';writeRoute('replace');closeOpenResource();load(true).catch(e=>toast(e.message));};

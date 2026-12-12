@@ -9,4 +9,4 @@ catalog (GET /api/mcp/tools, BENCH-138) and adopts it. Give a new tool a ROUTES 
 workbench/mcp_tools.py when its call is plain REST, so running adapters can call it without a reload;
 otherwise they tell the agent to reload.
 """
-MCP_SCHEMA_VERSION = 16
+MCP_SCHEMA_VERSION = 17

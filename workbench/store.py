@@ -17,6 +17,22 @@ from workbench.blockers import validate_blocker
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.planning import Planning, listed_ids
+from workbench.review_reasons import (
+    PROPOSAL_REVIEW,
+    SECURITY_CLOSE,
+    USER_OWNERS,
+    TaskChange,
+    action_item,
+    held_labels,
+    is_investigation,
+    proposal_close_problems,
+    refuse_reasonless_submission,
+    require_reason_fits,
+    review_load,
+    review_reason_input,
+    submitter_is_stale,
+    superseding_task_problem,
+)
 from workbench.schedules import Schedules
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
@@ -490,6 +506,10 @@ BETWEEN 1 AND 10)
                     BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
             if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
+            # BENCH-145: why a task waits in review, and the question when it waits for a decision.
+            for column in ('review_reason','review_question'):
+                if column not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+                    db.execute(f'ALTER TABLE tasks ADD COLUMN {column} TEXT')
             db.execute('''CREATE TABLE IF NOT EXISTS schedules (
                 id TEXT PRIMARY KEY,
                 project_id TEXT NOT NULL REFERENCES projects(id),
@@ -911,6 +931,8 @@ e.kind='completed_at_unknown')""").fetchall():
         item.setdefault('completed_at',None)
         item.setdefault('updated_by',None)
         item.setdefault('complexity',None)
+        item.setdefault('review_reason',None)
+        item.setdefault('review_question',None)
         item['labels'] = json.loads(item['labels'])
         item['source'] = json.loads(item['source'])
         item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
@@ -1741,8 +1763,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             409,
         )
 
-    def update_task(self, key: str, data: dict, actor: str, token: str) -> dict:
+    def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
         data = status_input(priority_input(data))
+        review_reason = review_reason_input(data)
         retroactive_reason = (
             string(data, 'retroactive_reason', limit=2000).strip() if data.get('retroactive_reason') is not None else ''
         )
@@ -1775,20 +1798,30 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 values['status'] != 'review' or old['status'] == 'review' or bool(values['result'].strip()),
                 'Submitting a task for review requires result (summary and evidence)',
             )
-            if values['status']=='review' and old['status']!='review':
+            entering_review = values['status'] == 'review' and old['status'] != 'review'
+            require(
+                review_reason is None or entering_review or review_reason == old['review_reason'],
+                'review_reason applies only when a task moves to review',
+            )
+            if entering_review:
                 self.require_no_draft_documents(db,key)
             self.require_human_to_loosen_review(old,values,actor)
+            require(
+                actor==HUMAN_ACTOR or is_investigation(old) or not is_investigation(values),
+                'Only a human turns a ticket into an investigation (work_type research or proposal, or a title '
+                'starting "Investigate:")',
+                403,
+            )
             self.require_proof_block(db,old,values)
-            review_exit=self.check_review_exit(db,old,values,data,actor)
+            self.require_valid_superseding(db,old,values,actor)
+            change=TaskChange(old,values,data)
+            review_exit=self.check_review_exit(db,change,actor,authenticated)
             auto_done_via=''
             submit_problems=None
-            if review_exit=='auto_done':
-                auto_done_via='review'
-            elif old['status']=='in_progress' and values['status']=='review':
-                submit_problems=self.submit_auto_done_problems(db,old,values,actor)
-                if not submit_problems:
-                    values['status']='done'
-                    auto_done_via='submit'
+            if review_exit in ('auto_done','proposal_done'):
+                auto_done_via='review' if review_exit=='auto_done' else PROPOSAL_REVIEW
+            elif entering_review:
+                auto_done_via,submit_problems=self.review_submission(db,change,actor,review_reason)
             self.guard_claim(
                 db,
                 key,
@@ -1828,7 +1861,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.dependencies(db,key,old['project_id'],data['depends_on'],validate_graph=False)
             if values['status'] in ('in_progress','review','done'):
                 require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
-            if values['status']=='done':
+            if values['status']=='done' and auto_done_via!=PROPOSAL_REVIEW:
                 require(
                     not has_unreviewed_review_documents(db, key),
                     'Finish document reviews before completing this task (proposal, research and decision documents '
@@ -1874,6 +1907,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
             )
             db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+            self.store_review_reason(db,key,change,review_reason)
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             if any(k in data for k in ('parent_id','depends_on')):
@@ -1944,12 +1978,17 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             400,
         )
 
-    def check_review_exit(self, db: sqlite3.Connection, old: dict, values: dict, data: dict, actor: str) -> str | None:
+    def check_review_exit(
+            self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool = False
+    ) -> str | None:
         """BENCH-115: how a task may leave review through update_task. Humans decide with review_task instead.
 
-        Returns 'withdrawn' (any agent, with a reason, back to ready or blocked), 'auto_done' (the server verified
-        the Proof, documents, labels and delivery itself) or None when the task is not leaving review.
+        Returns 'withdrawn' (back to ready or blocked, with a reason), 'auto_done' (the server verified the Proof,
+        documents, labels and delivery itself), 'proposal_done' (an investigation whose document is submitted,
+        BENCH-145), 'superseded' (any agent, naming the live superseding ticket, BENCH-145) or None when the task is
+        not leaving review.
         """
+        old,values,data=change.old,change.values,change.data
         if old['status']!='review' or values['status']=='review':
             return None
         target=values['status']
@@ -1958,13 +1997,15 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             'Use the explicit human review decision actions to approve, reject or request changes',
             403,
         )
-        submitter=self.review_submitter(db,old['id'])
-        require(
-            actor in (HUMAN_ACTOR, submitter),
-            f'Only the agent that submitted this task for review ({submitter or "unknown"}) '
-            'or a human can move it out of review',
-            403,
-        )
+        self.require_review_exit_authority(db,old,actor,authenticated)
+        if target=='cancelled' and (values['cancellation'] or {}).get('resolution')=='superseded':
+            require(
+                authenticated,
+                'Cancelling a task in review as superseded needs an authenticated agent (a bearer token)',
+                403,
+            )
+            require(old['review_reason']!=SECURITY_CLOSE,'A security_close ticket is closed by the human',403)
+            return 'superseded'
         if target in ('ready','blocked'):
             require(
                 isinstance(data.get('reason'), str) and data['reason'].strip(),
@@ -1974,39 +2015,178 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             )
             return 'withdrawn'
         if target=='done':
-            changed=[key for key in ('work_type','labels','result') if values[key]!=old[key]]
-            require(
-                not changed,
-                "Auto-done is judged on the stored task; this request also changes "
-                f"{', '.join(changed)}. Save those first, then complete.",
-                403,
-            )
-            problems=verification_problems(db,old)
-            if problems:
-                raise Problem(
-                    403,
-                    'Not verified for auto-done, so a human must approve it: ' + '; '.join(problems),
-                    'not_verified',
-                    {'problems': problems},
-                )
-            return 'auto_done'
+            return self.review_completion(db,old,values)
         raise Problem(
             403,
-            'From review an agent can only withdraw to ready or blocked (with a reason), or complete a verified task. '
-            'Approving, rejecting or requesting changes is a human decision',
+            'From review an agent can only withdraw to ready or blocked (with a reason), complete a verified task, '
+            'or cancel it as superseded naming the superseding ticket. Approving, rejecting or requesting changes is '
+            'a human decision',
             None,
         )
 
+    def require_review_exit_authority(
+            self, db: sqlite3.Connection, old: dict, actor: str, authenticated: bool
+    ) -> None:
+        """The submitter or a human moves a task out of review. BENCH-145: so does any authenticated agent once the
+        submitter is unknown or has been inactive for 24 hours, except on a security_close ticket."""
+        if actor==HUMAN_ACTOR:
+            return
+        held=held_labels(old)
+        require(
+            not held,
+            f"Label {', '.join(held)} keeps this ticket with a human: only Kevin moves it out of review",
+            403,
+        )
+        submitter=self.review_submitter(db,old['id'])
+        if actor==submitter:
+            return
+        stale=authenticated and old['review_reason']!=SECURITY_CLOSE and submitter_is_stale(db,submitter,time.time())
+        require(
+            stale,
+            f'Only the agent that submitted this task for review ({submitter or "unknown"}) or a human can move it '
+            'out of review. Any authenticated agent may once the submitter is unknown or has had no Workbench '
+            'activity for 24 hours; a security_close ticket stays with the human',
+            403,
+        )
+
+    def review_completion(self, db: sqlite3.Connection, old: dict, values: dict) -> str:
+        """An agent completing a task in review: an investigation on its submitted document, else verified work."""
+        changed=[key for key in ('title','work_type','labels','result') if values[key]!=old[key]]
+        require(
+            not changed,
+            "Auto-done is judged on the stored task; this request also changes "
+            f"{', '.join(changed)}. Save those first, then complete.",
+            403,
+        )
+        if not proposal_close_problems(db,old):
+            return 'proposal_done'
+        problems=verification_problems(db,old)
+        if problems:
+            raise Problem(
+                403,
+                'Not verified for auto-done, so a human must approve it: ' + '; '.join(problems),
+                'not_verified',
+                {'problems': problems},
+            )
+        return 'auto_done'
+
+    def review_submission(
+            self, db: sqlite3.Connection, change: TaskChange, actor: str, reason: str | None
+    ) -> tuple[str, list[str] | None]:
+        """BENCH-145: a task entering review. Returns how it auto-completed ('' when it waits) and, for a
+        submission from in_progress that waits, the problems that kept it in review."""
+        old,values,data=change.old,change.values,change.data
+        if reason is None:
+            return self.reasonless_submission(db,old,values,actor)
+        question=string(data,'reason',limit=10000) if data.get('reason') is not None else ''
+        require_reason_fits(old,reason,question)  # judged on the stored task, never on this request's edits
+        if reason!=PROPOSAL_REVIEW:
+            return '', [f'review_reason {reason} waits for a human']
+        changed=[key for key in ('title','work_type','labels') if values[key]!=old[key]]
+        require(
+            not changed,
+            f"proposal_review is judged on the stored task; this request also changes {', '.join(changed)}. "
+            'Save those first, then submit.',
+            403,
+        )
+        problems=proposal_close_problems(db,old)
+        require(not problems,'This investigation cannot close on its document yet: '+'; '.join(problems),409)
+        values['status']='done'
+        return PROPOSAL_REVIEW, None
+
+    def reasonless_submission(
+            self, db: sqlite3.Connection, old: dict, values: dict, actor: str
+    ) -> tuple[str, list[str] | None]:
+        """Before BENCH-145 a submission needed no reason. From an agent it is still accepted when the server verifies
+        it for done (BENCH-123); otherwise it is refused with the exits that fit. A human's submission waits."""
+        if actor==HUMAN_ACTOR:
+            return '', (self.submit_auto_done_problems(db,old,values,actor) if old['status']=='in_progress' else None)
+        if old['status']!='in_progress':
+            raise refuse_reasonless_submission(['only a claimed, in-progress task completes on submission'])
+        problems=self.submit_auto_done_problems(db,old,values,actor)
+        if problems:
+            raise refuse_reasonless_submission(problems)
+        values['status']='done'
+        return 'submit', []
+
+    def store_review_reason(self, db: sqlite3.Connection, key: str, change: TaskChange, reason: str | None) -> None:
+        """BENCH-145: keep why a task waits in review while it is there; leaving review clears it."""
+        old,values,data=change.old,change.values,change.data
+        if values['status']!='review':
+            db.execute('UPDATE tasks SET review_reason=NULL,review_question=NULL WHERE id=?',(key,))
+            return
+        if old['status']=='review':
+            return
+        question=string(data,'reason',limit=10000) if reason=='decision' and data.get('reason') is not None else ''
+        db.execute('UPDATE tasks SET review_reason=?,review_question=? WHERE id=?',(reason,question or None,key))
+
+    def require_valid_superseding(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> None:
+        """BENCH-145: an agent cancelling a ticket as superseded names the live ticket that replaces it."""
+        outcome=values['cancellation']
+        if actor==HUMAN_ACTOR or not outcome or outcome['resolution']!='superseded' or old['status']=='cancelled':
+            return
+        problem=superseding_task_problem(db,old,outcome['reason'])
+        require(not problem,'Cancelling as superseded: '+problem)
+
+    def review_load(self) -> dict:
+        """BENCH-145: how many tasks wait in review across projects, with a warning past the limit."""
+        with self.connect() as db:
+            return review_load(db)
+
+    def your_actions(self, filters: dict | None = None) -> dict:
+        """BENCH-145: blocked tasks waiting on the user's hands, oldest first, with the steps to take."""
+        project=(filters or {}).get('project_id')
+        owners=','.join('?' * len(USER_OWNERS))
+        with self.connect() as db:
+            self.require_project(db,project)
+            rows=db.execute(
+                f"SELECT id FROM tasks WHERE status='blocked' AND json_extract(blocker,'$.resolution.owner') IN "
+                f"({owners}) AND (? IS NULL OR project_id=?) ORDER BY updated_at,id",
+                (*USER_OWNERS, project, project),
+            ).fetchall()
+            items=[action_item(self.task(db,row['id'],lean=True)) for row in rows]
+        return {'items': items, 'count': len(items)}
+
+    def complete_user_action(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
+        """BENCH-145: the user did the manual step, so the ticket returns to ready for its agent."""
+        require(human,'Only Kevin, signed in to the web UI, can mark a manual action done',403)
+        note=string(data,'note',limit=2000)
+        with self.transaction() as db:
+            old=self.task(db,key)
+            key=old['id']
+            require_current_version(data.get('version'),old['version'])
+            owner=old['blocker']['resolution']['owner'] if old['blocker'] else None
+            require(
+                old['status']=='blocked' and owner in USER_OWNERS,
+                'Only a blocked task waiting on your action can be marked done',
+                409,
+            )
+            now=time.time()
+            db.execute(
+                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                (now, actor, key),
+            )
+            self.event(db,key,old['project_id'],'updated',actor,json.dumps({'status':'ready','blocker':None}))
+            self.event(db,key,old['project_id'],'comment',actor,'Kevin: done'+(f'. {note}' if note else ''))
+            return self.task(db,key)
+
     def review_submitter(self, db: sqlite3.Connection, key: str) -> str:
-        """The agent whose update last moved this task into review, read from its audit trail."""
+        """The actor whose change last moved this task into review, read from its audit trail. Only the latest
+        status change counts (BENCH-145), so the submitter of an earlier review cycle never does."""
         for event in db.execute(
-            "SELECT actor,body FROM events WHERE task_id=? AND kind='updated' ORDER BY id DESC", (key,)
+            "SELECT kind,actor,body FROM events WHERE task_id=? AND kind IN ('updated','review_decided') "
+            'ORDER BY id DESC',
+            (key,),
         ):
             try:
-                if json.loads(event['body']).get('status')=='review':
-                    return event['actor']
-            except (ValueError,AttributeError):
+                body=json.loads(event['body'])
+            except ValueError:
                 continue
+            if not isinstance(body,dict):
+                continue
+            status=body.get('status') if event['kind']=='updated' else body.get('to')
+            if status:
+                return event['actor'] if status=='review' else ''
         return ''
 
     def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:

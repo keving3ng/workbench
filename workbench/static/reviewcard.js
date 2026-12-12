@@ -26,6 +26,15 @@
     return entries;
   }
 
+  // BENCH-145: why the task waits for you, with the question when it is a decision.
+  const REASON_LABELS = { decision: 'Decision needed', security_close: 'Security close', proposal_review: 'Proposal review' };
+
+  function reviewReasonText(task) {
+    const label = REASON_LABELS[task.review_reason];
+    if (!label) return '';
+    return task.review_question ? `${label}: ${task.review_question}` : label;
+  }
+
   function entryTitle(entry) {
     return entry.type === 'task' ? entry.task.title : entry.document.title;
   }
@@ -64,6 +73,8 @@
       const header = [el('p', `Task review · ${item.project_name || task.project_id}`, 'review-kind-line'), el('h2', task.title)];
       header.push(el('p', `Submitted by ${task.claim_owner || task.created_by} · ${deps.time(task.updated_at)}`, 'review-who'));
       header.push(el('p', `${task.id} · ${deps.workTypes[task.work_type || 'planned']}`, 'review-meta'));
+      const why = reviewReasonText(task);
+      if (why) header.push(el('p', why, 'review-reason'));
       const rest = [];
       if (task.result) {
         const body = deps.collapsible(deps.markdown(task.result), task.result.length, 'task:' + task.id);
@@ -114,7 +125,7 @@
     return { cardContents };
   }
 
-  const api = { create, buildEntries, entryTitle, documentKindLabel };
+  const api = { create, buildEntries, entryTitle, documentKindLabel, reviewReasonText };
   root.WorkbenchReviewCard = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -4,6 +4,9 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
+DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
+
 
 class DraftDocumentReview(unittest.TestCase):
     """BENCH-112: a draft attached document can never strand a task in review."""
@@ -31,7 +34,7 @@ class DraftDocumentReview(unittest.TestCase):
         task=self.store.detail(self.task_id)
         return self.store.update_task(
             self.task_id,
-            {'version': task['version'], 'status': 'review', 'result': 'Done. Evidence attached.'},
+            {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Done. Evidence attached.'},
             'writer',
             self.token,
         )

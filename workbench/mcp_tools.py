@@ -358,9 +358,13 @@ TOOLS = [
         'Edit a task with its current version. Include claim_token for claimed tasks. done requires result with '
         'evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see '
         'docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). '
-        'From review an agent may withdraw to ready or blocked with a required reason. When a submission stays in '
-        'review the response has auto_done false and auto_done_problems; fix them, then withdraw and resubmit. Check a '
-        'result first with validate_proof. '
+        'Review is only for human decisions: a submission that does not auto-complete needs review_reason (decision, '
+        'with the question and options in reason; security_close for security-labelled tickets; proposal_review when '
+        'the ticket\'s document is submitted, which completes research, proposal and "Investigate:" tickets). '
+        'Otherwise use blocked (owner agent while awaiting release; owner user with step-by-step user_action) or done. '
+        'From review an agent may withdraw to ready or blocked with a required reason, or cancel with cancellation '
+        'resolution superseded naming the superseding ticket id in its reason. When a submission stays in review the '
+        'response has auto_done false and auto_done_problems. Check a result first with validate_proof. '
         + PROOF_FORMAT,
         {
             **{k: v for k, v in FIELDS.items() if k not in ('idempotency_key', 'project_id')},
@@ -368,6 +372,7 @@ TOOLS = [
             'claim_token': TEXT,
             'retroactive_reason': TEXT,
             'reason': TEXT,
+            'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
         },
         ['id', 'version'],
     ),
@@ -427,6 +432,14 @@ TOOLS = [
             'limit': {'type': 'integer'},
             'offset': {'type': 'integer'},
         },
+        read=True,
+    ),
+    tool(
+        'your_actions',
+        'List blocked tickets waiting on the user\'s own hands (blocker resolution owner user or shared), oldest '
+        'first, with user_action as the exact steps and a count. Read-only; only the user marks one done, in the web '
+        'UI.',
+        {'project_id': TEXT},
         read=True,
     ),
     tool(
@@ -779,6 +792,7 @@ ROUTES = {
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
+    'your_actions': route('GET', '/api/your-actions'),
 }
 
 

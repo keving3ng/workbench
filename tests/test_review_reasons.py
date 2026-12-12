@@ -1,0 +1,326 @@
+"""BENCH-145: review is only for human decisions; the other exits, and the "Your actions" lane."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+import test_http
+
+from workbench.store import Problem, Store
+
+BROWSER = test_http.BROWSER
+DAY = 24 * 3600
+USER_BLOCKER = {
+    'cause': 'user_input',
+    'reason': 'Needs a DNS record',
+    'resolution': {'owner': 'user', 'action': 'Add the record', 'user_action': '1. Open Cloudflare\n2. Add CNAME'},
+}
+
+
+class ReviewReasons(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name) / 'reasons.db'
+        self.store = Store(self.path)
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def start(self, **fields) -> tuple[str, str]:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready', **fields}, 'human')
+        return task['id'], self.store.claim({}, 'agent', task['id'])['claim_token']
+
+    def update(self, key: str, actor: str = 'agent', token: str = '', authenticated: bool = False, **fields) -> dict:
+        body = {'version': self.store.detail(key)['version'], **fields}
+        return self.store.update_task(key, body, actor, token, authenticated=authenticated)
+
+    def submit(self, key: str, token: str, **fields) -> dict:
+        return self.update(key, token=token, status='review', result='Findings attached.', **fields)
+
+    def submitted_document(self, key: str, token: str, actor: str = 'agent') -> dict:
+        doc = self.store.save_document({'task_id': key, 'title': 'Findings', 'content': 'x', 'kind': 'research'},
+                                       actor, token=token)
+        return self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, actor, token
+        )
+
+    def refused(self, key: str, token: str, **fields) -> Problem:
+        with self.assertRaises(Problem) as raised:
+            self.submit(key, token, **fields)
+        self.assertEqual(self.store.detail(key)['status'], 'in_progress')
+        return raised.exception
+
+    def test_decision_waits_in_review_with_its_question_and_needs_one(self) -> None:
+        key, token = self.start()
+        self.assertIn('question', self.refused(key, token, review_reason='decision').message)
+        submitted = self.submit(key, token, review_reason='decision', reason='Build it now or after BENCH-9?')
+        self.assertEqual((submitted['status'], submitted['auto_done']), ('review', False))
+        queued = self.store.review_queue()[0]['task']
+        self.assertEqual((queued['review_reason'], queued['review_question']),
+                         ('decision', 'Build it now or after BENCH-9?'))
+        withdrawn = self.update(key, status='ready', reason='Kevin answered in chat')
+        self.assertEqual((withdrawn['review_reason'], withdrawn['review_question']), (None, None))
+
+    def test_security_close_is_only_for_security_labelled_tickets(self) -> None:
+        key, token = self.start()
+        self.assertIn('security', self.refused(key, token, review_reason='security_close').message)
+        key, token = self.start(labels=['security'])
+        self.assertEqual(self.submit(key, token, review_reason='security_close')['review_reason'], 'security_close')
+
+    def test_proposal_review_completes_an_investigation_with_a_submitted_document(self) -> None:
+        cases = (('research', 'Survey caches'), ('proposal', 'Propose caching'), ('planned', 'Investigate: caching'))
+        for work_type, title in cases:
+            with self.subTest(work_type):
+                key, token = self.start(work_type=work_type, title=title)
+                self.assertIn('submit_document', self.refused(key, token, review_reason='proposal_review').message)
+                self.store.save_document({'task_id': key, 'title': 'Findings', 'content': 'x', 'kind': 'research'},
+                                         'agent', token=token)
+                self.store.update_task(  # the draft must be submitted first; an approved one also counts
+                    key, {'version': self.store.detail(key)['version'], 'status': 'in_progress'}, 'agent', token)
+                doc = self.store.detail(key)['documents'][0]
+                with sqlite3.connect(self.path) as db:
+                    db.execute("UPDATE documents SET status='approved' WHERE id=?", (doc['id'],))
+                done = self.submit(key, token, review_reason='proposal_review')
+                self.assertEqual(done['status'], 'done')
+        key, token = self.start(title='Ship caching')
+        self.assertIn('Investigate:', self.refused(key, token, review_reason='proposal_review').message)
+
+    def test_agent_document_submit_closes_the_investigation_and_the_document_stays_the_human_gate(self) -> None:
+        key, token = self.start(work_type='research')
+        doc = self.submitted_document(key, token)
+        task = self.store.detail(key)
+        self.assertEqual(task['status'], 'done')
+        self.assertIn(doc['id'], task['result'])
+        self.assertIn('auto_done', [event['kind'] for event in task['events']])
+        queue = self.store.review_queue()
+        self.assertEqual([(item['kind'], item['key']) for item in queue], [('document', doc['id'])])
+        changed = self.store.review_document(
+            doc['id'],
+            {'version': doc['version'], 'revision': 1, 'action': 'request_changes', 'feedback': 'Add costs'},
+            'human',
+            human=True,
+        )
+        self.assertEqual(changed['status'], 'changes_requested')
+        reopened = self.store.detail(key)
+        self.assertEqual((reopened['status'], reopened['completed_at']), ('ready', None))
+
+    def idle(self, actor: str) -> None:
+        """The actor's last Workbench activity was more than a day ago."""
+        with sqlite3.connect(self.path) as db:
+            db.execute('UPDATE events SET created_at=created_at-? WHERE actor=?', (DAY + 60, actor))
+            db.execute('UPDATE tasks SET updated_at=updated_at-? WHERE updated_by=?', (DAY + 60, actor))
+
+    def test_any_authenticated_agent_moves_a_review_whose_submitter_is_unknown_or_inactive(self) -> None:
+        legacy = self.store.create_task({'project_id': 'app', 'title': 'Legacy'}, 'human')['id']
+        with sqlite3.connect(self.path) as db:  # a row put in review before submitters were recorded
+            db.execute("UPDATE tasks SET status='review' WHERE id=?", (legacy,))
+        idle_key, idle_token = self.start()
+        self.submit(idle_key, idle_token, review_reason='decision', reason='Ship?')
+        self.idle('agent')
+        for key in (legacy, idle_key):
+            with self.subTest(key):
+                with self.assertRaises(Problem) as anonymous:
+                    self.update(key, actor='sweeper', status='ready', reason='Stuck in review')
+                self.assertEqual(anonymous.exception.status, 403)
+                moved = self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
+                self.assertEqual(moved['status'], 'ready')
+
+    def test_review_2_document_submit_names_this_cycles_submitter(self) -> None:
+        """Review of BENCH-145: a submit_document move recorded no submitter, so it read as unknown (instantly stale)
+        or as an earlier cycle's submitter."""
+        key, token = self.start()
+        self.submitted_document(key, token)
+        with self.assertRaises(Problem) as fresh:
+            self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
+        self.assertEqual(fresh.exception.status, 403)
+        self.update(key, status='ready', reason='Revising')
+        token = self.store.claim({}, 'writer-two', key)['claim_token']
+        doc = self.store.detail(key)['documents'][0]
+        revised = self.store.save_document({'version': doc['version'], 'title': 'Findings', 'content': 'y'},
+                                           'writer-two', doc['id'], token)
+        self.store.review_document(
+            doc['id'], {'version': revised['version'], 'revision': 2, 'action': 'submit'}, 'writer-two', token
+        )
+        with self.assertRaises(Problem) as earlier:
+            self.update(key, actor='agent', authenticated=True, status='ready', reason='Mine')
+        self.assertIn('writer-two', earlier.exception.message)
+
+    def test_review_3_a_human_submitter_never_counts_as_stale(self) -> None:
+        key = self.store.create_task({'project_id': 'app', 'title': 'Kevin asks'}, 'human')['id']
+        self.update(key, actor='human', status='review', result='Waiting on me.')
+        self.idle('human')
+        with self.assertRaises(Problem) as raised:
+            self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
+        self.assertEqual(raised.exception.status, 403)
+
+    def test_review_1_held_labels_keep_every_review_exit_with_the_human(self) -> None:
+        """Review of BENCH-145: rescue and superseded exits checked review_reason only, never the labels."""
+        for reason in ('decision', 'proposal_review'):
+            with self.subTest(reason):
+                key, token = self.start(labels=['security'], work_type='research')
+                self.assertIn('security_close', self.refused(key, token, review_reason=reason, reason='Q?').message)
+        live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
+        key, token = self.start(labels=['human-step'])
+        self.submit(key, token, review_reason='decision', reason='Run the migration?')
+        exits = {
+            'submitter withdraws': ('agent', {'status': 'ready', 'reason': 'Later'}),
+            'superseded': ('agent', {'status': 'cancelled',
+                                     'cancellation': {'resolution': 'superseded', 'reason': f'By {live}'}}),
+        }
+        for name, (actor, change) in exits.items():
+            with self.subTest(name), self.assertRaises(Problem) as raised:
+                self.update(key, actor=actor, authenticated=True, **change)
+            self.assertIn('human-step', raised.exception.message)
+        # Security review of d0e10b5: the submitter's document write pulled a held ticket out of review.
+        self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, 'agent')
+        self.assertEqual(self.store.detail(key)['status'], 'review')
+        self.idle('agent')
+        with self.assertRaises(Problem) as rescue:
+            self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
+        self.assertIn('human-step', rescue.exception.message)
+
+    def test_review_4_only_a_human_makes_an_investigation_and_only_review_documents_close_one(self) -> None:
+        key, token = self.start(title='Ship caching')
+        for change in ({'title': 'Investigate: caching'}, {'work_type': 'research'}, {'work_type': 'proposal'}):
+            with self.subTest(str(change)), self.assertRaises(Problem) as raised:
+                self.update(key, token=token, **change)
+            self.assertEqual(raised.exception.status, 403)
+        key, token = self.start(work_type='research')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'document'},
+                                       'agent', token=token)
+        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
+                                   'agent', token)
+        self.assertEqual(self.store.detail(key)['status'], 'review')
+
+    def test_a_security_close_ticket_stays_with_the_human_when_its_submitter_is_gone(self) -> None:
+        key, token = self.start(labels=['security'])
+        self.submit(key, token, review_reason='security_close')
+        self.idle('agent')
+        with self.assertRaises(Problem) as raised:
+            self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
+        self.assertIn('security', raised.exception.message)
+
+    def test_an_agent_cancels_as_superseded_only_naming_a_live_other_ticket(self) -> None:
+        key, token = self.start()
+        self.submit(key, token, review_reason='decision', reason='Keep?')
+        live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
+        dropped = self.store.create_task({'project_id': 'app', 'title': 'Dropped', 'status': 'cancelled'}, 'human')
+        self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
+        elsewhere = self.store.create_task({'project_id': 'other', 'title': 'Elsewhere'}, 'human')['id']
+        bad_reasons = {
+            'no id': 'Replaced by newer work',
+            'itself': f'Replaced by {key}',
+            'missing': 'Replaced by APP-999',
+            'cancelled': f"Replaced by {dropped['id']}",
+            'security review: another project': f'Replaced by {elsewhere}',
+        }
+        for name, reason in bad_reasons.items():
+            with self.subTest(name), self.assertRaises(Problem) as raised:
+                self.update(key, authenticated=True, status='cancelled',
+                            cancellation={'resolution': 'superseded', 'reason': reason})
+            self.assertEqual(raised.exception.status, 400)
+        superseded = {'resolution': 'superseded', 'reason': f'Replaced by {live}'}
+        callers = {
+            'security review: unauthenticated': ('agent', False),
+            'other agent, fresh submitter': ('sweeper', True),
+        }
+        for name, (actor, authenticated) in callers.items():
+            with self.subTest(name), self.assertRaises(Problem) as raised:
+                self.update(key, actor=actor, authenticated=authenticated, status='cancelled', cancellation=superseded)
+            self.assertEqual(raised.exception.status, 403)
+        cancelled = self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
+        self.assertEqual(cancelled['status'], 'cancelled')
+
+    def test_review_5_superseding_ids_may_hold_digits_and_underscores(self) -> None:
+        self.store.save_project({'id': 'app_2', 'name': 'App 2'}, 'human')
+        old = self.store.create_task({'project_id': 'app_2', 'title': 'Old'}, 'human')['id']
+        new = self.store.create_task({'project_id': 'app_2', 'title': 'New'}, 'human')['id']
+        superseded = {'resolution': 'superseded', 'reason': f'By {new}'}
+        cancelled = self.update(old, status='cancelled', cancellation=superseded)
+        self.assertEqual((new.split('-')[0], cancelled['status']), ('APP_2', 'cancelled'))
+
+
+    def test_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
+        """Security review of BENCH-145: held labels and same-request edits could auto-close a ticket."""
+        key, token = self.start(work_type='research', labels=['security'])
+        self.submitted_document(key, token)
+        held = self.store.detail(key)
+        self.assertEqual((held['status'], held['review_reason']), ('review', 'security_close'),
+                         'a security ticket waits for the human')
+        key, token = self.start(title='Ship caching')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
+                                       'agent', token=token)
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE documents SET status='approved' WHERE id=?", (doc['id'],))
+        for change in ({'title': 'Investigate: caching'}, {'work_type': 'research'}):
+            with self.subTest(str(change)):
+                refused = self.refused(key, token, review_reason='proposal_review', **change)
+                self.assertNotEqual(refused.status, 200)
+                self.assertEqual(self.store.detail(key)['title'], 'Ship caching')
+
+    def test_review_6_a_document_submit_on_a_task_in_review_keeps_its_submitter(self) -> None:
+        """Re-review of BENCH-145: any agent submitting a document on a task in review became its submitter."""
+        key, token = self.start()
+        self.submit(key, token, review_reason='decision', reason='Ship?')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
+                                       'agent-b')
+        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
+                                   'agent-b')
+        with self.store.connect() as db:
+            self.assertEqual(self.store.review_submitter(db, key), 'agent')
+        self.assertEqual(self.store.detail(key)['review_reason'], 'decision')
+        with self.assertRaises(Problem) as raised:
+            self.update(key, actor='agent-b', authenticated=True, status='ready', reason='Mine now')
+        self.assertEqual(raised.exception.status, 403)
+
+
+class YourActionsAndReviewLimit(unittest.TestCase):
+    setUp = test_http.HTTP.setUp
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+
+    def task(self, title: str, **fields) -> dict:
+        return self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, **fields})[2]
+
+    def test_your_actions_lists_user_steps_oldest_first_and_only_the_human_marks_them_done(self) -> None:
+        self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
+        first = self.task('DNS', status='blocked', blocker=USER_BLOCKER)
+        shared = {**USER_BLOCKER, 'resolution': {'owner': 'shared', 'action': 'Rotate', 'user_action': 'Paste key'}}
+        second = self.task('Key', status='blocked', blocker=shared)
+        agent_owned = {**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Release it'}}
+        self.task('Release', status='blocked', blocker=agent_owned)
+        listed = self.call('GET', '/api/your-actions')[2]
+        self.assertEqual(listed['count'], 2)
+        self.assertEqual([(item['id'], item['user_action']) for item in listed['items']],
+                         [(first['id'], '1. Open Cloudflare\n2. Add CNAME'), (second['id'], 'Paste key')])
+        done = {'version': first['version'], 'note': 'CNAME added'}
+        self.assertEqual(self.call('POST', f"/api/tasks/{first['id']}/user-action-done", done)[0], 403)
+        status, _, ready = self.call('POST', f"/api/tasks/{first['id']}/user-action-done", done, auth=False,
+                                     extra=BROWSER)
+        self.assertEqual((status, ready['status'], ready['blocker']), (200, 'ready', None))
+        comments = [event['body'] for event in self.call('GET', f"/api/tasks/{first['id']}")[2]['events']
+                    if event['kind'] == 'comment']
+        self.assertEqual(comments, ['Kevin: done. CNAME added'])
+        self.assertEqual(self.call('GET', '/api/your-actions')[2]['count'], 1)
+
+    def test_more_than_five_reviews_are_flagged_and_listed_oldest_first(self) -> None:
+        self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
+        keys = []
+        for number in range(6):
+            task = self.task(f'Decide {number}', status='ready')
+            claim = self.call('POST', f"/api/tasks/{task['id']}/claim", {})[2]
+            body = {'version': claim['version'], 'status': 'review', 'result': 'Options listed.',
+                    'review_reason': 'decision', 'reason': 'Which one?'}
+            self.call('PATCH', f"/api/tasks/{task['id']}", body, extra={'X-Claim-Token': claim['claim_token']})
+            keys.append(task['id'])
+            load = self.call('GET', '/api/reviews', auth=False)[2]['review_load']
+            self.assertEqual(load['count'], number + 1)
+            self.assertEqual(load['warning'] is not None, number + 1 > load['limit'])
+        listed = self.call('GET', '/api/reviews?project_id=app', auth=False)[2]
+        self.assertEqual([item['key'] for item in listed['items']], keys)
+        self.assertIn('6 tickets', listed['review_load']['warning'])
+
+
+if __name__ == '__main__':
+    unittest.main()

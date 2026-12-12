@@ -52,7 +52,9 @@ API_INDEX = {
         'POST /api/tasks/{id}/delivery',
         'POST /api/slates',
         'GET /api/audit?before=0&project_id=...&event_type=dispatch',
-        'GET /api/reviews?project_id=...',
+        'GET /api/reviews?project_id=... (oldest first; review_load warns past 5 tasks in review)',
+        'GET /api/your-actions?project_id=... (blocked tasks waiting on the user, with user_action steps)',
+        'POST /api/tasks/{id}/user-action-done (signed-in human)',
         'GET /api/review-count',
         'GET /api/change-marker',
         'POST /api/tasks/{id}/review',
@@ -284,8 +286,17 @@ def review_queue(c: RouteContext) -> Response:
             'items': c.store.review_queue(c.query),
             'waiting': c.store.review_waiting(c.query),
             'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id')),
+            'review_load': c.store.review_load(),
         }
     )
+
+
+def your_actions(c: RouteContext) -> Response:
+    return ok(c.store.your_actions(c.query))
+
+
+def complete_user_action(c: RouteContext) -> Response:
+    return ok(c.store.complete_user_action(c.params['id'], c.body(), c.actor, human=c.human))
 
 
 def task_counts(c: RouteContext) -> Response:
@@ -344,7 +355,7 @@ def task_detail(c: RouteContext) -> Response:
 
 
 def update_task(c: RouteContext) -> Response:
-    return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token))
+    return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token, authenticated=c.authenticated))
 
 
 def validate_proof(c: RouteContext) -> Response:
@@ -451,6 +462,7 @@ ROUTES = (
     route('GET', '/api/review-count', review_count, server_only=True),
     route('GET', '/api/change-marker', change_marker, server_only=True),
     route('GET', '/api/reviews', review_queue, server_only=True),
+    route('GET', '/api/your-actions', your_actions),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
     route('GET', '/api/search', search),
@@ -466,6 +478,7 @@ ROUTES = (
     route('PATCH', '/api/tasks/{id}', update_task),
     route('POST', '/api/tasks/{id}/validate-proof', validate_proof),
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
+    route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
     route('POST', '/api/tasks/{id}/checkpoint', checkpoint),

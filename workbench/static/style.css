@@ -177,3 +177,8 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 #connection-banner{position:sticky;top:0;z-index:30;padding:8px 14px;background:#f6e5d8;color:#8a4b2a;text-align:center;font-size:12px;border-bottom:1px solid #e3c4ad}
 
 .project-status-badge{margin-left:auto;font-size:9px;letter-spacing:.5px;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:#f0e4c8;color:#8a6a2c}.project-status-banner{margin:0 0 12px;padding:10px 12px;border-radius:6px;background:#f7efdb;color:#7a5b22;font-size:12px}
+
+/* BENCH-145: the "Your actions" lane and the review limit banner. */
+.action-card{border:1px solid var(--line,#ddd);border-radius:8px;padding:12px 16px;margin:0 0 12px;display:grid;gap:8px;justify-items:start}
+.action-steps{margin:0;padding-left:1.4em;display:grid;gap:4px}
+.review-limit{font-weight:600}

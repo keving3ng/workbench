@@ -187,6 +187,7 @@ function viewsFor(base, found) {
     { name: 'dashboard', url: base + '/', expect: ".stat, .task-row, .empty" },
     { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])' },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
+    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions' },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
     { name: 'stats', url: base + '/?view=stats', expect: '#task-list', title: 'Workspace stats' },
   ];

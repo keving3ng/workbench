@@ -5,6 +5,9 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
+# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
+DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
+
 
 class CompletionGates(unittest.TestCase):
     def setUp(self) -> None:
@@ -92,7 +95,7 @@ class CompletionGates(unittest.TestCase):
             child_version = self.store.detail(child['id'])['version']
             moved = self.store.update_task(
                 child['id'],
-                {'version': child_version, 'status': status, 'result': 'Shipped'},
+                {'version': child_version, 'status': status, 'result': 'Shipped', **DECISION.get(status, {})},
                 'agent',
                 claims[child['id']]['claim_token'],
             )
