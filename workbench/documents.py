@@ -11,6 +11,7 @@ from workbench.review_reasons import (
     HUMAN_ACTOR,
     PROPOSAL_REVIEW,
     SECURITY_CLOSE,
+    held_labels,
     is_security_ticket,
     proposal_close_problems,
 )
@@ -483,7 +484,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             if task:
                 # BENCH-145: only the review's submitter (or a human) pulls a task out of review by writing a
                 # document; another agent's document waits beside it, so it cannot take over the review.
-                if task['status']=='review' and actor in (HUMAN_ACTOR, self.review_submitter(db,task['id'])):
+                if task['status']=='review' and self.may_reopen_review(db,task,actor):
                     db.execute(
                         "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
                         "updated_at=?,updated_by=? WHERE id=?",
@@ -506,6 +507,16 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
             )
             return self.document(db,key,True)
+
+    def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
+        """A document write pulls a task out of review only for a human, or for the review's own submitter when no
+        held label (security, human-step, decision, ...) keeps the ticket with Kevin: the same gate as every other
+        review exit."""
+        if actor == HUMAN_ACTOR:
+            return True
+        if held_labels(task) or task.get('review_reason') == SECURITY_CLOSE:
+            return False
+        return actor == self.review_submitter(db, task['id'])
 
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         """A submission puts the task in review; requested changes send it back to ready. Other decisions leave a

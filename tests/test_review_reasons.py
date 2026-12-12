@@ -172,6 +172,9 @@ class ReviewReasons(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, actor=actor, authenticated=True, **change)
             self.assertIn('human-step', raised.exception.message)
+        # Security review of d0e10b5: the submitter's document write pulled a held ticket out of review.
+        self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, 'agent')
+        self.assertEqual(self.store.detail(key)['status'], 'review')
         self.idle('agent')
         with self.assertRaises(Problem) as rescue:
             self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
