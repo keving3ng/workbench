@@ -136,20 +136,47 @@ class ReviewReasons(unittest.TestCase):
         self.submit(key, token, review_reason='decision', reason='Keep?')
         live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
         dropped = self.store.create_task({'project_id': 'app', 'title': 'Dropped', 'status': 'cancelled'}, 'human')
+        self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
+        elsewhere = self.store.create_task({'project_id': 'other', 'title': 'Elsewhere'}, 'human')['id']
         bad_reasons = {
             'no id': 'Replaced by newer work',
             'itself': f'Replaced by {key}',
             'missing': 'Replaced by APP-999',
             'cancelled': f"Replaced by {dropped['id']}",
+            'security review: another project': f'Replaced by {elsewhere}',
         }
         for name, reason in bad_reasons.items():
             with self.subTest(name), self.assertRaises(Problem) as raised:
-                self.update(key, actor='sweeper', status='cancelled',
+                self.update(key, authenticated=True, status='cancelled',
                             cancellation={'resolution': 'superseded', 'reason': reason})
             self.assertEqual(raised.exception.status, 400)
-        cancelled = self.update(key, actor='sweeper', status='cancelled',
-                                cancellation={'resolution': 'superseded', 'reason': f'Replaced by {live}'})
+        superseded = {'resolution': 'superseded', 'reason': f'Replaced by {live}'}
+        callers = {
+            'security review: unauthenticated': ('agent', False),
+            'other agent, fresh submitter': ('sweeper', True),
+        }
+        for name, (actor, authenticated) in callers.items():
+            with self.subTest(name), self.assertRaises(Problem) as raised:
+                self.update(key, actor=actor, authenticated=authenticated, status='cancelled', cancellation=superseded)
+            self.assertEqual(raised.exception.status, 403)
+        cancelled = self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
         self.assertEqual(cancelled['status'], 'cancelled')
+
+    def test_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
+        """Security review of BENCH-145: held labels and same-request edits could auto-close a ticket."""
+        key, token = self.start(work_type='research', labels=['security'])
+        self.submitted_document(key, token)
+        self.assertEqual(self.store.detail(key)['status'], 'review', 'a security ticket waits for the human')
+        key, token = self.start(title='Ship caching')
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
+                                       'agent', token=token)
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE documents SET status='approved' WHERE id=?", (doc['id'],))
+        for change in ({'title': 'Investigate: caching'}, {'work_type': 'research'}):
+            with self.subTest(str(change)):
+                refused = self.refused(key, token, review_reason='proposal_review', **change)
+                self.assertNotEqual(refused.status, 200)
+                self.assertEqual(self.store.detail(key)['title'], 'Ship caching')
 
 
 class YourActionsAndReviewLimit(unittest.TestCase):

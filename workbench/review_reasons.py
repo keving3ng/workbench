@@ -16,6 +16,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.errors import Problem, require
+from workbench.verified_done import HUMAN_ONLY_LABELS
 
 HUMAN_ACTOR = 'human'  # the web UI's actor, as workbench.store names it; this module cannot import the store
 DECISION = 'decision'
@@ -111,6 +112,10 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
+    held = sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+    if held:
+        problems.append(f"label {', '.join(held)} keeps this ticket with a human (security: review_reason "
+                        'security_close)')
     states = ','.join('?' * len(CLOSING_DOCUMENT_STATES))
     if not db.execute(
         f'SELECT 1 FROM documents WHERE task_id=? AND status IN ({states})', (task['id'], *CLOSING_DOCUMENT_STATES)
@@ -143,16 +148,17 @@ def submitter_is_stale(db: sqlite3.Connection, submitter: str, now: float) -> bo
     return last_activity < now - STALE_SUBMITTER_SECONDS
 
 
-def superseding_task_problem(db: sqlite3.Connection, key: str, reason: str) -> str:
-    """Why a superseded cancellation is refused ('' when cancellation.reason names a live superseding task)."""
-    named = [found for found in TASK_ID.findall(reason or '') if found != key]
+def superseding_task_problem(db: sqlite3.Connection, task: dict, reason: str) -> str:
+    """Why a superseded cancellation is refused ('' when cancellation.reason names a live superseding task in the same
+    project)."""
+    named = [found for found in TASK_ID.findall(reason or '') if found != task['id']]
     if not named:
         return 'cancellation.reason must name the superseding ticket id (for example BENCH-12), other than this one'
     for task_id in named:
-        row = db.execute('SELECT status FROM tasks WHERE id=?', (task_id,)).fetchone()
-        if row is not None and row['status'] != 'cancelled':
+        row = db.execute('SELECT status,project_id FROM tasks WHERE id=?', (task_id,)).fetchone()
+        if row is not None and row['status'] != 'cancelled' and row['project_id'] == task['project_id']:
             return ''
-    return f"the superseding ticket {', '.join(named)} does not exist or is cancelled"
+    return f"the superseding ticket {', '.join(named)} does not exist, is cancelled or is in another project"
 
 
 def review_load(db: sqlite3.Connection) -> dict:

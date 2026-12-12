@@ -1989,10 +1989,15 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             'Use the explicit human review decision actions to approve, reject or request changes',
             403,
         )
+        self.require_review_exit_authority(db,old,actor,authenticated)
         if target=='cancelled' and (values['cancellation'] or {}).get('resolution')=='superseded':
+            require(
+                authenticated,
+                'Cancelling a task in review as superseded needs an authenticated agent (a bearer token)',
+                403,
+            )
             require(old['review_reason']!=SECURITY_CLOSE,'A security_close ticket is closed by the human',403)
             return 'superseded'
-        self.require_review_exit_authority(db,old,actor,authenticated)
         if target in ('ready','blocked'):
             require(
                 isinstance(data.get('reason'), str) and data['reason'].strip(),
@@ -2030,7 +2035,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
 
     def review_completion(self, db: sqlite3.Connection, old: dict, values: dict) -> str:
         """An agent completing a task in review: an investigation on its submitted document, else verified work."""
-        changed=[key for key in ('work_type','labels','result') if values[key]!=old[key]]
+        changed=[key for key in ('title','work_type','labels','result') if values[key]!=old[key]]
         require(
             not changed,
             "Auto-done is judged on the stored task; this request also changes "
@@ -2058,10 +2063,17 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if reason is None:
             return self.reasonless_submission(db,old,values,actor)
         question=string(data,'reason',limit=10000) if data.get('reason') is not None else ''
-        require_reason_fits(values,reason,question)
+        require_reason_fits(old,reason,question)  # judged on the stored task, never on this request's edits
         if reason!=PROPOSAL_REVIEW:
             return '', [f'review_reason {reason} waits for a human']
-        problems=proposal_close_problems(db,values)
+        changed=[key for key in ('title','work_type','labels') if values[key]!=old[key]]
+        require(
+            not changed,
+            f"proposal_review is judged on the stored task; this request also changes {', '.join(changed)}. "
+            'Save those first, then submit.',
+            403,
+        )
+        problems=proposal_close_problems(db,old)
         require(not problems,'This investigation cannot close on its document yet: '+'; '.join(problems),409)
         values['status']='done'
         return PROPOSAL_REVIEW, None
@@ -2097,7 +2109,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         outcome=values['cancellation']
         if actor==HUMAN_ACTOR or not outcome or outcome['resolution']!='superseded' or old['status']=='cancelled':
             return
-        problem=superseding_task_problem(db,old['id'],outcome['reason'])
+        problem=superseding_task_problem(db,old,outcome['reason'])
         require(not problem,'Cancelling as superseded: '+problem)
 
     def review_load(self) -> dict:
