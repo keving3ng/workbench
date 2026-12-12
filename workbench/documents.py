@@ -510,6 +510,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             'claim_token=NULL,claim_until=NULL,completed_at=NULL WHERE id=?',
             (status, now, actor, task['id']),
         )
+        if status!=task['status'] or action=='submit':
+            # BENCH-145: the audit trail names who put the task in review, so review_submitter reads this cycle.
+            self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':status}))
         if action=='submit':
             self.close_investigation_on_submit(db,task['id'],doc,actor,now)
         else:

@@ -27,10 +27,11 @@ SECURITY_LABEL = 'security'
 INVESTIGATE_PREFIX = 'investigate:'
 PROPOSAL_WORK_TYPES = ('research', 'proposal')
 CLOSING_DOCUMENT_STATES = ('in_review', 'approved')
+CLOSING_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
 REVIEW_LIMIT = 5
 STALE_SUBMITTER_SECONDS = 24 * 3600
 UNKNOWN_SUBMITTERS = ('', 'unknown')
-TASK_ID = re.compile(r'\b[A-Z]+-\d+\b')
+TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
 USER_OWNERS = ('user', 'shared')
 REVIEW_EXITS = (
     'Choose the exit that fits: '
@@ -86,8 +87,17 @@ def is_investigation(task: dict) -> bool:
     return task['work_type'] == 'planned' and task['title'].strip().lower().startswith(INVESTIGATE_PREFIX)
 
 
+def held_labels(task: dict) -> list[str]:
+    """The stored labels that keep a ticket with a human (security, human-step, decision, ...)."""
+    return sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+
+
 def require_reason_fits(task: dict, reason: str, question: str) -> None:
-    """Each reason applies only to the work it names."""
+    """Each reason applies only to the work it names; a security ticket waits only as security_close."""
+    require(
+        reason == SECURITY_CLOSE or not is_security_ticket(task),
+        'A security-labelled ticket waits in review only with review_reason security_close',
+    )
     if reason == DECISION:
         require(
             bool(question.strip()),
@@ -112,17 +122,19 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
-    held = sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+    held = held_labels(task)
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human (security: review_reason "
                         'security_close)')
     states = ','.join('?' * len(CLOSING_DOCUMENT_STATES))
+    kinds = ','.join('?' * len(CLOSING_DOCUMENT_KINDS))
     if not db.execute(
-        f'SELECT 1 FROM documents WHERE task_id=? AND status IN ({states})', (task['id'], *CLOSING_DOCUMENT_STATES)
+        f'SELECT 1 FROM documents WHERE task_id=? AND status IN ({states}) AND kind IN ({kinds})',
+        (task['id'], *CLOSING_DOCUMENT_STATES, *CLOSING_DOCUMENT_KINDS),
     ).fetchone():
         problems.append(
-            'no linked document is submitted or approved; save the document with this task_id and call '
-            'submit_document first'
+            'no linked proposal, research or decision document is submitted or approved; save one with this task_id '
+            'and call submit_document first'
         )
     if db.execute(
         "SELECT 1 FROM documents WHERE task_id=? AND status='draft' AND kind IN ('proposal','research','decision')",
@@ -140,6 +152,8 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
 
 def submitter_is_stale(db: sqlite3.Connection, submitter: str, now: float) -> bool:
     """True when the agent that submitted a task for review is unknown or has done nothing in Workbench for 24h."""
+    if submitter == HUMAN_ACTOR:
+        return False
     if submitter in UNKNOWN_SUBMITTERS:
         return True
     last_event = db.execute('SELECT max(created_at) FROM events WHERE actor=?', (submitter,)).fetchone()[0]

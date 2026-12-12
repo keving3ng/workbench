@@ -2,9 +2,9 @@
   "items": [
     {
       "actor": "human",
-      "created_at": 1800000000.044,
+      "created_at": 1800000000.045,
       "elapsed_seconds": null,
-      "id": 14,
+      "id": 15,
       "kind": "created",
       "metadata": {
         "cancellation": null,
@@ -17,9 +17,9 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.042,
+      "created_at": 1800000000.043,
       "elapsed_seconds": null,
-      "id": 13,
+      "id": 14,
       "kind": "created",
       "metadata": {
         "cancellation": null,
@@ -32,9 +32,9 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.04,
+      "created_at": 1800000000.041,
       "elapsed_seconds": null,
-      "id": 12,
+      "id": 13,
       "kind": "updated",
       "metadata": {
         "status": "review"
@@ -46,9 +46,9 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.034,
+      "created_at": 1800000000.035,
       "elapsed_seconds": null,
-      "id": 11,
+      "id": 12,
       "kind": "claim",
       "metadata": {},
       "project_id": "app",
@@ -58,9 +58,9 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.032,
+      "created_at": 1800000000.033,
       "elapsed_seconds": null,
-      "id": 10,
+      "id": 11,
       "kind": "created",
       "metadata": {
         "cancellation": null,
@@ -70,6 +70,20 @@
       "reply_to": null,
       "task_id": "APP-3",
       "task_title": "Parent with open work"
+    },
+    {
+      "actor": "agent-two",
+      "created_at": 1800000000.03,
+      "elapsed_seconds": null,
+      "id": 9,
+      "kind": "updated",
+      "metadata": {
+        "status": "review"
+      },
+      "project_id": "app",
+      "reply_to": null,
+      "task_id": "APP-2",
+      "task_title": "Plan the work"
     },
     {
       "actor": "agent-two",

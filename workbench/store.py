@@ -23,6 +23,8 @@ from workbench.review_reasons import (
     USER_OWNERS,
     TaskChange,
     action_item,
+    held_labels,
+    is_investigation,
     proposal_close_problems,
     refuse_reasonless_submission,
     require_reason_fits,
@@ -1804,6 +1806,12 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             if entering_review:
                 self.require_no_draft_documents(db,key)
             self.require_human_to_loosen_review(old,values,actor)
+            require(
+                actor==HUMAN_ACTOR or is_investigation(old) or not is_investigation(values),
+                'Only a human turns a ticket into an investigation (work_type research or proposal, or a title '
+                'starting "Investigate:")',
+                403,
+            )
             self.require_proof_block(db,old,values)
             self.require_valid_superseding(db,old,values,actor)
             change=TaskChange(old,values,data)
@@ -2021,8 +2029,16 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     ) -> None:
         """The submitter or a human moves a task out of review. BENCH-145: so does any authenticated agent once the
         submitter is unknown or has been inactive for 24 hours, except on a security_close ticket."""
+        if actor==HUMAN_ACTOR:
+            return
+        held=held_labels(old)
+        require(
+            not held,
+            f"Label {', '.join(held)} keeps this ticket with a human: only Kevin moves it out of review",
+            403,
+        )
         submitter=self.review_submitter(db,old['id'])
-        if actor in (HUMAN_ACTOR, submitter):
+        if actor==submitter:
             return
         stale=authenticated and old['review_reason']!=SECURITY_CLOSE and submitter_is_stale(db,submitter,time.time())
         require(
@@ -2155,15 +2171,22 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return self.task(db,key)
 
     def review_submitter(self, db: sqlite3.Connection, key: str) -> str:
-        """The agent whose update last moved this task into review, read from its audit trail."""
+        """The actor whose change last moved this task into review, read from its audit trail. Only the latest
+        status change counts (BENCH-145), so the submitter of an earlier review cycle never does."""
         for event in db.execute(
-            "SELECT actor,body FROM events WHERE task_id=? AND kind='updated' ORDER BY id DESC", (key,)
+            "SELECT kind,actor,body FROM events WHERE task_id=? AND kind IN ('updated','review_decided') "
+            'ORDER BY id DESC',
+            (key,),
         ):
             try:
-                if json.loads(event['body']).get('status')=='review':
-                    return event['actor']
-            except (ValueError,AttributeError):
+                body=json.loads(event['body'])
+            except ValueError:
                 continue
+            if not isinstance(body,dict):
+                continue
+            status=body.get('status') if event['kind']=='updated' else body.get('to')
+            if status:
+                return event['actor'] if status=='review' else ''
         return ''
 
     def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:

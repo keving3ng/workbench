@@ -187,7 +187,7 @@
         "claim_until": null,
         "completed_at": null,
         "complexity": null,
-        "created_at": 1800000000.031,
+        "created_at": 1800000000.032,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -227,7 +227,7 @@
           "work_items": 1
         },
         "title": "Parent with open work",
-        "updated_at": 1800000000.039,
+        "updated_at": 1800000000.04,
         "updated_by": "agent-one",
         "version": 3,
         "work_type": "planned"
