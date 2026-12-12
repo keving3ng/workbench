@@ -105,6 +105,16 @@ class ReviewReasons(unittest.TestCase):
         reopened = self.store.detail(key)
         self.assertEqual((reopened['status'], reopened['completed_at']), ('ready', None))
 
+    def test_an_unclaimed_document_submit_never_completes_an_investigation(self) -> None:
+        """Security review of BENCH-145: an agent without the claim closed a ready investigation by submitting a doc."""
+        key = self.store.create_task(
+            {'project_id': 'app', 'title': 'Work', 'status': 'ready', 'work_type': 'research'}, 'human'
+        )['id']
+        self.submitted_document(key, '', actor='drive-by')
+        task = self.store.detail(key)
+        self.assertEqual((task['status'], task['review_reason']), ('review', 'proposal_review'))
+        self.assertNotIn('auto_done', [event['kind'] for event in task['events']])
+
     def idle(self, actor: str) -> None:
         """The actor's last Workbench activity was more than a day ago."""
         with sqlite3.connect(self.path) as db:

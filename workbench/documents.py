@@ -537,28 +537,31 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             # BENCH-145: the audit trail names who put the task in review, so review_submitter reads this cycle.
             self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':status}))
         if action=='submit':
-            self.close_investigation_on_submit(db,task['id'],doc,actor,now)
+            # The caller fenced an in_progress task on its claim, so only the claim holder's submit can complete it.
+            claimed=task['status']=='in_progress'
+            self.close_investigation_on_submit(db,task['id'],doc,actor,claimed)
         else:
             db.execute('UPDATE tasks SET review_reason=NULL,review_question=NULL WHERE id=? AND status!=?',
                        (task['id'], 'review'))
 
     def close_investigation_on_submit(
-            self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, now: float
+            self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, claimed: bool
     ) -> None:
         """BENCH-145: a submitted document puts its task in review for proposal_review. An investigation an agent
-        submits with nothing else open completes instead, recorded as auto-done; the document stays in the review
-        queue. A human's submission waits for the human's own decision, as task submissions do."""
+        submits while holding its claim, with nothing else open, completes instead, recorded as auto-done; the
+        document stays in the review queue. A human's submission waits for the human's own decision, as task
+        submissions do."""
         task=self.task(db,task_id)
         reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
         db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(reason,task_id))
-        if actor==HUMAN_ACTOR or proposal_close_problems(db,task):
+        if actor==HUMAN_ACTOR or not claimed or proposal_close_problems(db,task):
             return
         result=task['result'].strip() or (
             f"Document {doc['id']} (revision {doc['revision']}) submitted for review; its review is the human gate."
         )
         db.execute(
             "UPDATE tasks SET status='done',result=?,review_reason=NULL,completed_at=? WHERE id=?",
-            (result, now, task_id),
+            (result, time.time(), task_id),
         )
         self.event(db,task_id,task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':PROPOSAL_REVIEW,'actor':actor}))
         self.release_dependants(db,task_id,actor)
