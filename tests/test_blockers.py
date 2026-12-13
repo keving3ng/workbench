@@ -114,3 +114,53 @@ class Blockers(unittest.TestCase):
         status,_headers,body=http.call('GET','/blockers.js',auth=False)
         self.assertEqual(status,200)
         self.assertIn(b'Why it',body)
+
+    def park(self, owner: str, route: str) -> dict:
+        task=self.task(status='ready')
+        claim=self.store.claim({},owner,task['id'])
+        if route=='release':
+            return self.store.claim({'to_status':'blocked','blocker':self.blocker(owner='user')},owner,task['id'],
+                                    claim['claim_token'],'release')
+        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
+        return self.store.update_task(task['id'],data,owner,claim['claim_token'])
+
+    def test_bench_137_last_claim_owner_resumes_blocked_ticket_and_completes_over_rest(self) -> None:
+        from test_http import HTTP
+
+        http = HTTP()
+        http.setUp()
+        self.addCleanup(http.tearDown)
+        http.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.store=http.server.store
+        for route in ('release','update'):
+            with self.subTest(route=route):
+                parked=self.park('agent-one',route)
+                status,_,claim=http.call('POST',f"/api/tasks/{parked['id']}/claim",{'reason':'keg-stamper tapped'})
+                self.assertEqual((status,claim['status'],claim['blocker']),(200,'in_progress',None))
+                status,_,done=http.call('PATCH','/api/tasks/'+parked['id'],
+                                        {'version':claim['version'],'status':'done','result':'Shipped.'},
+                                        extra={'X-Claim-Token':claim['claim_token']})
+                self.assertEqual((status,done['status']),(200,'done'))
+                events=self.store.detail(parked['id'])['events']
+                self.assertNotIn('completed_retroactively',[e['kind'] for e in events])
+                resumed=next(e for e in events if e['kind']=='claim_resumed')
+                self.assertEqual(resumed['actor'],'agent-one')
+                body=json.loads(resumed['body'])
+                self.assertEqual((body['from'],body['reason']),('blocked','keg-stamper tapped'))
+
+    def test_bench_137_blocked_ticket_refuses_claims_beyond_its_parking_owner(self) -> None:
+        other=self.park('worker','release')
+        dep=self.task(status='ready')
+        waiting=self.park('worker','update')
+        self.store.update_task(waiting['id'],{'version':waiting['version'],'depends_on':[dep['id']]},'worker','')
+        reblocked=self.park('worker','release')
+        requeued=self.store.update_task(reblocked['id'],{'version':reblocked['version'],'status':'ready'},'human','')
+        self.store.update_task(
+            reblocked['id'],{'version':requeued['version'],'status':'blocked','blocker':self.blocker()},'human',''
+        )
+        for name,task,actor in (('other agent',other,'intruder'),('unfinished dependency',waiting,'worker'),
+                                ('human re-blocked',reblocked,'worker')):
+            with self.subTest(name), self.assertRaises(Problem) as refused:
+                self.store.claim({'reason':'blocker resolved'},actor,task['id'])
+            self.assertEqual(refused.exception.status,409)
+            self.assertEqual(self.store.detail(task['id'])['status'],'blocked')

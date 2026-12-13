@@ -64,6 +64,17 @@ capture, not approval to implement.
    ticket stays `in_progress` and out of the queue); `release` returns it to
    `ready`, or with `to_status=blocked` and a structured blocker parks it.
    Comments on another agent's claimed ticket need no token.
+   **Resume from blocked (BENCH-137):** moving a claimed ticket to `blocked`
+   (by `release` or `update_task`) drops the claim. Once the blocker is
+   resolved (for example Kevin tapped the deploy approval), the agent that
+   parked it calls `claim` (`POST /api/tasks/{id}/claim`) with a `reason`.
+   The ticket returns to `in_progress` under a new claim, its blocker is
+   cleared, and a `claim_resumed` event records who resumed it, why, and the
+   old blocker. Finish as usual with `done` or `review`. Do not close it with
+   `retroactive_reason`. The claim is refused with the usual 409 when another
+   agent asks, when an unfinished dependency still blocks the ticket, or when
+   anyone else changed its status after the block (for example a human
+   requeued it and blocked it again).
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.

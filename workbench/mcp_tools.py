@@ -388,8 +388,9 @@ TOOLS = [
     tool(
         'claim',
         'Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five '
-        'minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. Returns '
-        'claim_token and project checkout context.',
+        'minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. The agent '
+        'that moved its claimed ticket to blocked may claim it back with a reason once the blocker is resolved. '
+        'Returns claim_token and project checkout context.',
         {
             'id': TEXT,
             'project_id': TEXT,

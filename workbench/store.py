@@ -123,6 +123,23 @@ PRIORITY_STALL_SECONDS = 300
 NO_PROGRESS_SECONDS = 45 * 60
 NEXT_TASK_RECOVERY_REASON = 'Lease expired; taken over by next_task'
 CLAIM_START_KINDS = ('claim','claim_recovered','claim_resumed','claim_transferred')
+
+
+def last_claim_event(db: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
+    placeholders = ','.join('?' for _ in CLAIM_START_KINDS)
+    return db.execute(
+        f'SELECT id,kind,actor,body FROM events WHERE task_id=? AND kind IN ({placeholders}) ORDER BY id DESC LIMIT 1',
+        (task_id, *CLAIM_START_KINDS),
+    ).fetchone()
+
+
+def claim_event_owner(event: sqlite3.Row) -> str | None:
+    """A claim_transferred event is written by the old owner, so its owner is body.new_owner, not the actor."""
+    if event['kind'] == 'claim_transferred':
+        return json.loads(event['body']).get('new_owner')
+    return event['actor']
+
+
 PROGRESS_EVENT_KINDS = (
     'comment',
     'checkpoint',
@@ -2461,8 +2478,11 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                     'Work on unfinished subtickets before claiming their parent',
                     409,
                 )
+                unblocking = (
+                    task['status'] == 'blocked' and not task['blocked_by'] and self.parked_by(db, key, actor)
+                )
                 require(
-                    task['status'] in ('ready', 'in_progress') and not task['blocked_by'],
+                    (task['status'] in ('ready', 'in_progress') or unblocking) and not task['blocked_by'],
                     'Task is not ready or has unfinished dependencies',
                     409,
                 )
@@ -2485,6 +2505,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                         string(data, 'reason', required=not resumed, limit=2000)
                         or 'Resumed by the same agent after lease expiry'
                     )
+                elif unblocking:
+                    # BENCH-137: the agent that parked its own claim in blocked takes it back once the blocker clears.
+                    reason = string(data, 'reason', required=True, limit=2000)
+                    resumed = True
                 else:
                     require(not task['claim_active'],'Task already has an active claim',409)
                     reason=''
@@ -2529,6 +2553,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                     "version=version+?,updated_at=?,updated_by=? WHERE id=?",
                     (actor, token, now + ttl, version_step, now, actor, key),
                 )
+                if action == 'claim' and task['status'] == 'blocked':
+                    db.execute('UPDATE tasks SET blocker=NULL WHERE id=?', (key,))
             if resumed:
                 self.event(
                     db,
@@ -2542,6 +2568,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                             'via': action,
                             'reason': reason if action == 'claim' else 'heartbeat after lease expiry',
                         }
+                        | ({'from': 'blocked', 'blocker': task['blocker']} if task['status'] == 'blocked' else {})
                     ),
                 )
             elif action=='transfer':
@@ -2889,16 +2916,20 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         """
         if claim_owner:
             return claim_owner
-        placeholders = ','.join('?' for _ in CLAIM_START_KINDS)
-        last_claim = db.execute(
-            f'SELECT kind,actor,body FROM events WHERE task_id=? AND kind IN ({placeholders}) ORDER BY id DESC LIMIT 1',
-            (task_id, *CLAIM_START_KINDS),
-        ).fetchone()
-        if not last_claim:
-            return None
-        if last_claim['kind'] == 'claim_transferred':
-            return json.loads(last_claim['body']).get('new_owner')
-        return last_claim['actor']
+        last_claim = last_claim_event(db, task_id)
+        return claim_event_owner(last_claim) if last_claim else None
+
+    def parked_by(self, db: sqlite3.Connection, task_id: str, actor: str) -> bool:
+        """BENCH-137: the actor held the last claim and made every status change since, so it parked the task."""
+        last_claim = last_claim_event(db, task_id)
+        if not last_claim or claim_event_owner(last_claim) != actor:
+            return False
+        return db.execute(
+            "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor!=? AND (kind IN ('release','review_decided',"
+            "'dependencies_released','auto_done') OR (kind='updated' AND json_valid(body) AND "
+            "json_type(body,'$.status') IS NOT NULL))",
+            (task_id, last_claim['id'], actor),
+        ).fetchone() is None
 
     def record_delivery(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
         """Append a structured, auditable release receipt to a task; earlier receipts stay in the audit log."""
