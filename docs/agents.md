@@ -194,7 +194,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | PATCH | `/api/projects/{id}` | Edit project context. `require_proof` (true or false) makes `planned` and `experimental` tickets need a complete `## Proof` block before they move to review or done (research and proposal tickets are exempt; the error lists each missing line and says to run `slop.py proof`). `status` (`active`, `paused`, `archived`) with `status_reason` and `resume_on` (YYYY-MM-DD) puts a project on hold: its tickets leave `ready-queue`, `claim-next` and `next_task`, and claiming one returns 409 `project_paused` (heartbeat, release and transfer still work) |
 | GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |
-| GET, POST | `/api/tasks` | Search/list or file tickets |
+| GET, POST | `/api/tasks` | Search/list or file tickets; `GET ?compact=true` returns summary fields, `GET ?view=list` the short row fields the web task list shows (no description, acceptance, result or checkpoint; trimmed blocker, receipt and subtask progress). `/api/tasks/{id}` and the list without these options return every field |
 | GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version` |
 | POST | `/api/claim-next` | Claim next eligible ticket in `project_id` |
 | POST | `/api/tasks/{id}/claim` | Claim a chosen ticket |

@@ -16,7 +16,7 @@ from workbench.artifacts import Artifacts
 from workbench.blockers import validate_blocker
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
-from workbench.planning import Planning, listed_ids
+from workbench.planning import Planning, listed_ids, progress
 from workbench.review_reasons import (
     PROPOSAL_REVIEW,
     SECURITY_CLOSE,
@@ -207,12 +207,43 @@ TASK_SUMMARY_FIELDS = (
     'created_by_authenticated',
 )
 
+# BENCH-142: what the web task list shows per row; long text (description, acceptance, result, checkpoint)
+# stays on /api/tasks/{id}. Receipts, blockers and subtask progress keep only what a row shows.
+TASK_LIST_FIELDS = (
+    'id',
+    'project_id',
+    'title',
+    'status',
+    'priority',
+    'complexity',
+    'work_type',
+    'labels',
+    'parent_id',
+    'claim_owner',
+    'claim_active',
+    'updated_at',
+    'completed_at',
+    'blocked_by',
+    'dependencies_resolved',
+    'blocker',
+    'cancellation',
+    'child_ids',
+    'subtask_progress',
+    'delivery_receipt',
+)
+LIST_RECEIPT_FIELDS = ('commit_sha', 'branch', 'release_id', 'health_status', 'live_url')
+LIST_VIEWS = ('full', 'list')
+
 def is_truthy(value: object) -> bool:
     return value is True or str(value).strip().lower() in ('1','true','yes')
 
 def task_summary(task: dict) -> dict:
     """Small task shape for list views; read the full task with task/detail."""
     return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
+
+def task_list_item(task: dict) -> dict:
+    """BENCH-142: one row of the web task list (?view=list)."""
+    return {field: task.get(field) for field in TASK_LIST_FIELDS}
 
 def lease_receipt(task: dict, token: str | None) -> dict:
     """Minimal heartbeat response: enough to keep working without re-reading the task."""
@@ -517,6 +548,9 @@ idempotency_key FROM milestones''')
                             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(event['created_at'],row['id']))
                             break
             db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
+            # BENCH-142: newest receipt per listed task, and each project's newest event, without scanning events.
+            db.execute('CREATE INDEX IF NOT EXISTS event_kind_ticket ON events(kind,task_id,id)')
+            db.execute('CREATE INDEX IF NOT EXISTS event_project_time ON events(project_id,created_at)')
             if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute('ALTER TABLE tasks ADD COLUMN complexity INTEGER')
             for operation in ('INSERT','UPDATE OF complexity'):
@@ -942,7 +976,7 @@ e.kind='completed_at_unknown')""").fetchall():
         return item
 
     def task(self, db: sqlite3.Connection, key: str, lean: bool = False) -> dict:
-        """The full task; `lean` skips receipt and hierarchy lookups that summaries never show (BENCH-142)."""
+        """The full task; `lean` skips receipt and hierarchy lookups (for counts and action lists)."""
         row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
         require(row is not None, 'Task not found', 404)
         item = dict(row)
@@ -960,20 +994,13 @@ e.kind='completed_at_unknown')""").fetchall():
         item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
         item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
         item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
-        item['depends_on'] = [
-            r[0]
-            for r in db.execute(
-                'SELECT depends_on FROM dependencies WHERE task_id=? ORDER BY depends_on', (item['id'],)
-            )
-        ]
-        item['blocked_by'] = [
-            r[0]
-            for r in db.execute(
-                "SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? AND t.status NOT "
-                "IN ('done','cancelled')",
-                (item['id'],),
-            )
-        ]
+        dependencies = db.execute(
+            'SELECT d.depends_on,t.status FROM dependencies d LEFT JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? '
+            'ORDER BY d.depends_on',
+            (item['id'],),
+        ).fetchall()
+        item['depends_on'] = [r[0] for r in dependencies]
+        item['blocked_by'] = [r[0] for r in dependencies if r[1] is not None and r[1] not in TERMINAL]
         item['dependencies_resolved'] = (
             item['status'] == 'blocked' and bool(item['depends_on']) and not item['blocked_by']
         )
@@ -1136,6 +1163,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if filters.get('label'):
                 sql += ' AND EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=?)'
                 args.append(filters['label'])
+            list_view = filters.get('view') or 'full'
+            require(list_view in LIST_VIEWS, 'view must be full or list')
             try:
                 limit = max(1, min(500, int(filters.get('limit', 100))))
                 offset = max(0, int(filters.get('offset', 0)))
@@ -1162,12 +1191,56 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
-            compact = is_truthy(filters.get('compact'))
-            tasks=[self.task(db, r[0], lean=compact) for r in rows]
-            return {
-                'items': [task_summary(t) for t in tasks] if compact else tasks,
-                'total': total,
-            }
+            ids = [r[0] for r in rows]
+            if is_truthy(filters.get('compact')):
+                return {'items': [task_summary(t) for t in self.list_rows(db, ids)], 'total': total}
+            if list_view == 'list':
+                return {'items': [task_list_item(t) for t in self.list_rows(db, ids)], 'total': total}
+            return {'items': [self.task(db, key) for key in ids], 'total': total}
+
+    def list_rows(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
+        """BENCH-142: task rows with the list and summary fields, in a fixed number of queries instead of several
+        per task. Blocker, subtask progress and receipt are cut to what a list row shows."""
+        wanted = json.dumps(ids)
+        present = {r[1] for r in db.execute('PRAGMA table_info(tasks)')}
+        columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS) if c in present)
+        rows = {r['id']: dict(r) for r in db.execute(
+            f'SELECT {columns} FROM tasks WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
+        depends, blocked = {key: [] for key in ids}, {key: [] for key in ids}
+        for r in db.execute(
+            'SELECT d.task_id,d.depends_on,t.status FROM dependencies d JOIN tasks t ON t.id=d.depends_on '
+            'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
+            depends[r[0]].append(r[1])
+            if r[2] not in TERMINAL:
+                blocked[r[0]].append(r[1])
+        receipts = {r[0]: json.loads(r[1]) for r in db.execute(
+            "SELECT task_id,body FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind='task_delivered' "
+            'AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)', (wanted,))}
+        subtree = self.subtrees(db, ids)
+        now = time.time()
+        items = []
+        for key in ids:
+            task = rows[key]
+            task['labels'] = json.loads(task['labels'])
+            task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
+            for field in ('blocker', 'cancellation'):
+                task[field] = json.loads(task[field]) if task.get(field) else None
+            task['depends_on'], task['blocked_by'] = depends[key], blocked[key]
+            task['dependencies_resolved'] = task['status'] == 'blocked' and bool(depends[key]) and not blocked[key]
+            task['claim_active'] = bool(task['claim_until'] and task['claim_until'] > now)
+            children = sorted((r for r in subtree[key] if r['parent_id'] == key), key=lambda r: r['number'])
+            task['child_ids'] = [r['id'] for r in children]
+            done = progress(subtree[key]) if children else None
+            task['subtask_progress'] = {'done': done['done'], 'work_items': done['work_items']} if done else None
+            blocker = task['blocker']
+            if blocker:
+                resolution = blocker.get('resolution') or {}
+                task['blocker'] = {'cause': blocker.get('cause'), 'resolution': {
+                    'owner': resolution.get('owner'), 'task_id': resolution.get('task_id')}}
+            receipt = receipts.get(key)
+            task['delivery_receipt'] = {f: receipt.get(f) for f in LIST_RECEIPT_FIELDS} if receipt else None
+            items.append(task)
+        return items
 
     def change_marker(self) -> str:
         """BENCH-106: a short token that changes whenever anything the web UI shows may have changed.
@@ -1181,10 +1254,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 for table in CHANGE_MARKER_TABLES
             ]
         return f"{newest_event}-{max(stamps):.6f}"
-
-    def review_count(self) -> int:
-        """Return pending grouped items in the unified review queue."""
-        return len(self.review_queue())
 
     def status_counts(self, filters: dict) -> dict:
         """Return exact task counts by status using the task-list filters."""

@@ -42,9 +42,9 @@ class ReviewQueueBlockers(unittest.TestCase):
         return self.store.review_task(task['id'],{'version':current['version'],'action':'approve'},'human',True)
 
     def queue_task_ids(self) -> list[str]:
-        return [
-            item['task']['id'] for item in self.store.review_queue() if item['task'] and not item.get('task_blocked')
-        ]
+        queue = self.store.review_queue()
+        self.assertEqual(self.store.review_count(), len(queue), 'BENCH-142: the batched count matches the queue')
+        return [item['task']['id'] for item in queue if item['task'] and not item.get('task_blocked')]
 
     def test_task_with_open_subtickets_leaves_the_queue_and_is_listed_as_waiting_with_the_reason(self) -> None:
         parent=self.task_in_review()
@@ -96,6 +96,7 @@ class ReviewQueueBlockers(unittest.TestCase):
         self.assertEqual(len(item['documents']),1)
         self.assertIn(child['id'],item['task_blocked'])
         self.assertEqual(self.store.review_waiting(),[])
+        self.assertEqual(self.store.review_count(),1)
 
     def test_proposal_and_research_parents_are_not_gated_by_implementation_children(self) -> None:
         for work_type in ('proposal','research'):

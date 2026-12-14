@@ -34,7 +34,7 @@ API_INDEX = {
         'POST /api/schedules/{id}/trigger',
         'GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)',
         'PATCH /api/projects/{id}',
-        'GET/POST /api/tasks',
+        'GET/POST /api/tasks (GET ?view=list: short web list rows; ?compact=true: summaries)',
         'POST /api/tasks/batch',
         'GET/PATCH /api/tasks/{id}',
         'POST /api/claim-next',
@@ -283,8 +283,7 @@ def change_marker(c: RouteContext) -> Response:
 def review_queue(c: RouteContext) -> Response:
     return ok(
         {
-            'items': c.store.review_queue(c.query),
-            'waiting': c.store.review_waiting(c.query),
+            **c.store.review_page(c.query),
             'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id')),
             'review_load': c.store.review_load(),
         }

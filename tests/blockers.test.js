@@ -135,6 +135,16 @@ test('BENCH-117: group headings use the server count, not the rows loaded so far
   assert.equal(Groups.headingCount('in_progress',[{status:'in_progress'}],{ready:166}),1);
 });
 
+test('BENCH-142: only the task view fetches the list, and it asks for the short row fields',async()=>{
+  const Groups=require('../workbench/static/taskgroups.js');
+  const paths=[];const api=async path=>{paths.push(path);return {items:[{id:'APP-1'},{id:'APP-2'}]};};
+  for(const view of ['reviews','stats','audit'])assert.deepEqual(await Groups.fetchPage(api,view,new URLSearchParams(),100),{items:[],more:false});
+  assert.deepEqual(paths,[]);
+  const page=await Groups.fetchPage(api,'tasks',new URLSearchParams({status:'active'}),1);
+  assert.deepEqual(page,{items:[{id:'APP-1'}],more:true});
+  assert.equal(paths[0],'/tasks?status=active&view=list&limit=2&offset=0');
+});
+
 test('BENCH-118: a blocked task whose prerequisites are all finished is flagged',()=>{
   const flag=B.badges(doc,{status:'blocked',dependencies_resolved:true,blocked_by:[],blocker:{cause:'user_input',resolution:{}}},()=>{},{compact:true});
   assert.equal(flag.textContent,'Dependencies resolved');

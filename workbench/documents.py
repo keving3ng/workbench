@@ -7,6 +7,7 @@ import sqlite3
 import time
 
 from workbench.errors import Problem, require, string
+from workbench.planning import gating
 from workbench.review_reasons import (
     HUMAN_ACTOR,
     PROPOSAL_REVIEW,
@@ -313,11 +314,16 @@ t ON t.id=d.task_id WHERE 1=1'''
         BENCH-125: a task whose approval the server would refuse (open subtickets, unfinished
         dependencies) is not offered for a decision. Without documents it leaves the queue (see
         review_waiting); with documents it stays for the documents and carries task_blocked."""
-        return [item for item in self.review_entries(filters) if not item['waiting']]
+        return self.review_page(filters)['items']
 
     def review_waiting(self, filters: dict | None = None) -> list[dict]:
         """Tasks in review that cannot be decided yet, each with the reason."""
-        return [
+        return self.review_page(filters)['waiting']
+
+    def review_page(self, filters: dict | None = None) -> dict:
+        """The review queue and the waiting list from one pass (BENCH-142: /api/reviews built them twice)."""
+        entries=self.review_entries(filters)
+        waiting = [
             {
                 'key': item['key'],
                 'project_id': item['project_id'],
@@ -325,9 +331,27 @@ t ON t.id=d.task_id WHERE 1=1'''
                 'task': item['task'],
                 'reason': item['task_blocked'],
             }
-            for item in self.review_entries(filters)
+            for item in entries
             if item['waiting']
         ]
+        return {'items': [item for item in entries if not item['waiting']], 'waiting': waiting}
+
+    def review_count(self) -> int:
+        """Pending grouped items in the unified review queue. BENCH-142: counts without building full tasks or
+        reading review requests."""
+        with self.connect() as db:
+            review = {r[0]: r[1] for r in db.execute("SELECT id,work_type FROM tasks WHERE status='review'")}
+            unfinished = {r[0] for r in db.execute(
+                "SELECT d.task_id FROM dependencies d JOIN tasks t ON t.id=d.depends_on JOIN tasks r ON r.id=d.task_id "
+                "WHERE r.status='review' AND t.status NOT IN ('done','cancelled')")}
+            subtrees = self.subtrees(db, list(review))
+            in_review = [r[0] for r in db.execute("SELECT task_id FROM documents WHERE status='in_review'")]
+        with_documents = set(in_review) & set(review)
+        decidable = sum(
+            key in with_documents or not (key in unfinished or gating(work_type, subtrees[key]))
+            for key, work_type in review.items()
+        )
+        return decidable + sum(task_id not in review for task_id in in_review)
 
     def review_entries(self, filters: dict | None = None) -> list[dict]:
         filters=filters or {}

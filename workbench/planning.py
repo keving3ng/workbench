@@ -26,6 +26,14 @@ def listed_ids(ids: Iterable[str]) -> str:
     shown=', '.join(ids[:LISTED_ID_LIMIT])
     return shown+(f' and {len(ids)-LISTED_ID_LIMIT} more' if len(ids)>LISTED_ID_LIMIT else '')
 
+def gating(work_type: str | None, descendants: list[dict]) -> list[dict]:
+    """Open descendants that stop a task closing. Proposal and research parents only wait on
+    proposal/research children; implementation tickets filed under them never gate (BENCH-125)."""
+    open_children = [child for child in descendants if child['status'] not in TERMINAL]
+    if work_type in NON_GATED_PARENT_TYPES:
+        return [child for child in open_children if child['work_type'] not in IMPLEMENTATION_TYPES]
+    return open_children
+
 def progress(rows: list) -> dict:
     """Count work items at the leaves of this scope, avoiding parent double counts."""
     keys={r['id'] for r in rows}
@@ -75,19 +83,29 @@ class Planning:
             for r in db.execute(
                 '''WITH RECURSIVE tree(id) AS (
             SELECT id FROM tasks WHERE parent_id=? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
-            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type FROM tasks t JOIN tree \
-ON tree.id=t.id''',
+            SELECT t.id,t.parent_id,t.milestone_id,t.title,t.status,t.project_id,t.work_type,t.number FROM tasks t \
+JOIN tree ON tree.id=t.id''',
                 (key,),
             )
         ]
 
     def gating_children(self, db: sqlite3.Connection, task: dict) -> list[dict]:
-        """Open descendants that stop this task closing. Proposal and research parents only wait on
-        proposal/research children; implementation tickets filed under them never gate (BENCH-125)."""
-        open_children=[child for child in self.descendants(db,task['id']) if child['status'] not in TERMINAL]
-        if task.get('work_type') in NON_GATED_PARENT_TYPES:
-            return [child for child in open_children if child['work_type'] not in IMPLEMENTATION_TYPES]
-        return open_children
+        return gating(task.get('work_type'), self.descendants(db, task['id']))
+
+    def subtrees(self, db: sqlite3.Connection, ids: list[str]) -> dict[str, list[dict]]:
+        """BENCH-142: descendants of many tasks in one query, keyed by the listed ancestor."""
+        found: dict[str, list[dict]] = {key: [] for key in ids}
+        if self.schema_version < MILESTONES_SCHEMA_VERSION:
+            return found
+        for r in db.execute(
+            '''WITH RECURSIVE tree(root,id) AS (
+            SELECT parent_id,id FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) UNION ALL
+            SELECT tree.root,t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
+            SELECT tree.root,t.id,t.parent_id,t.status,t.work_type,t.number FROM tree JOIN tasks t ON t.id=tree.id''',
+            (json.dumps(ids),),
+        ):
+            found[r['root']].append(dict(r))
+        return found
 
     def approval_block_reason(self, db: sqlite3.Connection, task: dict) -> str:
         """Why approving or closing this task would be refused, or '' when nothing blocks it."""
@@ -116,10 +134,10 @@ ON tree.id=t.id''',
             (item['id'],),
         ).fetchone()
         item['effective_milestone_id']=lineage[0] if lineage else None
-        item['child_ids'] = [
-            r[0] for r in db.execute('SELECT id FROM tasks WHERE parent_id=? ORDER BY number', (item['id'],))
-        ]
-        item['subtask_progress']=progress(self.descendants(db,item['id']))
+        descendants = self.descendants(db, item['id'])
+        children = sorted((r for r in descendants if r['parent_id'] == item['id']), key=lambda r: r['number'])
+        item['child_ids'] = [r['id'] for r in children]
+        item['subtask_progress'] = progress(descendants)
         return item
 
     def task_scope(

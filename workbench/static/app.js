@@ -98,7 +98,7 @@ async function load(reset=false){
   if(view==='tasks'&&milestoneFilter)query.set('milestone_id',milestoneFilter);
   if(view==='tasks'){query.set('status',tab==='attention'?'review':tab);const order=taskOrder();if(order.column){query.set('sort_by',order.column);query.set('sort_direction',order.direction);}}
   const countQuery=new URLSearchParams(query);countQuery.delete('limit');countQuery.delete('offset');countQuery.delete('status');
-  const [p,t,counts,reviews]=await Promise.all([api('/projects'),fetchTaskPage(query,(page+1)*100),api('/task-counts?'+countQuery),view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
+  const [p,t,counts,reviews]=await Promise.all([api('/projects'),WorkbenchTaskGroups.fetchPage(api,view,query,(page+1)*100),api('/task-counts?'+countQuery),view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
   if(sequence!==loadSequence)return;
   taskCounts=counts.counts||{};
   projects=p.items;tasks=t.items;
@@ -119,11 +119,6 @@ async function load(reset=false){
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
 function changeTaskTab(next){tab=next;taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
-async function fetchTaskPage(query,limit){
-  const items=[];const params=new URLSearchParams(query);
-  while(items.length<=limit){const size=Math.min(500,limit+1-items.length);params.set('limit',String(size));params.set('offset',String(items.length));const batch=(await api('/tasks?'+params)).items;items.push(...batch);if(batch.length<size)break;}
-  return {items:items.slice(0,limit),more:items.length>limit};
-}
 function renderTaskHeaders(){
   const head=$('.table-head'),order=taskOrder();head.replaceChildren();head.setAttribute('aria-label','Sort tasks by column');
   const dateColumn=tab==='done'?'completed':'updated';

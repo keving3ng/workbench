@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from workbench import mcp
-from workbench.store import TASK_SUMMARY_FIELDS, Store, task_summary
+from workbench.store import TASK_LIST_FIELDS, TASK_SUMMARY_FIELDS, Problem, Store, task_summary
 
 
 class CompactResponses(unittest.TestCase):
@@ -27,8 +27,8 @@ class CompactResponses(unittest.TestCase):
         full = self.store.listing({'project_id': 'app'})
         self.assertEqual(full[0]['description'], 'x' * 5000)
 
-    def test_compact_listing_matches_the_summary_of_the_full_listing(self) -> None:
-        """BENCH-142: the lean path skips receipt and hierarchy lookups but must report the same summary rows."""
+    def test_compact_and_list_views_match_the_full_listing(self) -> None:
+        """BENCH-142: compact and view=list rows are built in batched queries but must agree with the full rows."""
         part = self.store.create_task(
             {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human'
         )
@@ -38,10 +38,29 @@ class CompactResponses(unittest.TestCase):
                                                             'resolution': {'owner': 'agent', 'action': 'wait'}}},
             'human',
         )
+        receipt = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy', 'summary': 'y' * 4000}
+        self.store.record_delivery(part['id'], receipt, 'human', human=True)
+        full = self.store.listing({'project_id': 'app'})
         compact = self.store.listing({'project_id': 'app', 'compact': 'true'})
-        full = [task_summary(t) for t in self.store.listing({'project_id': 'app'})]
-        self.assertEqual(compact, full)
+        self.assertEqual(compact, [task_summary(t) for t in full])
         self.assertEqual({t['id'] for t in compact}, {self.ticket['id'], part['id'], child['id']})
+        rows = {t['id']: t for t in self.store.listing({'project_id': 'app', 'view': 'list'})}
+        trimmed = {'blocker', 'subtask_progress', 'delivery_receipt'}
+        for task in full:
+            with self.subTest(task=task['id']):
+                row = rows[task['id']]
+                self.assertEqual(tuple(row), TASK_LIST_FIELDS)
+                self.assertEqual({k: v for k, v in row.items() if k not in trimmed},
+                                 {k: task[k] for k in TASK_LIST_FIELDS if k not in trimmed})
+        self.assertEqual(rows[self.ticket['id']]['subtask_progress'], {'done': 0, 'work_items': 1})
+        self.assertIsNone(rows[part['id']]['subtask_progress'])
+        self.assertEqual(rows[child['id']]['blocker'], {'cause': 'dependency', 'resolution': {'owner': 'agent',
+                                                                                            'task_id': ''}})
+        self.assertEqual(rows[part['id']]['delivery_receipt'], {'commit_sha': 'abc123', 'branch': 'main',
+                                                                'release_id': None, 'health_status': 'healthy',
+                                                                'live_url': None})
+        with self.assertRaises(Problem):
+            self.store.listing({'project_id': 'app', 'view': 'everything'})
 
     def test_heartbeat_returns_lease_receipt_only(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
