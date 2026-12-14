@@ -296,7 +296,9 @@ class LeaseSweeper(ScheduleTicker):
 
     name = 'workbench-lease-sweep'
 
-    def __init__(self, store: Store, interval: float = 900.0, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS) -> None:
+    def __init__(
+            self, store: Store, interval: float = 900.0, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS
+    ) -> None:
         super().__init__(store, interval)
         self.grace_seconds = grace_seconds
 

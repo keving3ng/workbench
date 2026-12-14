@@ -134,7 +134,9 @@ class Coordination(unittest.TestCase):
         busy=self.task(title='Still discussed')
         self.store.claim({'lease_seconds':60},'claude-mac-other',busy['id'])
         with self.store.transaction() as db:
-            db.execute('UPDATE tasks SET claim_until=?,updated_at=? WHERE id=?',(time.time()-50,time.time()-99,busy['id']))
+            db.execute(
+                'UPDATE tasks SET claim_until=?,updated_at=? WHERE id=?', (time.time()-50, time.time()-99, busy['id'])
+            )
             db.execute('UPDATE events SET created_at=created_at-99 WHERE task_id=?',(busy['id'],))
         self.store.comment(busy['id'],{'body':'Is anyone on this?'},'reviewer')
         lease_end=self.store.detail(orphan['id'])['claim_until']

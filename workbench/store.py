@@ -2830,7 +2830,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 items.append(item)
             return {'items':items,'limit':limit,'offset':offset}
 
-    def requeue_expired_claims(self, now: float | None = None, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS) -> list[dict]:
+    def requeue_expired_claims(
+            self, now: float | None = None, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS
+    ) -> list[dict]:
         """BENCH-148: return orphaned in_progress tasks to ready once their lease ended more than grace_seconds ago
         and nothing (no event, no edit) has touched them since. The claim is cleared, the checkpoint kept, and a
         claim_expired_requeued event names the old owner, the lease end and the last activity."""
