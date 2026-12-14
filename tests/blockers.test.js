@@ -118,6 +118,8 @@ test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
   const main=innerRow.children.find(c=>c.className==='task-main');
   const badge=main.children.find(c=>c.className==='complexity-badge');
   assert.equal(badge?.textContent,'[C: 5]');
+  const order=c=>main.children.findIndex(n=>n.className.split(' ')[0]===c);// BENCH-150: tags follow the title so they wrap under it
+  assert.ok(order('task-name')<order('work-type-badge')&&order('task-name')<order('complexity-badge'));
   const disclosure=row.children.find(c=>c.className==='delivery-list-popover');
   assert.equal(disclosure?.children[0].textContent,'Delivery · healthy');
   const links=disclosure.children[1].children.filter(c=>c.tagName==='a');

@@ -176,7 +176,7 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 
 #connection-banner{position:sticky;top:0;z-index:30;padding:8px 14px;background:#f6e5d8;color:#8a4b2a;text-align:center;font-size:12px;border-bottom:1px solid #e3c4ad}
 
-.project-status-badge{margin-left:auto;font-size:9px;letter-spacing:.5px;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:#f0e4c8;color:#8a6a2c}.project-status-banner{margin:0 0 12px;padding:10px 12px;border-radius:6px;background:#f7efdb;color:#7a5b22;font-size:12px}
+.project-status-banner{margin:0 0 12px;padding:10px 12px;border-radius:6px;background:#f7efdb;color:#7a5b22;font-size:12px}
 
 /* BENCH-145: the "Your actions" lane and the review limit banner. */
 .action-card{border:1px solid var(--line,#ddd);border-radius:8px;padding:12px 16px;margin:0 0 12px;display:grid;gap:8px;justify-items:start}
@@ -193,3 +193,8 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .blocked-flag.prerequisite-done{background:#e0eedf;color:#2f6a3f;font-weight:600}
 .blocked-flag.stale{background:#f0e4c8;color:#8a6a2c}
 @media(max-width:720px){.blocked-note{padding:0 8px 12px 24px}}
+/* BENCH-150: statuses never squeeze titles. Paused/archived projects live in collapsed sidebar groups; task-row tags are quiet text that wraps under the title. */
+.project-nav-name{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.project-group{margin:6px 0 0}.project-group-summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;font-size:12px;color:#8d9689}.project-group-summary::-webkit-details-marker{display:none}.project-group-summary::before{content:'▸';font-size:10px;transition:transform .14s ease}.project-group[open]>.project-group-summary::before{transform:rotate(90deg)}.project-group-summary:hover{background:#e9eee5}.project-group .nav-item:not(.active){color:#a3aaa0}.project-group .nav-item .project-mark{opacity:.45}
+.task-main{flex-wrap:wrap;row-gap:4px}.task-name{flex:1 1 12em;min-width:0;white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.4}.task-main>:not(.task-name){flex:none}
+.work-type-badge,.work-type-badge[class],.complexity-badge,.cancellation-badge[class],.stalled-badge{background:none;border:0;padding:0;font-weight:500}.work-type-badge{display:inline-flex;align-items:center;gap:5px;color:#8b9581}.work-type-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.8}.complexity-badge{color:#8b9581}.stalled-badge{color:#9a6a12}
+@media(max-width:720px){aside nav{align-items:flex-start}.project-group{margin:0;flex-shrink:0}.project-group{display:flex;align-items:center;gap:6px}.project-group[open]::details-content{display:contents}.project-group-summary{white-space:nowrap;padding:8px 10px}.nav-item .project-nav-name{white-space:nowrap}}

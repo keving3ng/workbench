@@ -25,9 +25,10 @@
     function mainColumn(task) {
       const workType = task.work_type || 'planned';
       const main = el('span', undefined, 'task-main');
-      main.append(deps.dot(task.status), el('span', task.id, 'ticket-key'), el('span', labels.workTypes[workType], 'work-type-badge ' + workType));
+      // BENCH-150: the title comes before the tags so they wrap under it instead of squeezing it.
+      main.append(deps.dot(task.status), el('span', task.id, 'ticket-key'), el('span', (task.parent_id ? '↳ ' : '') + task.title, 'task-name'));
+      main.append(el('span', labels.workTypes[workType], 'work-type-badge ' + workType));
       if (task.complexity !== null && task.complexity !== undefined) main.append(el('span', `[C: ${task.complexity}]`, 'complexity-badge'));
-      main.append(el('span', (task.parent_id ? '↳ ' : '') + task.title, 'task-name'));
       if (task.status === 'cancelled') appendCancellation(main, task);
       const stalledBadge = deps.recovery.badge(document, task);
       if (stalledBadge) main.append(stalledBadge);

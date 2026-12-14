@@ -155,18 +155,21 @@ async function toggleProjectPause(button){
   }catch(error){toast(error.message);}
   finally{button.disabled=false;}
 }
+const openProjectGroups=new Set();
 function appendProjectList(parent,items){
-  items.forEach((p)=>{
+  WorkbenchProjectList.render(parent,items,{el,row:projectNavRow,
+    isOpen:group=>openProjectGroups.has(group.status)||group.items.some(p=>p.id===selected),
+    setOpen:(status,open)=>{if(open)openProjectGroups.add(status);else openProjectGroups.delete(status);}});
+}
+function projectNavRow(p){
     const button=el('button',undefined,'nav-item'+(selected===p.id?' active':''));
     button.append(el('span','','project-mark'),el('span',p.name,'project-nav-name'));
-    if(p.status&&p.status!=='active')button.append(el('span',statusLabel(p.status),'project-status-badge'));
     if(projectSort==='updated')button.append(el('span',projectAgeLabel(p),'project-age'));
     else if(projectSort==='active')button.append(el('span',`${p.active_tasks??0} active`,'project-age'));
     else if(projectSort==='created'&&p.created_at)button.append(el('span',date(p.created_at),'project-age'));
     button.style.setProperty('--project-color',colors[projects.indexOf(p)%colors.length]);
     button.onclick=()=>{selected=p.id;milestoneFilter='';tab='active';taskSort='';taskDirection='';resource='';recordOmniboxRecent({id:'project:'+p.id,kind:'Project',code:p.id,title:p.name,status:'Project',context:p.description||p.repo_url||'Project workspace',targetType:'project',targetId:p.id});writeRoute('push');closeOpenResource();load(true).catch(error=>toast(error.message));};
-    parent.append(button);
-  });
+    return button;
 }
 function updateProjectSortUI(){
   const btn=$('#project-sort');
