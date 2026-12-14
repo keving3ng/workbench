@@ -159,7 +159,7 @@ const openProjectGroups=new Set();
 function appendProjectList(parent,items){
   WorkbenchProjectList.render(parent,items,{el,row:projectNavRow,
     isOpen:group=>openProjectGroups.has(group.status)||group.items.some(p=>p.id===selected),
-    setOpen:(status,open)=>{if(open)openProjectGroups.add(status);else openProjectGroups.delete(status);}});
+    setOpen:(status,open)=>openProjectGroups[open?'add':'delete'](status)});
 }
 function projectNavRow(p){
     const button=el('button',undefined,'nav-item'+(selected===p.id?' active':''));
