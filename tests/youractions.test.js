@@ -61,6 +61,10 @@ test("BENCH-145: the lane lists each ticket with its steps and a done control th
 	assert.deepEqual(marked, ["APP-1"]);
 	lane.render(list, { items: [], count: 0 });
 	assert.equal(list.children[0].textContent, "Nothing waiting on you");
+	// BENCH-148: the lease sweep's requeue count shows above the lane.
+	lane.render(list, { items: [], count: 0, requeued_last_day: 2 });
+	assert.match(list.children[0].textContent, /^2 abandoned tickets/);
+	assert.equal(list.children[1].textContent, "Nothing waiting on you");
 });
 
 test("BENCH-145: only http(s) blocker links become hrefs", () => {

@@ -225,6 +225,8 @@ An active worker can post a checkpoint using its claim token:
 
 The web UI flags these tickets with an amber "Agent stalled / lease expired" badge in lists and in the task dialog, shows the checkpoint as a Recovery checkpoint panel, and offers a "Resume / Re-queue task" button that returns the task to `ready` (keeping the checkpoint) for the next agent. See the interrupted-agent sweep in `docs/agent-loop.md`.
 
+The server also sweeps orphaned claims on its own (BENCH-148). Every `LEASE_SWEEP_SECONDS` (default 900), any `in_progress` task whose lease ended more than `LEASE_REQUEUE_GRACE_SECONDS` ago (default 7200) with no event or edit since is moved back to `ready`: the claim is cleared, the checkpoint is kept for the next claimer, and a `claim_expired_requeued` event (actor `lease-sweep`) records the old owner, lease end and last activity. Blocked, review and done tasks, active leases and tasks touched after expiry are left alone. `GET /api/your-actions` reports how many were requeued in the last 24 hours as `requeued_last_day`.
+
 Checkpoint writes increment the task version and count as activity, but do not extend `claim_until`; continue using heartbeat for lease renewal. The returned task and a successor's claim response include the checkpoint.
 
 MCP implementation references: [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).

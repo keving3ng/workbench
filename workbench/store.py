@@ -162,6 +162,9 @@ def interruption_reason(task: dict, last_activity: float, last_progress: float, 
         return 'priority_stalled'
     return 'no_progress'
 RELEASE_STATUSES = ('ready', 'blocked')
+CLAIM_EXPIRED_REQUEUED = 'claim_expired_requeued'
+SWEEP_ACTOR = 'lease-sweep'
+LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
 def require_current_version(sent: object, current: int) -> None:
@@ -2152,7 +2155,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return review_load(db)
 
     def your_actions(self, filters: dict | None = None) -> dict:
-        """BENCH-145: blocked tasks waiting on the user's hands, oldest first, with the steps to take."""
+        """BENCH-145: blocked tasks waiting on the user's hands, oldest first, with the steps to take. BENCH-148:
+        requeued_last_day counts orphaned claims the lease sweep returned to ready in the last 24 hours."""
         project=(filters or {}).get('project_id')
         owners=','.join('?' * len(USER_OWNERS))
         with self.connect() as db:
@@ -2163,7 +2167,11 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 (*USER_OWNERS, project, project),
             ).fetchall()
             items=[action_item(self.task(db,row['id'],lean=True)) for row in rows]
-        return {'items': items, 'count': len(items)}
+            requeued=db.execute(
+                'SELECT count(*) FROM events WHERE kind=? AND created_at>? AND (? IS NULL OR project_id=?)',
+                (CLAIM_EXPIRED_REQUEUED, time.time() - 86400, project, project),
+            ).fetchone()[0]
+        return {'items': items, 'count': len(items), 'requeued_last_day': requeued}
 
     def complete_user_action(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         """BENCH-145: the user did the manual step, so the ticket returns to ready for its agent."""
@@ -2822,6 +2830,39 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 items.append(item)
             return {'items':items,'limit':limit,'offset':offset}
 
+    def requeue_expired_claims(self, now: float | None = None, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS) -> list[dict]:
+        """BENCH-148: return orphaned in_progress tasks to ready once their lease ended more than grace_seconds ago
+        and nothing (no event, no edit) has touched them since. The claim is cleared, the checkpoint kept, and a
+        claim_expired_requeued event names the old owner, the lease end and the last activity."""
+        now = time.time() if now is None else float(now)
+        requeued = []
+        with self.transaction() as db:
+            rows = db.execute(
+                """SELECT t.id, t.project_id, t.claim_owner, t.claim_until,
+                max(t.updated_at, coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id),0))
+                    AS last_activity
+                FROM tasks t WHERE t.status='in_progress' AND t.claim_until IS NOT NULL AND t.claim_until<=?
+                AND t.updated_at<=t.claim_until
+                AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id=t.id AND e.created_at>t.claim_until)
+                ORDER BY t.id""",
+                (now - grace_seconds,),
+            ).fetchall()
+            for row in rows:
+                db.execute(
+                    "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
+                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                    (now, SWEEP_ACTOR, row['id']),
+                )
+                body = {
+                    'old_owner': row['claim_owner'],
+                    'lease_expired_at': row['claim_until'],
+                    'last_activity_at': row['last_activity'],
+                    'grace_seconds': grace_seconds,
+                }
+                self.event(db, row['id'], row['project_id'], CLAIM_EXPIRED_REQUEUED, SWEEP_ACTOR, json.dumps(body))
+                requeued.append({'id': row['id'], **body})
+        return requeued
+
     def detail(self, key: str) -> dict:
         with self.connect() as db:
             task = self.task(db,key)
@@ -3071,7 +3112,10 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 "e.kind IN ('comment','checkpoint') AND NOT EXISTS (SELECT 1 FROM events n WHERE n.task_id=e.task_id "
                 "AND n.kind IN ('comment','checkpoint') AND n.id>e.id)"
             ),
-            'claim': "e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred')",
+            'claim': (
+                "e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred',"
+                "'claim_expired_requeued')"
+            ),
             'release': "e.kind='release'",
             'created': "e.kind='created'",
             'status': "e.kind IN ('updated','review_decided')",
@@ -3101,7 +3145,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
                 AND (e.kind IN \
 ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred',\
-'release','created','review_decided','document_approve','document_answer','document_reject',\
+'claim_expired_requeued','release','created','review_decided','document_approve','document_answer','document_reject',\
 'document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
 json_type(e.body,'$.cancellation') IS NOT NULL)))
@@ -3142,6 +3186,8 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                         'health_status',
                         'old_owner',
                         'new_owner',
+                        'lease_expired_at',
+                        'last_activity_at',
                         'reason',
                         'task_ids',
                         'total_complexity',

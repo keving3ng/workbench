@@ -25,7 +25,7 @@ from workbench.auth import (
     token_status_for,
 )
 from workbench.errors import Problem, string
-from workbench.store import Store
+from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
 
 REVOKE_PATH_PARTS = 5
 LISTEN_BACKLOG = 128
@@ -260,11 +260,13 @@ class Handler(BaseHTTPRequestHandler):
 class ScheduleTicker:
     """Lightweight background timer invoking store.tick_schedules periodically."""
 
+    name = 'workbench-scheduler'
+
     def __init__(self, store: Store, interval: float = 30.0) -> None:
         self.store = store
         self.interval = max(0.05, float(interval))
         self._stop_event = threading.Event()
-        self._thread = threading.Thread(target=self._run, name='workbench-scheduler', daemon=True)
+        self._thread = threading.Thread(target=self._run, name=self.name, daemon=True)
 
     def start(self) -> 'ScheduleTicker':
         if not self._thread.is_alive():
@@ -280,15 +282,38 @@ class ScheduleTicker:
         while not self._stop_event.is_set():
             try:
                 if not self.store.frozen():
-                    self.store.tick_schedules()
+                    self.tick()
             except Exception as error:
-                LOG.error('Scheduler tick error: %s: %s', type(error).__name__, error, exc_info=LOG_TRACEBACKS)
+                LOG.error('%s tick error: %s: %s', self.name, type(error).__name__, error, exc_info=LOG_TRACEBACKS)
             self._stop_event.wait(self.interval)
+
+    def tick(self) -> None:
+        self.store.tick_schedules()
+
+
+class LeaseSweeper(ScheduleTicker):
+    """BENCH-148: periodically return in_progress tasks whose lease expired long ago, untouched since, to ready."""
+
+    name = 'workbench-lease-sweep'
+
+    def __init__(self, store: Store, interval: float = 900.0, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS) -> None:
+        super().__init__(store, interval)
+        self.grace_seconds = grace_seconds
+
+    def tick(self) -> None:
+        for item in self.store.requeue_expired_claims(grace_seconds=self.grace_seconds):
+            LOG.info('Requeued %s: lease of %s expired', item['id'], item['old_owner'])
 
 
 def start_schedule_ticker(store: Store, interval: float | None = None) -> ScheduleTicker:
     tick_seconds = float(os.getenv('SCHEDULE_TICK_SECONDS', '30')) if interval is None else float(interval)
     return ScheduleTicker(store, interval=tick_seconds).start()
+
+
+def start_lease_sweeper(store: Store) -> LeaseSweeper:
+    interval = float(os.getenv('LEASE_SWEEP_SECONDS', '900'))
+    grace = float(os.getenv('LEASE_REQUEUE_GRACE_SECONDS', str(LEASE_REQUEUE_GRACE_SECONDS)))
+    return LeaseSweeper(store, interval=interval, grace_seconds=grace).start()
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -314,6 +339,7 @@ def main() -> None:
     if server.auth_settings.mode == 'enforce':
         AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
+    server.lease_sweeper = start_lease_sweeper(server.store)
     print(
         f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; '
         f'web login {"configured" if server.auth_settings.login_configured else "not configured"}',

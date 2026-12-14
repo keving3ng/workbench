@@ -125,6 +125,39 @@ class Coordination(unittest.TestCase):
         self.assertEqual(successor['checkpoint']['worktree_path'], '/w/x')
         self.assertEqual(successor['checkpoint']['step'], 'Wire routes')
 
+    def test_bench_148_sweep_requeues_orphaned_claims_after_grace(self) -> None:
+        """BENCH-148: an in_progress claim whose lease ended over the grace period ago, untouched since, goes back to
+        ready with a claim_expired_requeued event and its checkpoint; inside grace or with later activity it stays."""
+        orphan=self.task(title='Orphan')
+        claim=self.store.claim({'lease_seconds':60},'claude-mac-lane',orphan['id'])
+        self.store.checkpoint(orphan['id'],{'step':'halfway'},'claude-mac-lane',claim['claim_token'])
+        busy=self.task(title='Still discussed')
+        self.store.claim({'lease_seconds':60},'claude-mac-other',busy['id'])
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET claim_until=?,updated_at=? WHERE id=?',(time.time()-50,time.time()-99,busy['id']))
+            db.execute('UPDATE events SET created_at=created_at-99 WHERE task_id=?',(busy['id'],))
+        self.store.comment(busy['id'],{'body':'Is anyone on this?'},'reviewer')
+        lease_end=self.store.detail(orphan['id'])['claim_until']
+        with self.subTest('inside grace'):
+            self.assertEqual(self.store.requeue_expired_claims(now=lease_end+7199),[])
+            self.assertEqual(self.store.detail(orphan['id'])['status'],'in_progress')
+        swept=self.store.requeue_expired_claims(now=lease_end+7201)
+        with self.subTest('activity after expiry'):
+            self.assertEqual([item['id'] for item in swept],[orphan['id']])
+            self.assertEqual(self.store.detail(busy['id'])['claim_owner'],'claude-mac-other')
+        with self.subTest('expired past grace'):
+            requeued=self.store.detail(orphan['id'])
+            self.assertEqual((requeued['status'],requeued['claim_owner'],requeued['claim_until']),('ready',None,None))
+            events=[event for event in requeued['events'] if event['kind']=='claim_expired_requeued']
+            body=json.loads(events[0]['body'])
+            self.assertEqual((body['old_owner'],body['lease_expired_at']),('claude-mac-lane',lease_end))
+            self.assertGreater(body['last_activity_at'],0)
+            self.assertIn('claim',[event['kind'] for event in requeued['events']])
+            self.assertEqual(self.store.your_actions({'project_id':'app'})['requeued_last_day'],1)
+        with self.subTest('checkpoint preserved'):
+            successor=self.store.claim({},'agent-b',orphan['id'])
+            self.assertEqual(successor['checkpoint']['step'],'halfway')
+
     def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self) -> None:
         ticket=self.task(priority=1)
         first=self.store.claim({},'first',ticket['id'])

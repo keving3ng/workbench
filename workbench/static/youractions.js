@@ -67,6 +67,16 @@
 
 		function render(list, payload) {
 			list.replaceChildren();
+			// BENCH-148: orphaned claims the server's lease sweep put back in ready in the last day.
+			const requeued = payload.requeued_last_day || 0;
+			if (requeued)
+				list.append(
+					el(
+						"p",
+						`${requeued} abandoned ticket${requeued === 1 ? "" : "s"} returned to ready in the last day after its agent's lease ran out.`,
+						"muted",
+					),
+				);
 			if (!payload.items.length) {
 				list.append(
 					deps.empty(
