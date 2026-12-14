@@ -1,13 +1,17 @@
 """BENCH-72: claims survive restarts and handoffs, and 409s say which check failed."""
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 from workbench import mcp
-from workbench.claim_cache import ClaimCache
+from workbench.claim_cache import ClaimCache, cache_path_for
 from workbench.store import Problem, Store
 
 EXPIRED = 1.0
@@ -159,8 +163,12 @@ class AdapterTokenCache(unittest.TestCase):
         self.assertEqual(self.calls[-1][2], 'explicit')
 
     def test_release_and_transfer_forget_token(self) -> None:
+        """BENCH-139: a transfer also files the new token in the recipient's cache."""
         mcp.call('claim', {'id': 'APP-1'})
-        mcp.call('transfer_claim', {'id': 'APP-1', 'to_owner': 'worker-1'})
+        with mock.patch.dict(os.environ, {'HOME': self.directory.name}):
+            os.environ.pop('WORKBENCH_CLAIM_CACHE', None)
+            mcp.call('transfer_claim', {'id': 'APP-1', 'to_owner': 'worker-1'})
+            self.assertEqual(ClaimCache(cache_path_for('worker-1')).get('APP-1'), 'secret-2')
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
     def test_leaving_in_progress_forgets_token(self) -> None:
@@ -235,3 +243,54 @@ class HttpConflictBody(unittest.TestCase):
             self.assertEqual(body['claim_owner'], 'agent-one')
         finally:
             harness.tearDown()
+
+
+WB = Path(__file__).resolve().parents[1] / 'scripts' / 'wb.py'
+
+
+class WbClaimCache(unittest.TestCase):
+    """BENCH-139: wb.py keeps claim tokens in the adapter's cache, across processes, and never prints them."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.home = self.directory.name
+        store = Store(Path(self.home) / 'workbench.db')
+        store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def wb(self, agent: str, *args: str) -> tuple[dict, str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith('WORKBENCH_')}
+        env.update(HOME=self.home, WORKBENCH_AGENT=agent, WORKBENCH_DB=str(Path(self.home) / 'workbench.db'))
+        done = subprocess.run([sys.executable, str(WB), *args], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout), done.stdout
+
+    def cached(self, agent: str) -> dict:
+        with mock.patch.dict(os.environ, {'HOME': self.home}):
+            os.environ.pop('WORKBENCH_CLAIM_CACHE', None)
+            return ClaimCache(cache_path_for(agent)).tokens
+
+    def test_claim_heartbeat_release_without_environment_token(self) -> None:
+        _, printed = self.wb('agent-a', 'POST', '/api/tasks/APP-1/claim', '{}')
+        token = self.cached('agent-a')['APP-1']
+        self.assertNotIn(token, printed)
+        heartbeat, printed = self.wb('agent-a', 'POST', '/api/tasks/APP-1/heartbeat', '{}')
+        self.assertEqual(heartbeat['claim_owner'], 'agent-a')
+        self.assertNotIn(token, printed)
+        released, _ = self.wb('agent-a', 'POST', '/api/tasks/APP-1/release', '{"reason":"handing off"}')
+        self.assertEqual(released['status'], 'ready')
+        self.assertEqual(self.cached('agent-a'), {})
+
+    def test_parent_takes_back_and_finishes_a_lane_claim(self) -> None:
+        self.wb('claude-mac-sweep', 'POST', '/api/tasks/APP-1/claim', '{}')
+        moved, _ = self.wb(
+            'claude-mac', '--as', 'claude-mac-sweep', 'POST', '/api/tasks/APP-1/transfer', '{"to_owner":"claude-mac"}'
+        )
+        self.assertEqual((moved['claim_owner'], self.cached('claude-mac-sweep')), ('claude-mac', {}))
+        update = json.dumps({'version': moved['version'], 'status': 'done', 'result': 'Shipped with evidence'})
+        finished, _ = self.wb('claude-mac', 'PATCH', '/api/tasks/APP-1', update)
+        self.assertEqual(finished['status'], 'done')
+        self.assertEqual(self.cached('claude-mac'), {})

@@ -97,7 +97,7 @@ python3 scripts/wb.py POST /api/tasks/MAP-1/claim '{}'
 
 The claim returns the task, its project, a `claim_token`, a `claim_until` timestamp, and the current `version`. Preserve the token privately. List/detail/export responses and the activity feed never include it. No ready work returns HTTP 404. A claim conflict returns HTTP 409.
 
-Use the token with subsequent writes. For CLI calls, set `WORKBENCH_CLAIM_TOKEN`; with HTTP use `X-Claim-Token`; with MCP pass `claim_token` as an argument. Agents may post comments without owning the claim.
+Use the token with subsequent writes. `wb.py` and the MCP adapter keep it for you in the same per-agent claim-token cache (`~/.config/keg/workbench-claims/<agent>.json`, 0600, locked; `WORKBENCH_CLAIM_CACHE` overrides the path) and send it on `PATCH /api/tasks/{id}`, `heartbeat`, `release`, `transfer`, `checkpoint`, `delivery`, `POST /api/artifacts` (by `task_id`) and `POST /api/tasks/next` (`complete_current`), across separate processes and after compaction (BENCH-139). `wb.py` prints `claim_token` as `(kept in the claim cache)`; pass `--show-claim-token` only when you must hand it to something else. `WORKBENCH_CLAIM_TOKEN` still overrides the cache; with HTTP use `X-Claim-Token`. Agents may post comments without owning the claim.
 
 ```sh
 python3 scripts/wb.py POST /api/tasks/MAP-1/heartbeat '{"lease_seconds":1800}'
@@ -152,6 +152,23 @@ For a handoff, post context and then release:
 ```sh
 python3 scripts/wb.py POST /api/tasks/MAP-1/release '{"reason":"Handing off to another agent; see latest comment."}'
 ```
+
+### Take back a ticket claimed by one of your lanes
+
+A lane is a sub-identity `<agent>-<lane>` (for example `claude-mac-sweep` under `claude-mac`), with its own claim-token
+cache file. `transfer_claim` is enough for the parent to recover its work, with no new route: act as the lane with
+`--as`, which uses the lane's cache and your own agent token (a prefix-scoped token admits the lane name; the server
+still checks it), and transfer the claim to yourself. The new token lands in your own cache, so you can then
+heartbeat, release or finish the ticket as yourself:
+
+```sh
+python3 scripts/wb.py --as claude-mac-sweep POST /api/tasks/MAP-1/transfer '{"to_owner":"claude-mac","reason":"lane ended"}'
+python3 scripts/wb.py PATCH /api/tasks/MAP-1 '{"version":5,"status":"done","result":"..."}'
+```
+
+The MCP adapter's `transfer_claim` also files the recipient's token in the recipient's cache. If the lane's cache has
+no token (the lane claimed before BENCH-139 or used another machine), wait for the lease to lapse and `claim` the
+ticket with a `reason`; that is recorded as a recovery.
 
 ## Coordinate and request infrastructure
 
@@ -266,7 +283,7 @@ adapter code. Then:
 
 1. Call `tools/list` again (or the client's tool refresh) once; if the warning stops, carry on.
 2. Otherwise stop and ask the user to reload the Workbench MCP server (restart the client or reconnect the MCP). Do not
-   route around it with curl, `wb.py` or the web UI: `wb.py` has no claim-token cache, and a missing tool such as
+   route around it with curl, `wb.py` or the web UI: `wb.py` shares the claim-token cache but not the tool contracts, and a missing tool such as
    `validate_proof` or `save_artifact` is worth the reload. Keep the claim; the token survives the reload in the
    claim-token cache.
 `phase` may be `planning` or `implementation`; older dispatch callers may omit it, and historical events then show an unknown phase.

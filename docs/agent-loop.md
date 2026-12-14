@@ -63,6 +63,10 @@ capture, not approval to implement.
    A worker hands work back to its coordinator with `transfer_claim` (the
    ticket stays `in_progress` and out of the queue); `release` returns it to
    `ready`, or with `to_status=blocked` and a structured blocker parks it.
+   `wb.py` shares the same claim-token cache. To take back a ticket one of
+   your named lanes (`<agent>-<lane>`) claimed, transfer it to yourself as
+   the lane: `wb.py --as <agent>-<lane> POST /api/tasks/{id}/transfer
+   '{"to_owner":"<agent>"}'`; the new token lands in your own cache.
    Comments on another agent's claimed ticket need no token.
    **Resume from blocked (BENCH-137):** moving a claimed ticket to `blocked`
    (by `release` or `update_task`) drops the claim. Once the blocker is

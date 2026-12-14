@@ -1,4 +1,4 @@
-"""Per-agent claim-token cache for the MCP adapter, so agents never need to copy claim tokens.
+"""Per-agent claim-token cache shared by the MCP adapter and scripts/wb.py, so agents never copy claim tokens.
 
 Tokens are kept in memory and in a 0600 JSON file keyed by task id. The file survives
 adapter restarts and conversation compaction; the server remains the authority, so a
@@ -12,9 +12,23 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-DEFAULT_CACHE_DIRECTORY = Path.home() / '.config' / 'keg' / 'workbench-claims'
+DEFAULT_CACHE_DIRECTORY = Path('~/.config/keg/workbench-claims')
 FILE_MODE = 0o600
 DIRECTORY_MODE = 0o700
+STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
+HTTP_CONFLICT_PREFIX = 'HTTP 409: '
+
+
+def is_stale_token_error(error: Exception) -> bool:
+    """True when the server says the claim token we sent belongs to no current claim."""
+    message = str(error)
+    if not message.startswith(HTTP_CONFLICT_PREFIX):
+        return False
+    try:
+        body = json.loads(message[len(HTTP_CONFLICT_PREFIX):])
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get('code') in STALE_TOKEN_CODES
 
 
 def cache_path_for(agent: str) -> Path:
@@ -23,7 +37,18 @@ def cache_path_for(agent: str) -> Path:
     if override:
         return Path(override).expanduser()
     safe_agent = re.sub(r'[^A-Za-z0-9._-]', '_', agent) or 'agent'
-    return DEFAULT_CACHE_DIRECTORY / f'{safe_agent}.json'
+    return DEFAULT_CACHE_DIRECTORY.expanduser() / f'{safe_agent}.json'
+
+
+def hand_over(own_cache: Path, to_owner: str, task_id: str, token: str | None) -> None:
+    """After a transfer, file the recipient's new token in the recipient's cache (BENCH-139).
+
+    A parent that takes a ticket back from one of its named lanes can then heartbeat, release or finish it
+    under its own name. Skipped when WORKBENCH_CLAIM_CACHE pins every identity to the same file.
+    """
+    recipient = cache_path_for(to_owner)
+    if token and to_owner and recipient != Path(own_cache):
+        ClaimCache(recipient).remember(task_id, token)
 
 
 class ClaimCache:

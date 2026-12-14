@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from workbench.claim_cache import ClaimCache, cache_path_for
+from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
 from workbench.mcp_tools import ROUTES, TOOLS
@@ -132,6 +132,8 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
         CLAIM_CACHE.remember(result['id'], result['claim_token'])
     elif name in ('release','transfer_claim') and data.get('id'):
         CLAIM_CACHE.forget(data['id'])
+        if name=='transfer_claim':
+            hand_over(CLAIM_CACHE.path, str(data.get('to_owner') or ''), data['id'], result.get('claim_token'))
     elif name=='update_task' and result.get('id') and result.get('status')!='in_progress':
         CLAIM_CACHE.forget(result['id'])
     elif name=='next_task':
@@ -141,22 +143,6 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
         upcoming = result.get('next_task') or {}
         if upcoming.get('claim_token') and upcoming.get('id'):
             CLAIM_CACHE.remember(upcoming['id'], upcoming['claim_token'])
-
-
-STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
-HTTP_CONFLICT_PREFIX = 'HTTP 409: '
-
-
-def is_stale_token_error(error: Exception) -> bool:
-    """True when the server says the claim token we sent belongs to no current claim."""
-    message = str(error)
-    if not message.startswith(HTTP_CONFLICT_PREFIX):
-        return False
-    try:
-        body = json.loads(message[len(HTTP_CONFLICT_PREFIX):])
-    except ValueError:
-        return False
-    return isinstance(body, dict) and body.get('code') in STALE_TOKEN_CODES
 
 
 def call(name: str, data: dict, spec: dict | None = None) -> object:
