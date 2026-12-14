@@ -16,7 +16,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.errors import Problem, require
-from workbench.verified_done import HUMAN_ONLY_LABELS
+from workbench.verified_done import HUMAN_ONLY_LABELS, label_keys
 
 HUMAN_ACTOR = 'human'  # the web UI's actor, as workbench.store names it; this module cannot import the store
 DECISION = 'decision'
@@ -77,7 +77,7 @@ def refuse_reasonless_submission(problems: list[str]) -> Problem:
 
 
 def is_security_ticket(task: dict) -> bool:
-    return SECURITY_LABEL in {label.lower() for label in task['labels']}
+    return SECURITY_LABEL in label_keys(task['labels'])
 
 
 def is_investigation(task: dict) -> bool:
@@ -89,7 +89,7 @@ def is_investigation(task: dict) -> bool:
 
 def held_labels(task: dict) -> list[str]:
     """The stored labels that keep a ticket with a human (security, human-step, decision, ...)."""
-    return sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+    return sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
 
 
 def require_reason_fits(task: dict, reason: str, question: str) -> None:

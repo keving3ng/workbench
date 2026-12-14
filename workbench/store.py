@@ -49,6 +49,7 @@ from workbench.verified_done import (
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
+    label_keys,
     proof_block_problems,
     verification_problems,
 )
@@ -2210,8 +2211,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         """Only a human removes a human-only label, or retypes a task that is waiting in review."""
         if actor==HUMAN_ACTOR:
             return
-        kept={label.lower() for label in values['labels']}
-        removed=sorted(({label.lower() for label in old['labels']}&HUMAN_ONLY_LABELS)-kept)
+        kept=label_keys(values['labels'])
+        removed=sorted((label_keys(old['labels'])&HUMAN_ONLY_LABELS)-kept)
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403)
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],

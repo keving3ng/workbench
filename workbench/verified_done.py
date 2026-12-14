@@ -7,6 +7,7 @@ Each problem is a sentence an agent can act on.
 import json
 import re
 import sqlite3
+import unicodedata
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
 # Labels that keep a ticket in front of a human: human-only steps, the security core and design choices.
@@ -14,6 +15,18 @@ HUMAN_ONLY_LABELS = frozenset(
     {'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'}
 )
 FIX_LABELS = frozenset({'bug', 'fix'})
+INVISIBLE_CATEGORY = 'Cf'  # zero-width spaces, joiners and direction marks: a label shows the same without them
+
+
+def label_key(label: str) -> str:
+    """BENCH-146: the form a label is matched in. 'Security ', a full-width or zero-width-padded 'security' all read
+    as security on the board, so each must hit the held set too."""
+    text = unicodedata.normalize('NFKC', label)
+    return ''.join(ch for ch in text if unicodedata.category(ch) != INVISIBLE_CATEGORY).strip().casefold()
+
+
+def label_keys(labels: list[str]) -> set[str]:
+    return {label_key(label) for label in labels}
 PROOF_HEADER = '## Proof'
 PROOF_LINE_NAMES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
 NOT_APPLICABLE = 'n/a:'
@@ -190,7 +203,7 @@ def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
         problems.append(f"work_type {task['work_type']} always goes to human review")
-    held = sorted({label.lower() for label in task['labels']} & HUMAN_ONLY_LABELS)
+    held = sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human")
     states = ','.join('?' * len(UNFINISHED_DOCUMENT_STATES))
@@ -218,7 +231,7 @@ def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems += shape_problems(values)
     if problems:
         return problems
-    labels = {label.lower() for label in task['labels']}
+    labels = label_keys(task['labels'])
     receipts = delivery_receipts(db, task['id'])
     delivered_default = any(r.get('default_branch') and r.get('health_status') == 'healthy' for r in receipts)
     return (

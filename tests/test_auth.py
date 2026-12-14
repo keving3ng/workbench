@@ -342,6 +342,29 @@ class Credentials(unittest.TestCase):
         self.assertEqual(status, 200, approved)
         self.assertEqual(approved['status'], 'done')
 
+    def test_bench_146_agent_token_never_moves_a_security_ticket_out_of_review(self) -> None:
+        """BENCH-146: agents closed security tickets from review; labels that read as security slipped the held set."""
+        self.use_mode('enforce')
+        kevin = {**BROWSER, **self.login()}
+        agent = self.bearer(self.mint('claude-mac'), 'claude-mac')
+        exits = ({'status': 'done', 'result': 'Shipped'}, {'status': 'cancelled'}, {'status': 'ready', 'reason': 'x'})
+        for label in ('security', 'Security ', '\u200bsecurity', '\uff53ecurity'):
+            with self.subTest(label=label):
+                body = {'project_id': 'tst', 'title': 's', 'labels': [label], 'result': 'Evidence'}
+                key = self.call('POST', '/api/tasks', body, auth=False, extra=kevin)[2]['id']
+                with self.server.store.transaction() as db:  # in review from before BENCH-145: no reason, no submitter
+                    db.execute("UPDATE tasks SET status='review',review_reason=NULL WHERE id=?", (key,))
+                for exit_change in exits:
+                    task = self.call('GET', '/api/tasks/' + key, auth=False, extra=agent)[2]
+                    status, _, moved = self.call(
+                        'PATCH', '/api/tasks/' + key, {'version': task['version'], **exit_change}, auth=False,
+                        extra=agent,
+                    )
+                    self.assertEqual(status, 403, (exit_change, moved))
+                decision = {'version': task['version'], 'action': 'approve'}
+                closed = self.call('POST', '/api/tasks/' + key + '/review', decision, auth=False, extra=kevin)[2]
+                self.assertEqual(closed['status'], 'done', closed)
+
     # --- token administration ------------------------------------------------------------------
 
     def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self) -> None:
