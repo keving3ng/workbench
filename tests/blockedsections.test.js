@@ -1,0 +1,63 @@
+// BENCH-149: the blocked page groups tickets into sections by why they are blocked.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const S = require('../workbench/static/blockedsections.js');
+
+class Node {
+  constructor(tag, text, className) {
+    this.tagName = tag;
+    this.textContent = text || '';
+    this.className = className || '';
+    this.children = [];
+    this.dataset = {};
+  }
+  append(...nodes) { this.children.push(...nodes); }
+}
+const text = node => [node.textContent, ...node.children.map(text)].join(' ');
+const blocker = (cause, owner, extra = {}) => ({ cause, resolution: { owner, task_id: '', user_action: '', ...extra } });
+const now = 1_800_000_000;
+const fixtures = [
+  { id: 'A-1', expect: 'you', blocker: blocker('custom', 'user', { user_action: 'Approve the domain' }) },
+  { id: 'A-2', expect: 'you', blocker: blocker('user_input', 'agent') },
+  { id: 'A-3', expect: 'check', blocker: blocker('verification', 'agent') },
+  { id: 'A-4', expect: 'ticket', blocker: blocker('dependency', 'agent', { task_id: 'B-1' }),
+    prerequisites: [{ id: 'B-1', title: 'Build API', status: 'in_progress' }] },
+  { id: 'A-5', expect: 'ticket', blocker: blocker('dependency', 'agent'), blocked_by: ['B-2'],
+    prerequisites: [{ id: 'B-2', title: 'Schema', status: 'done' }] },
+  { id: 'A-6', expect: 'outside', blocker: blocker('external_system', 'agent') },
+  { id: 'A-7', expect: 'outside', blocker: blocker('resource', 'external_party') },
+  { id: 'A-8', expect: 'outside', blocker: blocker('dependency', 'dependency_owner') },
+  { id: 'A-9', expect: 'other', blocker: blocker('missing_information', 'agent') },
+  { id: 'A-10', expect: 'other' },
+].map(task => ({ status: 'blocked', title: task.id, updated_at: now, ...task }));
+
+test('BENCH-149: each blocked ticket lands in exactly one section, in page order, empty sections hidden', () => {
+  for (const task of fixtures) {
+    assert.equal(S.sectionKey(task), task.expect, task.id);
+  }
+  const groups = S.group(fixtures);
+  assert.deepEqual(groups.map(g => g.key), ['you', 'check', 'ticket', 'outside', 'other']);
+  assert.equal(groups.reduce((sum, g) => sum + g.tasks.length, 0), fixtures.length);
+  assert.deepEqual(S.group(fixtures.filter(t => t.expect === 'check')).map(g => g.key), ['check']);
+});
+
+test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite flag and a stale marker', () => {
+  const tasks = fixtures.map(task => (task.id === 'A-9' ? { ...task, updated_at: now - 8 * 86400 } : task));
+  const deps = {
+    el: (tag, value, className) => new Node(tag, value, className),
+    dot: state => new Node('span', '', 'status-dot ' + state),
+    names: { in_progress: 'In progress', done: 'Done' },
+    taskRow: task => new Node('button', task.id, 'task-row'),
+    nowSeconds: now,
+  };
+  const nodes = S.render(deps, tasks);
+  const headings = nodes.filter(n => n.className.includes('blocked-section'));
+  assert.deepEqual(headings.map(h => h.children.at(-1).textContent), ['2', '1', '2', '3', '2']);
+  const rows = Object.fromEntries(nodes.filter(n => n.className === 'blocked-row').map(n => [n.children[0].textContent, text(n)]));
+  assert.match(rows['A-1'], /You need to: Approve the domain/);
+  assert.match(rows['A-4'], /Waiting on B-1 · Build API · In progress/);
+  assert.doesNotMatch(rows['A-4'], /should be unblocked/);
+  assert.match(rows['A-5'], /B-2 · Schema · Done .*should be unblocked/);
+  assert.match(rows['A-9'], /Stale/);
+  assert.doesNotMatch(rows['A-1'], /Stale/);
+});

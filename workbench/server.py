@@ -39,6 +39,7 @@ STATIC_FILES = {
     '/app.js': 'app.js',
     '/navigation.js': 'navigation.js',
     '/blockers.js': 'blockers.js',
+    '/blockedsections.js': 'blockedsections.js',
     '/diffview.js': 'diffview.js',
     '/recovery.js': 'recovery.js',
     '/reviewdecision.js': 'reviewdecision.js',

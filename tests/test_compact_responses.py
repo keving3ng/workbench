@@ -34,8 +34,9 @@ class CompactResponses(unittest.TestCase):
         )
         child = self.store.create_task(
             {'project_id': 'app', 'title': 'Later', 'status': 'blocked',
-             'depends_on': [part['id']], 'blocker': {'cause': 'dependency', 'reason': 'waits',
-                                                            'resolution': {'owner': 'agent', 'action': 'wait'}}},
+             'depends_on': [part['id']], 'blocker': {'cause': 'dependency', 'reason': 'waits', 'resolution': {
+                 'owner': 'user', 'action': 'wait', 'user_action': 'Pick one\nlong notes',
+                 'task_id': self.ticket['id']}}},
             'human',
         )
         receipt = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy', 'summary': 'y' * 4000}
@@ -45,7 +46,7 @@ class CompactResponses(unittest.TestCase):
         self.assertEqual(compact, [task_summary(t) for t in full])
         self.assertEqual({t['id'] for t in compact}, {self.ticket['id'], part['id'], child['id']})
         rows = {t['id']: t for t in self.store.listing({'project_id': 'app', 'view': 'list'})}
-        trimmed = {'blocker', 'subtask_progress', 'delivery_receipt'}
+        trimmed = {'blocker', 'subtask_progress', 'delivery_receipt', 'prerequisites'}
         for task in full:
             with self.subTest(task=task['id']):
                 row = rows[task['id']]
@@ -54,8 +55,13 @@ class CompactResponses(unittest.TestCase):
                                  {k: task[k] for k in TASK_LIST_FIELDS if k not in trimmed})
         self.assertEqual(rows[self.ticket['id']]['subtask_progress'], {'done': 0, 'work_items': 1})
         self.assertIsNone(rows[part['id']]['subtask_progress'])
-        self.assertEqual(rows[child['id']]['blocker'], {'cause': 'dependency', 'resolution': {'owner': 'agent',
-                                                                                            'task_id': ''}})
+        self.assertEqual(rows[child['id']]['blocker'], {'cause': 'dependency', 'resolution': {
+            'owner': 'user', 'task_id': self.ticket['id'], 'user_action': 'Pick one'}})
+        # BENCH-149: the blocked page names each linked ticket (depends_on and resolution.task_id) with its status.
+        self.assertEqual(rows[child['id']]['prerequisites'], [{'id': part['id'], 'title': 'Part', 'status': 'ready'},
+                                                              {'id': self.ticket['id'], 'title': 'Ship',
+                                                               'status': 'ready'}])
+        self.assertEqual(rows[part['id']]['prerequisites'], [])
         self.assertEqual(rows[part['id']]['delivery_receipt'], {'commit_sha': 'abc123', 'branch': 'main',
                                                                 'release_id': None, 'health_status': 'healthy',
                                                                 'live_url': None})

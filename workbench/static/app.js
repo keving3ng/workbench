@@ -338,6 +338,7 @@ function render(){
   const list=$('#task-list');list.replaceChildren();
   renderTaskHeaders();
   if(taskSort||tab==='done')filtered.forEach(task=>list.append(taskRow(task)));
+  else if(tab==='blocked')list.append(...WorkbenchBlockedSections.render({el,dot,names,taskRow,nowSeconds:Date.now()/1000},filtered));
   else ['in_progress','ready','blocked','review','needs_spec','done','cancelled'].forEach(state=>{
     const rows=filtered.filter(t=>t.status===state);if(!rows.length)return;
     const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(WorkbenchTaskGroups.headingCount(state,rows,taskCounts)),'count'));list.append(heading);

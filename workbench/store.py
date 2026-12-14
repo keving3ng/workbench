@@ -230,6 +230,7 @@ TASK_LIST_FIELDS = (
     'child_ids',
     'subtask_progress',
     'delivery_receipt',
+    'prerequisites',
 )
 LIST_RECEIPT_FIELDS = ('commit_sha', 'branch', 'release_id', 'health_status', 'live_url')
 LIST_VIEWS = ('full', 'list')
@@ -240,6 +241,11 @@ def is_truthy(value: object) -> bool:
 def task_summary(task: dict) -> dict:
     """Small task shape for list views; read the full task with task/detail."""
     return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
+
+def linked_task_id(row: dict) -> str:
+    """BENCH-149: the ticket a stored blocker names in resolution.task_id, or ''."""
+    blocker = json.loads(row['blocker']) if row.get('blocker') else {}
+    return ((blocker or {}).get('resolution') or {}).get('task_id') or ''
 
 def task_list_item(task: dict) -> dict:
     """BENCH-142: one row of the web task list (?view=list)."""
@@ -1217,6 +1223,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             "SELECT task_id,body FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind='task_delivered' "
             'AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)', (wanted,))}
         subtree = self.subtrees(db, ids)
+        linked = {key: list(dict.fromkeys(filter(None, [*depends[key], linked_task_id(rows[key])])))
+                  for key in ids if rows[key]['status'] == 'blocked'}
+        prerequisite_rows = {r['id']: {'id': r['id'], 'title': r['title'], 'status': r['status']} for r in db.execute(
+            'SELECT id,title,status FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+            (json.dumps(sorted({i for found in linked.values() for i in found})),))}
         now = time.time()
         items = []
         for key in ids:
@@ -1236,7 +1247,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if blocker:
                 resolution = blocker.get('resolution') or {}
                 task['blocker'] = {'cause': blocker.get('cause'), 'resolution': {
-                    'owner': resolution.get('owner'), 'task_id': resolution.get('task_id')}}
+                    'owner': resolution.get('owner'), 'task_id': resolution.get('task_id'),
+                    'user_action': (resolution.get('user_action') or '').strip().split('\n')[0][:200]}}
+            # BENCH-149: the blocked page shows each linked ticket's title and status inline.
+            task['prerequisites'] = [prerequisite_rows.get(i, {'id': i, 'title': '', 'status': None})
+                                     for i in linked.get(key, [])]
             receipt = receipts.get(key)
             task['delivery_receipt'] = {f: receipt.get(f) for f in LIST_RECEIPT_FIELDS} if receipt else None
             items.append(task)

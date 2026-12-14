@@ -183,3 +183,13 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .action-steps{margin:0;padding-left:1.4em;display:grid;gap:4px}
 .review-limit{font-weight:600}
 .stat-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+/* BENCH-149: blocked page sections, linked-ticket notes and flags. */
+.blocked-row{border-bottom:1px solid var(--line)}
+.blocked-row .task-row{border-bottom:0}
+.blocked-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 18px 14px 37px;font-size:11px;color:#7b8970}
+.blocked-note-text{overflow-wrap:anywhere}
+.blocked-flag{font-size:10px;padding:2px 6px;border-radius:4px;white-space:nowrap}
+.blocked-flag.prerequisite-done{background:#e0eedf;color:#2f6a3f;font-weight:600}
+.blocked-flag.stale{background:#f0e4c8;color:#8a6a2c}
+@media(max-width:720px){.blocked-note{padding:0 8px 12px 24px}}
