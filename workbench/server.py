@@ -45,6 +45,7 @@ STATIC_FILES = {
     '/blockedsections.js': 'blockedsections.js',
     '/diffview.js': 'diffview.js',
     '/recovery.js': 'recovery.js',
+    '/closedone.js': 'closedone.js',
     '/reviewdecision.js': 'reviewdecision.js',
     '/labels.js': 'labels.js',
     '/dialogs.js': 'dialogs.js',

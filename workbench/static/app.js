@@ -458,6 +458,8 @@ function renderDetail(){
   if(task.depends_on.length){const box=section('Dependencies','');const content=$('.prose',box);content.replaceChildren();task.depends_on.forEach(id=>{const button=el('button',id+(task.blocked_by.includes(id)?' · unfinished':' · done'),'secondary');button.onclick=()=>openTask(id);content.append(button,document.createTextNode(' '));});root.append(box);}
   if(task.result){const result=section('Result & evidence','');result.id='task-result';$('.prose',result).replaceChildren(markdown(task.result));root.append(result);}
   const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit task','secondary');edit.disabled=task.claim_active;edit.title=task.claim_active?'The working agent owns this task until it releases its claim.':'';edit.onclick=()=>renderEdit();actions.append(edit);if(task.status==='needs_spec'){const ready=el('button','Make ready for agents ↗','primary');ready.onclick=async()=>{try{await api('/tasks/'+task.id,'PATCH',{version:task.version,status:'ready'});await openTask(task.id);await load();}catch(e){toast(e.message);}};actions.append(ready);}root.append(actions);
+  const closeDone=WorkbenchCloseDone.form(document,task,closeAsDone);
+  if(closeDone)root.append(closeDone);
   root.append(taskDocuments(task));
   const activity=el('section',undefined,'detail-section');activity.append(el('h3','Conversation & activity'));
   task.events.forEach(event=>{const entry=el('div',undefined,'event '+event.kind);const header=el('div',undefined,'event-header');header.append(el('span',event.actor+(event.reply_to?' · reply to #'+event.reply_to:'')),el('span',time(event.created_at)));entry.append(header);if(event.kind==='comment'){entry.append(el('div',event.body,'prose'));const reply=el('button','Reply','reply-link');reply.onclick=()=>{replyTo=event.id;$('#reply-context').textContent='Replying to '+event.actor+' · #'+event.id+' (click to cancel)';$('#comment-body').focus();};entry.append(reply);}else{let text=event.kind.replaceAll('_',' ');try{const change=JSON.parse(event.body);text+=' · '+Object.entries(change).map(([key,value])=>formatEventChange(key,value)).join(' · ');}catch{if(event.body!==event.kind)text+=' · '+event.body;}entry.append(el('div',text,'activity-note'));}activity.append(entry);});
@@ -492,6 +494,17 @@ function renderDetail(){
   switchDetailTab(detailTab);
 }
 const {field,blockerFields,readBlocker,cancellationFields,readCancellation}=WorkbenchTaskForms.create({el,labels:WorkbenchLabels,blockers:WorkbenchBlockers});
+async function closeAsDone(change){
+  const key=detail.id;
+  try{
+    await api('/tasks/'+key,'PATCH',change);
+    toast('Ticket closed as done.');
+    await openTask(key);
+    await load();
+  }catch(error){
+    toast(error.message);
+  }
+}
 function agentExecution(task){
   const box=el('details',undefined,'detail-section agent-execution');box.append(el('summary','Agent execution'));
   const recommendation=task.model_selection;

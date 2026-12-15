@@ -365,6 +365,31 @@ class Credentials(unittest.TestCase):
                 closed = self.call('POST', '/api/tasks/' + key + '/review', decision, auth=False, extra=kevin)[2]
                 self.assertEqual(closed['status'], 'done', closed)
 
+    def test_bench_160_close_as_done_closes_for_kevin_and_refuses_an_unclaimed_agent(self) -> None:
+        """BENCH-160: the ticket page's one-tap close sends this body; an agent token sending it is still refused."""
+        self.use_mode('enforce')
+        kevin = {**BROWSER, **self.login()}
+        agent = self.bearer(self.mint('claude-mac'), 'claude-mac')
+        blocker = {'cause': 'user_input', 'reason': 'Kevin decides',
+                   'resolution': {'owner': 'user', 'action': 'Decide'}}
+        for status_before in ('ready', 'blocked'):
+            with self.subTest(status=status_before):
+                body = {'project_id': 'tst', 'title': 'c', 'status': status_before}
+                if status_before == 'blocked':
+                    body['blocker'] = blocker
+                key = self.call('POST', '/api/tasks', body, auth=False, extra=kevin)[2]['id']
+                task = self.call('GET', '/api/tasks/' + key, auth=False, extra=kevin)[2]
+                close = {'version': task['version'], 'status': 'done', 'blocker': None,
+                         'result': 'Closed as done from the ticket page. Already shipped'}
+                status, _, refused = self.call('PATCH', '/api/tasks/' + key, close, auth=False, extra=agent)
+                self.assertEqual((status, refused['code']), (409, 'not_claimed'), refused)
+                self.assertIn('retroactive_reason', refused['error'])
+                status, _, closed = self.call('PATCH', '/api/tasks/' + key, close, auth=False, extra=kevin)
+                self.assertEqual((status, closed['status'], closed['blocker']), (200, 'done', None), closed)
+                events = self.call('GET', '/api/tasks/' + key + '?events=full', auth=False, extra=kevin)[2]['events']
+                done = [e for e in events if '"status": "done"' in e['body']]
+                self.assertEqual([e['actor'] for e in done], ['human'])
+
     # --- token administration ------------------------------------------------------------------
 
     def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self) -> None:
