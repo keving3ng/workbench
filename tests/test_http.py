@@ -1,6 +1,7 @@
 """Exercise real HTTP parsing and routing without opening network sockets."""
 import io
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from workbench import mcp
+from workbench import mcp, store
 from workbench.server import Handler
 from workbench.store import Store
 
@@ -74,6 +75,53 @@ class HTTP(unittest.TestCase):
         self.assertEqual((status,body),(500,{'error':'Internal error; inspect service logs'}))
         self.assertEqual(logs.output,['ERROR:workbench.server:Request failed: RuntimeError GET /api/stats'])
         self.assertFalse(logs.records[0].exc_info)
+
+    def logged_lines(self, *requests: tuple) -> list[str]:
+        lines: list[str] = []
+        with patch.object(QuietHandler, 'log_message', lambda _handler, fmt, *args: lines.append(fmt % args)):
+            for request in requests:
+                self.call(*request)
+        return lines
+
+    def test_request_log_line_has_six_fields(self) -> None:
+        """BENCH-155: one line per request with method, route template, status, ms, bytes and actor."""
+        self.call('POST', '/api/projects', {'id': 'map', 'name': 'Map'})
+        line = re.compile(r'^127\.0\.0\.1 (\S+) (\S+) (\d{3}) \d+ms (\d+)B actor=(\S+)( \(unauthenticated\))?$')
+        cases = [
+            (('GET', '/api/projects/map/context?x=1'), ('GET', '/api/projects/{id}/context', '200')),
+            (('POST', '/api/tasks/batch', {'project_id': 'map', 'tasks': [
+                {'ref_id': 'a', 'title': 'A', 'depends_on': ['b']},
+                {'ref_id': 'b', 'title': 'B', 'depends_on': ['a']}]}), ('POST', '/api/tasks/batch', '409')),
+            (('GET', '/api/stats'), ('GET', '/api/stats', '500')),
+        ]
+        for request, expected in cases:
+            with self.subTest(status=expected[2]), patch.object(Store, 'stats', side_effect=RuntimeError('boom')):
+                lines = self.logged_lines(request)
+                self.assertEqual(len(lines), 1, lines)
+                match = line.match(lines[0])
+                self.assertIsNotNone(match, lines[0])
+                self.assertEqual(match.groups()[:3], expected)
+                self.assertEqual(match.group(5), 'agent-one')
+                self.assertGreater(int(match.group(4)), 0)
+
+    def test_request_log_never_shows_tokens(self) -> None:
+        """BENCH-155: tokens in headers, query strings or a malformed request line stay out of the log."""
+        secret = 'wbt_' + 'hunter2-secret'
+        lines = self.logged_lines(
+            ('GET', '/api/projects?token=' + secret, None, True, {'Authorization': 'Bearer ' + secret}),
+            ('POST', '/api/tasks/T-1/claim?access_key=' + secret, {'token': secret}, True, {'X-Claim-Token': secret}),
+        )
+        socket = Socket(('GET /api/projects?token=' + secret + ' HTTP/1.1 junk\r\n\r\n').encode())
+        with patch.object(QuietHandler, 'log_message', lambda _handler, fmt, *args: lines.append(fmt % args)):
+            QuietHandler(socket, ('127.0.0.1', 1234), self.server)
+        self.assertEqual(len(lines), 3, lines)
+        self.assertFalse([line for line in lines if secret in line], lines)
+
+    def test_slow_write_transaction_names_operation(self) -> None:
+        """BENCH-155: a write transaction holding the lock past the limit logs the operation and duration."""
+        with patch.object(store, 'SLOW_WRITE_SECONDS', 0.0), self.assertLogs('workbench.store', 'WARNING') as logs:
+            self.server.store.tick_schedules()
+        self.assertRegex(logs.output[0], r'Slow write transaction: Schedules\.tick_schedules held .* for \d+ ms')
 
     def test_full_workflow_and_secret_redaction(self) -> None:
         self.assertEqual(self.call('GET','/api/projects',auth=False)[0],200)

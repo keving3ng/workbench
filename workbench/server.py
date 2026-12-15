@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -33,6 +34,7 @@ LISTEN_BACKLOG = 128
 LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
 LOG_TRACEBACKS = os.getenv('WORKBENCH_LOG_TRACEBACKS', '').strip().lower() in ('1', 'true', 'yes')
+LOG_FIELD_LIMIT = 160
 STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {
     '/': 'index.html',
@@ -73,8 +75,33 @@ class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
 
     def log_message(self, fmt: str, *args: object) -> None:
-        # Avoid logging credentials or query strings.
-        print(f'{self.address_string()} {self.command} {urlsplit(self.path).path}', flush=True)
+        # Only this class's own lines arrive here: log_request and log_error below keep the raw request line out.
+        print(fmt % args, flush=True)
+
+    def log_request(self, code: object = '-', size: object = '-') -> None:
+        """Silence the base class's per-response line; handle_request writes one line per finished request."""
+
+    def log_error(self, fmt: str, *args: object) -> None:
+        # The base class passes the raw request line (with any query string) here for malformed requests.
+        self.log_message('%s %s', self.address_string(), 'rejected malformed request')
+
+    def log_finished(self, started: float) -> None:
+        """BENCH-155: method, route template, status, milliseconds, response bytes and actor; never credentials,
+        query strings or bodies."""
+        identity = getattr(self, 'identity', None)
+        actor = log_field(identity.actor) if identity else '-'
+        if identity and not identity.authenticated:
+            actor += ' (unauthenticated)'
+        self.log_message(
+            '%s %s %s %s %dms %sB actor=%s',
+            self.address_string(),
+            log_field(self.command),
+            log_field(log_route(self.command, urlsplit(self.path).path)),
+            getattr(self, 'response_status', '-'),
+            round((time.monotonic() - started) * 1000),
+            getattr(self, 'response_bytes', '-'),
+            actor,
+        )
 
     def send(
         self, status: int, data: object, content_type: str = 'application/json', headers: dict | None = None
@@ -95,6 +122,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
+        self.response_status, self.response_bytes = status, len(body)
         self.wfile.write(body)
 
     def body(self, maximum: int = 2 * 1024 * 1024) -> dict:
@@ -209,6 +237,13 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def handle_request(self) -> None:
+        started = time.monotonic()
+        try:
+            self.answer_request()
+        finally:
+            self.log_finished(started)
+
+    def answer_request(self) -> None:
         try:
             self.route_request()
         except Problem as error:
@@ -279,6 +314,26 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     do_GET = do_POST = do_PATCH = do_DELETE = handle_request
+
+
+def log_route(method: str, path: str) -> str:
+    """The matched route's template (/api/tasks/{id}/claim), so ids and free text stay out of the request log."""
+    path = path.rstrip('/') or '/'
+    parts = path.strip('/').split('/')
+    found = routes.resolve(method, parts)
+    if found:
+        return '/' + '/'.join(found[0].pattern)
+    if path.startswith('/api/auth/'):
+        return '/' + '/'.join('{id}' if index == REVOKE_PATH_PARTS - 2 else part for index, part in enumerate(parts))
+    if path in STATIC_FILES or path in ('/healthz', '/readyz'):
+        return path
+    return route_template(path)
+
+
+def log_field(value: str) -> str:
+    """One printable token per field, so a crafted header or path cannot forge or split log lines."""
+    cleaned = ''.join(c if c.isprintable() and not c.isspace() else '?' for c in value or '-')
+    return cleaned[:LOG_FIELD_LIMIT]
 
 
 class ScheduleTicker:

@@ -1,5 +1,6 @@
 """SQLite domain layer. Every write, audit event and claim is one transaction."""
 import base64
+import inspect
 import json
 import logging
 import re
@@ -87,6 +88,8 @@ STATUS_RANK_ORDER = (
     "'needs_spec' THEN 4 ELSE 5 END"
 )
 LOG = logging.getLogger('workbench.store')
+# BENCH-155: a write transaction holding the database lock longer than this is logged with its operation.
+SLOW_WRITE_SECONDS = 2.0
 APPROVAL_RESULT = 'Approved by human review.'
 LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
 MODEL_COMPLEXITIES = ('bounded', 'moderate', 'complex')
@@ -518,6 +521,14 @@ def event_summary(row: sqlite3.Row) -> dict:
     return summary
 
 
+def transaction_operation() -> str:
+    """Name the Store method that opened a transaction: the frame above Store.transaction's context manager."""
+    frame = inspect.currentframe()
+    for _ in range(3):  # this function, Store.transaction, contextmanager.__enter__
+        frame = frame.f_back if frame else None
+    return frame.f_code.co_qualname if frame else 'unknown'
+
+
 class Store(Documents, Artifacts, Planning, Schedules):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -938,8 +949,11 @@ e.kind='completed_at_unknown')""").fetchall():
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         db = self.connect()
+        operation = transaction_operation()
+        locked_at = None
         try:
             db.execute('BEGIN IMMEDIATE')
+            locked_at = time.monotonic()
             require(
                 not self.frozen(),
                 'Local writes are frozen for NAS onboarding. Use the authoritative deployed service after cutover.',
@@ -952,6 +966,9 @@ e.kind='completed_at_unknown')""").fetchall():
             raise
         finally:
             db.close()
+            held = time.monotonic() - locked_at if locked_at is not None else 0.0
+            if held > SLOW_WRITE_SECONDS:
+                LOG.warning('Slow write transaction: %s held the database lock for %d ms', operation, held * 1000)
 
     def event(
             self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, *details: str,
