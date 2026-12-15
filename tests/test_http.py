@@ -595,6 +595,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual([(p['project_id'],p['done']) for p in data['projects']],[('app',1),('ops',0)])
         self.assertEqual(data['agents']['series'][0]['key'],'agent-one')
         self.assertEqual((len(data['heatmap']['counts']),data['heatmap']['counts'][-1]),(182,1))
+        self.assertEqual((data['burndown']['done'][0]['tickets'],data['burndown']['queues']['blocked_user']['tickets']),(1,1))
         self.assertNotIn('claim_token',json.dumps(data))
 
         self.assertIs(self.server.store.dashboard({'tz':'60'}),self.server.store.dashboard({'tz':'60'}))

@@ -219,6 +219,166 @@
       cells.join('') + '</svg>';
   }
 
+  // BENCH-153: burndown projections, progress totals and fun stats.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function shortDate(day) {
+    if (!day) return '';
+    const [, month, date] = day.split('-').map(Number);
+    return `${MONTHS[month - 1]} ${date}`;
+  }
+
+  function plural(count, word) {
+    return `${count} ${word}${count === 1 ? '' : 's'}`;
+  }
+
+  function points(value) {
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} pts`;
+  }
+
+  // [p50, p85] simulated days; null means beyond the one-year horizon.
+  function dayRange(days) {
+    const [likely, safe] = days || [];
+    if (likely === null || likely === undefined) return 'More than a year';
+    if (safe === null) return `${likely}+ days`;
+    return likely === safe ? plural(likely, 'day') : `${likely}–${safe} days`;
+  }
+
+  function finishLine(range) {
+    const [likely, safe] = range.dates;
+    if (!likely) return 'No finish date within a year.';
+    return `Likely done ${shortDate(likely)}` + (safe && safe !== likely ? ` · 85% sure by ${shortDate(safe)}` : '') + '.';
+  }
+
+  function queueSize(queue) {
+    const estimated = queue.estimated ? ` · ${queue.estimated} sized by estimate` : '';
+    return `${plural(queue.tickets, 'ticket')} · ${points(queue.points)}${estimated}`;
+  }
+
+  const QUEUE_EMPTY = {
+    ready: 'The ready queue is empty.',
+    blocked: 'Nothing is blocked.',
+    all: 'No ready or blocked work.',
+  };
+
+  function queueCard(title, queue, key, extra) {
+    let body;
+    if (!queue || queue.state === 'empty') {
+      body = `<span class="dash-tile-value">0 days</span><span class="dash-tile-sub">${QUEUE_EMPTY[key]}</span>`;
+    } else if (queue.state === 'no_history') {
+      body = `<span class="dash-tile-value">–</span><span class="dash-tile-sub">${esc(queueSize(queue))}</span>` +
+        '<span class="dash-tile-sub">No finished work in recent history yet, so there is no speed to project from.</span>';
+    } else {
+      const arrivals = queue.arrivals.state === 'growing'
+        ? 'With new tickets: the queue is growing; new work arrives faster than it is finished.'
+        : `With new tickets: ${dayRange(queue.arrivals.days)}. ${finishLine(queue.arrivals)}`;
+      body = `<span class="dash-tile-value">${dayRange(queue.alone.days)}</span>` +
+        `<span class="dash-tile-sub">${esc(queueSize(queue))}</span>` +
+        `<span class="dash-tile-sub">No new tickets: ${finishLine(queue.alone)}</span>` +
+        (key === 'blocked' ? '' : `<span class="dash-tile-sub">${arrivals}</span>`);
+    }
+    return `<div class="dash-tile dash-forecast"><span class="dash-tile-label">${title}</span>${body}${extra || ''}</div>`;
+  }
+
+  function blockedSplit(queues) {
+    const rows = [['blocked_user', 'Waiting on you'], ['blocked_other', 'Waiting on anything else']].map(([key, label]) => {
+      const queue = queues[key] || {};
+      const days = queue.state === 'ok' ? ` · ${dayRange(queue.alone.days)}` : '';
+      return `<li>${label}: <b>${plural(queue.tickets || 0, 'ticket')}</b>${queue.tickets ? ` · ${points(queue.points)}${days}` : ''}</li>`;
+    });
+    return `<ul class="dash-split">${rows.join('')}</ul>`;
+  }
+
+  function method(data) {
+    const speed = data.speed || {};
+    const m = data.method || {};
+    const excluded = m.excluded || {};
+    const left = Object.entries(excluded).filter(([, count]) => count).map(([key, count]) => `${count} ${key}`);
+    const items = [
+      `Size: each ticket's complexity points (1–10). Without one, the median of finished tickets in the same project,
+        then of all finished tickets. ${plural(m.estimated_open || 0, 'open ticket')} sized this way.`,
+      `Speed: ${points(speed.points_per_day || 0)} a day, weighted so a day ${m.half_life_days} days older counts half;
+        ${plural(speed.history_days || 0, 'past day')} (up to ${m.history_days}), idle days included; ${speed.active_days || 0} had finished work.`,
+      `New work: ${points(speed.arrivals_per_day || 0)} a day arrives on the same weighting.`,
+      `Range: ${m.runs} simulated futures that replay real past days, drawn by the same weights; the range is the 50% and 85% results.`,
+      'Not counted toward speed: cancelled tickets, retroactive closes, bulk closes (' +
+        `${m.bulk_size}+ unclaimed closes, each within ${m.bulk_minutes} minutes of the last) and umbrella tickets with subtickets` +
+        (left.length ? ` (here: ${left.join(', ')})` : '') + '. They still count in the totals below.',
+      m.inactive_projects_left_out ? 'Paused and archived projects are left out of the queues.' : '',
+      'Usage: Workbench records no token, cost or usage-limit data, so limits are not modelled; days they cost show up as idle days.',
+    ];
+    return '<details class="dash-method"><summary>How this is worked out</summary><ul>' +
+      items.filter(Boolean).map(item => `<li>${esc(item.replace(/\s+/g, ' '))}</li>`).join('') + '</ul></details>';
+  }
+
+  function forecast(data) {
+    const queues = data.queues;
+    if (!queues) return '<p class="dash-empty">No projection yet.</p>';
+    const speed = data.speed || {};
+    const note = `<p class="dash-note">Days of work left at the recent speed of ${points(speed.points_per_day || 0)} a day.</p>`;
+    return note + '<div class="dash-tiles dash-tiles-3">' +
+      queueCard('Ready queue', queues.ready, 'ready') +
+      queueCard('Blocked queue', queues.blocked, 'blocked', blockedSplit(queues)) +
+      queueCard('If everything were unblocked today', queues.all, 'all') +
+      '</div>' + method(data);
+  }
+
+  const PERIOD_LABELS = {
+    today: ['Today', 'yesterday'],
+    week: ['Last 7 days', 'the 7 before'],
+    month: ['Last 30 days', 'the 30 before'],
+    all: ['All time', '30 days ago'],
+  };
+
+  function change(now, before, period) {
+    if (period === 'all') return now - before ? `+${now - before} in 30 days` : 'none in 30 days';
+    const diff = now - before;
+    const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '=';
+    return `${arrow} ${Math.abs(diff)} vs ${PERIOD_LABELS[period][1]} (${before})`;
+  }
+
+  function doneTiles(periods) {
+    if (!periods || !periods.length) return '<p class="dash-empty">Nothing finished yet.</p>';
+    const tiles = periods.map(p => `<div class="dash-tile"><span class="dash-tile-label">${PERIOD_LABELS[p.key][0]}</span>` +
+      `<span class="dash-tile-value">${p.tickets}</span><span class="dash-tile-sub">${plural(p.tickets, 'ticket')} · ${points(p.points)}</span>` +
+      `<span class="dash-tile-sub dash-change">${change(p.tickets, p.previous_tickets, p.key)}</span></div>`);
+    return `<div class="dash-tiles dash-tiles-4">${tiles.join('')}</div>`;
+  }
+
+  function taskLink(id, title) {
+    return id ? `<a href="/#${encodeURIComponent(id)}">${esc(title || id)}</a>` : esc(title || '');
+  }
+
+  function hourLabel(hour) {
+    return `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
+  }
+
+  const FUN = {
+    best_day: s => ['Best day ever', plural(s.value, 'ticket'), `${shortDate(s.detail)} · ${points(s.points)}`],
+    streak: s => ['Longest streak', plural(s.value, 'day'), `Current streak: ${plural(s.current, 'day')}`],
+    peak_hour: s => ['Peak finishing hour', hourLabel(s.value), `${plural(s.tickets, 'ticket')}, ${Math.round(s.share * 100)}% of all`],
+    fastest: s => ['Fastest ticket', duration(s.value), taskLink(s.task_id, s.detail), true],
+    slowest: s => ['Slowest ticket', duration(s.value), taskLink(s.task_id, s.detail), true],
+    oldest_open: s => ['Oldest open ticket', plural(s.value, 'day'), taskLink(s.task_id, s.detail), true],
+    busiest_agent: s => ['Busiest agent this week', s.detail, plural(s.value, 'ticket') + ' finished'],
+    hot_project: s => ['Project on a hot streak', s.detail, `${plural(s.value, 'day')} in a row with a finished ticket`],
+    night_points: s => ['While you were asleep', points(s.value), `${plural(s.tickets, 'ticket')} finished 00:00–07:00 in 30 days`],
+    next_milestone: s => ['Next milestone', `${s.value} tickets`, `${s.remaining} to go` + (s.detail ? ` · around ${shortDate(s.detail)}` : '')],
+    most_blocked: s => ['Blocked most often', `${s.value} times`, taskLink(s.task_id, s.detail), true],
+  };
+
+  function funStats(items, nameFor) {
+    const known = (items || []).filter(s => FUN[s.key]);
+    if (!known.length) return '<p class="dash-empty">Fun stats appear once tickets are finished.</p>';
+    const rows = known.map(s => {
+      const item = s.key === 'hot_project' ? { ...s, detail: nameFor(s.detail) } : s;
+      const [label, value, detail, safe] = FUN[s.key](item);
+      return `<li><span class="dash-tile-label">${label}</span><b>${esc(value)}</b>` +
+        `<span class="dash-tile-sub">${safe ? detail : esc(detail)}</span></li>`;
+    });
+    return `<ul class="dash-fun">${rows.join('')}</ul>`;
+  }
+
   function panel(title, body, wide) {
     return `<section class="dash-panel${wide ? ' wide' : ''}"><h2>${esc(title)}</h2>${body}</section>`;
   }
@@ -227,18 +387,22 @@
   function render(data, projectName) {
     const name = key => (key === 'other' ? 'Other' : projectName(key));
     const agentName = key => (key === 'other' ? 'Other' : key);
+    const burndown = data.burndown || {};
     return '<div class="dash-grid">' +
       panel('Work in progress', wipTiles(data.wip || {}), true) +
+      panel('Work left', forecast(burndown), true) +
+      panel('Done so far', doneTiles(burndown.done), true) +
       panel('Throughput · done per day', stackedBars(data.throughput || {}, 'Tickets done per day by project', name)) +
       panel('Created vs done', flowChart(data.flow || {})) +
       panel('Cycle time', cycleChart(data.cycle_time || {})) +
       panel('Projects this week', projectBars(data.projects || [])) +
       panel('Agent runs per day', stackedBars(data.agents || {}, 'Agent runs per day', agentName)) +
       panel('Done over six months', heatmap(data.heatmap || {})) +
+      panel('Fun stats', funStats(burndown.fun, name), true) +
       '</div>';
   }
 
-  const api = { render, duration, niceMax, heatLevel };
+  const api = { render, duration, niceMax, heatLevel, dayRange };
   root.WorkbenchDashboard = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

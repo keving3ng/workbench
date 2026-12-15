@@ -1,0 +1,170 @@
+"""BENCH-153: burndown projections, progress totals and fun stats on the homepage dashboard."""
+import calendar
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from workbench import burndown
+from workbench.store import Store
+
+DAY = 86400
+# 2026-12-15 12:00 UTC; with tz=-300 the local day began at 05:00 UTC.
+NOW = calendar.timegm((2026, 12, 15, 12, 0, 0))
+TZ = -300
+LOCAL_MIDNIGHT = calendar.timegm((2026, 12, 15, 5, 0, 0))
+
+
+class Burndown(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'burndown.db')
+        for key, status in (('app', 'active'), ('ops', 'active'), ('old', 'archived')):
+            self.store.save_project({'id': key, 'name': key.title(), 'status': status}, 'human')
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def add(self, *rows: dict) -> list[str]:
+        """Insert tickets with explicit history: project, status, created, done, complexity, claim, parent, blocker."""
+        ids = []
+        with self.store.transaction() as db:
+            for row in rows:
+                number = db.execute('SELECT coalesce(max(number), 0) + 1 FROM tasks').fetchone()[0]
+                key = f"{row.get('project', 'app').upper()}-{number}"
+                created = row.get('created', LOCAL_MIDNIGHT - 20 * DAY + 3600)
+                db.execute(
+                    """INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,
+                    created_by,created_at,updated_at,completed_at,complexity,parent_id,blocker)
+                    VALUES(?,?,?,?,'','',?,2,'[]','human',?,?,?,?,?,?)""",
+                    (key, row.get('project', 'app'), number, row.get('title', key), row.get('status', 'done'),
+                     created, created, row.get('done'), row.get('complexity'), row.get('parent'),
+                     json.dumps(row['blocker']) if row.get('blocker') else None),
+                )
+                if row.get('claim'):
+                    db.execute(
+                        "INSERT INTO events(task_id,project_id,kind,actor,body,created_at) "
+                        "VALUES(?,?,'claim',?,'{}',?)",
+                        (key, row.get('project', 'app'), row.get('agent', 'agent-one'), row['claim']),
+                    )
+                ids.append(key)
+        return ids
+
+    def build(self, project_id: str | None = None, tz: int = TZ, now: float = NOW) -> dict:
+        db = self.store.connect()
+        try:
+            return burndown.build(db, project_id, now, tz)
+        finally:
+            db.close()
+
+    def history(self, days: int = 20, complexity: int = 2) -> None:
+        """One claimed ticket finished at local noon on each of the last ``days`` days."""
+        self.add(*[
+            {'done': LOCAL_MIDNIGHT - d * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - d * DAY + DAY / 2 - 3600,
+             'complexity': complexity, 'created': LOCAL_MIDNIGHT - days * DAY + 1800}
+            for d in range(1, days + 1)
+        ])
+
+    def test_projection_maths_with_fixed_inputs_and_seed(self) -> None:
+        steady = [(2.0, 0.0)] * 10
+        self.assertEqual(burndown.simulate(steady, {'q': 10, 'none': 0}, runs=20, seed=1),
+                         {'q': {'alone': [5, 5], 'arrivals': [5, 5]}, 'none': {'alone': [0, 0], 'arrivals': [0, 0]}})
+        self.assertEqual(burndown.simulate([(2.0, 1.0)] * 10, {'q': 10}, runs=20, seed=1)['q']['arrivals'], [10, 10])
+        self.assertEqual(burndown.simulate([(0.01, 0.0)] * 5, {'q': 10}, runs=5, seed=1)['q']['alone'], [None, None])
+        # Idle days are resampled too: half the days finish 4 points, so 12 points take about 6 days.
+        lumpy = [(0.0, 0.0), (4.0, 0.0)] * 14
+        self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=153)['q']['alone'], [6, 8])
+        self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=7)['q']['alone'],
+                         burndown.simulate(lumpy, {'q': 12}, runs=400, seed=7)['q']['alone'])
+        self.assertEqual((burndown.weights(15)[0], burndown.weights(15)[-1]), (0.5, 1.0))
+
+    def test_done_periods_split_on_local_midnight(self) -> None:
+        """Today, 7 and 30 days start at local midnight for the caller's offset; each compares with the one before."""
+        week_start = LOCAL_MIDNIGHT - 6 * DAY
+        month_start = LOCAL_MIDNIGHT - 29 * DAY
+        self.add(*[{'done': at, 'complexity': 3} for at in (
+            LOCAL_MIDNIGHT, LOCAL_MIDNIGHT - 1, week_start, week_start - 1, month_start, month_start - 1)])
+        periods = {p['key']: p for p in self.build()['done']}
+        counts = {key: (p['tickets'], p['previous_tickets']) for key, p in periods.items()}
+        self.assertEqual(counts, {'today': (1, 1), 'week': (3, 1), 'month': (5, 1), 'all': (6, 1)})
+        self.assertEqual((periods['month']['points'], periods['month']['previous_points']), (15.0, 3.0))
+        utc = {p['key']: p['tickets'] for p in self.build(tz=0)['done']}
+        self.assertEqual(utc['today'], 2)
+
+    def test_cancelled_retroactive_bulk_umbrella_and_archived_work_stay_out_of_the_projection(self) -> None:
+        self.history(days=20, complexity=2)
+        self.add({'status': 'cancelled', 'complexity': 9, 'created': NOW - 3 * DAY})
+        self.add(*[{'done': NOW - 2 * DAY + 60 * i, 'complexity': 9, 'created': NOW - 3 * DAY} for i in range(5)])
+        late = self.store.create_task({'project_id': 'app', 'title': 'Done elsewhere', 'status': 'ready'}, 'agent-one')
+        close = {'version': late['version'], 'status': 'done', 'result': 'Shipped',
+                 'retroactive_reason': 'Shipped in another repo'}
+        self.store.update_task(late['id'], close, 'agent-one', '')
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET completed_at=?, created_at=?, complexity=9 WHERE id=?',
+                       (NOW - 4 * DAY, NOW - 5 * DAY, late['id']))
+        parent = self.add({'status': 'ready', 'complexity': 9})[0]
+        self.add({'status': 'ready', 'complexity': 3, 'parent': parent},
+                 {'status': 'ready', 'complexity': 9, 'project': 'old', 'created': NOW - 2 * DAY})
+
+        data = self.build()
+        self.assertEqual(data['method']['excluded'], {'cancelled': 1, 'retroactive': 1, 'bulk': 5, 'umbrella': 1})
+        self.assertEqual(data['speed']['points_per_day'], 2.0)
+        ready = data['queues']['ready']
+        self.assertEqual((ready['tickets'], ready['points'], ready['alone']['days']), (1, 3.0, [2, 2]))
+        self.assertEqual(ready['alone']['dates'], ['2026-12-16', '2026-12-16'])
+        self.assertEqual({p['key']: p['tickets'] for p in data['done']}['all'], 26)
+        self.assertEqual(self.build('old')['queues']['ready']['tickets'], 1)
+
+    def test_empty_growing_no_history_and_unsized_queues_give_messages_not_dates(self) -> None:
+        self.add({'status': 'ready', 'complexity': 4, 'created': NOW - DAY})
+        lone = self.build()
+        self.assertEqual(lone['queues']['ready']['state'], 'no_history')
+        self.assertEqual(lone['queues']['blocked']['state'], 'empty')
+        self.assertEqual(lone['speed']['points_per_day'], 0.0)
+        self.assertEqual([s['key'] for s in lone['fun']], ['oldest_open'])
+
+        self.history(days=10, complexity=2)
+        self.add({'done': NOW - 3 * DAY, 'complexity': 6, 'project': 'ops', 'claim': NOW - 3 * DAY - 600},
+                 {'status': 'ready', 'project': 'ops'}, {'status': 'ready', 'project': 'app'},
+                 {'status': 'blocked', 'complexity': 2,
+                  'blocker': {'cause': 'x', 'reason': 'y', 'resolution': {'owner': 'user', 'action': 'z'}}})
+        sized = self.build()['queues']
+        # Unsized ops ticket: the ops finished median (6). Unsized app ticket: the app finished median (2).
+        ready = sized['ready']
+        self.assertEqual((ready['tickets'], ready['points'], ready['estimated']), (3, 12.0, 2))
+        self.assertEqual((sized['blocked_user']['tickets'], sized['blocked_other']['tickets']), (1, 0))
+        self.assertEqual(sized['all']['points'], 14.0)
+
+        self.add(*[{'status': 'ready', 'complexity': 10, 'created': NOW - d * DAY} for d in range(1, 9)])
+        growing = self.build()['queues']['ready']
+        self.assertEqual((growing['state'], growing['arrivals']), ('ok', {'state': 'growing'}))
+        self.assertIsNotNone(growing['alone']['days'][0])
+
+    def test_backtest_projects_from_an_earlier_date_and_measures_what_happened(self) -> None:
+        self.history(days=30, complexity=2)
+        result = self.store.connect()
+        try:
+            test = burndown.backtest(result, None, NOW - 10 * DAY, TZ)
+        finally:
+            result.close()
+        # Ten tickets were still open at the cut-off: 20 points at 2 a day, and they really took 10 days.
+        self.assertEqual((test['tickets'], test['points'], test['alone']['days']), (10, 20.0, [10, 10]))
+        self.assertEqual((test['actual_days'], test['cleared_days']), (10, 10))
+
+    def test_fun_stats_come_from_real_history(self) -> None:
+        self.history(days=3, complexity=2)
+        self.add({'done': LOCAL_MIDNIGHT - DAY + 3600, 'claim': LOCAL_MIDNIGHT - DAY + 3000, 'title': 'Night fix',
+                  'agent': 'night-owl', 'complexity': 5})
+        stats = {s['key']: s for s in self.build()['fun']}
+        self.assertEqual((stats['best_day']['value'], stats['best_day']['detail']), (2, '2026-12-14'))
+        self.assertEqual((stats['streak']['value'], stats['streak']['current']), (3, 3))
+        self.assertEqual((stats['peak_hour']['value'], stats['peak_hour']['tickets']), (12, 3))
+        self.assertEqual((stats['fastest']['value'], stats['fastest']['detail']), (600, 'Night fix'))
+        self.assertEqual((stats['busiest_agent']['detail'], stats['busiest_agent']['value']), ('agent-one', 3))
+        self.assertEqual((stats['hot_project']['detail'], stats['hot_project']['value']), ('app', 3))
+        self.assertEqual((stats['night_points']['value'], stats['night_points']['tickets']), (5.0, 1))
+        self.assertEqual((stats['next_milestone']['value'], stats['next_milestone']['remaining']), (10, 6))
+
+
+if __name__ == '__main__':
+    unittest.main()

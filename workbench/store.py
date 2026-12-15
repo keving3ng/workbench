@@ -14,7 +14,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import dashboard
+from workbench import burndown, dashboard
 from workbench.artifacts import Artifacts
 from workbench.blockers import validate_blocker
 from workbench.documents import Documents
@@ -3577,6 +3577,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             if cached is not None:
                 return cached
             value = dashboard.build(db, project_id, now, offset)
+            value['burndown'] = burndown.build(db, project_id, now, offset)
         self.dashboard_cache.put(key, marker, now, value)
         return value
 
