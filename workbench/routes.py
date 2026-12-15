@@ -372,7 +372,7 @@ def interrupted_tasks(c: RouteContext) -> Response:
 
 
 def task_detail(c: RouteContext) -> Response:
-    return ok(c.store.detail(c.params['id']))
+    return ok(c.store.detail(c.params['id'], c.query.get('events') or 'summary'))
 
 
 def update_task(c: RouteContext) -> Response:

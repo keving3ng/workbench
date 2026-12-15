@@ -362,7 +362,7 @@ function render(){
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${filtered.length} tasks shown${more?' · Load more for remaining tasks':''}${search?' · Search results':''}`;
 }
 async function openTask(id,{writeHistory=true}={}){
-  try{const dialog=$('#task-dialog'),opening=!dialog.open,previousId=detail?.id;if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;detail=await api('/tasks/'+encodeURIComponent(id));const statusLabel=detail.status==='cancelled'?cancellationLabel(detail):(names[detail.status]||detail.status);recordOmniboxRecent({id:'task:'+detail.id,kind:'Ticket',code:detail.id,title:detail.title,status:statusLabel,context:`${detail.project_id} · ${priorities[detail.priority]||'P2'} · ${statusLabel}`,targetType:'task',targetId:detail.id});if(opening||previousId!==detail.id)detailTab='overview';replyTo=null;renderDetail();if(opening)dialog.showModal();if(opening||previousId!==detail.id){dialog.scrollTop=0;$('#task-dialog-title').focus({preventScroll:true});}}catch(error){toast(error.message);}
+  try{const dialog=$('#task-dialog'),opening=!dialog.open,previousId=detail?.id;if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;detail=await api('/tasks/'+encodeURIComponent(id)+'?events=full');const statusLabel=detail.status==='cancelled'?cancellationLabel(detail):(names[detail.status]||detail.status);recordOmniboxRecent({id:'task:'+detail.id,kind:'Ticket',code:detail.id,title:detail.title,status:statusLabel,context:`${detail.project_id} · ${priorities[detail.priority]||'P2'} · ${statusLabel}`,targetType:'task',targetId:detail.id});if(opening||previousId!==detail.id)detailTab='overview';replyTo=null;renderDetail();if(opening)dialog.showModal();if(opening||previousId!==detail.id){dialog.scrollTop=0;$('#task-dialog-title').focus({preventScroll:true});}}catch(error){toast(error.message);}
 }
 function section(title,body){const box=el('section',undefined,'detail-section');box.append(el('h3',title),el('div',body||'—','prose'));return box;}
 function priorityActions(task){
@@ -380,7 +380,7 @@ function priorityActions(task){
       group.querySelectorAll('button').forEach(b=>b.disabled=true);
       try{
         await api('/tasks/'+encodeURIComponent(task.id),'PATCH',{version:task.version,priority:index});
-        detail=await api('/tasks/'+encodeURIComponent(task.id));
+        detail=await api('/tasks/'+encodeURIComponent(task.id)+'?events=full');
         renderDetail();
         $(`.priority-action[data-priority="${index}"]`,$('#task-detail'))?.focus();
         await load();
@@ -759,7 +759,7 @@ function renderDocument(revisionNumber){
   }
 }
 async function refreshDocument(){
-  currentDocument=await api('/documents/'+currentDocument.id);documentRevision=null;writeRoute('replace');renderDocument(currentDocument.revision);await load();if($('#task-dialog').open&&detail?.id===currentDocument.task_id){detail=await api('/tasks/'+detail.id);renderDetail();}
+  currentDocument=await api('/documents/'+currentDocument.id);documentRevision=null;writeRoute('replace');renderDocument(currentDocument.revision);await load();if($('#task-dialog').open&&detail?.id===currentDocument.task_id){detail=await api('/tasks/'+detail.id+'?events=full');renderDetail();}
 }
 // BENCH-94: answers are shown as plain text alongside the question that asked for them.
 function askedBefore(reviews,review){return reviews.filter(item=>item.action==='submit'&&item.revision===review.revision&&item.id<review.id).pop()?.request||null;}

@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 18,
+  "mcp_schema_version": 19,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1607,6 +1607,13 @@
     "task": {
       "additionalProperties": false,
       "properties": {
+        "events": {
+          "enum": [
+            "summary",
+            "full"
+          ],
+          "type": "string"
+        },
         "id": {
           "type": "string"
         }

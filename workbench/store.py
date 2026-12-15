@@ -503,6 +503,21 @@ class Connection(sqlite3.Connection):
         finally:
             self.close()
 
+
+def event_summary(row: sqlite3.Row) -> dict:
+    """A comment in full, or one short line for any other event: no old/new text (BENCH-154)."""
+    if row['kind'] == 'comment':
+        return dict(row)
+    try:
+        body = json.loads(row['body'])
+    except ValueError:
+        body = None
+    summary = {key: row[key] for key in ('id', 'kind', 'actor', 'created_at')}
+    if isinstance(body, dict):
+        summary['fields'] = list(body)
+    return summary
+
+
 class Store(Documents, Artifacts, Planning, Schedules):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -3192,7 +3207,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 requeued.append({'id': row['id'], **body})
         return requeued
 
-    def detail(self, key: str) -> dict:
+    def detail(self, key: str, events: str = 'full') -> dict:
+        """Read one ticket; ``events='summary'`` keeps comments whole and shortens other events (BENCH-154)."""
+        require(events in ('full', 'summary'), 'events must be full or summary')
         with self.connect() as db:
             task = self.task(db,key)
             task['parent'] = self.task(db,task['parent_id']) if task['parent_id'] else None
@@ -3202,9 +3219,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             )
             task['documents'] = self.document_summaries(db,task['id'])
             task['project'] = self.project(db,task['project_id'])
-            task['events'] = [
-                dict(r) for r in db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
-            ]
+            rows = db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
+            task['events'] = [dict(r) if events == 'full' else event_summary(r) for r in rows]
             cutover = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
             task['authenticated_since'] = cutover['authenticated_since'] if cutover is not None else None
             return task

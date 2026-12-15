@@ -195,7 +195,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |
 | GET, POST | `/api/tasks` | Search/list or file tickets; `GET ?compact=true` returns summary fields, `GET ?view=list` the short row fields the web task list shows (no description, acceptance, result or checkpoint; trimmed blocker, receipt and subtask progress). `/api/tasks/{id}` and the list without these options return every field |
-| GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version` |
+| GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version`. Comments come in full; every other event is a short line (`id`, `kind`, `actor`, `created_at`, changed `fields`). `?events=full` (MCP `task` with `events: "full"`) returns every event with its body, including old and new text of edits (BENCH-154) |
 | POST | `/api/claim-next` | Claim next eligible ticket in `project_id` |
 | POST | `/api/tasks/{id}/claim` | Claim a chosen ticket |
 | POST | `/api/tasks/{id}/heartbeat` | Renew ownership |

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from workbench import mcp
 from workbench.server import Handler
 from workbench.store import Store
 
@@ -311,6 +312,27 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/tasks?limit=oops')[0],400)
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
         self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
+
+    def test_bench_154_ticket_read_shortens_events_unless_full(self) -> None:
+        """BENCH-154: edits store old and new text, so a default read keeps comments only and names changed fields."""
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        task=self.call('POST','/api/tasks',{'project_id':'app','title':'Edit me','description':'draft 0'})[2]
+        for n in range(1,6):
+            task=self.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'description':f'draft {n}'})[2]
+        comment='c' * 3000
+        self.call('POST','/api/tasks/'+task['id']+'/comments',{'body':comment})
+        status,_,small=self.call('GET','/api/tasks/'+task['id'])
+        self.assertEqual(status,200)
+        self.assertEqual(json.dumps(small).count('draft'),1)
+        self.assertEqual(small['events'][-1]['body'],comment)
+        self.assertEqual(small['events'][-2]['fields'],['description'])
+        full=self.call('GET','/api/tasks/'+task['id']+'?events=full')[2]
+        self.assertEqual(full['events'],self.server.store.detail(task['id'])['events'])
+        self.assertEqual(json.dumps(full['events']).count('draft'),6)
+        self.assertEqual(self.call('GET','/api/tasks/'+task['id']+'?events=some')[0],400)
+        with patch('workbench.mcp.request',return_value={}) as request:
+            mcp.call('task',{'id':task['id'],'events':'full'})
+            request.assert_called_with('GET','/api/tasks/'+task['id']+'?events=full')
 
     def test_wont_do_and_priority_patch_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})

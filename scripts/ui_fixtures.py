@@ -33,7 +33,7 @@ CLOCK_START = 1_800_000_000.0
 ENDPOINTS = {
     'reviews.json': '/api/reviews',
     'tasks.json': '/api/tasks?limit=100',
-    'task.json': '/api/tasks/APP-1',
+    'task.json': '/api/tasks/APP-1?events=full',  # the web ticket page reads full events (BENCH-154)
     'projects.json': '/api/projects',
     'audit.json': '/api/audit?limit=50',
     'stats.json': '/api/stats',

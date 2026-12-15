@@ -303,8 +303,10 @@ TOOLS = [
     ),
     tool(
         'task',
-        'Read a task with its project routing context, full conversation, dependencies and current version.',
-        {'id': TEXT},
+        'Read a task with its project routing context, full conversation, dependencies and current version. '
+        'Other events come as short lines (id, kind, actor, created_at, changed fields); events="full" adds their '
+        'bodies.',
+        {'id': TEXT, 'events': {'type': 'string', 'enum': ['summary', 'full']}},
         ['id'],
         True,
     ),
