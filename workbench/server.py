@@ -30,6 +30,7 @@ from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
 
 REVOKE_PATH_PARTS = 5
 LISTEN_BACKLOG = 128
+FINISHED_CHECK_SECONDS = 86400.0  # BENCH-159: how often the sweeper logs the probably-finished count
 
 LOG = logging.getLogger('workbench.server')
 # Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
@@ -372,7 +373,8 @@ class ScheduleTicker:
 
 class LeaseSweeper(ScheduleTicker):
     """BENCH-148: periodically return in_progress tasks whose lease expired long ago, untouched since, to ready.
-    BENCH-157: the same tick returns agent-owned blocks past their check_after to ready."""
+    BENCH-157: the same tick returns agent-owned blocks past their check_after to ready.
+    BENCH-159: once a day it logs how many open tickets look finished; the list itself is read on the Blocked page."""
 
     name = 'workbench-lease-sweep'
 
@@ -381,6 +383,7 @@ class LeaseSweeper(ScheduleTicker):
     ) -> None:
         super().__init__(store, interval)
         self.grace_seconds = grace_seconds
+        self.finished_checked_at = 0.0
 
     def tick(self) -> None:
         for item in self.store.requeue_expired_claims(grace_seconds=self.grace_seconds):
@@ -388,6 +391,12 @@ class LeaseSweeper(ScheduleTicker):
         for item in self.store.expire_blocks():
             LOG.info('Block on %s expired (%s, expiry %s)', item['id'], 'kept blocked' if item['keeps_coming_back']
                      else 'back to ready', item['expiry'])
+        if time.time() - self.finished_checked_at >= FINISHED_CHECK_SECONDS:
+            found = self.store.probably_finished()
+            self.finished_checked_at = found['checked_at']
+            if found['count']:
+                LOG.info('%d open tickets look finished: %s', found['count'],
+                         ', '.join(item['id'] for item in found['items'][:20]))
 
 
 def start_schedule_ticker(store: Store, interval: float | None = None) -> ScheduleTicker:

@@ -202,6 +202,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | POST | `/api/tasks/{id}/checkpoint` | Save a fenced recovery checkpoint without renewing the lease |
 | POST | `/api/tasks/{id}/release` | Return work to ready |
 | GET | `/api/tasks/interrupted` | Find expired or stalled in-progress claims |
+| GET | `/api/tasks/probably-finished` | Open, unclaimed tickets (not `in_progress`) whose work looks finished: newest delivery receipt `healthy`, an approved linked document, or every subtask done or cancelled with at least one done. Each item lists `rules` and `evidence`; read-only, never closes a ticket (BENCH-159). Shown on the Blocked tab as "Probably finished" |
 | GET | `/api/your-actions` | Blocked tickets waiting on the user (owner `user` or `shared`), oldest first, with `user_action` and `count` |
 | POST | `/api/tasks/{id}/user-action-done` | Signed-in human only: the manual step is done; the ticket returns to `ready` |
 | POST | `/api/tasks/{id}/comments` | Discuss and reply |

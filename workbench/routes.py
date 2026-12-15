@@ -42,6 +42,7 @@ API_INDEX = {
         'POST /api/tasks/next',
         'POST /api/tasks/{id}/claim',
         'GET /api/tasks/interrupted',
+        'GET /api/tasks/probably-finished?project_id=... (open tickets whose work looks finished; read-only)',
         'GET /api/tasks/wait?project_id=...&timeout_s=60',
         'GET /api/tasks/ready-queue?project_id=...&milestone_id=...&work_type=...',
         'POST /api/tasks/{id}/heartbeat',
@@ -312,6 +313,10 @@ def your_actions(c: RouteContext) -> Response:
     return ok(c.store.your_actions(c.query))
 
 
+def probably_finished(c: RouteContext) -> Response:
+    return ok(c.store.probably_finished(c.query))
+
+
 def complete_user_action(c: RouteContext) -> Response:
     return ok(c.store.complete_user_action(c.params['id'], c.body(), c.actor, human=c.human))
 
@@ -497,6 +502,7 @@ ROUTES = (
     route('GET', '/api/tasks/wait', wait_for_tasks),
     route('GET', '/api/tasks/ready-queue', ready_queue),
     route('GET', '/api/tasks/interrupted', interrupted_tasks),
+    route('GET', '/api/tasks/probably-finished', probably_finished),
     route('GET', '/api/tasks/{id}', task_detail),
     route('PATCH', '/api/tasks/{id}', update_task),
     route('POST', '/api/tasks/{id}/validate-proof', validate_proof),

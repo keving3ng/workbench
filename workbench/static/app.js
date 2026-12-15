@@ -8,7 +8,7 @@ const initialRoute=WorkbenchNavigation.parse(location.href);
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
-let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
+let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
 const projectSortModes=[
@@ -110,6 +110,9 @@ async function load(reset=false){
   reviewLoad=reviews?.review_load||null;
   if(view==='actions')yourActions=await api('/your-actions'+(selected?'?'+new URLSearchParams({project_id:selected}):''));
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
+  const finishedQuery=selected?'?'+new URLSearchParams({project_id:selected}):'';
+  const showFinished=view==='tasks'&&tab==='blocked'&&!search;
+  finishedTasks=showFinished?(await api('/tasks/probably-finished'+finishedQuery)).items:[];
   milestones=[];for(let offset=0;;offset+=500){const batch=(await api('/milestones?'+new URLSearchParams({limit:'500',offset:String(offset)}))).items;milestones.push(...batch);if(batch.length<500)break;}
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
@@ -352,13 +355,16 @@ function render(){
   const list=$('#task-list');list.replaceChildren();
   renderTaskHeaders();
   if(taskSort||tab==='done')filtered.forEach(task=>list.append(taskRow(task)));
-  else if(tab==='blocked')list.append(...WorkbenchBlockedSections.render({el,dot,names,taskRow,nowSeconds:Date.now()/1000},filtered));
+  else if(tab==='blocked'){
+    list.append(...WorkbenchBlockedSections.render({el,dot,names,taskRow,nowSeconds:Date.now()/1000},filtered));
+    list.append(...WorkbenchBlockedSections.renderFinished({el,dot,names},finishedTasks));
+  }
   else ['in_progress','ready','blocked','review','needs_spec','done','cancelled'].forEach(state=>{
     const rows=filtered.filter(t=>t.status===state);if(!rows.length)return;
     const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(WorkbenchTaskGroups.headingCount(state,rows,taskCounts)),'count'));list.append(heading);
     rows.forEach(task=>list.append(taskRow(task)));
   });
-  if(!filtered.length){const emptyCopy=tab==='blocked'?['No blocked tasks','Tasks waiting on another task or prerequisite will appear here.']:tab==='review'||tab==='attention'?['Nothing awaiting your review','When an agent submits work for review, it will appear here.']:['Room for your next idea','Create a task, give it context, and let an agent take it from here.'];list.append(empty(search?'No matching tasks':emptyCopy[0],search?'Try another search or project.':emptyCopy[1]));}
+  if(!filtered.length&&!(tab==='blocked'&&finishedTasks.length)){const emptyCopy=tab==='blocked'?['No blocked tasks','Tasks waiting on another task or prerequisite will appear here.']:tab==='review'||tab==='attention'?['Nothing awaiting your review','When an agent submits work for review, it will appear here.']:['Room for your next idea','Create a task, give it context, and let an agent take it from here.'];list.append(empty(search?'No matching tasks':emptyCopy[0],search?'Try another search or project.':emptyCopy[1]));}
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${filtered.length} tasks shown${more?' · Load more for remaining tasks':''}${search?' · Search results':''}`;
 }
 async function openTask(id,{writeHistory=true}={}){

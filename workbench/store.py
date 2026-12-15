@@ -15,7 +15,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import burndown, dashboard
+from workbench import burndown, dashboard, finished
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.documents import Documents
@@ -2563,6 +2563,16 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 (CLAIM_EXPIRED_REQUEUED, time.time() - 86400, project, project),
             ).fetchone()[0]
         return {'items': items, 'count': len(items), 'requeued_last_day': requeued}
+
+    def probably_finished(self, filters: dict | None = None) -> dict:
+        """BENCH-159: open, unclaimed tickets whose work looks finished (healthy delivery, approved document or
+        all subtasks done), with the evidence for each rule. Read-only: it never changes a ticket."""
+        project=(filters or {}).get('project_id') or None
+        with self.connect() as db:
+            self.require_project(db,project)
+            now=time.time()
+            items=finished.find(db,project,now)
+        return {'items': items, 'count': len(items), 'checked_at': now}
 
     def complete_user_action(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         """BENCH-145: the user did the manual step, so the ticket returns to ready for its agent."""

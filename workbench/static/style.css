@@ -192,7 +192,12 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .blocked-flag{font-size:10px;padding:2px 6px;border-radius:4px;white-space:nowrap}
 .blocked-flag.prerequisite-done{background:#e0eedf;color:#2f6a3f;font-weight:600}
 .blocked-flag.stale{background:#f0e4c8;color:#8a6a2c}
-@media(max-width:720px){.blocked-note{padding:0 8px 12px 24px}}
+.finished-row{padding-top:12px}
+.finished-title{display:inline-block;margin:0 8px 6px 37px;font-weight:600;color:inherit;text-decoration:none}
+.finished-title:hover{text-decoration:underline}
+.finished-status{font-size:11px;color:#7b8970}
+.finished-evidence-link{overflow-wrap:anywhere}
+@media(max-width:720px){.blocked-note{padding:0 8px 12px 24px}.finished-title{margin-left:24px}}
 /* BENCH-150: statuses never squeeze titles. Paused/archived projects live in collapsed sidebar groups; task-row tags are quiet text that wraps under the title. */
 .project-nav-name{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.project-group{margin:6px 0 0}.project-group-summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;font-size:12px;color:#8d9689}.project-group-summary::-webkit-details-marker{display:none}.project-group-summary::before{content:'▸';font-size:10px;transition:transform .14s ease}.project-group[open]>.project-group-summary::before{transform:rotate(90deg)}.project-group-summary:hover{background:#e9eee5}.project-group .nav-item:not(.active){color:#a3aaa0}.project-group .nav-item .project-mark{opacity:.45}
 .task-main{flex-wrap:wrap;row-gap:4px}.task-name{flex:1 1 12em;min-width:0;white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.4}.task-main>:not(.task-name){flex:none}

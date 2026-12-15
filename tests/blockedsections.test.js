@@ -63,3 +63,19 @@ test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite 
   assert.match(rows['A-9'], /Stale/);
   assert.doesNotMatch(rows['A-1'], /Stale/);
 });
+
+test('BENCH-159: probably-finished entries name the matched rule and link its evidence', () => {
+  const deps = { el: (tag, value, className) => new Node(tag, value, className), dot: () => new Node('span'), names: { ready: 'Ready' } };
+  assert.deepEqual(S.renderFinished(deps, []), []);
+  const nodes = S.renderFinished(deps, [{ id: 'A-1', title: 'Ship', status: 'ready', evidence: [
+    { rule: 'healthy_delivery', commit_sha: 'abc1234def', branch: 'main', release_id: 'r9', live_url: 'https://app.example' },
+    { rule: 'document_approved', document_id: 'DOC-3', title: 'Plan', revision: 2 },
+    { rule: 'subtasks_done', subtask_ids: ['A-2', 'A-3'] },
+  ] }]);
+  assert.equal(nodes[0].dataset.section, 'finished');
+  const lines = nodes[1].children.filter(n => n.dataset.rule);
+  assert.deepEqual(lines.map(line => line.children[0].textContent), ['Healthy delivery', 'Document approved', 'All subtasks done']);
+  const hrefs = lines.map(line => line.children.filter(n => n.href).map(n => n.href));
+  assert.deepEqual(hrefs, [['https://app.example'], ['/?view=documents&document_status=all#DOC-3'], ['#A-2', '#A-3']]);
+  assert.match(text(lines[0]), /commit abc1234 on main release r9/);
+});

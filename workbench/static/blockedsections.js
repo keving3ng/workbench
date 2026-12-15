@@ -95,7 +95,64 @@
     return wrap;
   }
 
-  const api = { SECTIONS, sectionKey, prerequisitesDone, isStale, group, note, render };
+  // BENCH-159: open, unclaimed tickets whose work looks finished. Listing only; nothing here closes a ticket.
+  const RULE_LABELS = {
+    healthy_delivery: 'Healthy delivery',
+    document_approved: 'Document approved',
+    subtasks_done: 'All subtasks done',
+  };
+
+  // [{label, href}] links to the evidence for one matched rule; label-only entries have no href.
+  function evidenceLinks(evidence) {
+    if (evidence.rule === 'healthy_delivery') {
+      const what = [evidence.commit_sha && 'commit ' + evidence.commit_sha.slice(0, 7), evidence.branch && 'on ' + evidence.branch,
+        evidence.release_id && 'release ' + evidence.release_id].filter(Boolean).join(' ');
+      return [{ label: what || 'delivery receipt' }, ...(evidence.live_url ? [{ label: evidence.live_url, href: evidence.live_url }] : [])];
+    }
+    if (evidence.rule === 'document_approved') {
+      const label = evidence.document_id + (evidence.title ? ' · ' + evidence.title : '') + ' (revision ' + evidence.revision + ')';
+      return [{ label, href: '/?view=documents&document_status=all#' + encodeURIComponent(evidence.document_id) }];
+    }
+    return (evidence.subtask_ids || []).map(id => ({ label: id, href: '#' + encodeURIComponent(id) }));
+  }
+
+  function link(deps, item) {
+    const anchor = deps.el('a', item.label, 'finished-evidence-link');
+    anchor.href = item.href;
+    if (/^https?:/.test(item.href)) {
+      anchor.target = '_blank';
+      anchor.rel = 'noreferrer';
+    }
+    return anchor;
+  }
+
+  // deps: el(tag, text, className), dot(state), names. Returns [] when nothing looks finished.
+  function renderFinished(deps, items) {
+    if (!items?.length) return [];
+    const heading = deps.el('div', undefined, 'group-title blocked-section');
+    heading.dataset.section = 'finished';
+    heading.title = 'Open tickets whose work looks finished. Check each one and close it yourself.';
+    heading.append(deps.dot('done'), deps.el('span', 'Probably finished'), deps.el('span', String(items.length), 'count'));
+    const nodes = [heading];
+    for (const task of items) {
+      const wrap = deps.el('div', undefined, 'blocked-row finished-row');
+      wrap.dataset.section = 'finished';
+      const title = deps.el('a', task.id + ' · ' + task.title, 'finished-title');
+      title.href = '#' + encodeURIComponent(task.id);
+      wrap.append(title, deps.el('span', deps.names[task.status] || task.status, 'finished-status'));
+      for (const evidence of task.evidence) {
+        const line = deps.el('div', undefined, 'blocked-note');
+        line.dataset.rule = evidence.rule;
+        line.append(deps.el('span', RULE_LABELS[evidence.rule] || evidence.rule, 'blocked-flag prerequisite-done'));
+        for (const item of evidenceLinks(evidence)) line.append(item.href ? link(deps, item) : deps.el('span', item.label, 'blocked-note-text'));
+        wrap.append(line);
+      }
+      nodes.push(wrap);
+    }
+    return nodes;
+  }
+
+  const api = { SECTIONS, sectionKey, prerequisitesDone, isStale, group, note, render, evidenceLinks, renderFinished };
   root.WorkbenchBlockedSections = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);
