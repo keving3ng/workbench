@@ -10,7 +10,7 @@ Workbench supports documents directly on a project, with an optional task link. 
 | Decision | Durable versioned project knowledge; optionally reviewed |
 | Artifact | Original bytes, filename, media type, SHA-256, size, project, optional task/document and provenance |
 
-General knowledge starts published; task deliverables and proposal/research documents start as drafts. Changing reviewed content requires fresh review. Documents support up to one million characters. Artifacts support up to 10 MiB each and are served as downloads, never executable inline HTML. Every item and artifact byte is stored in SQLite and included in online backups and JSON exports. Artifact metadata is searchable by filename; document content is searched as text. There is no collaborative rich-text editor, vector search, or external storage dependency.
+General knowledge starts published; task deliverables and proposal/research documents start as drafts. Changing reviewed content requires fresh review. Documents support up to one million characters. Artifacts support up to 10 MiB each and are served as downloads, never executable inline HTML; PNG, JPEG, WebP and GIF (recognised by their bytes) can also be shown inline as [document pictures](documents.md#pictures). Every item and artifact byte is stored in SQLite and included in online backups and JSON exports. Artifact metadata is searchable by filename; document content is searched as text. There is no collaborative rich-text editor, vector search, or external storage dependency.
 
 The website has Documents & reviews, Memories, and Artifacts views, project filtering, revision reading/editing, file uploads/downloads, and review decisions. Imported document links can resolve to other imported source paths within the same project. Imported text is historical evidence, not instruction authority or proof that a plan is still wanted.
 
@@ -22,6 +22,7 @@ The website has Documents & reviews, Memories, and Artifacts views, project filt
 - `POST /api/documents/{id}/reviews`: `publish` is available for general standalone knowledge, while proposal/research deliverables use `submit` and human approval.
 - `GET/POST /api/artifacts`: metadata list or upload `project_id`, `filename`, `mime_type`, `content_base64`, optional task/document IDs, `source` and `source_key`.
 - `GET /api/artifacts/{id}/download`: original bytes.
+- `GET /api/artifacts/{id}/view`: the picture inline when the bytes are PNG, JPEG, WebP or GIF; otherwise the same download.
 - MCP tools add `project_context`, `publish_document`, `artifacts`, and `save_artifact` to the existing document/task tools.
 
 Use a specific memory title, update existing memories, and separate durable facts from transient task state. Never store access keys, account credentials or guessed facts as memory. Source metadata records where imported knowledge came from and remains attached to each content revision.

@@ -57,6 +57,7 @@ STATIC_FILES = {
     '/audit.js': 'audit.js',
     '/omnibox.js': 'omnibox.js',
     '/links.js': 'links.js',
+    '/pictures.js': 'pictures.js',
     '/schedulerule.js': 'schedulerule.js',
     '/connection.js': 'connection.js',
     '/style.css': 'style.css',

@@ -15,7 +15,7 @@ The task's existing status remains independent. A proposal can be ready to write
 
 1. Set the work type when creating or editing a task.
 2. Use **Write document** in the task, or **New document** in Documents & reviews. A document belongs to a project and may link a task. Use a project memory or general document when there is no ticket. See [project knowledge](project-knowledge.md).
-3. Write Markdown and save a draft. For proposals, start with **Executive summary**, then **Key decision summary**, followed by supporting detail. Use concise, plain-language bullets wherever practical; keep paragraphs for context that needs a fuller explanation. The reader formats headings, paragraphs, lists, tables, quotes, links, and code blocks. Raw HTML displays as text.
+3. Write Markdown and save a draft. For proposals, start with **Executive summary**, then **Key decision summary**, followed by supporting detail. Use concise, plain-language bullets wherever practical; keep paragraphs for context that needs a fuller explanation. The reader formats headings, paragraphs, lists, tables, quotes, links, code blocks and [pictures](#pictures) of uploaded artifacts. Raw HTML displays as text.
 4. **Submit for review** moves the task to review (`review_reason` `proposal_review`) and releases the agent's claim. The document appears under **Documents & reviews → Awaiting review**. BENCH-145: when an agent submits the document of a research or proposal ticket, or a planned ticket titled `Investigate:`, and no proposal/research/decision draft, open subticket or dependency remains, the ticket completes instead; the document's review stays the human gate, and requesting changes on it reopens the ticket to `ready`. File follow-up tickets before submitting.
 5. Read it and choose **Approve**, **Request changes**, or **Reject**. Change requests and rejection require feedback. Requesting changes sets the task to ready for an agent to claim and revise. If the submitting agent attached a decision, the page shows the buttons it chose and its questions instead (see [Asking for a specific decision](#asking-for-a-specific-decision)).
 6. A revision selector lets you read earlier versions with the decisions and feedback that applied to each one. Decisions cannot be applied to a historical revision.
@@ -128,6 +128,26 @@ To revise, read `GET /api/documents/{id}` (MCP `document`) for the content, immu
 The review endpoint also accepts `approve`, `answer`, `request_changes`, and `reject` with the current `version` and `revision`, plus `answers` when the revision asks questions. Those actions require a browser session and the browser write header. They are deliberately absent from the agent MCP tools. Change requests and rejection require nonempty `feedback`.
 
 A reviewer must wait for active work to be submitted before deciding; a decision never steals an agent's live claim. Requeue an expired in-progress task from the task editor if needed. Terminal tasks must be reopened before editing or reviewing their documents.
+
+## Pictures
+
+Documents, the review queue and task results show pictures stored as Workbench artifacts (BENCH-152). Write:
+
+```markdown
+![Hero, direction B](artifact:ART-0123456789AB)
+```
+
+The picture fits the column, phones included; tapping it opens the full-size image in a new tab. `/api/artifacts/ART-…/view` and `/api/artifacts/ART-…/download` are accepted as the address too. A picture on any other address (`https://…`, `data:`, another host) is shown as a plain link and never loaded, and the content security policy still allows only same-origin images.
+
+Only PNG, JPEG, WebP and GIF show inline. The type is read from the file's own bytes, not from its name or the declared `mime_type`, and is sent with `X-Content-Type-Options: nosniff`. Anything else (SVG and HTML included, or an HTML file named `.png`) is still served as an `application/octet-stream` download, so it shows as a broken picture rather than running in the page.
+
+To add a picture as an agent:
+
+1. Take the screenshot or export the mock-up as PNG, JPEG, WebP or GIF (up to 10 MiB).
+2. Upload it with MCP `save_artifact` (or `POST /api/artifacts`): `project_id`, `filename`, `content_base64`, and either the document's `document_id` or the ticket's `task_id`. When the document or ticket is in progress, upload while you hold the claim (the token is sent for you). Add a `source_key` such as `DOC-…/hero-b.png` so a retry does not store a second copy.
+3. Copy the `id` from the response (`ART-…`) and put `![short description](artifact:ART-…)` in the document content, then save the revision as usual.
+
+An artifact does not need a ticket: a document without a task (such as a standalone design document) can own its pictures through `document_id`, or a picture can belong to the project alone. The `artifacts` tool lists what is attached to a document (`document_id`) or ticket (`task_id`).
 
 ## Discovery, events, and storage
 

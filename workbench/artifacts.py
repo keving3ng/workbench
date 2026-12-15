@@ -15,6 +15,24 @@ FIRST_PRINTABLE_ORD = 32
 MAX_SOURCE_JSON_CHARS = 10000
 
 MAX_ARTIFACT=10*1024*1024
+WEBP_HEADER_BYTES = 12
+
+
+def picture_type(content: bytes) -> str | None:
+    """The image type read from the file's own bytes (png, jpeg, webp, gif), or None (BENCH-152).
+
+    The stored mime_type and filename are ignored: they come from the uploader.
+    """
+    if content.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if content.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if content.startswith((b'GIF87a', b'GIF89a')):
+        return 'image/gif'
+    if len(content) >= WEBP_HEADER_BYTES and content.startswith(b'RIFF') and content[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
+
 
 class Artifacts:
     def artifact(self, db: sqlite3.Connection, key: str, content: bool = False) -> dict:

@@ -268,6 +268,41 @@ class HTTP(unittest.TestCase):
         self.assertIn('attachment;', head)
         self.assertEqual(self.call('GET','/api/artifacts/'+artifact['id']+'/download',auth=False)[0],200)
 
+    def test_artifact_view_shows_only_real_pictures_inline(self) -> None:
+        """BENCH-152: pictures show in pages; SVG, HTML and HTML named .png still download."""
+        import base64
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        status, _, doc = self.call(
+            'POST', '/api/documents', {'project_id': 'app', 'title': 'Visual ideas', 'content': 'Draft'},
+        )
+        self.assertEqual(status, 201)
+        cases = (
+            ('shot.png', 'image/png', b'\x89PNG\r\n\x1a\n' + b'\x00' * 16, 'image/png'),
+            ('shot.jpg', 'image/jpeg', b'\xff\xd8\xff\xe0' + b'\x00' * 16, 'image/jpeg'),
+            ('shot.webp', 'image/webp', b'RIFF\x10\x00\x00\x00WEBPVP8 ', 'image/webp'),
+            ('shot.gif', 'image/gif', b'GIF89a' + b'\x00' * 16, 'image/gif'),
+            ('logo.svg', 'image/svg+xml', b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', None),
+            ('page.html', 'text/html', b'<html><script>alert(1)</script></html>', None),
+            ('fake.png', 'image/png', b'<html><script>alert(1)</script></html>', None),
+        )
+        for filename, declared, payload, served in cases:
+            with self.subTest(filename=filename):
+                status, _, artifact = self.call('POST', '/api/artifacts', {
+                    'project_id': 'app', 'document_id': doc['id'], 'filename': filename, 'mime_type': declared,
+                    'content_base64': base64.b64encode(payload).decode(),
+                })
+                self.assertEqual((status, artifact['task_id']), (201, None))
+                status, head, content = self.call('GET', '/api/artifacts/' + artifact['id'] + '/view')
+                self.assertEqual((status, content), (200, payload))
+                self.assertIn('X-Content-Type-Options: nosniff', head)
+                if served:
+                    self.assertIn('Content-Type: ' + served + '\r\n', head)
+                    self.assertIn('Content-Disposition: inline;', head)
+                else:
+                    self.assertIn('Content-Type: application/octet-stream', head)
+                    self.assertIn('Content-Disposition: attachment;', head)
+                    self.assertNotIn('inline', head)
+
     def test_invalid_inputs(self) -> None:
         self.assertEqual(self.call('GET','/api')[0],200)
         meta=self.call('GET','/api/meta')[2]

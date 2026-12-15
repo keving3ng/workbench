@@ -684,9 +684,15 @@ function isHttpUrl(text){
   }
 }
 function inlineMarkdown(node,text){
-  const pattern=/(\[([^\]]+)\]\(([^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*)/g;
+  const pattern=/(\[([^\]]+)\]\(([^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|!\[([^\]]*)\]\(([^\s)]+)\))/g;
   let end=0,match;
-  while((match=pattern.exec(text))){node.append(document.createTextNode(text.slice(end,match.index)));if(match[2]){if(isHttpUrl(match[3])){const link=el('a',match[2]);link.href=match[3];link.target='_blank';link.rel='noreferrer noopener';node.append(link);}else if(!/^[a-z][a-z0-9+.-]*:/i.test(match[3])&&currentDocument?.source?.path){
+  while((match=pattern.exec(text))){node.append(document.createTextNode(text.slice(end,match.index)));
+    if(match[7]!==undefined){
+      node.append(WorkbenchPictures.picture(document,match[6],match[7]));
+      end=pattern.lastIndex;
+      continue;
+    }
+    if(match[2]){if(isHttpUrl(match[3])){const link=el('a',match[2]);link.href=match[3];link.target='_blank';link.rel='noreferrer noopener';node.append(link);}else if(!/^[a-z][a-z0-9+.-]*:/i.test(match[3])&&currentDocument?.source?.path){
       const source=currentDocument.source.path,project=currentDocument.project_id;
       const target=new URL(match[3],'https://workbench.invalid/'+source).pathname.slice(1);
       const link=el('button',match[2],'document-link');link.onclick=async()=>{try{const result=await api('/documents?'+new URLSearchParams({project_id:project,q:target.split('/').pop(),limit:'500'}));const doc=result.items.find(d=>d.source_path===decodeURIComponent(target));if(doc)await openDocument(doc.id);else toast('That referenced file has not been imported as a document.');}catch(error){toast(error.message);}};node.append(link);

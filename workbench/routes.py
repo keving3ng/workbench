@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from workbench.artifacts import picture_type
 from workbench.errors import Problem
 from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.schema_version import MCP_SCHEMA_VERSION
@@ -64,6 +65,7 @@ API_INDEX = {
         'GET /api/projects/{id}/context',
         'GET/POST /api/artifacts',
         'GET /api/artifacts/{id}/download',
+        'GET /api/artifacts/{id}/view (png, jpeg, webp or gif inline; anything else downloads)',
         'GET/POST /api/documents',
         'GET/PATCH /api/documents/{id}',
         'GET /api/documents/{id}/diff?from_revision=&to_revision=',
@@ -226,6 +228,21 @@ def download_artifact(c: RouteContext) -> Response:
     item = c.store.artifact_detail(c.params['id'], True)
     disposition = "attachment; filename*=UTF-8''" + quote(item['filename'], safe='')
     return Response(200, item['content'], 'application/octet-stream', {'Content-Disposition': disposition})
+
+
+def view_artifact(c: RouteContext) -> Response:
+    """Show a picture in a page; the type comes from the bytes, never from the upload (BENCH-152)."""
+    item = c.store.artifact_detail(c.params['id'], True)
+    mime = picture_type(item['content'])
+    if mime is None:
+        return download_artifact(c)
+    disposition = "inline; filename*=UTF-8''" + quote(item['filename'], safe='')
+    return Response(
+        200,
+        item['content'],
+        mime,
+        {'Content-Disposition': disposition, 'Cache-Control': 'private, max-age=86400'},
+    )
 
 
 # --- milestones -------------------------------------------------------------------------------
@@ -449,6 +466,7 @@ ROUTES = (
     route('POST', '/api/artifacts', save_artifact),
     route('GET', '/api/artifacts/{id}', artifact_detail),
     route('GET', '/api/artifacts/{id}/download', download_artifact, server_only=True),
+    route('GET', '/api/artifacts/{id}/view', view_artifact, server_only=True),
     route('GET', '/api/milestones', list_milestones),
     route('POST', '/api/milestones', create_milestone),
     route('GET', '/api/milestones/{id}', milestone_detail),

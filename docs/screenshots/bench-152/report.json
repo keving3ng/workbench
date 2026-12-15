@@ -1,0 +1,101 @@
+{
+ "document_1280": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-D540EE349F66/view",
+    "loaded": true,
+    "w": 935,
+    "col": 935
+   },
+   {
+    "src": "/api/artifacts/ART-911BD4FEBE90/view",
+    "loaded": false,
+    "w": 50,
+    "col": 935
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 1
+ },
+ "review_1280": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-F7629687EF36/view",
+    "loaded": true,
+    "w": 812,
+    "col": 812
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 0
+ },
+ "result_1280": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-7CE53DE0165E/view",
+    "loaded": true,
+    "w": 1015,
+    "col": 1015
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 0
+ },
+ "document_375": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-D540EE349F66/view",
+    "loaded": true,
+    "w": 303,
+    "col": 303
+   },
+   {
+    "src": "/api/artifacts/ART-911BD4FEBE90/view",
+    "loaded": false,
+    "w": 48,
+    "col": 303
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 1
+ },
+ "review_375": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-F7629687EF36/view",
+    "loaded": true,
+    "w": 283,
+    "col": 283
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 0
+ },
+ "result_375": {
+  "imgs": [
+   {
+    "src": "/api/artifacts/ART-7CE53DE0165E/view",
+    "loaded": true,
+    "w": 321,
+    "col": 321
+   }
+  ],
+  "overflow": false,
+  "remoteImgs": 0,
+  "remoteLinks": 0
+ },
+ "open_pages": [
+  "http://127.0.0.1:8652/api/artifacts/ART-D540EE349F66/view",
+  "http://127.0.0.1:8652/?view=documents&document_status=all#DOC-EE3482D4C6A9"
+ ],
+ "tap_opens": [
+  ""
+ ],
+ "full_size_type": "image/png",
+ "fake_png_type": "application/octet-stream"
+}
