@@ -63,36 +63,41 @@ def category_of(path: Path, brain_root: Path | None, protected: set[Path]) -> st
     return None
 
 
-def run_cleanup(roots: Iterable[Path], *, max_age_days: float = DEFAULT_MAX_AGE_DAYS, dry_run: bool = False,
-                now: float | None = None, protected_paths: Iterable[Path] = (), brain_root: Path | None = None,
-                unlink_fn: Callable[[Path], None] = Path.unlink) -> CleanupReport:
-    """Prune old agent transcripts, scratch files, and temporary outputs."""
-    now = time.time() if now is None else now
-    protected = {p.resolve() for p in protected_paths}
-    candidates, preserved = [], 0
+@dataclasses.dataclass(frozen=True)
+class CleanupOptions:
+    max_age_days: float = DEFAULT_MAX_AGE_DAYS
+    dry_run: bool = False
+    now: float | None = None
+    protected_paths: Iterable[Path] = ()
+    brain_root: Path | None = None
+    unlink_fn: Callable[[Path], None] = Path.unlink
+
+
+def _walk_files(roots: Iterable[Path]) -> Iterable[Path]:
     for root in roots:
         for dirpath, _dirnames, filenames in os.walk(root):
             for name in filenames:
-                path = Path(dirpath) / name
-                category = category_of(path, brain_root, protected)
-                if category is None:
-                    preserved += 1
-                    continue
-                try:
-                    st = path.stat()
-                except OSError:
-                    preserved += 1
-                    continue
-                age_seconds = max(0.0, now - st.st_mtime)
-                if age_seconds < max_age_days * SECONDS_PER_DAY:
-                    preserved += 1
-                    continue
-                candidates.append(CandidateFile(path, st.st_size, round(age_seconds / SECONDS_PER_DAY, 2), category))
-    candidates.sort(key=lambda item: str(item.path))
-    report = CleanupReport(dry_run, max_age_days, candidates, preserved)
-    if dry_run:
-        return report
+                yield Path(dirpath) / name
 
+
+def _classify(path: Path, now: float, options: CleanupOptions, protected: set[Path]) -> CandidateFile | None:
+    """Return a prune candidate for the file, or None when it is preserved."""
+    category = category_of(path, options.brain_root, protected)
+    if category is None:
+        return None
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    age_seconds = max(0.0, now - st.st_mtime)
+    if age_seconds < options.max_age_days * SECONDS_PER_DAY:
+        return None
+    return CandidateFile(path, st.st_size, round(age_seconds / SECONDS_PER_DAY, 2), category)
+
+
+def _delete_candidates(
+    candidates: list[CandidateFile], report: CleanupReport, unlink_fn: Callable[[Path], None]
+) -> None:
     for item in candidates:
         try:
             unlink_fn(item.path)
@@ -101,8 +106,9 @@ def run_cleanup(roots: Iterable[Path], *, max_age_days: float = DEFAULT_MAX_AGE_
         except OSError as exc:
             report.errors.append((item.path, str(exc)))
 
-    # Prune empty scratch/.system_generated directories without touching roots.
-    root_set = {Path(r).resolve() for r in roots}
+
+def _prune_empty_dirs(candidates: list[CandidateFile], root_set: set[Path]) -> None:
+    """Prune empty scratch/.system_generated directories without touching roots."""
     for item in candidates:
         parent = item.path.parent
         while parent.resolve() not in root_set and parent.name in PRUNABLE_DIR_NAMES:
@@ -111,6 +117,27 @@ def run_cleanup(roots: Iterable[Path], *, max_age_days: float = DEFAULT_MAX_AGE_
             except OSError:
                 break
             parent = parent.parent
+
+
+def run_cleanup(roots: Iterable[Path], options: CleanupOptions | None = None) -> CleanupReport:
+    """Prune old agent transcripts, scratch files, and temporary outputs."""
+    options = options or CleanupOptions()
+    roots = list(roots)
+    now = time.time() if options.now is None else options.now
+    protected = {p.resolve() for p in options.protected_paths}
+    candidates, preserved = [], 0
+    for path in _walk_files(roots):
+        candidate = _classify(path, now, options, protected)
+        if candidate is None:
+            preserved += 1
+        else:
+            candidates.append(candidate)
+    candidates.sort(key=lambda item: str(item.path))
+    report = CleanupReport(options.dry_run, options.max_age_days, candidates, preserved)
+    if options.dry_run:
+        return report
+    _delete_candidates(candidates, report, options.unlink_fn)
+    _prune_empty_dirs(candidates, {Path(r).resolve() for r in roots})
     return report
 
 
@@ -127,8 +154,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
     args = parser.parse_args(argv)
 
-    report = run_cleanup(args.roots or [DEFAULT_BRAIN_ROOT], max_age_days=args.max_age_days, dry_run=args.dry_run,
-                         protected_paths=args.preserve, brain_root=DEFAULT_BRAIN_ROOT)
+    options = CleanupOptions(
+        max_age_days=args.max_age_days,
+        dry_run=args.dry_run,
+        protected_paths=args.preserve,
+        brain_root=DEFAULT_BRAIN_ROOT,
+    )
+    report = run_cleanup(args.roots or [DEFAULT_BRAIN_ROOT], options)
     if args.json:
         payload = {
             "dry_run": report.dry_run,

@@ -631,6 +631,19 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
+    def _assert_milestone_listing(self, project_milestone_id: str) -> None:
+        # Listing: unfiltered returns everything, project filter finds joined projects, scope narrows.
+        self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone_id, 'I-M1', 'I-M2'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
+        self.assertEqual(
+            {m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone_id, 'I-M1'}
+        )
+        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'workspace'})}, {'I-M1', 'I-M2'})
+        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'project'})}, {project_milestone_id})
+        self.assertEqual(self.store.milestones({'project_id': 'ops'}), [])
+        with self.assertRaises(Problem):
+            self.store.milestones({'scope': 'galaxy'})
+
     def test_workspace_initiative_spans_projects_without_double_counting(self) -> None:
         for key, name in [('api', 'API'), ('ops', 'Ops')]:
             self.store.save_project({'id': key, 'name': name}, 'human')
@@ -678,17 +691,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual(detail['progress']['percent'], 33)
         self.assertEqual(set(detail['project_ids']), {'app', 'api'})
         self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
-        # Listing: unfiltered returns everything, project filter finds joined projects, scope narrows.
-        self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone['id'], 'I-M1', 'I-M2'})
-        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
-        self.assertEqual(
-            {m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone['id'], 'I-M1'}
-        )
-        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'workspace'})}, {'I-M1', 'I-M2'})
-        self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'project'})}, {project_milestone['id']})
-        self.assertEqual(self.store.milestones({'project_id': 'ops'}), [])
-        with self.assertRaises(Problem):
-            self.store.milestones({'scope': 'galaxy'})
+        self._assert_milestone_listing(project_milestone['id'])
         # Updates keep the initiative unowned and protect projects that still hold tickets.
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': detail['version'], 'project_id': 'app'}, 'human', initiative['id'])

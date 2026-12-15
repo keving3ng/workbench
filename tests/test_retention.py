@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from scripts.cleanup_artifacts import SECONDS_PER_DAY, main, run_cleanup
+from scripts.cleanup_artifacts import SECONDS_PER_DAY, CleanupOptions, main, run_cleanup
 
 
 class RetentionPolicyTests(unittest.TestCase):
@@ -31,13 +31,13 @@ class RetentionPolicyTests(unittest.TestCase):
             self._write_with_age(fresh_scratch, b"c" * 40, 29.9, now)
             self._write_with_age(exact_boundary, b"d" * 25, 30.0, now)
 
-            dry_report = run_cleanup([root], max_age_days=30, dry_run=True, now=now, brain_root=root)
+            dry_report = run_cleanup([root], CleanupOptions(30, True, now, brain_root=root))
             self.assertEqual(len(dry_report.candidates), 3)
             self.assertEqual(dry_report.candidate_bytes, 175)
             self.assertEqual(dry_report.deleted_count, 0)
             self.assertTrue(old_transcript.exists())
 
-            live_report = run_cleanup([root], max_age_days=30, dry_run=False, now=now, brain_root=root)
+            live_report = run_cleanup([root], CleanupOptions(30, False, now, brain_root=root))
             self.assertEqual(live_report.deleted_count, 3)
             self.assertEqual(live_report.reclaimed_bytes, 175)
             self.assertFalse(old_transcript.exists())
@@ -61,12 +61,7 @@ class RetentionPolicyTests(unittest.TestCase):
             self._write_with_age(temp_file, b"12345", 35.0, now)
 
             report = run_cleanup(
-                [root],
-                max_age_days=30,
-                dry_run=False,
-                now=now,
-                protected_paths=[attached_file],
-                brain_root=root,
+                [root], CleanupOptions(30, False, now, protected_paths=[attached_file], brain_root=root)
             )
             self.assertEqual(report.deleted_count, 1)
             self.assertFalse(temp_file.exists())
@@ -89,12 +84,7 @@ class RetentionPolicyTests(unittest.TestCase):
                 path.unlink()
 
             report = run_cleanup(
-                [root],
-                max_age_days=30,
-                dry_run=False,
-                now=now,
-                brain_root=root,
-                unlink_fn=flaky_unlink,
+                [root], CleanupOptions(30, False, now, brain_root=root, unlink_fn=flaky_unlink)
             )
             self.assertEqual(report.deleted_count, 1)
             self.assertEqual(len(report.errors), 1)

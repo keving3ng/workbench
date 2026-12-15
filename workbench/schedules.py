@@ -4,6 +4,7 @@ import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from workbench.errors import Problem, require, string
 from workbench.work_types import WORK_TYPES
@@ -270,6 +271,44 @@ def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
     return _next_cron_run(spec, now_ts)
 
 
+class _ScheduleEvent(NamedTuple):
+    project: str
+    kind: str
+    key: str
+    validated: dict
+    status: str
+    next_run_at: float | None
+
+
+class _ScheduleRun(NamedTuple):
+    trigger: str
+    scheduled_for: float | None
+    next_run: float | None
+    now: float
+
+
+class _Spawn(NamedTuple):
+    trigger_kind: str = 'scheduled'
+    due_at: float | None = None
+    idempotency_key: str | None = None
+
+
+LEGACY_RECURRENCE_FIELDS = {
+    'interval_hours': lambda value: {'kind': 'interval', 'hours': value},
+    'interval_minutes': lambda value: {'kind': 'interval', 'minutes': value},
+    'cron': lambda value: {'kind': 'cron', 'cron': value},
+    'daily_time': lambda value: {'kind': 'daily', 'time': value},
+}
+
+
+def _legacy_recurrence(values: dict) -> dict | None:
+    """Recurrence from the first flat field (interval_hours, interval_minutes, cron, daily_time) that is set."""
+    for key, build in LEGACY_RECURRENCE_FIELDS.items():
+        if values.get(key) is not None:
+            return build(values[key])
+    return None
+
+
 class Schedules:
     def schedule(self, db: sqlite3.Connection, key: str, include_history: bool = False) -> dict:
         row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
@@ -397,17 +436,7 @@ class Schedules:
         )
         raw_recurrence = values.get('recurrence')
         if raw_recurrence is None:
-            for key in ('interval_hours', 'interval_minutes', 'cron', 'daily_time'):
-                if key in values and values[key] is not None:
-                    if key == 'interval_hours':
-                        raw_recurrence = {'kind': 'interval', 'hours': values[key]}
-                    elif key == 'interval_minutes':
-                        raw_recurrence = {'kind': 'interval', 'minutes': values[key]}
-                    elif key == 'cron':
-                        raw_recurrence = {'kind': 'cron', 'cron': values[key]}
-                    elif key == 'daily_time':
-                        raw_recurrence = {'kind': 'daily', 'time': values[key]}
-                    break
+            raw_recurrence = _legacy_recurrence(values)
         require(raw_recurrence is not None, 'recurrence is required')
         recurrence = normalize_recurrence(raw_recurrence)
         return {
@@ -470,7 +499,9 @@ class Schedules:
                 validated['complexity'], json.dumps(validated['recurrence']), status, enabled_int,
                 next_run_at, None, None, 1, actor, now, now, idem
             ))
-            self._schedule_event(db, project, 'schedule_created', actor, key, validated, status, next_run_at)
+            self._schedule_event(
+                db, _ScheduleEvent(project, 'schedule_created', key, validated, status, next_run_at), actor
+            )
             return self.schedule(db, key)
 
     def update_schedule(self, key: str, data: dict, actor: str = 'human') -> dict:
@@ -526,36 +557,39 @@ class Schedules:
             validated['complexity'], json.dumps(validated['recurrence']),
             status, enabled_int, next_run_at, now, key
         ))
-        self._schedule_event(db, old['project_id'], 'schedule_updated', actor, key, validated, status, next_run_at)
+        self._schedule_event(
+            db, _ScheduleEvent(old['project_id'], 'schedule_updated', key, validated, status, next_run_at), actor
+        )
         return self.schedule(db, key)
 
-    def _schedule_event(self, db: sqlite3.Connection, project: str, kind: str, actor: str, key: str,
-                        validated: dict, status: str, next_run_at: float | None) -> None:
-        self.event(db, None, project, kind, actor, json.dumps({
-            'schedule_id': key,
-            'title': validated['title'],
-            'priority': validated['priority'],
-            'recurrence': validated['recurrence'],
-            'status': status,
-            'next_run_at': next_run_at,
+    def _schedule_event(self, db: sqlite3.Connection, change: _ScheduleEvent, actor: str) -> None:
+        self.event(db, None, change.project, change.kind, actor, json.dumps({
+            'schedule_id': change.key,
+            'title': change.validated['title'],
+            'priority': change.validated['priority'],
+            'recurrence': change.validated['recurrence'],
+            'status': change.status,
+            'next_run_at': change.next_run_at,
         }))
 
-    def _record_schedule_run(self, db: sqlite3.Connection, sched: dict, task: dict, trigger: str,
-                             scheduled_for: float | None, next_run: float | None, now: float, actor: str) -> None:
+    def _record_schedule_run(
+        self, db: sqlite3.Connection, sched: dict, task: dict, run: _ScheduleRun, actor: str
+    ) -> None:
         db.execute('''UPDATE schedules SET
             last_run_at=?, last_task_id=?, next_run_at=?, version=version+1, updated_at=?
-            WHERE id=?''', (now, task['id'], next_run, now, sched['id']))
+            WHERE id=?''', (run.now, task['id'], run.next_run, run.now, sched['id']))
         self.event(db, task['id'], sched['project_id'], 'schedule_triggered', actor, json.dumps({
             'schedule_id': sched['id'],
             'task_id': task['id'],
-            'trigger': trigger,
-            'scheduled_for': scheduled_for,
-            'next_run_at': next_run,
+            'trigger': run.trigger,
+            'scheduled_for': run.scheduled_for,
+            'next_run_at': run.next_run,
         }))
 
-    def _spawn_scheduled_task(self, db: sqlite3.Connection, sched: dict, now: float, actor: str,
-                              trigger_kind: str = 'scheduled', due_at: float | None = None,
-                              idempotency_key: str | None = None) -> tuple[dict, bool]:
+    def _spawn_scheduled_task(
+        self, db: sqlite3.Connection, sched: dict, now: float, actor: str, spawn: _Spawn | None = None
+    ) -> tuple[dict, bool]:
+        trigger_kind, due_at, idempotency_key = spawn or _Spawn()
         project = sched['project_id']
         if idempotency_key:
             existing = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (idempotency_key,)).fetchone()
@@ -613,12 +647,10 @@ class Schedules:
                 sched = self.schedule(db, row['id'])
                 due_at = sched['next_run_at']
                 idem = f"schedule:{sched['id']}:{round(due_at * 1000)}"
-                task, _ = self._spawn_scheduled_task(
-                    db, sched, now_ts, actor, trigger_kind='scheduled', due_at=due_at, idempotency_key=idem
-                )
+                task, _ = self._spawn_scheduled_task(db, sched, now_ts, actor, _Spawn('scheduled', due_at, idem))
                 base_time = max(now_ts, due_at)
                 next_run = compute_next_run(sched['recurrence'], base_time)
-                self._record_schedule_run(db, sched, task, 'scheduled', due_at, next_run, now_ts, actor)
+                self._record_schedule_run(db, sched, task, _ScheduleRun('scheduled', due_at, next_run, now_ts), actor)
                 spawned.append(task)
         return spawned
 
@@ -633,13 +665,11 @@ class Schedules:
             if changes:
                 self._apply_schedule_update(db, key, {**changes, 'now': now_ts}, actor)
             sched = self.schedule(db, key)
-            task, _ = self._spawn_scheduled_task(
-                db, sched, now_ts, actor, trigger_kind='manual', due_at=now_ts, idempotency_key=None
-            )
+            task, _ = self._spawn_scheduled_task(db, sched, now_ts, actor, _Spawn('manual', now_ts, None))
             next_run = sched['next_run_at']
             if sched['enabled'] and (next_run is None or next_run <= now_ts):
                 next_run = compute_next_run(sched['recurrence'], now_ts)
-            self._record_schedule_run(db, sched, task, 'manual', now_ts, next_run, now_ts, actor)
+            self._record_schedule_run(db, sched, task, _ScheduleRun('manual', now_ts, next_run, now_ts), actor)
             return {
                 'schedule': self.schedule(db, sched['id']),
                 'task': task,

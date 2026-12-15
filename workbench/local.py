@@ -1,5 +1,6 @@
 """Same agent operations against an explicitly selected local DB, without a server."""
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from workbench import routes
@@ -22,13 +23,23 @@ def local_context(database: str | Path, query: dict, data: dict, actor: str, tok
     )
 
 
-def dispatch(database: str | Path, method: str, path: str, data: dict, actor: str, token: str = '') -> object:
+class LocalRequest(NamedTuple):
+    method: str
+    path: str
+    data: dict
+
+
+def dispatch_request(database: str | Path, request: LocalRequest, actor: str, token: str = '') -> object:
     actor = agent_actor(actor)
-    url = urlsplit(path)
+    url = urlsplit(request.path)
     parts = [unquote(part) for part in url.path.strip('/').split('/')]
     query = {key: values[-1] for key, values in parse_qs(url.query).items()}
-    context = local_context(database, query, data, actor, token)
+    context = local_context(database, query, request.data, actor, token)
     try:
-        return routes.handle(method, parts, context, local=True, not_found=LOCAL_NOT_FOUND).data
+        return routes.handle(request.method, parts, context, local=True, not_found=LOCAL_NOT_FOUND).data
     except Problem as error:
         raise RuntimeError(f'HTTP {error.status}: {error.message}') from None
+
+
+def dispatch(database: str | Path, method: str, path: str, data: dict, actor: str) -> object:
+    return dispatch_request(database, LocalRequest(method, path, data), actor)

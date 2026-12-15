@@ -4,6 +4,7 @@ import os
 import socket
 import sys
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
@@ -38,79 +39,160 @@ def route_request(spec: dict, data: dict) -> object:
     return request(spec['method'],path,args)
 
 
+class ToolCall(NamedTuple):
+    """A local-adapter tool invocation: arguments left after popping claim_token and id, plus the originals."""
+    args: dict
+    key: str
+    token: str | None
+    data: dict
+
+
+def tool_agent_loop(call: ToolCall) -> object:
+    with AGENT_LOOP_PATH.open('rb') as source:
+        content = source.read(AGENT_LOOP_MAX_BYTES + 1)
+    if len(content) > AGENT_LOOP_MAX_BYTES:
+        raise ValueError('Agent loop guidance exceeds the size limit')
+    return content.decode('utf-8')
+
+
+def tool_process_intake(call: ToolCall) -> object:
+    return process_intake(call.args, request, GitHubCLI())
+
+
+def tool_projects(call: ToolCall) -> object:
+    return request('GET', '/api/projects' + ('' if call.args.get('detail') else '?compact=true'))
+
+
+def tool_save_project(call: ToolCall) -> object:
+    args = call.args
+    update = args.pop('update', False)
+    if not update:
+        args['id'] = call.key
+    return request('PATCH' if update else 'POST', '/api/projects' + ('/' + call.key if update else ''), args)
+
+
+def tool_tasks(call: ToolCall) -> object:
+    args = call.args
+    args['compact'] = 'false' if args.get('compact') is False else 'true'
+    return request('GET', '/api/tasks?' + urlencode(args))
+
+
+def tool_search_content(call: ToolCall) -> object:
+    args = call.args
+    if 'query' in args and 'q' not in args:
+        args['q'] = args.pop('query')
+    else:
+        args.pop('query', None)
+    if 'kind' in args and isinstance(args['kind'], list):
+        args['kind'] = ','.join(str(k) for k in args['kind'])
+    return request('GET', '/api/search?' + urlencode(args))
+
+
+def tool_ready_queue(call: ToolCall) -> object:
+    args = call.args
+    return request('GET', '/api/tasks/ready-queue' + (('?' + urlencode(args)) if args else ''))
+
+
+def tool_project_context(call: ToolCall) -> object:
+    sections = call.args.get('sections')
+    return request(
+        'GET',
+        '/api/projects/'
+        + call.key
+        + '/context'
+        + (('?' + urlencode({'sections': ','.join(sections)})) if sections is not None else ''),
+    )
+
+
+def tool_publish_document(call: ToolCall) -> object:
+    return request('POST', '/api/documents/' + call.key + '/reviews', {**call.args, 'action': 'publish'}, call.token)
+
+
+def tool_save_milestone(call: ToolCall) -> object:
+    key = call.key
+    return request('PATCH' if key else 'POST', '/api/milestones' + ('/' + key if key else ''), call.args)
+
+
+def tool_diff_document(call: ToolCall) -> object:
+    args = call.args
+    return request('GET', '/api/documents/' + call.key + '/diff' + (('?' + urlencode(args)) if args else ''))
+
+
+def tool_save_document(call: ToolCall) -> object:
+    key = call.key
+    return request('PATCH' if key else 'POST', '/api/documents' + ('/' + key if key else ''), call.args, call.token)
+
+
+def tool_submit_document(call: ToolCall) -> object:
+    return request('POST', '/api/documents/' + call.key + '/reviews', {**call.args, 'action': 'submit'}, call.token)
+
+
+def tool_schedules(call: ToolCall) -> object:
+    args = call.args
+    if call.key:
+        return request('GET', '/api/schedules/' + call.key)
+    if 'enabled' in args and isinstance(args['enabled'], bool):
+        args['enabled'] = 'true' if args['enabled'] else 'false'
+    return request('GET', '/api/schedules' + (('?' + urlencode(args)) if args else ''))
+
+
+def tool_update_schedule(call: ToolCall) -> object:
+    args = call.args
+    trigger = args.pop('trigger', False)
+    if trigger:
+        return request('POST', '/api/schedules/' + call.key + '/trigger', args)
+    return request('PATCH', '/api/schedules/' + call.key, args)
+
+
+def tool_claim(call: ToolCall) -> object:
+    key = call.key
+    return request('POST', '/api/tasks/' + key + '/claim' if key else '/api/claim-next', call.args)
+
+
+def tool_next_task(call: ToolCall) -> object:
+    return request('POST', '/api/tasks/next', dict(call.data))
+
+
+def tool_wait_for_work(call: ToolCall) -> object:
+    args = call.args
+    wait = int(args.get('timeout_s', 60))
+    return request('GET', '/api/tasks/wait?' + urlencode(args), timeout=wait + 15)
+
+
+LOCAL_TOOLS = {
+    'agent_loop': tool_agent_loop,
+    'process_intake': tool_process_intake,
+    'projects': tool_projects,
+    'save_project': tool_save_project,
+    'tasks': tool_tasks,
+    'search_content': tool_search_content,
+    'ready_queue': tool_ready_queue,
+    'project_context': tool_project_context,
+    'publish_document': tool_publish_document,
+    'save_milestone': tool_save_milestone,
+    'diff_document': tool_diff_document,
+    'save_document': tool_save_document,
+    'submit_document': tool_submit_document,
+    'schedules': tool_schedules,
+    'update_schedule': tool_update_schedule,
+    'claim': tool_claim,
+    'next_task': tool_next_task,
+    'wait_for_work': tool_wait_for_work,
+}
+
+
 def dispatch_tool(name: str, data: dict, spec: dict | None = None) -> object:
     spec = spec or ROUTES.get(name)
     if spec:
         return route_request(spec, data)
     args = dict(data)
-    token = args.pop('claim_token',None)
-    key = quote(str(args.pop('id','')),safe='')
-    if name=='agent_loop':
-        with AGENT_LOOP_PATH.open('rb') as source:
-            content = source.read(AGENT_LOOP_MAX_BYTES + 1)
-        if len(content) > AGENT_LOOP_MAX_BYTES:
-            raise ValueError('Agent loop guidance exceeds the size limit')
-        return content.decode('utf-8')
-    if name=='process_intake':
-        return process_intake(args,request,GitHubCLI())
-    if name=='projects':
-        return request('GET','/api/projects'+('' if args.get('detail') else '?compact=true'))
-    if name=='save_project':
-        update = args.pop('update',False)
-        if not update:
-            args['id']=key
-        return request('PATCH' if update else 'POST','/api/projects'+('/'+key if update else ''),args)
-    if name=='tasks':
-        args['compact']='false' if args.get('compact') is False else 'true'
-        return request('GET','/api/tasks?'+urlencode(args))
-    if name=='search_content':
-        if 'query' in args and 'q' not in args:
-            args['q'] = args.pop('query')
-        else:
-            args.pop('query', None)
-        if 'kind' in args and isinstance(args['kind'], list):
-            args['kind'] = ','.join(str(k) for k in args['kind'])
-        return request('GET','/api/search?'+urlencode(args))
-    if name=='ready_queue':
-        return request('GET','/api/tasks/ready-queue'+(('?'+urlencode(args)) if args else ''))
-    if name=='project_context':
-        sections=args.get('sections')
-        return request(
-            'GET',
-            '/api/projects/'
-            + key
-            + '/context'
-            + (('?' + urlencode({'sections': ','.join(sections)})) if sections is not None else ''),
-        )
-    if name=='publish_document':
-        return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'publish'},token)
-    if name=='save_milestone':
-        return request('PATCH' if key else 'POST','/api/milestones'+('/'+key if key else ''),args)
-    if name=='diff_document':
-        return request('GET','/api/documents/'+key+'/diff'+(('?'+urlencode(args)) if args else ''))
-    if name=='save_document':
-        return request('PATCH' if key else 'POST','/api/documents'+('/'+key if key else ''),args,token)
-    if name=='submit_document':
-        return request('POST','/api/documents/'+key+'/reviews',{**args,'action':'submit'},token)
-    if name=='schedules':
-        if key:
-            return request('GET','/api/schedules/'+key)
-        if 'enabled' in args and isinstance(args['enabled'],bool):
-            args['enabled']='true' if args['enabled'] else 'false'
-        return request('GET','/api/schedules'+(('?'+urlencode(args)) if args else ''))
-    if name=='update_schedule':
-        trigger = args.pop('trigger',False)
-        if trigger:
-            return request('POST','/api/schedules/'+key+'/trigger',args)
-        return request('PATCH','/api/schedules/'+key,args)
-    if name=='claim':
-        return request('POST','/api/tasks/'+key+'/claim' if key else '/api/claim-next',args)
-    if name=='next_task':
-        return request('POST','/api/tasks/next',dict(data))
-    if name=='wait_for_work':
-        wait=int(args.get('timeout_s',60))
-        return request('GET','/api/tasks/wait?'+urlencode(args),timeout=wait+15)
-    raise ValueError(f'Tool {name} needs adapter code this MCP adapter does not have. ' + RELOAD_HINT)
+    token = args.pop('claim_token', None)
+    key = quote(str(args.pop('id', '')), safe='')
+    handler = LOCAL_TOOLS.get(name)
+    if handler is None:
+        raise ValueError(f'Tool {name} needs adapter code this MCP adapter does not have. ' + RELOAD_HINT)
+    return handler(ToolCall(args, key, token, data))
+
 
 CLAIM_CACHE = None
 
@@ -221,77 +303,104 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
         return {'content':content,'isError':True}
 
 
-def main() -> None:
-    global CLAIM_CACHE
-    os.environ.setdefault('WORKBENCH_AGENT',default_agent_name())
-    CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
-    initialized = False
-    ready = False
-    listed_version = CATALOG.version
-    for line in sys.stdin:
+SUPPORTED_PROTOCOLS = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
+SERVER_INSTRUCTIONS = (
+    'At session start resolve projects and load project_context, then read relevant '
+    'memories/documents. Save durable project facts with save_document kind=memory and project_id. '
+    'Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group '
+    'larger outcomes with milestones and divide tickets with parent_id; children inherit milestone '
+    'membership. Dependencies express ordering and must not conflict with the parent completion '
+    'order. Then create detailed tickets with work_type planned, experimental, research or '
+    'proposal. Publish research/proposals as versioned documents and submit for human review. '
+    'Approval does not authorize implementation. Claim before coding. Read project instructions, '
+    'renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute '
+    'code.'
+)
+
+
+def emit(payload: dict) -> None:
+    print(json.dumps(payload), flush=True)
+
+
+class Session:
+    """Protocol state for one stdio MCP connection."""
+
+    def __init__(self) -> None:
+        self.initialized = False
+        self.ready = False
+        self.listed_version = CATALOG.version
+
+    def notify(self, message: dict) -> None:
+        if message.get('method') == 'notifications/initialized' and self.initialized:
+            self.ready = True
+
+    def initialize(self, params: dict) -> dict:
+        version = params.get('protocolVersion')
+        self.initialized = True
+        self.ready = False
+        return {
+            'protocolVersion': version if version in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[-1],
+            'capabilities': {'tools': {'listChanged': True}},
+            'serverInfo': {'name': 'workbench', 'version': '1.0.0'},
+            'instructions': SERVER_INSTRUCTIONS,
+        }
+
+    def result_for(self, method: object, params: dict) -> dict | None:
+        """The JSON-RPC result, or None when the method is unknown."""
+        if method == 'initialize':
+            return self.initialize(params)
+        if method == 'ping':
+            return {}
+        if not self.ready:
+            raise ValueError('Initialize and send notifications/initialized first')
+        if method == 'tools/list':
+            CATALOG.sync(SCHEMA_PROBE)
+            self.listed_version = CATALOG.version
+            return {'tools': CATALOG.tools}
+        if method == 'tools/call':
+            return call_tool(params, SCHEMA_PROBE, CATALOG)
+        return None
+
+    def handle_message(self, message: dict) -> None:
+        if 'id' not in message:
+            self.notify(message)
+            return
+        identifier = message['id']
+        params = message.get('params', {})
+        if not isinstance(params, dict):
+            raise ValueError('params must be an object')
+        result = self.result_for(message.get('method'), params)
+        if result is None:
+            emit({'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32601, 'message': 'Method not found'}})
+            return
+        emit({'jsonrpc': '2.0', 'id': identifier, 'result': result})
+        if self.ready and CATALOG.version != self.listed_version:
+            # BENCH-138: the server's newer catalog was adopted mid-session; ask the client to list tools again
+            self.listed_version = CATALOG.version
+            emit({'jsonrpc': '2.0', 'method': 'notifications/tools/list_changed'})
+
+    def handle_line(self, line: str) -> None:
         identifier = None
         try:
             message = json.loads(line)
-            if not isinstance(message,dict) or message.get('jsonrpc')!='2.0':
+            if not isinstance(message, dict) or message.get('jsonrpc') != '2.0':
                 raise ValueError('Invalid JSON-RPC request')
-            if 'id' not in message:
-                if message.get('method')=='notifications/initialized' and initialized:
-                    ready = True
-                continue
-            identifier = message['id']
-            method = message.get('method')
-            params = message.get('params',{})
-            if not isinstance(params,dict):
-                raise ValueError('params must be an object')
-            if method=='initialize':
-                supported = ('2024-11-05','2025-03-26','2025-06-18','2025-11-25')
-                version = params.get('protocolVersion')
-                initialized = True
-                ready = False
-                result = {
-                    'protocolVersion': version if version in supported else supported[-1],
-                    'capabilities': {'tools': {'listChanged': True}},
-                    'serverInfo': {'name': 'workbench', 'version': '1.0.0'},
-                    'instructions': (
-                        'At session start resolve projects and load project_context, then read relevant '
-                        'memories/documents. Save durable project facts with save_document kind=memory and project_id. '
-                        'Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group '
-                        'larger outcomes with milestones and divide tickets with parent_id; children inherit milestone '
-                        'membership. Dependencies express ordering and must not conflict with the parent completion '
-                        'order. Then create detailed tickets with work_type planned, experimental, research or '
-                        'proposal. Publish research/proposals as versioned documents and submit for human review. '
-                        'Approval does not authorize implementation. Claim before coding. Read project instructions, '
-                        'renew leases, and leave result evidence. Workbench coordinates tasks; it does not execute '
-                        'code.'
-                    ),
-                }
-            elif method=='ping':
-                result={}
-            elif not ready:
-                raise ValueError('Initialize and send notifications/initialized first')
-            elif method=='tools/list':
-                CATALOG.sync(SCHEMA_PROBE)
-                listed_version = CATALOG.version
-                result={'tools':CATALOG.tools}
-            elif method=='tools/call':
-                result = call_tool(params, SCHEMA_PROBE, CATALOG)
-            else:
-                print(
-                    json.dumps(
-                        {'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32601, 'message': 'Method not found'}}
-                    ),
-                    flush=True,
-                )
-                continue
-            print(json.dumps({'jsonrpc':'2.0','id':identifier,'result':result}),flush=True)
-            if ready and CATALOG.version != listed_version:
-                # BENCH-138: the server's newer catalog was adopted mid-session; ask the client to list tools again
-                listed_version = CATALOG.version
-                print(json.dumps({'jsonrpc':'2.0','method':'notifications/tools/list_changed'}),flush=True)
+            identifier = message.get('id')
+            self.handle_message(message)
         except json.JSONDecodeError:
-            print(json.dumps({'jsonrpc':'2.0','id':None,'error':{'code':-32700,'message':'Parse error'}}),flush=True)
-        except (ValueError,TypeError,KeyError) as error:
-            print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32602,'message':str(error)}}),flush=True)
+            emit({'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Parse error'}})
+        except (ValueError, TypeError, KeyError) as error:
+            emit({'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32602, 'message': str(error)}})
+
+
+def main() -> None:
+    global CLAIM_CACHE
+    os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
+    CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
+    session = Session()
+    for line in sys.stdin:
+        session.handle_line(line)
+
 
 if __name__=='__main__':
     main()

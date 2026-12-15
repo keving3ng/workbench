@@ -6,8 +6,10 @@ import re
 import secrets
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -354,6 +356,145 @@ def cancellation(value: object) -> dict | None:
     reason = string(value, 'reason', default='', required=False, limit=10000)
     return {'resolution': resolution, 'reason': reason}
 
+@dataclass
+class BatchState:
+    """Working state while a task batch is prepared: references, number allocation and idempotency bookkeeping."""
+    default_project: str | None
+    batch_idem: str | None
+    prepared: list = dataclass_field(default_factory=list)
+    ref_map: dict = dataclass_field(default_factory=dict)
+    next_numbers: dict = dataclass_field(default_factory=dict)
+    seen_idems: set = dataclass_field(default_factory=set)
+    existing_hits: int = 0
+
+
+@dataclass
+class BatchEntry:
+    """One validated task of a batch, ready to insert."""
+    prepared: dict
+    values: dict
+    source: dict
+    token: str
+    scope: dict
+    deps: list
+
+
+def resolve_batch_ref(ref: object, ref_map: dict, count: int, field_name: str) -> str:
+    """Resolve a batch index, ``#n``, ``$alias`` or task key to a task key."""
+    if isinstance(ref, int) and not isinstance(ref, bool):
+        require(0 <= ref < count, f'{field_name} index {ref} out of range (0..{count - 1})')
+        return ref_map[f'#{ref}']
+    require(isinstance(ref, str) and bool(ref.strip()), f'{field_name} must be a non-empty string or batch index')
+    s = ref.strip()
+    if s in ref_map:
+        return ref_map[s]
+    if s.upper() in ref_map:
+        return ref_map[s.upper()]
+    if s.startswith('#'):
+        idx_str = s[1:]
+        require(idx_str.isdigit() and 0 <= int(idx_str) < count, f'{field_name} reference {s} out of range')
+        return ref_map[f'#{int(idx_str)}']
+    if s.startswith('$'):
+        alias = s[1:]
+        require(alias in ref_map, f'Unknown batch reference: {s}')
+        return ref_map[alias]
+    return s.upper()
+
+
+def batch_ref_id(item: dict) -> str | None:
+    for name in ('ref_id', 'local_id'):
+        if item.get(name) is not None:
+            return string(item, name, required=False, limit=100)
+    return None
+
+
+def resolve_batch_blocker(raw_blocker: object, ref_map: dict, count: int) -> object:
+    """Rewrite a blocker's resolution task reference to a task key."""
+    if not (
+        isinstance(raw_blocker, dict)
+        and isinstance(raw_blocker.get('resolution'), dict)
+        and raw_blocker['resolution'].get('task_id') is not None
+    ):
+        return raw_blocker
+    task_ref = resolve_batch_ref(raw_blocker['resolution']['task_id'], ref_map, count, 'blocker.resolution.task_id')
+    return {**raw_blocker, 'resolution': {**raw_blocker['resolution'], 'task_id': task_ref}}
+
+
+UPDATE_FIELDS = (
+    'title',
+    'description',
+    'acceptance',
+    'status',
+    'priority',
+    'labels',
+    'result',
+    'work_type',
+    'parent_id',
+    'milestone_id',
+    'blocker',
+    'model_selection',
+    'cancellation',
+    'complexity',
+)
+
+
+@dataclass
+class ReviewOutcome:
+    """How an update leaves review: the exit taken, any automatic completion route and submit problems."""
+    review_exit: str | None
+    auto_done_via: str
+    submit_problems: list | None
+
+
+AUDIT_METADATA_FIELDS = (
+    'machine',
+    'coordinator',
+    'model',
+    'effort',
+    'phase',
+    'status',
+    'cancellation',
+    'action',
+    'to',
+    'document_id',
+    'commit_sha',
+    'branch',
+    'worktree',
+    'keg_job_id',
+    'release_id',
+    'live_url',
+    'health_status',
+    'old_owner',
+    'new_owner',
+    'lease_expired_at',
+    'last_activity_at',
+    'reason',
+    'task_ids',
+    'total_complexity',
+    'time_budget_hours',
+    'rationale',
+    'schedule_id',
+    'task_id',
+    'trigger',
+    'scheduled_for',
+    'next_run_at',
+    'run_id',
+    'directive',
+)
+
+
+@dataclass
+class ClaimRequest:
+    """One claim, heartbeat, release or transfer request; ``token`` becomes the token the caller holds."""
+    data: dict
+    actor: str
+    token: str | None
+    action: str
+    now: float
+    ttl: int
+    new_owner: str = ''
+
+
 class Connection(sqlite3.Connection):
     def __exit__(self, *args: object) -> bool:
         try:
@@ -374,244 +515,19 @@ class Store(Documents, Artifacts, Planning, Schedules):
                     503,
                 )
                 return
-            db.executescript('''
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
-                    repo_url TEXT NOT NULL, locations TEXT NOT NULL, instructions TEXT NOT NULL,
-                    created_at REAL NOT NULL, updated_at REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS tasks (
-                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-                    number INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
-                    acceptance TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL,
-                    labels TEXT NOT NULL, result TEXT NOT NULL DEFAULT '',
-                    version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
-                    created_at REAL NOT NULL, updated_at REAL NOT NULL,
-                    claim_owner TEXT, claim_token TEXT, claim_until REAL,
-                    idempotency_key TEXT UNIQUE, complexity INTEGER, UNIQUE(project_id,number));
-                CREATE TABLE IF NOT EXISTS dependencies (
-                    task_id TEXT REFERENCES tasks(id), depends_on TEXT REFERENCES tasks(id),
-                    PRIMARY KEY(task_id, depends_on));
-                CREATE TABLE IF NOT EXISTS events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT REFERENCES tasks(id),
-                    project_id TEXT REFERENCES projects(id), kind TEXT NOT NULL,
-                    actor TEXT NOT NULL, body TEXT NOT NULL, reply_to INTEGER REFERENCES events(id),
-                    created_at REAL NOT NULL);
-                CREATE INDEX IF NOT EXISTS task_queue ON tasks(project_id,status,priority,created_at);
-                CREATE INDEX IF NOT EXISTS event_ticket ON events(task_id,id);
-                CREATE TABLE IF NOT EXISTS documents (
-                    id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
-                    title TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL,
-                    revision INTEGER NOT NULL, version INTEGER NOT NULL,
-                    created_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS document_revisions (
-                    document_id TEXT NOT NULL REFERENCES documents(id), revision INTEGER NOT NULL,
-                    title TEXT NOT NULL, content TEXT NOT NULL, actor TEXT NOT NULL, created_at REAL NOT NULL,
-                    PRIMARY KEY(document_id,revision));
-                CREATE TABLE IF NOT EXISTS document_reviews (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL,
-                    revision INTEGER NOT NULL, action TEXT NOT NULL, feedback TEXT NOT NULL,
-                    actor TEXT NOT NULL, created_at REAL NOT NULL,
-                    FOREIGN KEY(document_id,revision) REFERENCES document_revisions(document_id,revision));
-                CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at);
-                CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at);
-            ''')
+            self._create_base_schema(db)
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('BEGIN IMMEDIATE')
             previous_schema_version = db.execute('PRAGMA user_version').fetchone()[0]
-            if 'work_type' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute("ALTER TABLE tasks ADD COLUMN work_type TEXT NOT NULL DEFAULT 'planned'")
-            project_columns={r[1] for r in db.execute('PRAGMA table_info(projects)')}
-            # BENCH-124: a project can be paused or archived so agents and dispatchers leave it alone.
-            for column in ('status','status_reason','resume_on'):
-                if column not in project_columns:
-                    default="'active'" if column=='status' else "''"
-                    db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
-            # BENCH-110: a project can require a complete Proof block before its tickets reach review or done.
-            if 'require_proof' not in project_columns:
-                db.execute('ALTER TABLE projects ADD COLUMN require_proof INTEGER NOT NULL DEFAULT 0')
-            if 'project_id' not in {r[1] for r in db.execute('PRAGMA table_info(documents)')}:
-                db.execute('''CREATE TABLE documents_v3 (
-                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-                    task_id TEXT REFERENCES tasks(id), title TEXT NOT NULL, content TEXT NOT NULL,
-                    kind TEXT NOT NULL DEFAULT 'document', status TEXT NOT NULL,
-                    revision INTEGER NOT NULL, version INTEGER NOT NULL,
-                    source TEXT NOT NULL DEFAULT '{}', source_key TEXT UNIQUE,
-                    created_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)''')
-                db.execute('''INSERT INTO \
-documents_v3(id,project_id,task_id,title,content,status,revision,version,created_by,created_at,updated_at)
-                    SELECT \
-d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.created_by,d.created_at,d.updated_at
-                    FROM documents d JOIN tasks t ON t.id=d.task_id''')
-                db.execute('DROP TABLE documents')
-                db.execute('ALTER TABLE documents_v3 RENAME TO documents')
-            if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(document_revisions)')}:
-                db.execute("ALTER TABLE document_revisions ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
-            review_columns={r[1] for r in db.execute('PRAGMA table_info(document_reviews)')}
-            # BENCH-94: a submission may carry the decision it asks for; a human decision may carry answers.
-            if 'request' not in review_columns:
-                db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
-            if 'answers' not in review_columns:
-                db.execute('ALTER TABLE document_reviews ADD COLUMN answers TEXT')
-            db.execute('CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at)')
-            db.execute('CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at)')
-            db.execute('CREATE INDEX IF NOT EXISTS project_knowledge ON documents(project_id,kind,updated_at)')
-            db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
-                id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
-                task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
-                filename TEXT NOT NULL,mime_type TEXT NOT NULL,sha256 TEXT NOT NULL,
-                size INTEGER NOT NULL,content BLOB NOT NULL,source TEXT NOT NULL,
-                source_key TEXT UNIQUE,created_by TEXT NOT NULL,created_at REAL NOT NULL)''')
-            if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute("ALTER TABLE tasks ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
-            db.execute('''CREATE TABLE IF NOT EXISTS milestones (
-                id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
-                title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
-                target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
-                created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
-                UNIQUE(project_id,number))''')
-            if any(r[1]=='project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')):
-                # BENCH-88: workspace-level initiatives have no owning project.
-                db.execute('''CREATE TABLE milestones_v2 (
-                    id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
-                    title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
-                    target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
-                    created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
-                    UNIQUE(project_id,number))''')
-                db.execute('''INSERT INTO \
-milestones_v2(id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key)
-                    SELECT \
-id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,\
-idempotency_key FROM milestones''')
-                db.execute('DROP TABLE milestones')
-                db.execute('ALTER TABLE milestones_v2 RENAME TO milestones')
-            db.execute('''CREATE TABLE IF NOT EXISTS milestone_projects (
-                milestone_id TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,
-                project_id TEXT NOT NULL REFERENCES projects(id),
-                PRIMARY KEY(milestone_id,project_id))''')
-            db.execute(
-                'INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM '
-                'milestones WHERE project_id IS NOT NULL'
-            )
-            db.execute(
-                'CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,'
-                'milestone_id)'
-            )
-            columns={r[1] for r in db.execute('PRAGMA table_info(tasks)')}
-            if 'parent_id' not in columns:
-                db.execute('ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id)')
-            if 'milestone_id' not in columns:
-                db.execute('ALTER TABLE tasks ADD COLUMN milestone_id TEXT REFERENCES milestones(id)')
-            db.execute('CREATE INDEX IF NOT EXISTS task_parent ON tasks(parent_id,status)')
-            db.execute('CREATE INDEX IF NOT EXISTS task_milestone ON tasks(milestone_id,status)')
-            if 'blocker' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN blocker TEXT')
-            if 'model_selection' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN model_selection TEXT')
-            if 'cancellation' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN cancellation TEXT')
-            if previous_schema_version < SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD:
-                require(
-                    not db.execute(
-                        "SELECT 1 FROM tasks WHERE typeof(priority) != 'integer' OR priority NOT BETWEEN 0 AND 4 LIMIT "
-                        "1"
-                    ).fetchone(),
-                    'Cannot migrate invalid legacy task priorities',
-                    500,
-                )
-                # Run once: legacy Normal joins Medium at P2; Low becomes P3.
-                # Keep recency/claims intact, but fence stale optimistic versions.
-                for row in db.execute('SELECT id,project_id,priority FROM tasks WHERE priority IN (3,4)').fetchall():
-                    priority = LEGACY_PRIORITIES[row['priority']]
-                    db.execute('UPDATE tasks SET priority=?,version=version+1 WHERE id=?',(priority,row['id']))
-                    self.event(db,row['id'],row['project_id'],'priority_migrated','schema-migration',
-                               json.dumps({'previous_priority':row['priority'],'priority':priority,'priority_scale':'p0-p3'}))
-            for operation in ('INSERT','UPDATE OF priority'):
-                name = 'task_priority_insert' if operation == 'INSERT' else 'task_priority_update'
-                db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
-                    WHEN typeof(NEW.priority) != 'integer' OR NEW.priority NOT BETWEEN 0 AND 3
-                    BEGIN SELECT RAISE(ABORT, 'priority must be P0 through P3'); END''')
-            if 'completed_at' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN completed_at REAL')
-                # Historical imports may be done without a known completion date.
-                # Only explicit completion transitions are evidence for a backfill.
-                for row in db.execute("SELECT id FROM tasks WHERE status='done'").fetchall():
-                    for event in db.execute(
-                        "SELECT kind,body,created_at FROM events WHERE task_id=? AND kind IN ('updated',"
-                        "'review_decided') ORDER BY id DESC",
-                        (row['id'],),
-                    ):
-                        try:
-                            change=json.loads(event['body'])
-                        except (ValueError,TypeError):
-                            continue
-                        if isinstance(change, dict) and (
-                            (event['kind'] == 'updated'
-                            and change.get('status') == 'done')
-                            or (event['kind'] == 'review_decided'
-                            and change.get('to') == 'done')
-                        ):
-                            db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(event['created_at'],row['id']))
-                            break
-            db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
-            # BENCH-142: newest receipt per listed task, and each project's newest event, without scanning events.
-            db.execute('CREATE INDEX IF NOT EXISTS event_kind_ticket ON events(kind,task_id,id)')
-            db.execute('CREATE INDEX IF NOT EXISTS event_project_time ON events(project_id,created_at)')
-            if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN complexity INTEGER')
-            for operation in ('INSERT','UPDATE OF complexity'):
-                name = 'task_complexity_insert' if operation == 'INSERT' else 'task_complexity_update'
-                db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
-                    WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT \
-BETWEEN 1 AND 10)
-                    BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
-            if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
-            # BENCH-145: why a task waits in review, and the question when it waits for a decision.
-            for column in ('review_reason','review_question'):
-                if column not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-                    db.execute(f'ALTER TABLE tasks ADD COLUMN {column} TEXT')
-            db.execute('''CREATE TABLE IF NOT EXISTS schedules (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(id),
-                number INTEGER NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                acceptance TEXT NOT NULL,
-                priority INTEGER NOT NULL DEFAULT 2,
-                labels TEXT NOT NULL DEFAULT '[]',
-                work_type TEXT NOT NULL DEFAULT 'planned',
-                complexity INTEGER,
-                recurrence TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'enabled',
-                enabled INTEGER NOT NULL DEFAULT 1,
-                next_run_at REAL,
-                last_run_at REAL,
-                last_task_id TEXT REFERENCES tasks(id),
-                version INTEGER NOT NULL DEFAULT 1,
-                created_by TEXT NOT NULL,
-                created_at REAL NOT NULL,
-                updated_at REAL NOT NULL,
-                idempotency_key TEXT UNIQUE,
-                UNIQUE(project_id, number))''')
-            db.execute('CREATE INDEX IF NOT EXISTS schedules_due ON schedules(status, next_run_at)')
-            db.execute('''CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
-                kind UNINDEXED,
-                entity_id UNINDEXED,
-                project_id UNINDEXED,
-                task_id UNINDEXED,
-                document_id UNINDEXED,
-                doc_kind UNINDEXED,
-                author UNINDEXED,
-                created_at UNINDEXED,
-                title,
-                body
-            )''')
-            if (
-                previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
-                or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone()
-            ):
-                self.rebuild_search_index(db)
+            self._migrate_project_columns(db)
+            self._migrate_documents(db)
+            self._migrate_artifacts_and_milestones(db)
+            self._migrate_task_columns(db)
+            self._migrate_priorities(db, previous_schema_version)
+            self._migrate_completed_at(db)
+            self._migrate_task_extras(db)
+            self._migrate_schedules(db)
+            self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
@@ -622,6 +538,266 @@ BETWEEN 1 AND 10)
             require(
                 not db.execute('PRAGMA foreign_key_check').fetchall(), 'Database migration has invalid references', 500
             )
+
+    def _create_base_schema(self, db: sqlite3.Connection) -> None:
+        db.executescript('''
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+                repo_url TEXT NOT NULL, locations TEXT NOT NULL, instructions TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+                number INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+                acceptance TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL,
+                labels TEXT NOT NULL, result TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL,
+                claim_owner TEXT, claim_token TEXT, claim_until REAL,
+                idempotency_key TEXT UNIQUE, complexity INTEGER, UNIQUE(project_id,number));
+            CREATE TABLE IF NOT EXISTS dependencies (
+                task_id TEXT REFERENCES tasks(id), depends_on TEXT REFERENCES tasks(id),
+                PRIMARY KEY(task_id, depends_on));
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT REFERENCES tasks(id),
+                project_id TEXT REFERENCES projects(id), kind TEXT NOT NULL,
+                actor TEXT NOT NULL, body TEXT NOT NULL, reply_to INTEGER REFERENCES events(id),
+                created_at REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS task_queue ON tasks(project_id,status,priority,created_at);
+            CREATE INDEX IF NOT EXISTS event_ticket ON events(task_id,id);
+            CREATE TABLE IF NOT EXISTS documents (
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+                title TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL,
+                revision INTEGER NOT NULL, version INTEGER NOT NULL,
+                created_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS document_revisions (
+                document_id TEXT NOT NULL REFERENCES documents(id), revision INTEGER NOT NULL,
+                title TEXT NOT NULL, content TEXT NOT NULL, actor TEXT NOT NULL, created_at REAL NOT NULL,
+                PRIMARY KEY(document_id,revision));
+            CREATE TABLE IF NOT EXISTS document_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL,
+                revision INTEGER NOT NULL, action TEXT NOT NULL, feedback TEXT NOT NULL,
+                actor TEXT NOT NULL, created_at REAL NOT NULL,
+                FOREIGN KEY(document_id,revision) REFERENCES document_revisions(document_id,revision));
+            CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at);
+            CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at);
+        ''')
+
+    def _migrate_project_columns(self, db: sqlite3.Connection) -> None:
+        if 'work_type' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute("ALTER TABLE tasks ADD COLUMN work_type TEXT NOT NULL DEFAULT 'planned'")
+        project_columns={r[1] for r in db.execute('PRAGMA table_info(projects)')}
+        # BENCH-124: a project can be paused or archived so agents and dispatchers leave it alone.
+        for column in ('status','status_reason','resume_on'):
+            if column not in project_columns:
+                default="'active'" if column=='status' else "''"
+                db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
+        # BENCH-110: a project can require a complete Proof block before its tickets reach review or done.
+        if 'require_proof' not in project_columns:
+            db.execute('ALTER TABLE projects ADD COLUMN require_proof INTEGER NOT NULL DEFAULT 0')
+
+    def _migrate_documents(self, db: sqlite3.Connection) -> None:
+        if 'project_id' not in {r[1] for r in db.execute('PRAGMA table_info(documents)')}:
+            db.execute('''CREATE TABLE documents_v3 (
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+                task_id TEXT REFERENCES tasks(id), title TEXT NOT NULL, content TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'document', status TEXT NOT NULL,
+                revision INTEGER NOT NULL, version INTEGER NOT NULL,
+                source TEXT NOT NULL DEFAULT '{}', source_key TEXT UNIQUE,
+                created_by TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)''')
+            db.execute('''INSERT INTO \
+documents_v3(id,project_id,task_id,title,content,status,revision,version,created_by,created_at,updated_at)
+                SELECT \
+d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.created_by,d.created_at,d.updated_at
+                FROM documents d JOIN tasks t ON t.id=d.task_id''')
+            db.execute('DROP TABLE documents')
+            db.execute('ALTER TABLE documents_v3 RENAME TO documents')
+        if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(document_revisions)')}:
+            db.execute("ALTER TABLE document_revisions ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
+        review_columns={r[1] for r in db.execute('PRAGMA table_info(document_reviews)')}
+        # BENCH-94: a submission may carry the decision it asks for; a human decision may carry answers.
+        if 'request' not in review_columns:
+            db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
+        if 'answers' not in review_columns:
+            db.execute('ALTER TABLE document_reviews ADD COLUMN answers TEXT')
+        db.execute('CREATE INDEX IF NOT EXISTS documents_by_task ON documents(task_id,updated_at)')
+        db.execute('CREATE INDEX IF NOT EXISTS document_review_queue ON documents(status,updated_at)')
+        db.execute('CREATE INDEX IF NOT EXISTS project_knowledge ON documents(project_id,kind,updated_at)')
+
+    def _migrate_artifacts_and_milestones(self, db: sqlite3.Connection) -> None:
+        db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
+            id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
+            task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
+            filename TEXT NOT NULL,mime_type TEXT NOT NULL,sha256 TEXT NOT NULL,
+            size INTEGER NOT NULL,content BLOB NOT NULL,source TEXT NOT NULL,
+            source_key TEXT UNIQUE,created_by TEXT NOT NULL,created_at REAL NOT NULL)''')
+        if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute("ALTER TABLE tasks ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
+        db.execute('''CREATE TABLE IF NOT EXISTS milestones (
+            id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
+            title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
+            target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
+            created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
+            UNIQUE(project_id,number))''')
+        if any(r[1]=='project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')):
+            # BENCH-88: workspace-level initiatives have no owning project.
+            db.execute('''CREATE TABLE milestones_v2 (
+                id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
+                title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
+                target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
+                created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
+                UNIQUE(project_id,number))''')
+            db.execute('''INSERT INTO \
+milestones_v2(id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,idempotency_key)
+                SELECT \
+id,project_id,number,title,description,outcome,status,target_date,version,created_by,created_at,updated_at,\
+idempotency_key FROM milestones''')
+            db.execute('DROP TABLE milestones')
+            db.execute('ALTER TABLE milestones_v2 RENAME TO milestones')
+        db.execute('''CREATE TABLE IF NOT EXISTS milestone_projects (
+            milestone_id TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            PRIMARY KEY(milestone_id,project_id))''')
+        db.execute(
+            'INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) SELECT id,project_id FROM '
+            'milestones WHERE project_id IS NOT NULL'
+        )
+        db.execute(
+            'CREATE INDEX IF NOT EXISTS milestone_projects_by_project ON milestone_projects(project_id,'
+            'milestone_id)'
+        )
+        columns={r[1] for r in db.execute('PRAGMA table_info(tasks)')}
+        if 'parent_id' not in columns:
+            db.execute('ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id)')
+        if 'milestone_id' not in columns:
+            db.execute('ALTER TABLE tasks ADD COLUMN milestone_id TEXT REFERENCES milestones(id)')
+        db.execute('CREATE INDEX IF NOT EXISTS task_parent ON tasks(parent_id,status)')
+        db.execute('CREATE INDEX IF NOT EXISTS task_milestone ON tasks(milestone_id,status)')
+
+    def _migrate_task_columns(self, db: sqlite3.Connection) -> None:
+        if 'blocker' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN blocker TEXT')
+        if 'model_selection' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN model_selection TEXT')
+        if 'cancellation' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN cancellation TEXT')
+
+    def _migrate_priorities(self, db: sqlite3.Connection, previous_schema_version: int) -> None:
+        if previous_schema_version < SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD:
+            require(
+                not db.execute(
+                    "SELECT 1 FROM tasks WHERE typeof(priority) != 'integer' OR priority NOT BETWEEN 0 AND 4 LIMIT "
+                    "1"
+                ).fetchone(),
+                'Cannot migrate invalid legacy task priorities',
+                500,
+            )
+            # Run once: legacy Normal joins Medium at P2; Low becomes P3.
+            # Keep recency/claims intact, but fence stale optimistic versions.
+            for row in db.execute('SELECT id,project_id,priority FROM tasks WHERE priority IN (3,4)').fetchall():
+                priority = LEGACY_PRIORITIES[row['priority']]
+                db.execute('UPDATE tasks SET priority=?,version=version+1 WHERE id=?',(priority,row['id']))
+                self.event(db,row['id'],row['project_id'],'priority_migrated','schema-migration',
+                           json.dumps({'previous_priority':row['priority'],'priority':priority,'priority_scale':'p0-p3'}))
+        for operation in ('INSERT','UPDATE OF priority'):
+            name = 'task_priority_insert' if operation == 'INSERT' else 'task_priority_update'
+            db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
+                WHEN typeof(NEW.priority) != 'integer' OR NEW.priority NOT BETWEEN 0 AND 3
+                BEGIN SELECT RAISE(ABORT, 'priority must be P0 through P3'); END''')
+
+    def _migrate_completed_at(self, db: sqlite3.Connection) -> None:
+        if 'completed_at' in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            return
+        db.execute('ALTER TABLE tasks ADD COLUMN completed_at REAL')
+        # Historical imports may be done without a known completion date.
+        # Only explicit completion transitions are evidence for a backfill.
+        for row in db.execute("SELECT id FROM tasks WHERE status='done'").fetchall():
+            completed_at = self._legacy_completion_time(db, row['id'])
+            if completed_at is not None:
+                db.execute('UPDATE tasks SET completed_at=? WHERE id=?', (completed_at, row['id']))
+
+    @staticmethod
+    def _legacy_completion_time(db: sqlite3.Connection, task_id: str) -> float | None:
+        for event in db.execute(
+            "SELECT kind,body,created_at FROM events WHERE task_id=? AND kind IN ('updated',"
+            "'review_decided') ORDER BY id DESC",
+            (task_id,),
+        ):
+            try:
+                change = json.loads(event['body'])
+            except (ValueError, TypeError):
+                continue
+            if isinstance(change, dict) and (
+                (event['kind'] == 'updated' and change.get('status') == 'done')
+                or (event['kind'] == 'review_decided' and change.get('to') == 'done')
+            ):
+                return event['created_at']
+        return None
+
+    def _migrate_task_extras(self, db: sqlite3.Connection) -> None:
+        db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
+        # BENCH-142: newest receipt per listed task, and each project's newest event, without scanning events.
+        db.execute('CREATE INDEX IF NOT EXISTS event_kind_ticket ON events(kind,task_id,id)')
+        db.execute('CREATE INDEX IF NOT EXISTS event_project_time ON events(project_id,created_at)')
+        if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN complexity INTEGER')
+        for operation in ('INSERT','UPDATE OF complexity'):
+            name = 'task_complexity_insert' if operation == 'INSERT' else 'task_complexity_update'
+            db.execute(f'''CREATE TRIGGER IF NOT EXISTS {name} BEFORE {operation} ON tasks
+                WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT \
+BETWEEN 1 AND 10)
+                BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
+        if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
+        # BENCH-145: why a task waits in review, and the question when it waits for a decision.
+        for column in ('review_reason','review_question'):
+            if column not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+                db.execute(f'ALTER TABLE tasks ADD COLUMN {column} TEXT')
+
+    def _migrate_schedules(self, db: sqlite3.Connection) -> None:
+        db.execute('''CREATE TABLE IF NOT EXISTS schedules (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            acceptance TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 2,
+            labels TEXT NOT NULL DEFAULT '[]',
+            work_type TEXT NOT NULL DEFAULT 'planned',
+            complexity INTEGER,
+            recurrence TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'enabled',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            next_run_at REAL,
+            last_run_at REAL,
+            last_task_id TEXT REFERENCES tasks(id),
+            version INTEGER NOT NULL DEFAULT 1,
+            created_by TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            idempotency_key TEXT UNIQUE,
+            UNIQUE(project_id, number))''')
+        db.execute('CREATE INDEX IF NOT EXISTS schedules_due ON schedules(status, next_run_at)')
+
+    def _migrate_search_index(self, db: sqlite3.Connection, previous_schema_version: int) -> None:
+        db.execute('''CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
+            kind UNINDEXED,
+            entity_id UNINDEXED,
+            project_id UNINDEXED,
+            task_id UNINDEXED,
+            document_id UNINDEXED,
+            doc_kind UNINDEXED,
+            author UNINDEXED,
+            created_at UNINDEXED,
+            title,
+            body
+        )''')
+        if (
+            previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
+            or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone()
+        ):
+            self.rebuild_search_index(db)
 
     def migrate_backlog_status(self, db: sqlite3.Connection) -> None:
         """BENCH-91: rename backlog rows to needs_spec.
@@ -761,9 +937,11 @@ e.kind='completed_at_unknown')""").fetchall():
             db.close()
 
     def event(
-            self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, actor: str, body: str,
+            self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, *details: str,
             reply: int | None = None
     ) -> int:
+        """Record an audit event; ``details`` is ``(actor, body)``."""
+        actor, body = details
         now = time.time()
         event_id = db.execute(
             'INSERT INTO events(task_id,project_id,kind,actor,body,reply_to,created_at) VALUES(?,?,?,?,?,?,?)',
@@ -786,10 +964,12 @@ e.kind='completed_at_unknown')""").fetchall():
             )
         return event_id
 
-    def index_search_item(
-            self, db: sqlite3.Connection, kind: str, entity_id: str, project_id: str | None, task_id: str,
-            document_id: str, doc_kind: str, author: str, created_at: float, title: str, body: str
-    ) -> None:
+    def index_search_item(self, db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
+        """Replace one search row.
+
+        ``fields`` is (project_id, task_id, document_id, doc_kind, author, created_at, title, body).
+        """
+        project_id, task_id, document_id, doc_kind, author, created_at, title, body = fields
         db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
         if title or body:
             db.execute(
@@ -873,25 +1053,7 @@ e.kind='completed_at_unknown')""").fetchall():
         fts_query = ' AND '.join(f'"{tok}"*' for tok in tokens[:24])
 
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
-        raw_kind = filters.get('kind')
-        selected_kinds = None
-        if raw_kind and raw_kind != 'all':
-            if isinstance(raw_kind, list):
-                parts = [str(k).strip().lower() for k in raw_kind if str(k).strip()]
-            else:
-                parts = [p.strip().lower() for p in str(raw_kind).split(',') if p.strip()]
-            normalized = []
-            for p in parts:
-                if p in ('comment', 'comments'):
-                    normalized.append('comments')
-                elif p in ('document', 'documents', 'memory', 'memories'):
-                    normalized.append('documents')
-                elif p in ('task', 'tasks'):
-                    normalized.append('tasks')
-                else:
-                    raise Problem(400, 'kind must be comments, documents, tasks, or all')
-            selected_kinds = list(dict.fromkeys(normalized))
-
+        selected_kinds = self._search_kinds(filters.get('kind'))
         try:
             limit = max(1, min(200, int(filters.get('limit', 50))))
             offset = max(0, int(filters.get('offset', 0)))
@@ -901,54 +1063,8 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             if project_id:
                 self.project(db, project_id)
-            sql = '''SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
-                snippet(search_index, 9, '[', ']', '...', 24) AS body_snippet,
-                snippet(search_index, 8, '[', ']', '...', 16) AS title_snippet,
-                bm25(search_index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) AS score
-                FROM search_index WHERE search_index MATCH ?'''
-            args = [fts_query]
-            if project_id:
-                sql += ' AND project_id=?'
-                args.append(project_id)
-            if selected_kinds:
-                placeholders = ','.join('?' for _ in selected_kinds)
-                sql += f' AND kind IN ({placeholders})'
-                args.extend(selected_kinds)
-            sql += ' ORDER BY score ASC, created_at DESC LIMIT ? OFFSET ?'
-            args.extend([limit, offset])
-
-            rows = db.execute(sql, args).fetchall()
-            items = []
-            for row in rows:
-                body_snip = row['body_snippet'] or ''
-                title_snip = row['title_snippet'] or ''
-                snippet = body_snip if ('[' in body_snip or not title_snip) else title_snip
-                kind = row['kind']
-                entity_id = row['entity_id']
-                task_id = row['task_id'] or None
-                document_id = row['document_id'] or None
-                parent_id = task_id if kind == 'comments' else (document_id if kind == 'documents' else entity_id)
-                comment_id = int(entity_id.split(':', 1)[1]) if kind == 'comments' and ':' in entity_id else None
-                items.append({
-                    'kind': kind,
-                    'id': entity_id,
-                    'parent_id': parent_id,
-                    'project_id': row['project_id'],
-                    'task_id': task_id,
-                    'document_id': document_id,
-                    'document_kind': row['doc_kind'] or None,
-                    'comment_id': comment_id,
-                    'title': row['title'],
-                    'snippet': snippet,
-                    'author': row['author'],
-                    'created_at': float(row['created_at']),
-                })
-                if kind == 'tasks':
-                    # BENCH-95: live last-change attribution; the index row only knows the creator.
-                    current = db.execute('SELECT * FROM tasks WHERE id=?', (entity_id,)).fetchone()
-                    current = dict(current) if current else {}
-                    items[-1]['updated_by'] = current.get('updated_by')
-                    items[-1]['updated_at'] = current.get('updated_at')
+            sql, args = self._search_sql(fts_query, project_id, selected_kinds, limit, offset)
+            items = [self._search_item(db, row) for row in db.execute(sql, args).fetchall()]
             return {
                 'query': q,
                 'project_id': project_id,
@@ -957,6 +1073,80 @@ e.kind='completed_at_unknown')""").fetchall():
                 'limit': limit,
                 'offset': offset,
             }
+
+    @staticmethod
+    def _search_kinds(raw_kind: object) -> list[str] | None:
+        if not raw_kind or raw_kind == 'all':
+            return None
+        if isinstance(raw_kind, list):
+            parts = [str(k).strip().lower() for k in raw_kind if str(k).strip()]
+        else:
+            parts = [p.strip().lower() for p in str(raw_kind).split(',') if p.strip()]
+        normalized = []
+        for p in parts:
+            if p in ('comment', 'comments'):
+                normalized.append('comments')
+            elif p in ('document', 'documents', 'memory', 'memories'):
+                normalized.append('documents')
+            elif p in ('task', 'tasks'):
+                normalized.append('tasks')
+            else:
+                raise Problem(400, 'kind must be comments, documents, tasks, or all')
+        return list(dict.fromkeys(normalized))
+
+    @staticmethod
+    def _search_sql(
+        fts_query: str, project_id: str | None, selected_kinds: list[str] | None, limit: int, offset: int
+    ) -> tuple[str, list]:
+        sql = '''SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
+            snippet(search_index, 9, '[', ']', '...', 24) AS body_snippet,
+            snippet(search_index, 8, '[', ']', '...', 16) AS title_snippet,
+            bm25(search_index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) AS score
+            FROM search_index WHERE search_index MATCH ?'''
+        args: list = [fts_query]
+        if project_id:
+            sql += ' AND project_id=?'
+            args.append(project_id)
+        if selected_kinds:
+            placeholders = ','.join('?' for _ in selected_kinds)
+            sql += f' AND kind IN ({placeholders})'
+            args.extend(selected_kinds)
+        sql += ' ORDER BY score ASC, created_at DESC LIMIT ? OFFSET ?'
+        args.extend([limit, offset])
+        return sql, args
+
+    @staticmethod
+    def _search_item(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        body_snip = row['body_snippet'] or ''
+        title_snip = row['title_snippet'] or ''
+        snippet = body_snip if ('[' in body_snip or not title_snip) else title_snip
+        kind = row['kind']
+        entity_id = row['entity_id']
+        task_id = row['task_id'] or None
+        document_id = row['document_id'] or None
+        parent_id = task_id if kind == 'comments' else (document_id if kind == 'documents' else entity_id)
+        comment_id = int(entity_id.split(':', 1)[1]) if kind == 'comments' and ':' in entity_id else None
+        item = {
+            'kind': kind,
+            'id': entity_id,
+            'parent_id': parent_id,
+            'project_id': row['project_id'],
+            'task_id': task_id,
+            'document_id': document_id,
+            'document_kind': row['doc_kind'] or None,
+            'comment_id': comment_id,
+            'title': row['title'],
+            'snippet': snippet,
+            'author': row['author'],
+            'created_at': float(row['created_at']),
+        }
+        if kind == 'tasks':
+            # BENCH-95: live last-change attribution; the index row only knows the creator.
+            current = db.execute('SELECT * FROM tasks WHERE id=?', (entity_id,)).fetchone()
+            current = dict(current) if current else {}
+            item['updated_by'] = current.get('updated_by')
+            item['updated_at'] = current.get('updated_at')
+        return item
 
     def project_activity(self, db: sqlite3.Connection, key: str | None = None) -> dict:
         """BENCH-113: project id -> newest of its own update, its tasks, its events and its documents, in one query."""
@@ -1125,50 +1315,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         """Matching tasks for one page plus the total that match, so callers can tell when a list is cut."""
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
-            sql, args = 'SELECT id FROM tasks WHERE 1=1', []
             status=canonical_status(filters.get('status'))
-            if status=='active':
-                sql+=" AND status NOT IN ('done','cancelled')"
-            elif status and status!='all':
-                require(status in STATES,'Invalid task status')
-                sql+=' AND status=?'
-                args.append(status)
-            for key in (
-                'project_id',
-                'claim_owner',
-                'work_type',
-                *(['parent_id'] if self.schema_version >= MILESTONES_SCHEMA_VERSION else []),
-            ):
-                if filters.get(key):
-                    sql += f' AND {key}=?'
-                    args.append(filters[key])
-            if filters.get('complexity') is not None and filters['complexity'] != '':
-                try:
-                    c = int(filters['complexity'])
-                    require(1 <= c <= MAX_COMPLEXITY, 'complexity must be an integer from 1 to 10')
-                    sql += ' AND complexity=?'
-                    args.append(c)
-                except (ValueError, TypeError) as parse_error:
-                    raise Problem(400, 'complexity must be an integer from 1 to 10') from parse_error
-            if self.schema_version >= MILESTONES_SCHEMA_VERSION and str(filters.get('roots_only', '')).lower() in (
-                '1',
-                'true',
-            ):
-                sql+=' AND parent_id IS NULL'
-            if filters.get('milestone_id'):
-                if self.schema_version<MILESTONES_SCHEMA_VERSION:
-                    return {'items':[],'total':0}
-                sql+=''' AND id IN (WITH RECURSIVE scope(id,milestone_id) AS (
-                    SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
-                    SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
-                    SELECT id FROM scope WHERE milestone_id=?)'''
-                args.append(filters['milestone_id'].upper())
-            if filters.get('q'):
-                sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
-                args.extend(['%' + filters['q'] + '%'] * 3)
-            if filters.get('label'):
-                sql += ' AND EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=?)'
-                args.append(filters['label'])
+            where = self._listing_where(filters, status)
+            if where is None:
+                return {'items':[],'total':0}
+            sql, args = where
             list_view = filters.get('view') or 'full'
             require(list_view in LIST_VIEWS, 'view must be full or list')
             try:
@@ -1176,25 +1327,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 offset = max(0, int(filters.get('offset', 0)))
             except (ValueError, TypeError) as parse_error:
                 raise Problem(400, 'limit and offset must be integers') from parse_error
-            sort_by=filters.get('sort_by') or ('completed' if status=='done' else '')
-            direction=filters.get('sort_direction') or ('desc' if sort_by in ('updated','completed') else 'asc')
-            require(direction in ('asc','desc'),'sort_direction must be asc or desc')
-            sort_columns = {
-                'task': 'title COLLATE NOCASE',
-                'priority': 'priority',
-                'complexity': 'complexity',
-                'agent': "nullif(claim_owner,'') COLLATE NOCASE",
-                'updated': 'updated_at',
-                'completed': 'coalesce(completed_at,updated_at)'
-                if self.schema_version >= COMPLETED_AT_SCHEMA_VERSION
-                else 'updated_at',
-            }
-            require(not sort_by or sort_by in sort_columns,'Invalid task sort column')
-            order=STATUS_RANK_ORDER+',priority,created_at,id'
-            if sort_by:
-                column=sort_columns[sort_by]
-                # Missing agents remain last in either direction; ties never jump.
-                order=f'{column} IS NULL,{column} {direction.upper()},created_at,id'
+            order = self._listing_order(filters, status)
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
             ids = [r[0] for r in rows]
@@ -1203,6 +1336,85 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if list_view == 'list':
                 return {'items': [task_list_item(t) for t in self.list_rows(db, ids)], 'total': total}
             return {'items': [self.task(db, key) for key in ids], 'total': total}
+
+    def _listing_where(self, filters: dict, status: str | None) -> tuple[str, list] | None:
+        """The task-id query and its arguments; None when the filters cannot match on this schema."""
+        sql, args = 'SELECT id FROM tasks WHERE 1=1', []
+        if status=='active':
+            sql+=" AND status NOT IN ('done','cancelled')"
+        elif status and status!='all':
+            require(status in STATES,'Invalid task status')
+            sql+=' AND status=?'
+            args.append(status)
+        for key in (
+            'project_id',
+            'claim_owner',
+            'work_type',
+            *(['parent_id'] if self.schema_version >= MILESTONES_SCHEMA_VERSION else []),
+        ):
+            if filters.get(key):
+                sql += f' AND {key}=?'
+                args.append(filters[key])
+        complexity = self._listing_complexity(filters)
+        if complexity is not None:
+            sql += ' AND complexity=?'
+            args.append(complexity)
+        if self.schema_version >= MILESTONES_SCHEMA_VERSION and str(filters.get('roots_only', '')).lower() in (
+            '1',
+            'true',
+        ):
+            sql+=' AND parent_id IS NULL'
+        if filters.get('milestone_id'):
+            if self.schema_version<MILESTONES_SCHEMA_VERSION:
+                return None
+            sql+=''' AND id IN (WITH RECURSIVE scope(id,milestone_id) AS (
+                SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
+                SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
+                SELECT id FROM scope WHERE milestone_id=?)'''
+            args.append(filters['milestone_id'].upper())
+        if filters.get('q'):
+            sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
+            args.extend(['%' + filters['q'] + '%'] * 3)
+        label_sql, label_args = self._listing_label(filters)
+        return sql + label_sql, [*args, *label_args]
+
+    @staticmethod
+    def _listing_label(filters: dict) -> tuple[str, list]:
+        if not filters.get('label'):
+            return '', []
+        return ' AND EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=?)', [filters['label']]
+
+    @staticmethod
+    def _listing_complexity(filters: dict) -> int | None:
+        if filters.get('complexity') is None or filters['complexity'] == '':
+            return None
+        try:
+            c = int(filters['complexity'])
+            require(1 <= c <= MAX_COMPLEXITY, 'complexity must be an integer from 1 to 10')
+        except (ValueError, TypeError) as parse_error:
+            raise Problem(400, 'complexity must be an integer from 1 to 10') from parse_error
+        return c
+
+    def _listing_order(self, filters: dict, status: str | None) -> str:
+        sort_by=filters.get('sort_by') or ('completed' if status=='done' else '')
+        direction=filters.get('sort_direction') or ('desc' if sort_by in ('updated','completed') else 'asc')
+        require(direction in ('asc','desc'),'sort_direction must be asc or desc')
+        sort_columns = {
+            'task': 'title COLLATE NOCASE',
+            'priority': 'priority',
+            'complexity': 'complexity',
+            'agent': "nullif(claim_owner,'') COLLATE NOCASE",
+            'updated': 'updated_at',
+            'completed': 'coalesce(completed_at,updated_at)'
+            if self.schema_version >= COMPLETED_AT_SCHEMA_VERSION
+            else 'updated_at',
+        }
+        require(not sort_by or sort_by in sort_columns,'Invalid task sort column')
+        if not sort_by:
+            return STATUS_RANK_ORDER+',priority,created_at,id'
+        column=sort_columns[sort_by]
+        # Missing agents remain last in either direction; ties never jump.
+        return f'{column} IS NULL,{column} {direction.upper()},created_at,id'
 
     def list_rows(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
         """BENCH-142: task rows with the list and summary fields, in a fixed number of queries instead of several
@@ -1503,305 +1715,255 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         default_milestone = string(data, 'milestone_id', required=False, limit=64) if data.get('milestone_id') else None
         batch_idem = string(data, 'idempotency_key', required=False, limit=180) if data.get('idempotency_key') else None
 
-        def resolve_ref(ref: object, ref_map: dict, count: int, field_name: str):
-            if isinstance(ref, int) and not isinstance(ref, bool):
-                require(0 <= ref < count, f'{field_name} index {ref} out of range (0..{count - 1})')
-                return ref_map[f'#{ref}']
-            require(
-                isinstance(ref, str) and bool(ref.strip()), f'{field_name} must be a non-empty string or batch index'
-            )
-            s = ref.strip()
-            if s in ref_map:
-                return ref_map[s]
-            if s.upper() in ref_map:
-                return ref_map[s.upper()]
-            if s.startswith('#'):
-                idx_str = s[1:]
-                require(idx_str.isdigit() and 0 <= int(idx_str) < count, f'{field_name} reference {s} out of range')
-                return ref_map[f'#{int(idx_str)}']
-            if s.startswith('$'):
-                alias = s[1:]
-                require(alias in ref_map, f'Unknown batch reference: {s}')
-                return ref_map[alias]
-            return s.upper()
-
         with self.transaction() as db:
             if default_project:
                 self.project(db, default_project)
-
-            prepared = []
-            ref_map = {}
-            next_numbers = {}
-            seen_idems = set()
-            existing_hits = 0
-
+            state = BatchState(default_project, batch_idem)
             for idx, raw_item in enumerate(tasks_input):
-                require(isinstance(raw_item, dict), f'tasks[{idx}] must be an object')
-                item = status_input(priority_input(raw_item))
-                project = string(item, 'project_id', required=False, limit=32) or default_project
-                require(bool(project), f'tasks[{idx}]: project_id is required')
-                self.project(db, project)
-
-                item_idem = string(item, 'idempotency_key', required=False, limit=200) or (
-                    f'{batch_idem}:{idx}' if batch_idem else None
-                )
-                if item_idem:
-                    require(item_idem not in seen_idems, f'Duplicate idempotency_key in batch: {item_idem}')
-                    seen_idems.add(item_idem)
-
-                ref_id = string(item, 'ref_id', required=False, limit=100) if item.get('ref_id') is not None else (
-                    string(item, 'local_id', required=False, limit=100) if item.get('local_id') is not None else None
-                )
-                if ref_id:
-                    require(
-                        ref_id not in ref_map and ref_id.upper() not in ref_map, f'Duplicate ref_id in batch: {ref_id}'
-                    )
-
-                existing_id = None
-                if item_idem:
-                    old = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (item_idem,)).fetchone()
-                    if old:
-                        require(
-                            self.task(db, old[0])['project_id'] == project,
-                            'Idempotency key already used in a different project',
-                            409,
-                        )
-                        existing_id = old[0]
-                        existing_hits += 1
-
-                if existing_id:
-                    key = existing_id
-                    number = int(key.split('-')[-1])
-                else:
-                    if project not in next_numbers:
-                        next_numbers[project] = db.execute(
-                            'SELECT coalesce(max(number),0)+1 FROM tasks WHERE project_id=?', (project,)
-                        ).fetchone()[0]
-                    number = next_numbers[project]
-                    next_numbers[project] += 1
-                    key = f'{project.upper()}-{number}'
-
-                ref_map[f'#{idx}'] = key
-                ref_map[f'${idx}'] = key
-                if ref_id:
-                    ref_map[ref_id] = key
-                    ref_map[ref_id.upper()] = key
-                    ref_map[f'${ref_id}'] = key
-
-                prepared.append({
-                    'idx': idx,
-                    'raw': item,
-                    'project': project,
-                    'key': key,
-                    'number': number,
-                    'idem': item_idem,
-                    'existing': bool(existing_id),
-                })
-
-            if existing_hits == len(prepared):
+                self._batch_prepare_item(db, idx, raw_item, state)
+            prepared = state.prepared
+            if state.existing_hits == len(prepared):
                 return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
-            require(existing_hits == 0, 'Idempotency key conflict with a previously created task', 409)
+            require(state.existing_hits == 0, 'Idempotency key conflict with a previously created task', 409)
 
             now = time.time()
-            resolved_deps = []
-            resolved_blockers = []
-            resolved_scopes = []
-            validated_items = []
-
-            for p in prepared:
-                item = p['raw']
-                key = p['key']
-                project = p['project']
-                raw_parent = item.get('parent_id')
-                resolved_parent = (
-                    resolve_ref(raw_parent, ref_map, len(prepared), 'parent_id')
-                    if raw_parent is not None and raw_parent != ''
-                    else None
-                )
-                raw_milestone = (
-                    item.get('milestone_id')
-                    if 'milestone_id' in item and item.get('milestone_id') is not None
-                    else default_milestone
-                )
-
-                raw_blocker = item.get('blocker')
-                if (
-                    isinstance(raw_blocker, dict)
-                    and isinstance(raw_blocker.get('resolution'), dict)
-                    and raw_blocker['resolution'].get('task_id') is not None
-                ):
-                    raw_blocker = {
-                        **raw_blocker,
-                        'resolution': {
-                            **raw_blocker['resolution'],
-                            'task_id': resolve_ref(
-                                raw_blocker['resolution']['task_id'],
-                                ref_map,
-                                len(prepared),
-                                'blocker.resolution.task_id',
-                            ),
-                        },
-                    }
-
-                values = {
-                    **dict(
-                        title='',
-                        description='',
-                        acceptance='',
-                        status=default_new_status(item.get('source')),
-                        priority=2,
-                        labels=[],
-                        result='',
-                        work_type='planned',
-                        model_selection=None,
-                        cancellation=None,
-                        complexity=None,
-                    ),
-                    **item,
-                    'blocker': raw_blocker,
-                }
-                self.validate_task(values)
-                self.require_blocker_to_block(values)
-                require(
-                    values['status'] not in ('in_progress', 'review'),
-                    'New tasks must be ready, needs_spec, blocked, done or cancelled',
-                )
-                source = item.get('source', {})
-                require(
-                    isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
-                    'source must be a small metadata object',
-                )
-
-                raw_depends = item.get('depends_on', [])
-                require(
-                    isinstance(raw_depends, list) and len(raw_depends) <= MAX_LIST_ITEMS,
-                    'depends_on must be a list of task IDs',
-                )
-                deps = list(dict.fromkeys(resolve_ref(d, ref_map, len(prepared), 'depends_on') for d in raw_depends))
-
-                scope = {'parent_id': resolved_parent, 'milestone_id': raw_milestone}
-                item_token = string(item, 'claim_token', required=False, limit=200) or token
-
-                validated_items.append((p, values, source, item_token))
-                resolved_scopes.append(scope)
-                resolved_deps.append(deps)
-                resolved_blockers.append(values['blocker'])
-
+            entries = [
+                self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
+                for p in prepared
+            ]
             # Insert tasks first without parent_id so forward parent references in the same batch succeed,
             # then apply task_scope and dependencies and validate_work_graph across the entire batch.
-            for (p, values, source, _), scope in zip(validated_items, resolved_scopes, strict=False):
-                key = p['key']
-                project = p['project']
-                number = p['number']
-                idem = p['idem']
-                db.execute(
-                    '''INSERT INTO \
-tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
-                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                    (
-                        key,
-                        project,
-                        number,
-                        values['title'].strip(),
-                        values['description'],
-                        values['acceptance'],
-                        values['status'],
-                        values['priority'],
-                        json.dumps(values['labels']),
-                        values['result'],
-                        actor,
-                        now,
-                        now,
-                        idem,
-                        values['work_type'],
-                        json.dumps(source),
-                        None,
-                        None,
-                    ),
-                )
-                db.execute(
-                    'UPDATE tasks SET created_by_authenticated=?, updated_by=? WHERE id=?',
-                    (1 if authenticated else 0, actor, key),
-                )
-                db.execute(
-                    'UPDATE tasks SET blocker=? WHERE id=?',
-                    (json.dumps(values['blocker']) if values['blocker'] else None, key),
-                )
-                db.execute(
-                    'UPDATE tasks SET model_selection=? WHERE id=?',
-                    (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
-                )
-                db.execute(
-                    'UPDATE tasks SET cancellation=? WHERE id=?',
-                    (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
-                )
-                db.execute('UPDATE tasks SET complexity=? WHERE id=?', (values['complexity'], key))
-                db.execute(
-                    'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
-                )
-
-            for (p, values, _, item_token), scope in zip(validated_items, resolved_scopes, strict=False):
-                key = p['key']
-                project = p['project']
-                self.task_scope(db, key, project, scope, actor, item_token)
+            for entry in entries:
+                self._batch_insert(db, entry, actor, now, authenticated)
+            for entry in entries:
+                self.task_scope(db, entry.prepared['key'], entry.prepared['project'], entry.scope, actor, entry.token)
                 db.execute(
                     'UPDATE tasks SET parent_id=?, milestone_id=? WHERE id=?',
-                    (scope['parent_id'], scope['milestone_id'], key),
+                    (entry.scope['parent_id'], entry.scope['milestone_id'], entry.prepared['key']),
                 )
-
-            for (p, values, _, _), deps, scope in zip(validated_items, resolved_deps, resolved_scopes, strict=False):
-                key = p['key']
-                project = p['project']
-                if values['blocker'] and values['blocker']['resolution']['task_id']:
-                    self.task(db, values['blocker']['resolution']['task_id'])
-                self.dependencies(db, key, project, deps, validate_graph=False)
-                body_text = '\n'.join(
-                    part
-                    for part in (values['description'], values['acceptance'], values['result'])
-                    if part and part.strip()
-                )
-                self.index_search_item(
-                    db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text
-                )
-                self.event(
-                    db,
-                    key,
-                    project,
-                    'created',
-                    actor,
-                    json.dumps(
-                        {
-                            **{
-                                k: values[k]
-                                for k in (
-                                    'title',
-                                    'description',
-                                    'acceptance',
-                                    'status',
-                                    'priority',
-                                    'labels',
-                                    'result',
-                                    'work_type',
-                                    'complexity',
-                                )
-                            },
-                            'depends_on': deps,
-                            'blocker': values['blocker'],
-                            'model_selection': values['model_selection'],
-                            'cancellation': values['cancellation'],
-                            **scope,
-                        }
-                    ),
-                )
+            for entry in entries:
+                self._batch_record(db, entry, actor, now)
 
             self.validate_work_graph(db)
             return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
 
+    def _batch_prepare_item(self, db: sqlite3.Connection, idx: int, raw_item: object, state: BatchState) -> None:
+        require(isinstance(raw_item, dict), f'tasks[{idx}] must be an object')
+        item = status_input(priority_input(raw_item))
+        project = string(item, 'project_id', required=False, limit=32) or state.default_project
+        require(bool(project), f'tasks[{idx}]: project_id is required')
+        self.project(db, project)
+
+        item_idem = string(item, 'idempotency_key', required=False, limit=200) or (
+            f'{state.batch_idem}:{idx}' if state.batch_idem else None
+        )
+        if item_idem:
+            require(item_idem not in state.seen_idems, f'Duplicate idempotency_key in batch: {item_idem}')
+            state.seen_idems.add(item_idem)
+
+        ref_id = batch_ref_id(item)
+        if ref_id:
+            require(
+                ref_id not in state.ref_map and ref_id.upper() not in state.ref_map,
+                f'Duplicate ref_id in batch: {ref_id}',
+            )
+
+        existing_id = self._batch_existing_id(db, item_idem, project)
+        if existing_id:
+            state.existing_hits += 1
+            key = existing_id
+            number = int(key.split('-')[-1])
+        else:
+            if project not in state.next_numbers:
+                state.next_numbers[project] = db.execute(
+                    'SELECT coalesce(max(number),0)+1 FROM tasks WHERE project_id=?', (project,)
+                ).fetchone()[0]
+            number = state.next_numbers[project]
+            state.next_numbers[project] += 1
+            key = f'{project.upper()}-{number}'
+
+        state.ref_map[f'#{idx}'] = key
+        state.ref_map[f'${idx}'] = key
+        if ref_id:
+            state.ref_map[ref_id] = key
+            state.ref_map[ref_id.upper()] = key
+            state.ref_map[f'${ref_id}'] = key
+
+        state.prepared.append({
+            'idx': idx,
+            'raw': item,
+            'project': project,
+            'key': key,
+            'number': number,
+            'idem': item_idem,
+            'existing': bool(existing_id),
+        })
+
+    def _batch_existing_id(self, db: sqlite3.Connection, item_idem: str | None, project: str) -> str | None:
+        if not item_idem:
+            return None
+        old = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (item_idem,)).fetchone()
+        if not old:
+            return None
+        require(
+            self.task(db, old[0])['project_id'] == project,
+            'Idempotency key already used in a different project',
+            409,
+        )
+        return old[0]
+
+    def _batch_validate_item(
+        self, prepared: dict, ref_map: dict, count: int, default_milestone: str | None, token: str
+    ) -> BatchEntry:
+        item = prepared['raw']
+        raw_parent = item.get('parent_id')
+        resolved_parent = (
+            resolve_batch_ref(raw_parent, ref_map, count, 'parent_id')
+            if raw_parent is not None and raw_parent != ''
+            else None
+        )
+        raw_milestone = (
+            item.get('milestone_id')
+            if 'milestone_id' in item and item.get('milestone_id') is not None
+            else default_milestone
+        )
+        raw_blocker = resolve_batch_blocker(item.get('blocker'), ref_map, count)
+        values = {
+            **dict(
+                title='',
+                description='',
+                acceptance='',
+                status=default_new_status(item.get('source')),
+                priority=2,
+                labels=[],
+                result='',
+                work_type='planned',
+                model_selection=None,
+                cancellation=None,
+                complexity=None,
+            ),
+            **item,
+            'blocker': raw_blocker,
+        }
+        self.validate_task(values)
+        self.require_blocker_to_block(values)
+        require(
+            values['status'] not in ('in_progress', 'review'),
+            'New tasks must be ready, needs_spec, blocked, done or cancelled',
+        )
+        source = item.get('source', {})
+        require(
+            isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
+            'source must be a small metadata object',
+        )
+        raw_depends = item.get('depends_on', [])
+        require(
+            isinstance(raw_depends, list) and len(raw_depends) <= MAX_LIST_ITEMS,
+            'depends_on must be a list of task IDs',
+        )
+        deps = list(dict.fromkeys(resolve_batch_ref(d, ref_map, count, 'depends_on') for d in raw_depends))
+        scope = {'parent_id': resolved_parent, 'milestone_id': raw_milestone}
+        item_token = string(item, 'claim_token', required=False, limit=200) or token
+        return BatchEntry(prepared, values, source, item_token, scope, deps)
+
+    def _batch_insert(
+        self, db: sqlite3.Connection, entry: BatchEntry, actor: str, now: float, authenticated: bool
+    ) -> None:
+        p, values = entry.prepared, entry.values
+        key = p['key']
+        db.execute(
+            '''INSERT INTO \
+tasks(id,project_id,number,title,description,acceptance,status,priority,labels,result,created_by,created_at,updated_at,idempotency_key,work_type,source,parent_id,milestone_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (
+                key,
+                p['project'],
+                p['number'],
+                values['title'].strip(),
+                values['description'],
+                values['acceptance'],
+                values['status'],
+                values['priority'],
+                json.dumps(values['labels']),
+                values['result'],
+                actor,
+                now,
+                now,
+                p['idem'],
+                values['work_type'],
+                json.dumps(entry.source),
+                None,
+                None,
+            ),
+        )
+        db.execute(
+            'UPDATE tasks SET created_by_authenticated=?, updated_by=? WHERE id=?',
+            (1 if authenticated else 0, actor, key),
+        )
+        db.execute(
+            'UPDATE tasks SET blocker=? WHERE id=?',
+            (json.dumps(values['blocker']) if values['blocker'] else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET model_selection=? WHERE id=?',
+            (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET cancellation=? WHERE id=?',
+            (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
+        )
+        db.execute('UPDATE tasks SET complexity=? WHERE id=?', (values['complexity'], key))
+        db.execute(
+            'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
+        )
+
+    def _batch_record(self, db: sqlite3.Connection, entry: BatchEntry, actor: str, now: float) -> None:
+        values = entry.values
+        key = entry.prepared['key']
+        project = entry.prepared['project']
+        if values['blocker'] and values['blocker']['resolution']['task_id']:
+            self.task(db, values['blocker']['resolution']['task_id'])
+        self.dependencies(db, key, project, entry.deps, validate_graph=False)
+        body_text = '\n'.join(
+            part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip()
+        )
+        self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
+        created_fields = (
+            'title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity'
+        )
+        self.event(
+            db,
+            key,
+            project,
+            'created',
+            actor,
+            json.dumps(
+                {
+                    **{k: values[k] for k in created_fields},
+                    'depends_on': entry.deps,
+                    'blocker': values['blocker'],
+                    'model_selection': values['model_selection'],
+                    'cancellation': values['cancellation'],
+                    **entry.scope,
+                }
+            ),
+        )
+
     def guard_claim(
-            self, db: sqlite3.Connection, key: str, actor: str, token: str, required: bool = False,
-            allow_expired_owner: bool = False
+            self, db: sqlite3.Connection, key: str, actor: str, token: str, required: bool = False
     ) -> None:
         """Fence writes on claimed tasks; raise a 409 whose code says exactly which check failed."""
+        self._check_claim(db, key, (actor, token), required, False)
+
+    def guard_heartbeat(self, db: sqlite3.Connection, key: str, actor: str, token: str) -> None:
+        """Like a required guard_claim, but an in-progress task's own expired lease may still be resumed."""
+        self._check_claim(db, key, (actor, token), True, True)
+
+    def _check_claim(
+            self, db: sqlite3.Connection, key: str, claimant: tuple[str, str], required: bool,
+            allow_expired_owner: bool
+    ) -> None:
+        actor, token = claimant
         row = db.execute('SELECT status,claim_owner,claim_token,claim_until FROM tasks WHERE id=?',(key,)).fetchone()
         active = bool(row['claim_until'] and row['claim_until'] > time.time())
         if not (required or active):
@@ -1878,189 +2040,229 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             old = self.task(db,key)
             key = old['id']
             require_current_version(data.get('version'), old['version'])
-            allowed = (
-                'title',
-                'description',
-                'acceptance',
-                'status',
-                'priority',
-                'labels',
-                'result',
-                'work_type',
-                'parent_id',
-                'milestone_id',
-                'blocker',
-                'model_selection',
-                'cancellation',
-                'complexity',
-            )
-            values = {**old, **{k:v for k,v in data.items() if k in allowed}}
-            if values['status'] != 'cancelled' and 'cancellation' not in data:
-                values['cancellation'] = None
-            self.validate_task(values)
-            self.require_blocker_to_block(values,old)
-            require(
-                values['status'] != 'review' or old['status'] == 'review' or bool(values['result'].strip()),
-                'Submitting a task for review requires result (summary and evidence)',
-            )
-            entering_review = values['status'] == 'review' and old['status'] != 'review'
-            require(
-                review_reason is None or entering_review or review_reason == old['review_reason'],
-                'review_reason applies only when a task moves to review',
-            )
-            if entering_review:
-                self.require_no_draft_documents(db,key)
-            self.require_human_to_loosen_review(old,values,actor)
-            require(
-                actor==HUMAN_ACTOR or is_investigation(old) or not is_investigation(values),
-                'Only a human turns a ticket into an investigation (work_type research or proposal, or a title '
-                'starting "Investigate:")',
-                403,
-            )
-            self.require_proof_block(db,old,values)
-            self.require_valid_superseding(db,old,values,actor)
+            values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
-            review_exit=self.check_review_exit(db,change,actor,authenticated)
-            auto_done_via=''
-            submit_problems=None
-            if review_exit in ('auto_done','proposal_done'):
-                auto_done_via='review' if review_exit=='auto_done' else PROPOSAL_REVIEW
-            elif entering_review:
-                auto_done_via,submit_problems=self.review_submission(db,change,actor,review_reason)
-            self.guard_claim(
-                db,
-                key,
-                actor,
-                token,
-                required=bool(token)
-                or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
-            )
-            require(values['status'] != 'in_progress' or old['claim_active'], 'Claim this task before starting it', 409)
-            if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
-                self.task_scope(db,key,old['project_id'],values,actor,token)
-            if values['status'] in TERMINAL:
-                require(not self.gating_children(db,values),
-                        'Finish or cancel all subtickets before closing the parent',409)
-            if values['status'] not in TERMINAL and old['status'] in TERMINAL:
-                # BENCH-128: only a real reopen needs open ancestors; finishing a child (review/done)
-                # under a done parent is allowed and leaves the parent done.
-                ancestor=values.get('parent_id')
-                while ancestor:
-                    parent=self.task(db,ancestor)
-                    require(
-                        parent['status'] not in TERMINAL,
-                        'Reopen the parent hierarchy before reopening a subticket',
-                        409,
-                    )
-                    ancestor=parent['parent_id']
-                milestone = values.get('milestone_id') or (
-                    self.task(db, values['parent_id'])['effective_milestone_id'] if values.get('parent_id') else None
-                )
-                if milestone:
-                    require(
-                        self.milestone(db, milestone)['status'] not in TERMINAL,
-                        'Reopen the milestone before reopening its work',
-                        409,
-                    )
-            if 'depends_on' in data:
-                self.dependencies(db,key,old['project_id'],data['depends_on'],validate_graph=False)
-            if values['status'] in ('in_progress','review','done'):
-                require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
-            if values['status']=='done' and auto_done_via!=PROPOSAL_REVIEW:
-                require(
-                    not has_unreviewed_review_documents(db, key),
-                    'Finish document reviews before completing this task (proposal, research and decision documents '
-                    'need a review decision)',
-                    409,
-                )
-                if old['status']!='done' and not auto_done_via:
-                    self.require_completion_authority(db,key,actor,token,retroactive_reason)
+            outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)
+            self._update_guard_claim(db, change, actor, token)
+            self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason))
             now=time.time()
-            completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
-            db.execute(
-                '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,\
-work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
-                (
-                    values['title'].strip(),
-                    values['description'],
-                    values['acceptance'],
-                    values['status'],
-                    values['priority'],
-                    json.dumps(values['labels']),
-                    values['result'],
-                    values['work_type'],
-                    values['parent_id'],
-                    values['milestone_id'],
-                    now,
-                    actor,
-                    key,
-                ),
-            )
-            db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(completed_at,key))
-            if retroactive_reason and values['status']=='done' and old['status']!='done':
-                self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
-            db.execute(
-                'UPDATE tasks SET blocker=? WHERE id=?',
-                (json.dumps(values['blocker']) if values['blocker'] else None, key),
-            )
-            db.execute(
-                'UPDATE tasks SET model_selection=? WHERE id=?',
-                (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
-            )
-            db.execute(
-                'UPDATE tasks SET cancellation=? WHERE id=?',
-                (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
-            )
-            db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+            self._update_write_columns(db, change, actor, now, retroactive_reason)
             self.store_review_reason(db,key,change,review_reason)
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             if any(k in data for k in ('parent_id','depends_on')):
                 self.validate_work_graph(db)
-            if values['status'] != 'in_progress':
-                if values['status'] == 'done':
-                    # Retain the last owner as historical attribution while dropping
-                    # the active lease and its fencing token.
-                    db.execute('UPDATE tasks SET claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
-                else:
-                    db.execute('UPDATE tasks SET claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
-            changes = {k:values[k] for k in allowed if values[k] != old[k]}
-            if 'depends_on' in data:
-                changes['depends_on'] = data['depends_on']
-            body_text = '\n'.join(
-                part
-                for part in (values['description'], values['acceptance'], values['result'])
-                if part and part.strip()
+            self._update_release_claim(db, key, values)
+            self._update_events(db, change, actor, now, outcome)
+            return self._update_result(db, change, actor, outcome)
+
+    def _update_values(
+        self, db: sqlite3.Connection, old: dict, data: dict, actor: str, review_reason: str | None
+    ) -> dict:
+        """The merged task values for an update, after the validation that needs only the request and stored task."""
+        key = old['id']
+        values = {**old, **{k:v for k,v in data.items() if k in UPDATE_FIELDS}}
+        if values['status'] != 'cancelled' and 'cancellation' not in data:
+            values['cancellation'] = None
+        self.validate_task(values)
+        self.require_blocker_to_block(values,old)
+        require(
+            values['status'] != 'review' or old['status'] == 'review' or bool(values['result'].strip()),
+            'Submitting a task for review requires result (summary and evidence)',
+        )
+        entering_review = values['status'] == 'review' and old['status'] != 'review'
+        require(
+            review_reason is None or entering_review or review_reason == old['review_reason'],
+            'review_reason applies only when a task moves to review',
+        )
+        if entering_review:
+            self.require_no_draft_documents(db,key)
+        self.require_human_to_loosen_review(old,values,actor)
+        require(
+            actor==HUMAN_ACTOR or is_investigation(old) or not is_investigation(values),
+            'Only a human turns a ticket into an investigation (work_type research or proposal, or a title '
+            'starting "Investigate:")',
+            403,
+        )
+        self.require_proof_block(db,old,values)
+        self.require_valid_superseding(db,old,values,actor)
+        return values
+
+    def _update_review_outcome(
+        self, db: sqlite3.Connection, change: TaskChange, actor: str, review_reason: str | None,
+        authenticated: bool
+    ) -> ReviewOutcome:
+        review_exit=self.check_review_exit(db,change,actor,authenticated)
+        auto_done_via=''
+        submit_problems=None
+        entering_review = change.values['status'] == 'review' and change.old['status'] != 'review'
+        if review_exit in ('auto_done','proposal_done'):
+            auto_done_via='review' if review_exit=='auto_done' else PROPOSAL_REVIEW
+        elif entering_review:
+            auto_done_via,submit_problems=self.review_submission(db,change,actor,review_reason)
+        return ReviewOutcome(review_exit, auto_done_via, submit_problems)
+
+    def _update_guard_claim(self, db: sqlite3.Connection, change: TaskChange, actor: str, token: str) -> None:
+        old, values, data = change.old, change.values, change.data
+        key = old['id']
+        self.guard_claim(
+            db,
+            key,
+            actor,
+            token,
+            required=bool(token)
+            or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
+        )
+        require(values['status'] != 'in_progress' or old['claim_active'], 'Claim this task before starting it', 409)
+        if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
+            self.task_scope(db,key,old['project_id'],values,actor,token)
+
+    def _update_transition_rules(
+        self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome, authority: tuple[str, str, str]
+    ) -> None:
+        """Rules for moving a task into or out of a terminal, started or finished state."""
+        old, values, data = change.old, change.values, change.data
+        key = old['id']
+        if values['status'] in TERMINAL:
+            require(not self.gating_children(db,values),
+                    'Finish or cancel all subtickets before closing the parent',409)
+        if values['status'] not in TERMINAL and old['status'] in TERMINAL:
+            self._require_reopen_allowed(db, values)
+        if 'depends_on' in data:
+            self.dependencies(db,key,old['project_id'],data['depends_on'],validate_graph=False)
+        if values['status'] in ('in_progress','review','done'):
+            require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
+        if values['status']=='done' and outcome.auto_done_via!=PROPOSAL_REVIEW:
+            require(
+                not has_unreviewed_review_documents(db, key),
+                'Finish document reviews before completing this task (proposal, research and decision documents '
+                'need a review decision)',
+                409,
             )
-            self.index_search_item(
-                db,
-                'tasks',
-                key,
-                old['project_id'],
-                key,
-                '',
-                '',
-                old['created_by'],
-                now,
+            if old['status']!='done' and not outcome.auto_done_via:
+                self.require_completion_authority(db,key,*authority)
+
+    def _require_reopen_allowed(self, db: sqlite3.Connection, values: dict) -> None:
+        # BENCH-128: only a real reopen needs open ancestors; finishing a child (review/done)
+        # under a done parent is allowed and leaves the parent done.
+        ancestor=values.get('parent_id')
+        while ancestor:
+            parent=self.task(db,ancestor)
+            require(
+                parent['status'] not in TERMINAL,
+                'Reopen the parent hierarchy before reopening a subticket',
+                409,
+            )
+            ancestor=parent['parent_id']
+        milestone = values.get('milestone_id') or (
+            self.task(db, values['parent_id'])['effective_milestone_id'] if values.get('parent_id') else None
+        )
+        if milestone:
+            require(
+                self.milestone(db, milestone)['status'] not in TERMINAL,
+                'Reopen the milestone before reopening its work',
+                409,
+            )
+
+    def _update_write_columns(
+        self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, retroactive_reason: str
+    ) -> None:
+        old, values = change.old, change.values
+        key = old['id']
+        completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
+        db.execute(
+            '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,\
+work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
+            (
                 values['title'].strip(),
-                body_text,
-            )
-            self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))
-            if review_exit=='withdrawn':
-                self.event(db,key,old['project_id'],'review_withdrawn',actor,json.dumps({'actor':actor,'reason':string(data,'reason',required=True),'from':'review','to':values['status']}))
-            if auto_done_via:
-                self.event(db,key,old['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':auto_done_via,'actor':actor}))
-            result_task=self.task(db,key)
-            if submit_problems is not None:
-                result_task['auto_done']=not submit_problems
-                result_task['auto_done_problems']=submit_problems
-            if values['status'] in TERMINAL and old['status']!=values['status']:
-                self.release_dependants(db,key,actor)
-            if values['status']=='cancelled' and old['status']!='cancelled':
-                warning=self.cancelled_dependants_warning(db,key)
-                if warning:
-                    result_task['warnings']=[warning]
-            return result_task
+                values['description'],
+                values['acceptance'],
+                values['status'],
+                values['priority'],
+                json.dumps(values['labels']),
+                values['result'],
+                values['work_type'],
+                values['parent_id'],
+                values['milestone_id'],
+                now,
+                actor,
+                key,
+            ),
+        )
+        db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(completed_at,key))
+        if retroactive_reason and values['status']=='done' and old['status']!='done':
+            self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
+        db.execute(
+            'UPDATE tasks SET blocker=? WHERE id=?',
+            (json.dumps(values['blocker']) if values['blocker'] else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET model_selection=? WHERE id=?',
+            (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET cancellation=? WHERE id=?',
+            (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
+        )
+        db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+
+    @staticmethod
+    def _update_release_claim(db: sqlite3.Connection, key: str, values: dict) -> None:
+        if values['status'] == 'in_progress':
+            return
+        if values['status'] == 'done':
+            # Retain the last owner as historical attribution while dropping
+            # the active lease and its fencing token.
+            db.execute('UPDATE tasks SET claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
+        else:
+            db.execute('UPDATE tasks SET claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
+
+    def _update_events(
+        self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, outcome: ReviewOutcome
+    ) -> None:
+        old, values, data = change.old, change.values, change.data
+        key = old['id']
+        changes = {k:values[k] for k in UPDATE_FIELDS if values[k] != old[k]}
+        if 'depends_on' in data:
+            changes['depends_on'] = data['depends_on']
+        body_text = '\n'.join(
+            part
+            for part in (values['description'], values['acceptance'], values['result'])
+            if part and part.strip()
+        )
+        self.index_search_item(
+            db,
+            'tasks',
+            key,
+            old['project_id'],
+            key,
+            '',
+            '',
+            old['created_by'],
+            now,
+            values['title'].strip(),
+            body_text,
+        )
+        self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))
+        if outcome.review_exit=='withdrawn':
+            self.event(db,key,old['project_id'],'review_withdrawn',actor,json.dumps({'actor':actor,'reason':string(data,'reason',required=True),'from':'review','to':values['status']}))
+        if outcome.auto_done_via:
+            self.event(db,key,old['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':outcome.auto_done_via,'actor':actor}))
+
+    def _update_result(self, db: sqlite3.Connection, change: TaskChange, actor: str, outcome: ReviewOutcome) -> dict:
+        old, values = change.old, change.values
+        key = old['id']
+        result_task=self.task(db,key)
+        if outcome.submit_problems is not None:
+            result_task['auto_done']=not outcome.submit_problems
+            result_task['auto_done_problems']=outcome.submit_problems
+        if values['status'] in TERMINAL and old['status']!=values['status']:
+            self.release_dependants(db,key,actor)
+        if values['status']=='cancelled' and old['status']!='cancelled':
+            warning=self.cancelled_dependants_warning(db,key)
+            if warning:
+                result_task['warnings']=[warning]
+        return result_task
 
     def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
         """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only
@@ -2530,155 +2732,181 @@ ORDER BY e.id DESC LIMIT ?""",
         ttl = data.get('lease_seconds',1800)
         require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
         with self.transaction() as db:
-            now = time.time()
+            req = ClaimRequest(data, actor, token, action, time.time(), ttl)
             if not key:
-                require(action=='claim', 'Task ID required')
-                require(
-                    data.get('project_id'),
-                    'claim needs either a task id (claim that task) or project_id (claim the next ready task in that '
-                    'project)',
-                )
-                project = string(data,'project_id',required=True)
-                self.project(db,project)
-                stale_after=now-300
-                row = db.execute(
-                    '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
-                    ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
-(claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
-                        max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND \
-e.kind IN \
-('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),t.updated_at))<?))))
-                    AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
-('done','cancelled'))
-                    AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
-d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
-                    ORDER BY priority,created_at,id LIMIT 1''',
-                    (project, work_type, work_type, now, now, stale_after),
-                ).fetchone()
-                self.require_project_open(db,project)
-                require(row is not None,'No ready tasks available',404)
-                key = row[0]
+                key = self._claim_next_key(db, req, work_type)
             task = self.task(db,key)
             key = task['id']
-            resumed=False
-            if action in ('heartbeat','release','transfer'):
-                resumed=action=='heartbeat' and not task['claim_active']
-                self.guard_claim(db,key,actor,token,True,allow_expired_owner=action=='heartbeat')
-            else:
-                self.require_project_open(db,task['project_id'])
-                require(
-                    not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
-                    'Work on unfinished subtickets before claiming their parent',
-                    409,
-                )
-                unblocking = (
-                    task['status'] == 'blocked' and not task['blocked_by'] and self.parked_by(db, key, actor)
-                )
-                require(
-                    (task['status'] in ('ready', 'in_progress') or unblocking) and not task['blocked_by'],
-                    'Task is not ready or has unfinished dependencies',
-                    409,
-                )
-                recovering=task['status']=='in_progress'
-                if recovering:
-                    lease_expired=not task['claim_until'] or task['claim_until']<=now
-                    activity = db.execute(
-                        "SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment',"
-                        "'checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')",
-                        (task['updated_at'], task['updated_at'], key),
-                    ).fetchone()[0]
-                    stalled=task['priority']<=1 and activity<now-300
-                    require(
-                        lease_expired or stalled,
-                        'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',
-                        409,
-                    )
-                    resumed=lease_expired and task['claim_owner']==actor
-                    reason = (
-                        string(data, 'reason', required=not resumed, limit=2000)
-                        or 'Resumed by the same agent after lease expiry'
-                    )
-                elif unblocking:
-                    # BENCH-137: the agent that parked its own claim in blocked takes it back once the blocker clears.
-                    reason = string(data, 'reason', required=True, limit=2000)
-                    resumed = True
-                else:
-                    require(not task['claim_active'],'Task already has an active claim',409)
-                    reason=''
-                    resumed=False
-            new_owner=actor
+            reason, resumed = self._claim_authorize(db, task, req)
+            req.new_owner = actor
             if action=='transfer':
-                new_owner=agent_name(string(data,'to_owner',required=True,limit=120))
-                require(new_owner!=actor,'to_owner must differ from the current owner')
-            if action=='release':
-                to_status=data.get('to_status') or 'ready'
-                require(to_status in RELEASE_STATUSES,f"to_status must be one of: {', '.join(RELEASE_STATUSES)}")
-                if to_status=='blocked':
-                    blocker=validate_blocker(data.get('blocker'))
-                    require(
-                        blocker is not None,
-                        'Releasing to blocked needs a structured blocker (cause, reason, resolution)',
-                    )
-                    db.execute(
-                        "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,"
-                        "claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                        (json.dumps(blocker), now, actor, key),
-                    )
-                else:
-                    db.execute(
-                        "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
-                        "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                        (now, actor, key),
-                    )
-            elif action=='transfer':
-                token = secrets.token_urlsafe(32)
-                db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                    (new_owner, token, now + ttl, now, actor, key),
-                )
-            else:
-                token = token if action=='heartbeat' else secrets.token_urlsafe(32)
-                # BENCH-120: a heartbeat only renews the lease, so it must not invalidate a concurrent human edit.
-                version_step = 0 if action=='heartbeat' else 1
-                db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-                    "version=version+?,updated_at=?,updated_by=? WHERE id=?",
-                    (actor, token, now + ttl, version_step, now, actor, key),
-                )
-                if action == 'claim' and task['status'] == 'blocked':
-                    db.execute('UPDATE tasks SET blocker=NULL WHERE id=?', (key,))
-            if resumed:
-                self.event(
-                    db,
-                    key,
-                    task['project_id'],
-                    'claim_resumed',
-                    actor,
-                    json.dumps(
-                        {
-                            'owner': actor,
-                            'via': action,
-                            'reason': reason if action == 'claim' else 'heartbeat after lease expiry',
-                        }
-                        | ({'from': 'blocked', 'blocker': task['blocker']} if task['status'] == 'blocked' else {})
-                    ),
-                )
-            elif action=='transfer':
-                self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':new_owner,'reason':string(data,'reason',limit=2000)}))
-            elif action != 'heartbeat':
-                if action=='claim' and task['status']=='in_progress':
-                    self.record_recovery(db,task,actor,reason)
-                else:
-                    self.event(db,key,task['project_id'],action,actor,string(data,'reason') or action)
+                req.new_owner=agent_name(string(data,'to_owner',required=True,limit=120))
+                require(req.new_owner!=actor,'to_owner must differ from the current owner')
+            self._claim_write(db, task, req)
+            self._claim_record(db, task, req, (reason, resumed))
             result = self.task(db,key)
             if action == 'heartbeat':
-                return lease_receipt(result, token)
+                return lease_receipt(result, req.token)
             if action != 'release':
-                result['claim_token'] = token
+                result['claim_token'] = req.token
             result['documents'] = self.document_summaries(db,key)
             result['project'] = self.project(db,task['project_id'])
             return result
+
+    def _claim_next_key(self, db: sqlite3.Connection, req: ClaimRequest, work_type: str | None) -> str:
+        """The next ready (or recoverable) task in the requested project."""
+        data = req.data
+        require(req.action=='claim', 'Task ID required')
+        require(
+            data.get('project_id'),
+            'claim needs either a task id (claim that task) or project_id (claim the next ready task in that '
+            'project)',
+        )
+        project = string(data,'project_id',required=True)
+        self.project(db,project)
+        stale_after=req.now-300
+        row = db.execute(
+            '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
+            ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
+(claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
+                max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND \
+e.kind IN \
+('comment','checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')),t.updated_at))<?))))
+            AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
+('done','cancelled'))
+            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
+d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+            ORDER BY priority,created_at,id LIMIT 1''',
+            (project, work_type, work_type, req.now, req.now, stale_after),
+        ).fetchone()
+        self.require_project_open(db,project)
+        require(row is not None,'No ready tasks available',404)
+        return row[0]
+
+    def _claim_authorize(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
+        """Check the caller may take this action; returns the claim reason and whether it resumes a lease."""
+        if req.action in ('heartbeat','release','transfer'):
+            resumed=req.action=='heartbeat' and not task['claim_active']
+            if req.action=='heartbeat':
+                self.guard_heartbeat(db,task['id'],req.actor,req.token)
+            else:
+                self.guard_claim(db,task['id'],req.actor,req.token,True)
+            return '', resumed
+        key = task['id']
+        self.require_project_open(db,task['project_id'])
+        require(
+            not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
+            'Work on unfinished subtickets before claiming their parent',
+            409,
+        )
+        unblocking = (
+            task['status'] == 'blocked' and not task['blocked_by'] and self.parked_by(db, key, req.actor)
+        )
+        require(
+            (task['status'] in ('ready', 'in_progress') or unblocking) and not task['blocked_by'],
+            'Task is not ready or has unfinished dependencies',
+            409,
+        )
+        if task['status']=='in_progress':
+            return self._claim_recovery(db, task, req)
+        if unblocking:
+            # BENCH-137: the agent that parked its own claim in blocked takes it back once the blocker clears.
+            return string(req.data, 'reason', required=True, limit=2000), True
+        require(not task['claim_active'],'Task already has an active claim',409)
+        return '', False
+
+    def _claim_recovery(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
+        lease_expired=not task['claim_until'] or task['claim_until']<=req.now
+        activity = db.execute(
+            "SELECT max(?,coalesce(max(created_at),?)) FROM events WHERE task_id=? AND kind IN ('comment',"
+            "'checkpoint','updated','claim','claim_recovered','claim_resumed','claim_transferred')",
+            (task['updated_at'], task['updated_at'], task['id']),
+        ).fetchone()[0]
+        stalled=task['priority']<=1 and activity<req.now-300
+        require(
+            lease_expired or stalled,
+            'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',
+            409,
+        )
+        resumed=lease_expired and task['claim_owner']==req.actor
+        reason = (
+            string(req.data, 'reason', required=not resumed, limit=2000)
+            or 'Resumed by the same agent after lease expiry'
+        )
+        return reason, resumed
+
+    def _claim_write(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> None:
+        """Write the new lease state; sets ``req.token`` to the token the caller now holds."""
+        key = task['id']
+        if req.action=='release':
+            self._claim_release(db, key, req)
+        elif req.action=='transfer':
+            req.token = secrets.token_urlsafe(32)
+            db.execute(
+                "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+                "version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                (req.new_owner, req.token, req.now + req.ttl, req.now, req.actor, key),
+            )
+        else:
+            req.token = req.token if req.action=='heartbeat' else secrets.token_urlsafe(32)
+            # BENCH-120: a heartbeat only renews the lease, so it must not invalidate a concurrent human edit.
+            version_step = 0 if req.action=='heartbeat' else 1
+            db.execute(
+                "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+                "version=version+?,updated_at=?,updated_by=? WHERE id=?",
+                (req.actor, req.token, req.now + req.ttl, version_step, req.now, req.actor, key),
+            )
+            if req.action == 'claim' and task['status'] == 'blocked':
+                db.execute('UPDATE tasks SET blocker=NULL WHERE id=?', (key,))
+
+    @staticmethod
+    def _claim_release(db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
+        to_status=req.data.get('to_status') or 'ready'
+        require(to_status in RELEASE_STATUSES,f"to_status must be one of: {', '.join(RELEASE_STATUSES)}")
+        if to_status=='blocked':
+            blocker=validate_blocker(req.data.get('blocker'))
+            require(
+                blocker is not None,
+                'Releasing to blocked needs a structured blocker (cause, reason, resolution)',
+            )
+            db.execute(
+                "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,"
+                "claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                (json.dumps(blocker), req.now, req.actor, key),
+            )
+        else:
+            db.execute(
+                "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
+                "version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                (req.now, req.actor, key),
+            )
+
+    def _claim_record(self, db: sqlite3.Connection, task: dict, req: ClaimRequest, outcome: tuple[str, bool]) -> None:
+        reason, resumed = outcome
+        key, actor, action = task['id'], req.actor, req.action
+        if resumed:
+            self.event(
+                db,
+                key,
+                task['project_id'],
+                'claim_resumed',
+                actor,
+                json.dumps(
+                    {
+                        'owner': actor,
+                        'via': action,
+                        'reason': reason if action == 'claim' else 'heartbeat after lease expiry',
+                    }
+                    | ({'from': 'blocked', 'blocker': task['blocker']} if task['status'] == 'blocked' else {})
+                ),
+            )
+        elif action=='transfer':
+            self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':req.new_owner,'reason':string(req.data,'reason',limit=2000)}))
+        elif action != 'heartbeat':
+            if action=='claim' and task['status']=='in_progress':
+                self.record_recovery(db,task,actor,reason)
+            else:
+                self.event(db,key,task['project_id'],action,actor,string(req.data,'reason') or action)
 
     def next_task(self, data: dict, actor: str) -> dict:
         complete_current = data.get('complete_current')
@@ -2694,105 +2922,118 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             now = time.time()
             completed_task = None
             if complete_current is not None:
-                require(isinstance(complete_current, dict), 'complete_current must be an object')
-                current_id = string(complete_current, 'id', required=True)
-                version = complete_current.get('version')
-                require(type(version) is int, 'version must be an integer')
-                token = string(complete_current, 'claim_token', required=True)
-                result = string(complete_current, 'result', required=True)
-                require(bool(result.strip()), 'Completing a task requires result (summary and evidence)')
-
-                old = self.task(db, current_id)
-                key = old['id']
-                require_current_version(version, old['version'])
-                self.guard_claim(db, key, actor, token, required=True)
-                require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
-                self.require_proof_block(db, old, {**old, 'status': 'done', 'result': result})
-                require(not self.gating_children(db, old),
-                        'Finish or cancel all subtickets before closing the parent', 409)
-                require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
-                require(
-                    not has_unreviewed_review_documents(db, key),
-                    'Finish document reviews before completing this task (proposal, research and decision documents '
-                    'need a review decision)',
-                    409,
-                )
-
-                complexity = complete_current.get('complexity')
-                if complexity is not None:
-                    require(
-                        type(complexity) is int
-                        and not isinstance(complexity, bool)
-                        and 1 <= complexity <= MAX_COMPLEXITY,
-                        'complexity must be an integer from 1 to 10 or null',
-                    )
-                    db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
-
-                db.execute(
-                    '''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, \
-completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
-                    (result, now, actor, now, key),
-                )
-                changes = {'status': 'done', 'result': result}
-                if complexity is not None:
-                    changes['complexity'] = complexity
-                self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
-                completed_task = self.task(db, key)
+                completed_task = self._next_complete_current(db, complete_current, actor, now)
 
             if project_id:
                 self.project(db, project_id)
             if milestone_id:
                 self.milestone(db, milestone_id)
 
-            sql = '''SELECT t.id FROM tasks t
-                WHERE (status='ready' OR (status='in_progress' AND claim_until<=?))
-                  AND (claim_until IS NULL OR claim_until<=?)
-                  AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
-('done','cancelled'))
-                  AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
-d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
-                  AND t.project_id IN (SELECT id FROM projects WHERE status='active')'''
-            args = [now, now]
-
-            if project_id:
-                sql += ' AND t.project_id=?'
-                args.append(project_id)
-            if milestone_id:
-                sql += ''' AND t.id IN (WITH RECURSIVE scope(id,milestone_id) AS (
-                    SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
-                    SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
-                    SELECT id FROM scope WHERE milestone_id=?)'''
-                args.append(milestone_id)
-            if work_type:
-                sql += ' AND t.work_type=?'
-                args.append(work_type)
-
-            sql += ' ORDER BY priority, created_at, id LIMIT 1'
+            sql, args = self._next_task_query(now, project_id, milestone_id, work_type)
             row = db.execute(sql, args).fetchone()
 
             next_task_result = None
             if row is not None:
-                next_id = row[0]
-                previous = self.task(db, next_id)
-                token = secrets.token_urlsafe(32)
-                db.execute(
-                    "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                    (actor, token, now + ttl, now, actor, next_id),
-                )
-                task = self.task(db, next_id)
-                self.record_next_task_claim(db, previous, actor)
-                task['claim_token'] = token
-                task['claim_until'] = now + ttl
-                task['lease_seconds'] = ttl
-                task['documents'] = self.document_summaries(db, next_id)
-                task['project'] = self.project(db, task['project_id'])
-                next_task_result = task
+                next_task_result = self._next_start(db, row[0], actor, now, ttl)
 
             return {
                 'completed_task': completed_task,
                 'next_task': next_task_result
             }
+
+    def _next_complete_current(self, db: sqlite3.Connection, complete_current: object, actor: str, now: float) -> dict:
+        require(isinstance(complete_current, dict), 'complete_current must be an object')
+        current_id = string(complete_current, 'id', required=True)
+        version = complete_current.get('version')
+        require(type(version) is int, 'version must be an integer')
+        token = string(complete_current, 'claim_token', required=True)
+        result = string(complete_current, 'result', required=True)
+        require(bool(result.strip()), 'Completing a task requires result (summary and evidence)')
+
+        old = self.task(db, current_id)
+        key = old['id']
+        require_current_version(version, old['version'])
+        self.guard_claim(db, key, actor, token, required=True)
+        require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
+        self.require_proof_block(db, old, {**old, 'status': 'done', 'result': result})
+        require(not self.gating_children(db, old),
+                'Finish or cancel all subtickets before closing the parent', 409)
+        require(not old['blocked_by'], 'Unfinished dependencies block this transition', 409)
+        require(
+            not has_unreviewed_review_documents(db, key),
+            'Finish document reviews before completing this task (proposal, research and decision documents '
+            'need a review decision)',
+            409,
+        )
+
+        complexity = complete_current.get('complexity')
+        if complexity is not None:
+            require(
+                type(complexity) is int
+                and not isinstance(complexity, bool)
+                and 1 <= complexity <= MAX_COMPLEXITY,
+                'complexity must be an integer from 1 to 10 or null',
+            )
+            db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
+
+        db.execute(
+            '''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, \
+completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
+            (result, now, actor, now, key),
+        )
+        changes = {'status': 'done', 'result': result}
+        if complexity is not None:
+            changes['complexity'] = complexity
+        self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
+        return self.task(db, key)
+
+    @staticmethod
+    def _next_task_query(
+        now: float, project_id: str | None, milestone_id: str | None, work_type: str | None
+    ) -> tuple[str, list]:
+        sql = '''SELECT t.id FROM tasks t
+            WHERE (status='ready' OR (status='in_progress' AND claim_until<=?))
+              AND (claim_until IS NULL OR claim_until<=?)
+              AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
+('done','cancelled'))
+              AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
+d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+              AND t.project_id IN (SELECT id FROM projects WHERE status='active')'''
+        args = [now, now]
+
+        if project_id:
+            sql += ' AND t.project_id=?'
+            args.append(project_id)
+        if milestone_id:
+            sql += ''' AND t.id IN (WITH RECURSIVE scope(id,milestone_id) AS (
+                SELECT id,milestone_id FROM tasks WHERE parent_id IS NULL UNION ALL
+                SELECT c.id,coalesce(c.milestone_id,s.milestone_id) FROM tasks c JOIN scope s ON c.parent_id=s.id)
+                SELECT id FROM scope WHERE milestone_id=?)'''
+            args.append(milestone_id)
+        if work_type:
+            sql += ' AND t.work_type=?'
+            args.append(work_type)
+
+        sql += ' ORDER BY priority, created_at, id LIMIT 1'
+        return sql, args
+
+    def _next_start(self, db: sqlite3.Connection, next_id: str, actor: str, now: float, ttl: int) -> dict:
+        previous = self.task(db, next_id)
+        token = secrets.token_urlsafe(32)
+        db.execute(
+            "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
+            "version=version+1,updated_at=?,updated_by=? WHERE id=?",
+            (actor, token, now + ttl, now, actor, next_id),
+        )
+        task = self.task(db, next_id)
+        self.record_next_task_claim(db, previous, actor)
+        task['claim_token'] = token
+        task['claim_until'] = now + ttl
+        task['lease_seconds'] = ttl
+        task['documents'] = self.document_summaries(db, next_id)
+        task['project'] = self.project(db, task['project_id'])
+        return task
+
     def checkpoint(self, key: str, data: dict, actor: str, token: str) -> dict:
         fields=('worktree_path','git_branch','last_commit_sha','progress_summary','step')
         require(isinstance(data,dict) and not set(data).difference(fields),'Unknown checkpoint fields')
@@ -2979,7 +3220,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                     ).fetchone(),
                     'reply_to must reference a comment on this task',
                 )
-            event = self.event(db,task['id'],task['project_id'],'comment',actor,body,reply)
+            event = self.event(db,task['id'],task['project_id'],'comment',actor,body,reply=reply)
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
@@ -3240,81 +3481,45 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 + """) ORDER BY e.id DESC LIMIT ?""",
                 (before, before, query.get('project_id'), query.get('project_id'), limit + 1),
             ).fetchall()
-            items=[]
-            for row in rows[:limit]:
-                item=dict(row)
-                try:
-                    metadata=json.loads(item['body'])
-                except (ValueError,TypeError):
-                    metadata={}
-                if not isinstance(metadata,dict):
-                    metadata={}
-                # Only expose explicit coordination fields, never arbitrary private payloads.
-                item['metadata'] = {
-                    k: metadata[k]
-                    for k in (
-                        'machine',
-                        'coordinator',
-                        'model',
-                        'effort',
-                        'phase',
-                        'status',
-                        'cancellation',
-                        'action',
-                        'to',
-                        'document_id',
-                        'commit_sha',
-                        'branch',
-                        'worktree',
-                        'keg_job_id',
-                        'release_id',
-                        'live_url',
-                        'health_status',
-                        'old_owner',
-                        'new_owner',
-                        'lease_expired_at',
-                        'last_activity_at',
-                        'reason',
-                        'task_ids',
-                        'total_complexity',
-                        'time_budget_hours',
-                        'rationale',
-                        'schedule_id',
-                        'task_id',
-                        'trigger',
-                        'scheduled_for',
-                        'next_run_at',
-                        'run_id',
-                        'directive',
-                    )
-                    if k in metadata
-                }
-                if item['kind']=='comment':
-                    item['metadata']['summary']=(item['body'] or '')[:ACTIVITY_SUMMARY_CHARS]
-                elif item['kind']=='checkpoint':
-                    item['metadata']['summary']=json.dumps(metadata)[:ACTIVITY_SUMMARY_CHARS]
-                if (
-                    item['kind'] == 'updated'
-                    and item['metadata'].get('cancellation')
-                    and 'status' not in item['metadata']
-                ):
-                    item['metadata']['status']='cancelled'
-                item.pop('body')
-                item['elapsed_seconds']=None
-                if item['kind']=='updated' and metadata.get('status')=='done':
-                    # Latest claim in this completion cycle. No claim means unknown duration.
-                    start = db.execute(
-                        """SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN \
-('claim','claim_recovered','claim_resumed','claim_transferred')
-                        AND id>coalesce((SELECT max(id) FROM events WHERE task_id=? AND id<? AND kind='updated'
-                        AND json_valid(body) AND json_extract(body,'$.status')='done'),0)
-                        ORDER BY id DESC LIMIT 1""",
-                        (item['task_id'], item['id'], item['task_id'], item['id']),
-                    ).fetchone()
-                    if start:
-                        item['elapsed_seconds']=max(0,item['created_at']-start['created_at'])
-                items.append(item)
+            items=[self._audit_item(db, row) for row in rows[:limit]]
             return {'items':items,'next_before':items[-1]['id'] if len(rows)>limit else None}
+
+    @staticmethod
+    def _audit_item(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        item=dict(row)
+        try:
+            metadata=json.loads(item['body'])
+        except (ValueError,TypeError):
+            metadata={}
+        if not isinstance(metadata,dict):
+            metadata={}
+        # Only expose explicit coordination fields, never arbitrary private payloads.
+        item['metadata'] = {k: metadata[k] for k in AUDIT_METADATA_FIELDS if k in metadata}
+        if item['kind']=='comment':
+            item['metadata']['summary']=(item['body'] or '')[:ACTIVITY_SUMMARY_CHARS]
+        elif item['kind']=='checkpoint':
+            item['metadata']['summary']=json.dumps(metadata)[:ACTIVITY_SUMMARY_CHARS]
+        if (
+            item['kind'] == 'updated'
+            and item['metadata'].get('cancellation')
+            and 'status' not in item['metadata']
+        ):
+            item['metadata']['status']='cancelled'
+        item.pop('body')
+        item['elapsed_seconds']=None
+        if item['kind']=='updated' and metadata.get('status')=='done':
+            # Latest claim in this completion cycle. No claim means unknown duration.
+            start = db.execute(
+                """SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN \
+('claim','claim_recovered','claim_resumed','claim_transferred')
+                AND id>coalesce((SELECT max(id) FROM events WHERE task_id=? AND id<? AND kind='updated'
+                AND json_valid(body) AND json_extract(body,'$.status')='done'),0)
+                ORDER BY id DESC LIMIT 1""",
+                (item['task_id'], item['id'], item['task_id'], item['id']),
+            ).fetchone()
+            if start:
+                item['elapsed_seconds']=max(0,item['created_at']-start['created_at'])
+        return item
 
     def stats(self, filters: dict | None = None) -> dict:
         filters = filters or {}
@@ -3325,22 +3530,11 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 self.project(db, project_id)
             where = 'WHERE project_id=?' if project_id else ''
             params = (project_id,) if project_id else ()
+            scope = (where, params)
 
-            by_status = {state: 0 for state in STATES}
-            for row in db.execute(f'SELECT status, count(*) AS c FROM tasks {where} GROUP BY status', params):
-                if row['status'] in by_status:
-                    by_status[row['status']] = row['c']
-
-            by_priority = {'P0': 0, 'P1': 0, 'P2': 0, 'P3': 0}
-            for row in db.execute(f'SELECT priority, count(*) AS c FROM tasks {where} GROUP BY priority', params):
-                key = f"P{row['priority']}"
-                if key in by_priority:
-                    by_priority[key] = row['c']
-
-            by_work_type = {wt: 0 for wt in WORK_TYPES}
-            for row in db.execute(f'SELECT work_type, count(*) AS c FROM tasks {where} GROUP BY work_type', params):
-                if row['work_type'] in by_work_type:
-                    by_work_type[row['work_type']] = row['c']
+            by_status = self._stats_counts(db, 'status', scope, STATES)
+            by_priority = self._stats_counts(db, 'priority', scope, ('P0', 'P1', 'P2', 'P3'), 'P')
+            by_work_type = self._stats_counts(db, 'work_type', scope, WORK_TYPES)
 
             total_tasks = sum(by_status.values())
             completed_tasks = by_status['done']
@@ -3348,88 +3542,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             active_tasks = total_tasks - completed_tasks - cancelled_tasks
             actionable_tasks = total_tasks - cancelled_tasks
             completion_percent = round(100 * completed_tasks / actionable_tasks, 1) if actionable_tasks > 0 else 0.0
-
-            # Turnaround / completion durations and recent throughput
-            done_where = "WHERE status='done'" + (' AND project_id=?' if project_id else '')
-            done_rows = db.execute(
-                f'SELECT id, created_at, completed_at, updated_at FROM tasks {done_where}', params
-            ).fetchall()
-            durations = []
-            completed_last_24h = 0
-            completed_last_7d = 0
-            for drow in done_rows:
-                comp_ts = drow['completed_at'] if drow['completed_at'] is not None else drow['updated_at']
-                if comp_ts is not None:
-                    if comp_ts >= now - 86400:
-                        completed_last_24h += 1
-                    if comp_ts >= now - 7 * 86400:
-                        completed_last_7d += 1
-                claim_row = db.execute(
-                    "SELECT created_at FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered',"
-                    "'claim_resumed','claim_transferred') ORDER BY id DESC LIMIT 1",
-                    (drow['id'],),
-                ).fetchone()
-                if claim_row and comp_ts is not None and comp_ts >= claim_row['created_at']:
-                    durations.append(max(0.0, float(comp_ts - claim_row['created_at'])))
-                elif (
-                    drow['completed_at'] is not None
-                    and drow['created_at'] is not None
-                    and drow['completed_at'] >= drow['created_at']
-                ):
-                    durations.append(max(0.0, float(drow['completed_at'] - drow['created_at'])))
-
-            durations.sort()
-            avg_seconds = round(sum(durations) / len(durations), 1) if durations else None
-            if durations:
-                mid = len(durations) // 2
-                med_seconds = round(
-                    durations[mid] if len(durations) % 2 == 1 else (durations[mid - 1] + durations[mid]) / 2.0, 1
-                )
-            else:
-                med_seconds = None
-
-            # Blocker breakdown by cause category
-            blocked_where = "WHERE status='blocked'" + (' AND project_id=?' if project_id else '')
-            blocked_rows = db.execute(f'SELECT id, blocker FROM tasks {blocked_where}', params).fetchall()
-            blocker_by_cause = {}
-            for brow in blocked_rows:
-                cause = 'unspecified'
-                if brow['blocker']:
-                    try:
-                        bdata = json.loads(brow['blocker'])
-                        if isinstance(bdata, dict) and bdata.get('cause'):
-                            cause = str(bdata['cause'])
-                    except (ValueError, TypeError):
-                        pass
-                else:
-                    has_dep = db.execute(
-                        "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
-                        "dep.status NOT IN ('done','cancelled') LIMIT 1",
-                        (brow['id'],),
-                    ).fetchone()
-                    if has_dep:
-                        cause = 'task_dependency'
-                blocker_by_cause[cause] = blocker_by_cause.get(cause, 0) + 1
-
-            # Dispatch usage breakdown
-            dispatch_where = "WHERE kind='dispatch'" + (' AND project_id=?' if project_id else '')
-            dispatch_rows = db.execute(f'SELECT body FROM events {dispatch_where}', params).fetchall()
-            by_model = {}
-            by_coordinator = {}
-            by_phase = {}
-            for erow in dispatch_rows:
-                try:
-                    meta = json.loads(erow['body'])
-                except (ValueError, TypeError):
-                    continue
-                if not isinstance(meta, dict):
-                    continue
-                model = meta.get('model') or 'unknown'
-                coord = meta.get('coordinator') or 'unknown'
-                phase = meta.get('phase') or 'unspecified'
-                by_model[model] = by_model.get(model, 0) + 1
-                by_coordinator[coord] = by_coordinator.get(coord, 0) + 1
-                by_phase[phase] = by_phase.get(phase, 0) + 1
 
             return {
                 'project_id': project_id,
@@ -3441,24 +3553,124 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'by_status': by_status,
                 'by_priority': by_priority,
                 'by_work_type': by_work_type,
-                'turnaround': {
-                    'completed_with_duration': len(durations),
-                    'average_seconds': avg_seconds,
-                    'median_seconds': med_seconds,
-                    'completed_last_24h': completed_last_24h,
-                    'completed_last_7d': completed_last_7d,
-                },
+                'turnaround': self._stats_turnaround(db, project_id, params, now),
                 'blockers': {
                     'total_blocked': by_status['blocked'],
-                    'by_cause': blocker_by_cause,
+                    'by_cause': self._stats_blocker_causes(db, project_id, params),
                 },
-                'dispatches': {
-                    'total_dispatches': len(dispatch_rows),
-                    'by_model': by_model,
-                    'by_coordinator': by_coordinator,
-                    'by_phase': by_phase,
-                },
+                'dispatches': self._stats_dispatches(db, project_id, params),
             }
+
+    @staticmethod
+    def _stats_counts(
+        db: sqlite3.Connection, column: str, scope: tuple[str, tuple], keys: Iterable[str], prefix: str = ''
+    ) -> dict:
+        where, params = scope
+        counts = {key: 0 for key in keys}
+        for row in db.execute(f'SELECT {column}, count(*) AS c FROM tasks {where} GROUP BY {column}', params):
+            key = f'{prefix}{row[column]}'
+            if key in counts:
+                counts[key] = row['c']
+        return counts
+
+    @staticmethod
+    def _stats_turnaround(db: sqlite3.Connection, project_id: str | None, params: tuple, now: float) -> dict:
+        """Completion durations and recent throughput."""
+        done_where = "WHERE status='done'" + (' AND project_id=?' if project_id else '')
+        done_rows = db.execute(
+            f'SELECT id, created_at, completed_at, updated_at FROM tasks {done_where}', params
+        ).fetchall()
+        durations = []
+        completed_last_24h = 0
+        completed_last_7d = 0
+        for drow in done_rows:
+            comp_ts = drow['completed_at'] if drow['completed_at'] is not None else drow['updated_at']
+            if comp_ts is not None:
+                if comp_ts >= now - 86400:
+                    completed_last_24h += 1
+                if comp_ts >= now - 7 * 86400:
+                    completed_last_7d += 1
+            claim_row = db.execute(
+                "SELECT created_at FROM events WHERE task_id=? AND kind IN ('claim','claim_recovered',"
+                "'claim_resumed','claim_transferred') ORDER BY id DESC LIMIT 1",
+                (drow['id'],),
+            ).fetchone()
+            if claim_row and comp_ts is not None and comp_ts >= claim_row['created_at']:
+                durations.append(max(0.0, float(comp_ts - claim_row['created_at'])))
+            elif (
+                drow['completed_at'] is not None
+                and drow['created_at'] is not None
+                and drow['completed_at'] >= drow['created_at']
+            ):
+                durations.append(max(0.0, float(drow['completed_at'] - drow['created_at'])))
+
+        durations.sort()
+        avg_seconds = round(sum(durations) / len(durations), 1) if durations else None
+        med_seconds = None
+        if durations:
+            mid = len(durations) // 2
+            med_seconds = round(
+                durations[mid] if len(durations) % 2 == 1 else (durations[mid - 1] + durations[mid]) / 2.0, 1
+            )
+        return {
+            'completed_with_duration': len(durations),
+            'average_seconds': avg_seconds,
+            'median_seconds': med_seconds,
+            'completed_last_24h': completed_last_24h,
+            'completed_last_7d': completed_last_7d,
+        }
+
+    @staticmethod
+    def _stats_blocker_causes(db: sqlite3.Connection, project_id: str | None, params: tuple) -> dict:
+        """Blocker breakdown by cause category."""
+        blocked_where = "WHERE status='blocked'" + (' AND project_id=?' if project_id else '')
+        blocked_rows = db.execute(f'SELECT id, blocker FROM tasks {blocked_where}', params).fetchall()
+        blocker_by_cause = {}
+        for brow in blocked_rows:
+            cause = 'unspecified'
+            if brow['blocker']:
+                try:
+                    bdata = json.loads(brow['blocker'])
+                except (ValueError, TypeError):
+                    bdata = None
+                if isinstance(bdata, dict) and bdata.get('cause'):
+                    cause = str(bdata['cause'])
+            elif db.execute(
+                "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
+                "dep.status NOT IN ('done','cancelled') LIMIT 1",
+                (brow['id'],),
+            ).fetchone():
+                cause = 'task_dependency'
+            blocker_by_cause[cause] = blocker_by_cause.get(cause, 0) + 1
+        return blocker_by_cause
+
+    @staticmethod
+    def _stats_dispatches(db: sqlite3.Connection, project_id: str | None, params: tuple) -> dict:
+        """Dispatch usage breakdown."""
+        dispatch_where = "WHERE kind='dispatch'" + (' AND project_id=?' if project_id else '')
+        dispatch_rows = db.execute(f'SELECT body FROM events {dispatch_where}', params).fetchall()
+        by_model = {}
+        by_coordinator = {}
+        by_phase = {}
+        for erow in dispatch_rows:
+            try:
+                meta = json.loads(erow['body'])
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            model = meta.get('model') or 'unknown'
+            coord = meta.get('coordinator') or 'unknown'
+            phase = meta.get('phase') or 'unspecified'
+            by_model[model] = by_model.get(model, 0) + 1
+            by_coordinator[coord] = by_coordinator.get(coord, 0) + 1
+            by_phase[phase] = by_phase.get(phase, 0) + 1
+        return {
+            'total_dispatches': len(dispatch_rows),
+            'by_model': by_model,
+            'by_coordinator': by_coordinator,
+            'by_phase': by_phase,
+        }
 
     def events(self, after: int | str, project: str | None = None) -> list[dict]:
         try:

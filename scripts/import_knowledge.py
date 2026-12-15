@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workbench.store import Store
 
 MAX_FILE_CHARS = 1000000
+MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 
 TEXT = {'.md', '.mdx', '.rst', '.txt'}
 ARTIFACT = {
@@ -92,7 +94,221 @@ def candidates(root: Path) -> list[Path]:
     return selected
 
 
-def main() -> None:
+@dataclass
+class FileImport:
+    """One candidate file in a project, with the provenance shared by every record derived from it."""
+
+    project: dict
+    root: Path
+    rel: Path
+    raw: bytes
+    digest: str
+    source: dict
+    record: dict
+    source_key: str
+
+    @property
+    def name(self) -> str:
+        return str(self.rel)
+
+
+def cutover_eligible(rel: Path) -> bool:
+    """Machine bootstrap/consumer READMEs remain local; other prose can become pointers after verification."""
+    return (
+        rel.name not in ROOT_MEMORY
+        and rel.name.lower() not in ('readme.md', 'license.md', 'changelog.md')
+        and rel.parts[0] not in ('templates', 'skills', 'runbooks')
+    )
+
+
+def task_description(fi: FileImport, doc: dict | None, line_number: int, line: str) -> str:
+    return (
+        f'Imported task tracking from {fi.root / fi.rel}:{line_number}. Source document: '
+        + (doc['id'] if doc else 'pending import')
+        + '\n\n'
+        + line.strip()
+        + (
+            '\n\nHistorical source state only. Verify current code and user intent before '
+            'starting; this import does not authorize deployment or revive old work.'
+        )
+    )
+
+
+def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Match[str]) -> dict | None:
+    """Build the ticket for one checklist line, or None when the item has no title."""
+    done = item[1].lower() == 'x'
+    title = re.sub(r'[*`]+', '', item[2]).strip()[:280]
+    if not title:
+        return None
+    task_source = {
+        **fi.source,
+        'document_id': doc['id'] if doc else None,
+        'document_revision': doc['revision'] if doc else None,
+        'line': line_number,
+        'imported_checkbox': item[1],
+    }
+    completed = (
+        'Recorded as completed in the original source checklist; historical completion has not been reverified.'
+    )
+    return {
+        'project_id': fi.project['key'],
+        'work_type': 'planned',
+        'title': title,
+        'status': 'done' if done else 'needs_spec',
+        'description': task_description(fi, doc, line_number, item.string),
+        'acceptance': (
+            'Reconcile this source item with current implementation and record evidence before '
+            'acting or changing its status.'
+        ),
+        'result': completed if done else '',
+        'labels': ['imported', 'historical'] + ([] if done else ['needs-triage']),
+        'source': task_source,
+        'idempotency_key': 'repo-task:'
+        + fi.source_key
+        + ':'
+        + str(line_number)
+        + ':'
+        + hashlib.sha256(title.encode()).hexdigest()[:16],
+    }
+
+
+class Importer:
+    def __init__(self, store: Store, apply: bool, created_at: str) -> None:
+        self.store = store
+        self.apply = apply
+        self.report: dict = {
+            'created_at': created_at,
+            'applied': apply,
+            'documents': [],
+            'artifacts': [],
+            'tasks': [],
+            'skipped': [],
+        }
+
+    def skip(self, record: dict, reason: str) -> None:
+        self.report['skipped'].append({**record, 'reason': reason})
+
+    def prepare(self, project: dict, root: Path, commit: str | None, rel: Path) -> FileImport | None:
+        raw = (root / rel).read_bytes()
+        name = str(rel)
+        digest = hashlib.sha256(raw).hexdigest()
+        key = project['key']
+        if SECRET.search(raw):
+            self.skip({'project_id': key, 'path': name}, 'Possible credential material; content not imported.')
+            return None
+        if not raw:
+            return None
+        source = {
+            'repository': str(root),
+            'path': name,
+            'git_revision': commit,
+            'sha256': digest,
+            'working_tree_modified': bool(git(root, 'status', '--porcelain', '--', name)),
+            'imported_at': self.report['created_at'],
+            'historical': True,
+        }
+        record = {'project_id': key, 'repository': str(root), 'path': name, 'sha256': digest, 'git_revision': commit}
+        source_key = hashlib.sha256((str(root) + ':' + name).encode()).hexdigest()
+        return FileImport(project, root, rel, raw, digest, source, record, source_key)
+
+    def sync_document(self, fi: FileImport, payload: dict) -> dict | None:
+        """Save the document unless Workbench holds an independent edit (then None, recorded as skipped)."""
+        with self.store.connect() as db:
+            existing = db.execute(
+                'SELECT id,version,content,title,kind,source FROM documents WHERE source_key=?',
+                (payload['source_key'],),
+            ).fetchone()
+        if not existing:
+            return self.store.save_document(payload, 'knowledge-import')
+        if (
+            existing['content'] == payload['content']
+            and existing['title'] == payload['title']
+            and existing['kind'] == payload['kind']
+        ):
+            return self.store.document_detail(existing['id'])
+        # Do not overwrite a document edited in Workbench after import.
+        old_source = json.loads(existing['source'])
+        if hashlib.sha256(existing['content'].encode()).hexdigest() != old_source.get('sha256'):
+            self.skip(fi.record, 'Workbench document changed independently; resolve conflict manually.')
+            return None
+        return self.store.save_document(
+            {**payload, 'version': existing['version']}, 'knowledge-import', existing['id']
+        )
+
+    def import_tasks(self, fi: FileImport, content: str, doc: dict | None) -> None:
+        for line_number, line in enumerate(content.splitlines(), 1):
+            item = re.match(r'^\s*[-*+]\s+\[([ xX])\]\s+(.+)$', line)
+            ticket = task_ticket(fi, doc, line_number, item) if item else None
+            if ticket is None:
+                continue
+            entry = {'project_id': fi.project['key'], 'path': fi.name, 'line': line_number, 'status': ticket['status']}
+            if self.apply:
+                entry['id'] = self.store.create_task(ticket, 'knowledge-import')['id']
+            self.report['tasks'].append(entry)
+
+    def import_text(self, fi: FileImport) -> None:
+        try:
+            content = fi.raw.decode('utf-8')
+        except UnicodeDecodeError:
+            self.skip(fi.record, 'Non UTF-8 text')
+            return
+        if len(content) > MAX_FILE_CHARS:
+            self.skip(fi.record, 'Document exceeds 1 million characters')
+            return
+        payload = {
+            'project_id': fi.project['key'],
+            'title': (fi.project['name'] + ' · ' + fi.name)[-300:],
+            'content': content,
+            'kind': 'memory' if fi.rel.name in ROOT_MEMORY or 'memory' in fi.rel.stem.lower() else 'document',
+            'source': fi.source,
+            'source_key': 'repo-doc:' + fi.source_key,
+        }
+        doc = None
+        if self.apply:
+            doc = self.sync_document(fi, payload)
+            if doc is None:
+                return
+            assert hashlib.sha256(doc['content'].encode()).hexdigest() == fi.digest
+            fi.record['id'] = doc['id']
+            fi.record['revision'] = doc['revision']
+        fi.record['cutover_eligible'] = cutover_eligible(fi.rel)
+        self.report['documents'].append(fi.record)
+        if TRACKING.search(fi.name):
+            self.import_tasks(fi, content, doc)
+
+    def import_artifact(self, fi: FileImport) -> None:
+        if len(fi.raw) > MAX_ARTIFACT_BYTES:
+            self.skip(fi.record, 'Artifact exceeds 10 MiB')
+            return
+        if self.apply:
+            artifact = self.store.save_artifact(
+                {
+                    'project_id': fi.project['key'],
+                    'filename': fi.rel.name,
+                    'mime_type': mimetypes.guess_type(fi.name)[0] or 'application/octet-stream',
+                    'content_base64': base64.b64encode(fi.raw).decode(),
+                    'source': fi.source,
+                    'source_key': 'repo-artifact:' + fi.source_key + ':' + fi.digest,
+                },
+                'knowledge-import',
+            )
+            fi.record['id'] = artifact['id']
+        self.report['artifacts'].append(fi.record)
+
+    def import_project(self, project: dict) -> None:
+        root = Path(project['path'])
+        commit = git(root, 'rev-parse', 'HEAD').decode().strip() or None
+        for rel in candidates(root):
+            fi = self.prepare(project, root, commit, rel)
+            if fi is None:
+                continue
+            if rel.suffix.lower() in TEXT:
+                self.import_text(fi)
+            else:
+                self.import_artifact(fi)
+
+
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database', type=Path, default=Path('data/workbench.db'))
     parser.add_argument(
@@ -110,7 +326,11 @@ def main() -> None:
     )
     parser.add_argument('--report', type=Path, default=Path('data/knowledge-import.json'))
     parser.add_argument('--apply', action='store_true')
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
     store = Store(args.database)
     if args.apply:
         store.backup(
@@ -118,174 +338,10 @@ def main() -> None:
             / 'backups'
             / ('before-knowledge-import-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.db')
         )
-    report = {
-        'created_at': datetime.now(timezone.utc).isoformat(),
-        'applied': args.apply,
-        'documents': [],
-        'artifacts': [],
-        'tasks': [],
-        'skipped': [],
-    }
+    importer = Importer(store, args.apply, datetime.now(timezone.utc).isoformat())
     for project in json.loads(args.inventory.read_text())['projects']:
-        root = Path(project['path'])
-        key = project['key']
-        commit = git(root, 'rev-parse', 'HEAD').decode().strip() or None
-        for rel in candidates(root):
-            raw = (root / rel).read_bytes()
-            name = str(rel)
-            digest = hashlib.sha256(raw).hexdigest()
-            if SECRET.search(raw):
-                report['skipped'].append(
-                    {'project_id': key, 'path': name, 'reason': 'Possible credential material; content not imported.'}
-                )
-                continue
-            if not raw:
-                continue
-            source = {
-                'repository': str(root),
-                'path': name,
-                'git_revision': commit,
-                'sha256': digest,
-                'working_tree_modified': bool(git(root, 'status', '--porcelain', '--', name)),
-                'imported_at': report['created_at'],
-                'historical': True,
-            }
-            record = {
-                'project_id': key,
-                'repository': str(root),
-                'path': name,
-                'sha256': digest,
-                'git_revision': commit,
-            }
-            source_key = hashlib.sha256((str(root) + ':' + name).encode()).hexdigest()
-            if rel.suffix.lower() in TEXT:
-                try:
-                    content = raw.decode('utf-8')
-                except UnicodeDecodeError:
-                    report['skipped'].append({**record, 'reason': 'Non UTF-8 text'})
-                    continue
-                if len(content) > MAX_FILE_CHARS:
-                    report['skipped'].append({**record, 'reason': 'Document exceeds 1 million characters'})
-                    continue
-                kind = 'memory' if rel.name in ROOT_MEMORY or 'memory' in rel.stem.lower() else 'document'
-                title = (project['name'] + ' · ' + name)[-300:]
-                payload = {
-                    'project_id': key,
-                    'title': title,
-                    'content': content,
-                    'kind': kind,
-                    'source': source,
-                    'source_key': 'repo-doc:' + source_key,
-                }
-                doc = None
-                if args.apply:
-                    with store.connect() as db:
-                        existing = db.execute(
-                            'SELECT id,version,content,title,kind,source FROM documents WHERE source_key=?',
-                            (payload['source_key'],),
-                        ).fetchone()
-                    if existing:
-                        if existing['content'] == content and existing['title'] == title and existing['kind'] == kind:
-                            doc = store.document_detail(existing['id'])
-                        else:
-                            # Do not overwrite a document edited in Workbench after import.
-                            old_source = json.loads(existing['source'])
-                            if hashlib.sha256(existing['content'].encode()).hexdigest() != old_source.get('sha256'):
-                                report['skipped'].append(
-                                    {
-                                        **record,
-                                        'reason': (
-                                            'Workbench document changed independently; resolve conflict manually.'
-                                        ),
-                                    }
-                                )
-                                continue
-                            doc = store.save_document(
-                                {**payload, 'version': existing['version']}, 'knowledge-import', existing['id']
-                            )
-                    else:
-                        doc = store.save_document(payload, 'knowledge-import')
-                    assert hashlib.sha256(doc['content'].encode()).hexdigest() == digest
-                    record['id'] = doc['id']
-                    record['revision'] = doc['revision']
-                # Machine bootstrap/consumer READMEs remain local; other prose can become pointers after service
-                # verification.
-                record['cutover_eligible'] = (
-                    rel.name not in ROOT_MEMORY
-                    and rel.name.lower() not in ('readme.md', 'license.md', 'changelog.md')
-                    and rel.parts[0] not in ('templates', 'skills', 'runbooks')
-                )
-                report['documents'].append(record)
-                if TRACKING.search(name):
-                    for line_number, line in enumerate(content.splitlines(), 1):
-                        item = re.match(r'^\s*[-*+]\s+\[([ xX])\]\s+(.+)$', line)
-                        if not item:
-                            continue
-                        done = item[1].lower() == 'x'
-                        title = re.sub(r'[*`]+', '', item[2]).strip()[:280]
-                        if not title:
-                            continue
-                        task_source = {
-                            **source,
-                            'document_id': doc['id'] if doc else None,
-                            'document_revision': doc['revision'] if doc else None,
-                            'line': line_number,
-                            'imported_checkbox': item[1],
-                        }
-                        ticket = {
-                            'project_id': key,
-                            'work_type': 'planned',
-                            'title': title,
-                            'status': 'done' if done else 'needs_spec',
-                            'description': f'Imported task tracking from {root / rel}:{line_number}. Source document: '
-                            + (doc['id'] if doc else 'pending import')
-                            + '\n\n'
-                            + line.strip()
-                            + (
-                                '\n\nHistorical source state only. Verify current code and user intent before '
-                                'starting; this import does not authorize deployment or revive old work.'
-                            ),
-                            'acceptance': (
-                                'Reconcile this source item with current implementation and record evidence before '
-                                'acting or changing its status.'
-                            ),
-                            'result': (
-                                'Recorded as completed in the original source checklist; historical completion has not '
-                                'been reverified.'
-                            )
-                            if done
-                            else '',
-                            'labels': ['imported', 'historical'] + ([] if done else ['needs-triage']),
-                            'source': task_source,
-                            'idempotency_key': 'repo-task:'
-                            + source_key
-                            + ':'
-                            + str(line_number)
-                            + ':'
-                            + hashlib.sha256(title.encode()).hexdigest()[:16],
-                        }
-                        entry = {'project_id': key, 'path': name, 'line': line_number, 'status': ticket['status']}
-                        if args.apply:
-                            entry['id'] = store.create_task(ticket, 'knowledge-import')['id']
-                        report['tasks'].append(entry)
-            else:
-                if len(raw) > 10 * 1024 * 1024:
-                    report['skipped'].append({**record, 'reason': 'Artifact exceeds 10 MiB'})
-                    continue
-                if args.apply:
-                    artifact = store.save_artifact(
-                        {
-                            'project_id': key,
-                            'filename': rel.name,
-                            'mime_type': mimetypes.guess_type(name)[0] or 'application/octet-stream',
-                            'content_base64': base64.b64encode(raw).decode(),
-                            'source': source,
-                            'source_key': 'repo-artifact:' + source_key + ':' + digest,
-                        },
-                        'knowledge-import',
-                    )
-                    record['id'] = artifact['id']
-                report['artifacts'].append(record)
+        importer.import_project(project)
+    report = importer.report
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n')
     print(

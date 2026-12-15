@@ -376,6 +376,21 @@ class HTTP(unittest.TestCase):
         recovered=self.call('POST','/api/tasks/'+task['id']+'/claim',{'reason':'Resume saved checkpoint.'})[2]
         self.assertEqual(recovered['checkpoint']['worktree_path'],'/tmp/bench')
 
+    def _assert_schedule_history(self, trig: dict) -> None:
+        # GET /api/schedules/{id} returns schedule with history
+        status,_,detail=self.call('GET','/api/schedules/APP-S1')
+        self.assertEqual(status,200)
+        self.assertEqual(detail['last_task_id'],trig['task']['id'])
+        self.assertEqual(len(detail['history']),1)
+        self.assertEqual(detail['history'][0]['id'],trig['task']['id'])
+
+        # Audit log records schedule_triggered event referencing schedule ID and spawned task ID
+        audit=self.call('GET','/api/audit?project_id=app&event_type=schedule')[2]['items']
+        self.assertEqual(len(audit),1)
+        self.assertEqual(audit[0]['task_id'],trig['task']['id'])
+        self.assertEqual(audit[0]['metadata']['schedule_id'],'APP-S1')
+        self.assertEqual(audit[0]['metadata']['task_id'],trig['task']['id'])
+
     def test_schedules_api_endpoints_and_manual_trigger(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
@@ -446,19 +461,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(trig['task']['title'],'Daily backup check v2')
         self.assertEqual(trig['schedule']['last_task_id'],trig['task']['id'])
 
-        # GET /api/schedules/{id} returns schedule with history
-        status,_,detail=self.call('GET','/api/schedules/APP-S1')
-        self.assertEqual(status,200)
-        self.assertEqual(detail['last_task_id'],trig['task']['id'])
-        self.assertEqual(len(detail['history']),1)
-        self.assertEqual(detail['history'][0]['id'],trig['task']['id'])
-
-        # Audit log records schedule_triggered event referencing schedule ID and spawned task ID
-        audit=self.call('GET','/api/audit?project_id=app&event_type=schedule')[2]['items']
-        self.assertEqual(len(audit),1)
-        self.assertEqual(audit[0]['task_id'],trig['task']['id'])
-        self.assertEqual(audit[0]['metadata']['schedule_id'],'APP-S1')
-        self.assertEqual(audit[0]['metadata']['task_id'],trig['task']['id'])
+        self._assert_schedule_history(trig)
 
     def test_stats_endpoint_global_and_project_scoped(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
@@ -535,6 +538,23 @@ class HTTP(unittest.TestCase):
         missing_status,_,_=self.call('GET','/api/stats?project_id=nonexistent')
         self.assertEqual(missing_status,404)
 
+    def _assert_search_hits(self, items: list[dict], t1: dict, c1: dict, d1: dict) -> None:
+        comment_hit=next(item for item in items if item['kind']=='comments')
+        self.assertEqual(comment_hit['parent_id'],t1['id'])
+        self.assertEqual(comment_hit['task_id'],t1['id'])
+        self.assertEqual(comment_hit['comment_id'],c1['id'])
+        self.assertEqual(comment_hit['title'],t1['title'])
+        self.assertEqual(comment_hit['author'],'agent-one')
+        self.assertIn('[starvation]',comment_hit['snippet'])
+        self.assertIsInstance(comment_hit['created_at'],float)
+
+        doc_hit=next(item for item in items if item['kind']=='documents')
+        self.assertEqual(doc_hit['parent_id'],d1['id'])
+        self.assertEqual(doc_hit['document_id'],d1['id'])
+        self.assertEqual(doc_hit['document_kind'],'memory')
+        self.assertEqual(doc_hit['title'],'SQLite Concurrency Guide')
+        self.assertIn('[starvation]',doc_hit['snippet'])
+
     def test_search_endpoint_across_comments_documents_and_tasks(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
@@ -596,21 +616,7 @@ class HTTP(unittest.TestCase):
         kinds={item['kind'] for item in res['items']}
         self.assertEqual(kinds,{'comments','documents'})
 
-        comment_hit=next(item for item in res['items'] if item['kind']=='comments')
-        self.assertEqual(comment_hit['parent_id'],t1['id'])
-        self.assertEqual(comment_hit['task_id'],t1['id'])
-        self.assertEqual(comment_hit['comment_id'],c1['id'])
-        self.assertEqual(comment_hit['title'],t1['title'])
-        self.assertEqual(comment_hit['author'],'agent-one')
-        self.assertIn('[starvation]',comment_hit['snippet'])
-        self.assertIsInstance(comment_hit['created_at'],float)
-
-        doc_hit=next(item for item in res['items'] if item['kind']=='documents')
-        self.assertEqual(doc_hit['parent_id'],d1['id'])
-        self.assertEqual(doc_hit['document_id'],d1['id'])
-        self.assertEqual(doc_hit['document_kind'],'memory')
-        self.assertEqual(doc_hit['title'],'SQLite Concurrency Guide')
-        self.assertIn('[starvation]',doc_hit['snippet'])
+        self._assert_search_hits(res['items'],t1,c1,d1)
 
         # Filter by kind=comments
         status,_,only_comments=self.call('GET','/api/search?q=starvation&kind=comments')

@@ -416,18 +416,9 @@ t ON t.id=d.task_id WHERE 1=1'''
         with self.transaction() as db:
             old=self.document(db,key) if key else None
             source_key=string(data,'source_key',limit=500) or None
-            if not old and source_key:
-                prior=db.execute('SELECT id FROM documents WHERE source_key=?',(source_key,)).fetchone()
-                if prior:
-                    prior=self.document(db,prior[0],True)
-                    require(
-                        prior['project_id'] == data.get('project_id')
-                        and prior['title'] == data.get('title')
-                        and prior['content'] == data.get('content'),
-                        'Source already imported; revise the existing document with its current version',
-                        409,
-                    )
-                    return prior
+            prior = self.imported_duplicate(db, data, source_key) if not old else None
+            if prior:
+                return prior
             task_id=old['task_id'] if old else string(data,'task_id') or None
             task=self.task(db,task_id) if task_id else None
             project = (
@@ -506,19 +497,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 (key, revision, title, content, actor, now, json.dumps(source)),
             )
             if task:
-                # BENCH-145: only the review's submitter (or a human) pulls a task out of review by writing a
-                # document; another agent's document waits beside it, so it cannot take over the review.
-                if task['status']=='review' and self.may_reopen_review(db,task,actor):
-                    db.execute(
-                        "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
-                        "updated_at=?,updated_by=? WHERE id=?",
-                        (now, actor, task['id']),
-                    )
-                    self.event(db,task['id'],project,'updated',actor,json.dumps({'status':'ready'}))
-                else:
-                    db.execute(
-                        'UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?', (now, actor, task['id'])
-                    )  # content-only writes do not invalidate the task version
+                self.touch_task_for_document(db, task, project, actor, now)
             self.index_search_item(
                 db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content
             )
@@ -531,6 +510,38 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
             )
             return self.document(db,key,True)
+
+    def imported_duplicate(self, db: sqlite3.Connection, data: dict, source_key: str | None) -> dict | None:
+        """The already imported document for this source key, when the new write is an identical re-import."""
+        if not source_key:
+            return None
+        prior=db.execute('SELECT id FROM documents WHERE source_key=?',(source_key,)).fetchone()
+        if not prior:
+            return None
+        prior=self.document(db,prior[0],True)
+        require(
+            prior['project_id'] == data.get('project_id')
+            and prior['title'] == data.get('title')
+            and prior['content'] == data.get('content'),
+            'Source already imported; revise the existing document with its current version',
+            409,
+        )
+        return prior
+
+    def touch_task_for_document(self, db: sqlite3.Connection, task: dict, project: str, actor: str, now: float) -> None:
+        # BENCH-145: only the review's submitter (or a human) pulls a task out of review by writing a
+        # document; another agent's document waits beside it, so it cannot take over the review.
+        if task['status']=='review' and self.may_reopen_review(db,task,actor):
+            db.execute(
+                "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
+                "updated_at=?,updated_by=? WHERE id=?",
+                (now, actor, task['id']),
+            )
+            self.event(db,task['id'],project,'updated',actor,json.dumps({'status':'ready'}))
+        else:
+            db.execute(
+                'UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?', (now, actor, task['id'])
+            )  # content-only writes do not invalidate the task version
 
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         """A document write pulls a task out of review only for a human, or for the review's own submitter when no
@@ -590,7 +601,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         self.event(db,task_id,task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':PROPOSAL_REVIEW,'actor':actor}))
         self.release_dependants(db,task_id,actor)
 
-    def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
+    @staticmethod
+    def check_review_request(data: dict, human: bool) -> tuple[str, str]:
+        """Validate the action and who may take it; returns (action, feedback)."""
         action=string(data,'action',required=True)
         require(
             action in ('submit', 'publish', 'approve', 'answer', 'request_changes', 'reject'),
@@ -603,6 +616,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             action not in ('submit', 'publish') or data.get('answers') is None,
             'Only a human decision can carry answers',
         )
+        return action,feedback
+
+    def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
+        action,feedback=self.check_review_request(data,human)
         request=review_request(data.get('decision')) if action=='submit' else None
         with self.transaction() as db:
             doc=self.document(db,key)

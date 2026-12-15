@@ -121,8 +121,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_auth(self, path: str, method: str) -> bool:
         """Login, logout, session status and token administration. Returns True when the request was answered."""
-        settings = self.auth_settings()
         auth = AuthStore(self.server.store)
+        if self.handle_auth_public(path, method, auth):
+            return True
+        if not path.startswith('/api/auth/'):
+            return False
+        self.authorize(path)
+        if self.handle_auth_identity(path, method, auth):
+            return True
+        if not self.identity.human_session:
+            raise Problem(401, 'Sign in to Workbench to manage tokens', 'login_required')
+        if self.handle_auth_admin(path, method, auth):
+            return True
+        raise Problem(404, 'Endpoint not found')
+
+    def handle_auth_public(self, path: str, method: str, auth: AuthStore) -> bool:
+        """Endpoints answered before any credential is evaluated."""
+        settings = self.auth_settings()
         if path == '/api/auth/login' and method == 'POST':
             if not settings.login_configured:
                 raise Problem(503, 'Web sign-in is not configured on this server', 'login_not_configured')
@@ -145,9 +160,11 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
             return True
-        if not path.startswith('/api/auth/'):
-            return False
-        self.authorize(path)
+        return False
+
+    def handle_auth_identity(self, path: str, method: str, auth: AuthStore) -> bool:
+        """Read-only endpoints that run after the credential is identified but need no human session."""
+        settings = self.auth_settings()
         if path == '/api/auth/session' and method == 'GET':
             identity = self.identity
             self.send(
@@ -166,8 +183,11 @@ class Handler(BaseHTTPRequestHandler):
             # any other token sees only its own rows (see token_status_for). Changes need the session.
             self.send(200, token_status_for(self.identity, auth.list_tokens(), auth.unauthenticated_writes()))
             return True
-        if not self.identity.human_session:
-            raise Problem(401, 'Sign in to Workbench to manage tokens', 'login_required')
+        return False
+
+    def handle_auth_admin(self, path: str, method: str, auth: AuthStore) -> bool:
+        """Token administration; the caller has already required a human session."""
+        settings = self.auth_settings()
         parts = path.strip('/').split('/')
         if path == '/api/auth/sign-out-everywhere' and method == 'POST':
             auth.end_all_sessions()
@@ -184,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send(200, auth.revoke_token(parts[3], self.identity.actor))
             return True
-        raise Problem(404, 'Endpoint not found')
+        return False
 
     def handle_request(self) -> None:
         try:

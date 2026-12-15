@@ -52,6 +52,17 @@ def progress(rows: list) -> dict:
     }
 
 
+def milestone_target_date(values: dict) -> str | None:
+    target=values['target_date'] or None
+    if target:
+        require(isinstance(target,str),'target_date must be YYYY-MM-DD or null')
+        try:
+            require(date.fromisoformat(target).isoformat()==target,'target_date must be YYYY-MM-DD')
+        except ValueError:
+            require(False,'target_date must be YYYY-MM-DD')
+    return target
+
+
 class Planning:
     def validate_work_graph(self, db: sqlite3.Connection) -> None:
         """Both dependency waits and parent completion waits must stay acyclic."""
@@ -140,9 +151,10 @@ JOIN tree ON tree.id=t.id''',
         item['subtask_progress'] = progress(descendants)
         return item
 
-    def task_scope(
-            self, db: sqlite3.Connection, key: str | None, project: str, data: dict, actor: str, token: str = ''
-    ) -> None:
+    def task_scope(self, db: sqlite3.Connection, key: str | None, project: str, data: dict, *claimant: str) -> None:
+        """Validate parent/milestone placement. claimant is (actor,) or (actor, claim_token)."""
+        actor = claimant[0]
+        token = claimant[1] if len(claimant) > 1 else ''
         for field in ('parent_id','milestone_id'):
             value=data.get(field)
             require(value is None or isinstance(value,str),f'{field} must be an ID or null')
@@ -285,6 +297,19 @@ JOIN tree ON tree.id=t.id''',
         with self.connect() as db:
             return self.milestone(db,key,True)
 
+    def milestone_project_ids(self, db: sqlite3.Connection, data: dict, old: dict | None, project: str | None) -> list:
+        project_ids=data.get('project_ids',old.get('project_ids') if old else None) or []
+        require(
+            isinstance(project_ids, list) and all(isinstance(p, str) for p in project_ids),
+            'project_ids must be a list of project IDs',
+        )
+        project_ids = list(
+            dict.fromkeys([*([project] if project else []), *[p.strip().lower() for p in project_ids if p.strip()]])
+        )
+        for project_id in project_ids:
+            self.project(db,project_id)
+        return project_ids
+
     def save_milestone(self, data: dict, actor: str, key: str | None = None) -> dict:
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
@@ -310,16 +335,7 @@ JOIN tree ON tree.id=t.id''',
                     409,
                 )
             values={**dict(title='',description='',outcome='',status='planned',target_date=None),**(old or {}),**data}
-            project_ids=data.get('project_ids',old.get('project_ids') if old else None) or []
-            require(
-                isinstance(project_ids, list) and all(isinstance(p, str) for p in project_ids),
-                'project_ids must be a list of project IDs',
-            )
-            project_ids = list(
-                dict.fromkeys([*([project] if project else []), *[p.strip().lower() for p in project_ids if p.strip()]])
-            )
-            for project_id in project_ids:
-                self.project(db,project_id)
+            project_ids = self.milestone_project_ids(db, data, old, project)
             require(
                 values['status'] in MILESTONE_STATES,
                 f"Invalid milestone status '{values['status']}'; use one of: {', '.join(MILESTONE_STATES)}",
@@ -328,13 +344,7 @@ JOIN tree ON tree.id=t.id''',
                 values['target_date'] is None or isinstance(values['target_date'], str),
                 'target_date must be YYYY-MM-DD or null',
             )
-            target=values['target_date'] or None
-            if target:
-                require(isinstance(target,str),'target_date must be YYYY-MM-DD or null')
-                try:
-                    require(date.fromisoformat(target).isoformat()==target,'target_date must be YYYY-MM-DD')
-                except ValueError:
-                    require(False,'target_date must be YYYY-MM-DD')
+            target = milestone_target_date(values)
             if old and values['status'] in TERMINAL:
                 require(not any(t['status'] not in TERMINAL for t in self.milestone(db,old['id'],True)['tasks']),
                         'Finish or cancel the milestone tickets before closing it',409)

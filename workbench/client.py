@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener, urlopen
 
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
-from workbench.local import dispatch
+from workbench.local import LocalRequest, dispatch_request
 
 DEFAULT_TIMEOUT_SECONDS=30
 TOKEN_PREFIX='wbt_'
@@ -81,11 +81,9 @@ def request(
     if not path.startswith('/api/') or '\n' in path or '\r' in path:
         raise ValueError('Path must start with /api/')
     if os.getenv('WORKBENCH_DB'):
-        return dispatch(
+        return dispatch_request(
             Path(os.environ['WORKBENCH_DB']).expanduser(),
-            method,
-            path,
-            data,
+            LocalRequest(method, path, data),
             agent_name(),
             claim_token or os.getenv('WORKBENCH_CLAIM_TOKEN', ''),
         )

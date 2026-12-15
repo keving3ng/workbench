@@ -21,18 +21,26 @@ TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
 
 
+def test_methods(node: ast.ClassDef) -> list[str]:
+    return [
+        item.name
+        for item in node.body
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith('test')
+    ]
+
+
 def python_problems(path: Path) -> tuple[list[str], int]:
     problems, count = [], 0
     for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), str(path))):
         if not isinstance(node, ast.ClassDef):
             continue
-        seen = set()
-        for item in node.body:
-            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith('test'):
-                count += 1
-                if item.name in seen:
-                    problems.append(f'{path.name}: {node.name}.{item.name} is defined twice; only the last one runs')
-                seen.add(item.name)
+        names = test_methods(node)
+        count += len(names)
+        problems += [
+            f'{path.name}: {node.name}.{name} is defined twice; only the last one runs'
+            for index, name in enumerate(names)
+            if name in names[:index]
+        ]
     return problems, count
 
 

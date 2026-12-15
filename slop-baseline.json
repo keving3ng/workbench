@@ -1,29 +1,7 @@
 {
   "counts": {
-    "scripts/catalog.py": {
-      "C901": 1,
-      "PLR0915": 1
-    },
-    "scripts/check_tests.py": {
-      "PLR1702": 1
-    },
-    "scripts/cleanup_artifacts.py": {
-      "C901": 1,
-      "PLR0913": 1,
-      "PLR1702": 3
-    },
     "scripts/configure_codex.py": {
       "B007": 1
-    },
-    "scripts/cutover_sources.py": {
-      "B007": 3,
-      "C901": 1,
-      "PLR0915": 1
-    },
-    "scripts/import_knowledge.py": {
-      "C901": 1,
-      "PLR0915": 1,
-      "PLR1702": 9
     },
     "scripts/mcp.py": {
       "E402": 2
@@ -39,17 +17,11 @@
     "tests/test_auth.py": {
       "B017": 1
     },
-    "tests/test_coordination.py": {
-      "PLR0915": 1
-    },
     "tests/test_discovery.py": {
       "SIM117": 2
     },
     "tests/test_documents.py": {
       "UP031": 3
-    },
-    "tests/test_http.py": {
-      "PLR0915": 2
     },
     "tests/test_schedules.py": {
       "SLOP003": 1
@@ -57,50 +29,14 @@
     "tests/test_verified_done.py": {
       "RUF015": 1
     },
-    "workbench/discovery.py": {
-      "C901": 1,
-      "PLR0915": 1,
-      "PLR1702": 1
-    },
     "workbench/documents.py": {
-      "PLR0915": 2,
       "UP031": 7
     },
     "workbench/errors.py": {
       "N818": 1
     },
-    "workbench/intake.py": {
-      "C901": 1,
-      "PLR0913": 1,
-      "PLR0915": 1,
-      "SIM102": 1
-    },
-    "workbench/local.py": {
-      "PLR0913": 1
-    },
-    "workbench/mcp.py": {
-      "C901": 2,
-      "PLR0915": 2,
-      "PLR1702": 1
-    },
-    "workbench/planning.py": {
-      "PLR0913": 1,
-      "PLR0915": 1
-    },
-    "workbench/schedules.py": {
-      "PLR0913": 3,
-      "PLR1702": 1
-    },
     "workbench/server.py": {
-      "C901": 1,
       "RET503": 1
-    },
-    "workbench/store.py": {
-      "B007": 2,
-      "C901": 7,
-      "PLR0913": 3,
-      "PLR0915": 8,
-      "PLR1702": 9
     }
   },
   "kit_version": "0.9.0",

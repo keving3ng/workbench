@@ -112,119 +112,132 @@ def evidence(path: Path, repository_roots: set[Path]) -> list[str]:
     return sorted(set(files))
 
 
-def discover(root: str | Path, config: dict | None = None) -> dict:
-    config=config or load_config()
-    root=Path(root).resolve()
-    candidates=set()
+def _scan_dirs(path: Path, dirs: list[str], depth: int, max_depth: int, git_roots: set | None = None) -> list[str]:
+    return sorted(
+        d
+        for d in dirs
+        if d not in SKIP
+        and not d.startswith('.')
+        and depth < max_depth
+        and not (path / d).is_symlink()
+        and (git_roots is None or (path / d) not in git_roots)
+    )
+
+
+def _find_git_roots(root: Path) -> set[Path]:
+    found = set()
     for current,dirs,_names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if d not in SKIP and not d.startswith('.') and depth < MAX_SCAN_DEPTH and not (path / d).is_symlink()
-        )
+        dirs[:] = _scan_dirs(path, dirs, depth, MAX_SCAN_DEPTH)
         if depth and (path/'.git').exists():
-            candidates.add(path)
-    git_roots=set(candidates)
+            found.add(path)
+    return found
+
+
+def _find_nongit_projects(root: Path, git_roots: set[Path]) -> set[Path]:
     # Nongit projects are included only outside an existing repository; nested packages stay with their repository.
+    found = set()
     for current,dirs,_names in os.walk(root,followlinks=False):
         path=Path(current)
         depth=len(path.relative_to(root).parts)
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if d not in SKIP
-            and not d.startswith('.')
-            and depth < MAX_EVIDENCE_DEPTH
-            and not (path / d).is_symlink()
-            and (path / d) not in git_roots
-        )
+        dirs[:] = _scan_dirs(path, dirs, depth, MAX_EVIDENCE_DEPTH, git_roots)
         if depth and not any(parent in git_roots for parent in (path,*path.parents)) and source_at(path):
-            candidates.add(path)
+            found.add(path)
             dirs[:]=[]
+    return found
+
+
+def _package_descriptions(path: Path, files: list[str]) -> list[str]:
+    # Extract descriptions, never scripts, dependencies or environment/config values.
+    metadata=[]
+    for name in [f for f in files if Path(f).name=='package.json'][:8]:
+        try:
+            package=json.loads((path/name).read_text())
+            description=package.get('description','')
+            if (
+                isinstance(description, str)
+                and description
+                and not re.search(r'(token|password|secret|api.key)', description, re.I)
+            ):
+                metadata.append(description[:200])
+        except (ValueError,OSError):
+            pass
+    return metadata
+
+
+def _strategy_for(rel: str, config: dict, files: list[str], root_text: str) -> str:
+    cloud = bool(
+        any(Path(f).name.startswith('wrangler.') for f in files)
+        or re.search(r'Cloudflare Pages|Cloudflare Workers|cloudflare pages', root_text)
+    )
+    container=any('Dockerfile' in Path(f).name or 'compose' in Path(f).name for f in files)
+    library = rel in config['non_service'] or (
+        rel.startswith(tuple(config['non_service_prefixes'])) and not container
+    )
+    if rel in config['strategy_overrides']:
+        return config['strategy_overrides'][rel]
+    if library:
+        return 'non-service'
+    if cloud:
+        return 'external-host'
+    if container:
+        return 'container'
+    return 'application-assessment'
+
+
+def _phase_for(rel: str, config: dict) -> str:
+    if rel.startswith(tuple(config['legacy_prefixes'])):
+        return 'legacy'
+    if rel in config['archived']:
+        return 'archived'
+    if rel in config['active'] or rel in config['also_current']:
+        return 'current'
+    return 'prototype-or-unconfirmed'
+
+
+def _project_record(root: Path, paths: list[Path], git_roots: set[Path], config: dict) -> dict:
+    # The main checkout normally owns its .git directory; linked worktrees use a .git file.
+    path=sorted(paths,key=lambda p:(not (p/'.git').is_dir(),len(p.parts),str(p)))[0]
+    rel=str(path.relative_to(root))
+    files=evidence(path,git_roots-{path})
+    instructions=[name for name in ('AGENTS.md','CLAUDE.md','README.md') if (path/name).is_file()]
+    metadata=_package_descriptions(path, files)
+    root_text=''
+    for name in instructions:
+        root_text+=(path/name).read_text(errors='replace')[:12000]+'\n'
+    strategy=_strategy_for(rel, config, files, root_text)
+    phase=_phase_for(rel, config)
+    name=rel if '/' in rel else config['display_names'].get(rel,path.name)
+    return {
+        'key': key_for(rel, config),
+        'name': name,
+        'relative_path': rel,
+        'path': str(path),
+        'repo_url': remote_url(path) if path in git_roots else '',
+        'strategy': strategy,
+        'phase': phase,
+        'evidence': files,
+        'instructions': instructions,
+        'description': (
+            ' / '.join(metadata)[:350]
+            if metadata
+            else f'{name}: {strategy.replace("-", " ")}; {phase.replace("-", " ")}.'
+        )[:1000],
+        'related_checkouts': [str(p) for p in paths if p != path],
+    }
+
+
+def _group_checkouts(candidates: set[Path], git_roots: set[Path]) -> list[list[Path]]:
     groups={}
     for path in sorted(candidates):
         common=git(path,'rev-parse','--git-common-dir') if path in git_roots else ''
         identity=str((path/common).resolve()) if common else str(path)
         groups.setdefault(identity,[]).append(path)
-    results=[]
-    aliases=[]
-    for paths in groups.values():
-        # The main checkout normally owns its .git directory; linked worktrees use a .git file.
-        path=sorted(paths,key=lambda p:(not (p/'.git').is_dir(),len(p.parts),str(p)))[0]
-        rel=str(path.relative_to(root))
-        for alias in paths:
-            if alias!=path:
-                aliases.append({'path':str(alias.relative_to(root)),'canonical':rel,'reason':'linked Git worktree'})
-        files=evidence(path,git_roots-{path})
-        instructions=[name for name in ('AGENTS.md','CLAUDE.md','README.md') if (path/name).is_file()]
-        metadata=[]
-        # Extract descriptions, never scripts, dependencies or environment/config values.
-        for name in [f for f in files if Path(f).name=='package.json'][:8]:
-            try:
-                package=json.loads((path/name).read_text())
-                description=package.get('description','')
-                if (
-                    isinstance(description, str)
-                    and description
-                    and not re.search(r'(token|password|secret|api.key)', description, re.I)
-                ):
-                    metadata.append(description[:200])
-            except (ValueError,OSError):
-                pass
-        root_text=''
-        for name in instructions:
-            root_text+=(path/name).read_text(errors='replace')[:12000]+'\n'
-        cloud = bool(
-            any(Path(f).name.startswith('wrangler.') for f in files)
-            or re.search(r'Cloudflare Pages|Cloudflare Workers|cloudflare pages', root_text)
-        )
-        container=any('Dockerfile' in Path(f).name or 'compose' in Path(f).name for f in files)
-        library = rel in config['non_service'] or (
-            rel.startswith(tuple(config['non_service_prefixes'])) and not container
-        )
-        legacy=rel.startswith(tuple(config['legacy_prefixes']))
-        if rel in config['strategy_overrides']:
-            strategy=config['strategy_overrides'][rel]
-        elif library:
-            strategy='non-service'
-        elif cloud:
-            strategy='external-host'
-        elif container:
-            strategy='container'
-        else:
-            strategy='application-assessment'
-        phase = (
-            'legacy'
-            if legacy
-            else 'archived'
-            if rel in config['archived']
-            else 'current'
-            if rel in config['active'] or rel in config['also_current']
-            else 'prototype-or-unconfirmed'
-        )
-        name=rel if '/' in rel else config['display_names'].get(rel,path.name)
-        results.append(
-            {
-                'key': key_for(rel, config),
-                'name': name,
-                'relative_path': rel,
-                'path': str(path),
-                'repo_url': remote_url(path) if path in git_roots else '',
-                'strategy': strategy,
-                'phase': phase,
-                'evidence': files,
-                'instructions': instructions,
-                'description': (
-                    ' / '.join(metadata)[:350]
-                    if metadata
-                    else f'{name}: {strategy.replace("-", " ")}; {phase.replace("-", " ")}.'
-                )[:1000],
-                'related_checkouts': [str(p) for p in paths if p != path],
-            }
-        )
-    results.sort(key=lambda p:p['relative_path'])
+    return list(groups.values())
+
+
+def _excluded_roots(root: Path, results: list[dict], aliases: list[dict]) -> list[dict]:
     covered={Path(p['path']).relative_to(root).parts[0] for p in results}|{Path(a['path']).parts[0] for a in aliases}
     excluded=[]
     for path in sorted(root.iterdir()):
@@ -235,7 +248,34 @@ def discover(root: str | Path, config: dict | None = None) -> dict:
             'separately discovered repositories.'
         )
         excluded.append({'path':path.name,'reason':reason})
-    return {'root':str(root),'projects':results,'aliases':aliases,'excluded_roots':excluded}
+    return excluded
+
+
+def discover(root: str | Path, config: dict | None = None) -> dict:
+    config=config or load_config()
+    root=Path(root).resolve()
+    git_roots=_find_git_roots(root)
+    candidates=git_roots|_find_nongit_projects(root, git_roots)
+    results=[]
+    aliases=[]
+    for paths in _group_checkouts(candidates, git_roots):
+        record=_project_record(root, paths, git_roots, config)
+        canonical=Path(record['path'])
+        for alias in paths:
+            if alias!=canonical:
+                aliases.append({
+                    'path':str(alias.relative_to(root)),
+                    'canonical':record['relative_path'],
+                    'reason':'linked Git worktree',
+                })
+        results.append(record)
+    results.sort(key=lambda p:p['relative_path'])
+    return {
+        'root':str(root),
+        'projects':results,
+        'aliases':aliases,
+        'excluded_roots':_excluded_roots(root, results, aliases),
+    }
 
 
 def migration_task(project: dict, config: dict | None = None) -> dict:
