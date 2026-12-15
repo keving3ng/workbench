@@ -14,6 +14,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from workbench import dashboard
 from workbench.artifacts import Artifacts
 from workbench.blockers import validate_blocker
 from workbench.documents import Documents
@@ -506,6 +507,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.dashboard_cache = dashboard.DashboardCache()
         with self.connect() as db:
             if self.frozen():
                 self.schema_version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -3560,6 +3562,23 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 },
                 'dispatches': self._stats_dispatches(db, project_id, params),
             }
+
+    def dashboard(self, filters: dict | None = None) -> dict:
+        """BENCH-151: homepage chart aggregates, cached until the next event or a short expiry."""
+        filters = filters or {}
+        project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
+        offset = dashboard.offset_minutes(filters.get('tz'))
+        now = time.time()
+        with self.connect() as db:
+            self.require_project(db, project_id)
+            marker = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
+            key = (project_id, offset)
+            cached = self.dashboard_cache.get(key, marker, now)
+            if cached is not None:
+                return cached
+            value = dashboard.build(db, project_id, now, offset)
+        self.dashboard_cache.put(key, marker, now, value)
+        return value
 
     @staticmethod
     def _stats_counts(

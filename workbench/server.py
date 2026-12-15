@@ -58,6 +58,7 @@ STATIC_FILES = {
     '/omnibox.js': 'omnibox.js',
     '/links.js': 'links.js',
     '/pictures.js': 'pictures.js',
+    '/dashboard.js': 'dashboard.js',
     '/schedulerule.js': 'schedulerule.js',
     '/connection.js': 'connection.js',
     '/style.css': 'style.css',

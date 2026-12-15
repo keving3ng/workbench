@@ -573,6 +573,37 @@ class HTTP(unittest.TestCase):
         missing_status,_,_=self.call('GET','/api/stats?project_id=nonexistent')
         self.assertEqual(missing_status,404)
 
+    def test_dashboard_endpoint_aggregates_homepage_charts(self) -> None:
+        """BENCH-151: one cached aggregate feeds the homepage charts; no raw events reach the browser."""
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
+        done=self.call('POST','/api/tasks',{'project_id':'app','title':'Ship','status':'ready'})[2]
+        self.call('POST','/api/tasks',{'project_id':'ops','title':'Wait','status':'blocked','blocker':{
+            'cause':'external_system','reason':'Needs a key','resolution':{'owner':'user','action':'Add the key'}}})
+        claimed=self.call('POST','/api/tasks/'+done['id']+'/claim',{})[2]
+        self.call('PATCH','/api/tasks/'+done['id'],{'version':claimed['version'],'status':'done','result':'Shipped'},
+                  extra={'X-Claim-Token':claimed['claim_token']})
+
+        status,_,data=self.call('GET','/api/dashboard?tz=60')
+        self.assertEqual(status,200)
+        self.assertEqual(data['throughput']['series'],[{'key':'app','counts':[0]*29+[1],'total':1}])
+        self.assertEqual((sum(data['flow']['created']),sum(data['flow']['done']),data['flow']['net']),(2,1,1))
+        self.assertEqual(data['cycle_time']['weeks'][-1]['count'],1)
+        self.assertEqual(data['cycle_time']['distribution'][0],{'label':'< 1h','count':1})
+        self.assertEqual(data['wip']['counts']['blocked'],1)
+        self.assertEqual(data['wip']['blocked_by_owner'],{'user':1,'agent':0,'other':0})
+        self.assertEqual([(p['project_id'],p['done']) for p in data['projects']],[('app',1),('ops',0)])
+        self.assertEqual(data['agents']['series'][0]['key'],'agent-one')
+        self.assertEqual((len(data['heatmap']['counts']),data['heatmap']['counts'][-1]),(182,1))
+        self.assertNotIn('claim_token',json.dumps(data))
+
+        self.assertIs(self.server.store.dashboard({'tz':'60'}),self.server.store.dashboard({'tz':'60'}))
+        self.call('POST','/api/tasks',{'project_id':'app','title':'Next','status':'ready'})
+        self.assertEqual(sum(self.call('GET','/api/dashboard?tz=60')[2]['flow']['created']),3)
+        self.assertEqual(self.call('GET','/api/dashboard?project_id=ops')[2]['wip']['counts']['blocked'],1)
+        self.assertEqual(self.call('GET','/api/dashboard?project_id=nope')[0],404)
+        self.assertEqual(self.call('GET','/api/dashboard?tz=9999')[0],400)
+
     def _assert_search_hits(self, items: list[dict], t1: dict, c1: dict, d1: dict) -> None:
         comment_hit=next(item for item in items if item['kind']=='comments')
         self.assertEqual(comment_hit['parent_id'],t1['id'])

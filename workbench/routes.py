@@ -61,6 +61,7 @@ API_INDEX = {
         'POST /api/tasks/{id}/review',
         'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
         'GET /api/stats?project_id=...',
+        'GET /api/dashboard?project_id=...&tz=<minutes east of UTC> (homepage chart aggregates)',
         'GET /api/search?q=...&project_id=...&kind=...',
         'GET /api/projects/{id}/context',
         'GET/POST /api/artifacts',
@@ -323,6 +324,10 @@ def stats(c: RouteContext) -> Response:
     return ok(c.store.stats(c.query))
 
 
+def dashboard(c: RouteContext) -> Response:
+    return ok(c.store.dashboard(c.query))
+
+
 def search(c: RouteContext) -> Response:
     return ok(c.store.search_content(c.query))
 
@@ -482,6 +487,7 @@ ROUTES = (
     route('GET', '/api/your-actions', your_actions),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
+    route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),
     route('POST', '/api/tasks', create_task),

@@ -7,7 +7,7 @@ let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
-let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null;
+let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
 let projects=[], tasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
@@ -98,9 +98,11 @@ async function load(reset=false){
   if(view==='tasks'&&milestoneFilter)query.set('milestone_id',milestoneFilter);
   if(view==='tasks'){query.set('status',tab==='attention'?'review':tab);const order=taskOrder();if(order.column){query.set('sort_by',order.column);query.set('sort_direction',order.direction);}}
   const countQuery=new URLSearchParams(query);countQuery.delete('limit');countQuery.delete('offset');countQuery.delete('status');
-  const [p,t,counts,reviews]=await Promise.all([api('/projects'),WorkbenchTaskGroups.fetchPage(api,view,query,(page+1)*100),api('/task-counts?'+countQuery),view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
+  const dashboardRequest=view==='tasks'&&!selected?api('/dashboard?tz='+(-new Date().getTimezoneOffset())):Promise.resolve(null);
+  const [dash,p,t,counts,reviews]=await Promise.all([dashboardRequest,api('/projects'),WorkbenchTaskGroups.fetchPage(api,view,query,(page+1)*100),api('/task-counts?'+countQuery),view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
   if(sequence!==loadSequence)return;
   taskCounts=counts.counts||{};
+  dashboardData=dash;
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
@@ -266,8 +268,16 @@ function updateFilterDropdownUI(){
     });
   }
 }
+function renderHomeDashboard(){
+  const home=$('#home-dashboard');
+  home.hidden=!dashboardData;
+  if(!dashboardData)return;
+  const nameOf=id=>projects.find(p=>p.id===id)?.name||id;
+  home.innerHTML=WorkbenchDashboard.render(dashboardData,nameOf);
+}
 function render(){
   const project=projects.find(p=>p.id===selected);
+  $('#home-dashboard').hidden=true;
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
   $('#new-task').hidden=view==='audit'||view==='reviews'||view==='stats';$('.kind-filter').hidden=view==='audit'||view==='reviews'||view==='stats';$('.toolbar').hidden=view==='audit'||view==='reviews'||view==='stats';$('.list-footer').hidden=view==='audit'||view==='reviews'||view==='stats';
   $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');$('#schedules-view')?.classList.toggle('active',view==='schedules');
@@ -333,6 +343,7 @@ function render(){
   if(view==='schedules'){renderScheduleList();return;}
   if(view==='documents'){renderDocumentList();return;}
   if(view==='artifacts'){renderArtifactList();return;}
+  renderHomeDashboard();
   const stats=$('#stats');stats.replaceChildren();
   const totalTasks=Object.values(taskCounts).reduce((sum,c)=>sum+c,0);
   [['All','all','All tasks'],['Needs spec','needs_spec','What to build or what done looks like is unclear'],['Ready','ready','Available for agents'],['In progress','in_progress','Work in motion'],['Blocked','blocked','Waiting on tasks or prerequisites'],['Needs attention (reviews)','review','Waiting for your review'],['Completed','done','Done']].forEach(([name,state,tooltip])=>{const count=state==='all'?totalTasks:(taskCounts[state]||0),active=tab===state||(state==='review'&&tab==='attention');const box=el('button',undefined,'stat'+(active?' active':''));box.type='button';box.dataset.state=state;box.setAttribute('aria-pressed',String(active));box.setAttribute('aria-label',`${name}: ${count} tasks`);box.title=tooltip;const label=el('div',undefined,'stat-label');label.append(dot(state),el('span',name,'stat-name'));box.append(label,el('span',String(count),'stat-value'));box.onclick=()=>{changeTaskTab(state);$('#task-list')?.scrollIntoView({block:'nearest'});};stats.append(box);});
@@ -1025,6 +1036,13 @@ $('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&reso
 
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
 async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}
+$('#home-dashboard').addEventListener('click',event=>{
+  const tile=event.target.closest('a[data-state]');
+  if(!tile||event.metaKey||event.ctrlKey||event.shiftKey)return;
+  event.preventDefault();
+  changeTaskTab(tile.dataset.state);
+  $('#task-list')?.scrollIntoView({block:'nearest'});
+});
 $('#stats-view-link')?.addEventListener('click',event=>{
   if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
     event.preventDefault();
