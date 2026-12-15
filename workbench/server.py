@@ -371,7 +371,8 @@ class ScheduleTicker:
 
 
 class LeaseSweeper(ScheduleTicker):
-    """BENCH-148: periodically return in_progress tasks whose lease expired long ago, untouched since, to ready."""
+    """BENCH-148: periodically return in_progress tasks whose lease expired long ago, untouched since, to ready.
+    BENCH-157: the same tick returns agent-owned blocks past their check_after to ready."""
 
     name = 'workbench-lease-sweep'
 
@@ -384,6 +385,9 @@ class LeaseSweeper(ScheduleTicker):
     def tick(self) -> None:
         for item in self.store.requeue_expired_claims(grace_seconds=self.grace_seconds):
             LOG.info('Requeued %s: lease of %s expired', item['id'], item['old_owner'])
+        for item in self.store.expire_blocks():
+            LOG.info('Block on %s expired (%s, expiry %s)', item['id'], 'kept blocked' if item['keeps_coming_back']
+                     else 'back to ready', item['expiry'])
 
 
 def start_schedule_ticker(store: Store, interval: float | None = None) -> ScheduleTicker:

@@ -4,6 +4,7 @@
   // fields (cause, resolution.owner, resolution.task_id) and the linked tickets the list row carries.
   const SECTIONS = [
     { key: 'you', title: 'Waiting on you' },
+    { key: 'repeat', title: 'Keeps coming back' },
     { key: 'check', title: 'Needs a check' },
     { key: 'ticket', title: 'Waiting on another ticket' },
     { key: 'outside', title: 'Outside party or external system' },
@@ -21,6 +22,8 @@
   function sectionKey(task) {
     const cause = task.blocker?.cause;
     const owner = task.blocker?.resolution?.owner;
+    // BENCH-157: the sweep stopped reopening this block after its third expiry with the same reason.
+    if (task.blocker?.keeps_coming_back) return 'repeat';
     if (owner === 'user' || owner === 'shared' || cause === 'user_input') return 'you';
     if (cause === 'verification') return 'check';
     const waitsOnTicket = cause === 'dependency' || !task.blocker;
@@ -52,6 +55,7 @@
       const action = task.blocker?.resolution?.user_action;
       return action ? 'You need to: ' + action : '';
     }
+    if (key === 'repeat') return 'Blocked for the same reason three times; the check-again date was dropped';
     if (key !== 'ticket') return '';
     const describe = item => [item.id, item.title, names[item.status] || item.status || 'unknown'].filter(Boolean).join(' · ');
     return 'Waiting on ' + linkedTickets(task).map(describe).join('; ');

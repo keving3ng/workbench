@@ -225,7 +225,7 @@ An active worker can post a checkpoint using its claim token:
 
 The web UI flags these tickets with an amber "Agent stalled / lease expired" badge in lists and in the task dialog, shows the checkpoint as a Recovery checkpoint panel, and offers a "Resume / Re-queue task" button that returns the task to `ready` (keeping the checkpoint) for the next agent. See the interrupted-agent sweep in `docs/agent-loop.md`.
 
-The server also sweeps orphaned claims on its own (BENCH-148). Every `LEASE_SWEEP_SECONDS` (default 900), any `in_progress` task whose lease ended more than `LEASE_REQUEUE_GRACE_SECONDS` ago (default 7200) with no event or edit since is moved back to `ready`: the claim is cleared, the checkpoint is kept for the next claimer, and a `claim_expired_requeued` event (actor `lease-sweep`) records the old owner, lease end and last activity. Blocked, review and done tasks, active leases and tasks touched after expiry are left alone. `GET /api/your-actions` reports how many were requeued in the last 24 hours as `requeued_last_day`.
+The server also sweeps orphaned claims on its own (BENCH-148). Every `LEASE_SWEEP_SECONDS` (default 900), any `in_progress` task whose lease ended more than `LEASE_REQUEUE_GRACE_SECONDS` ago (default 7200) with no event or edit since is moved back to `ready`: the claim is cleared, the checkpoint is kept for the next claimer, and a `claim_expired_requeued` event (actor `lease-sweep`) records the old owner, lease end and last activity. Review and done tasks, active leases and tasks touched after expiry are left alone; blocked tasks follow the check-again rules under "Structured blockers". `GET /api/your-actions` reports how many were requeued in the last 24 hours as `requeued_last_day`.
 
 Checkpoint writes increment the task version and count as activity, but do not extend `claim_until`; continue using heartbeat for lease renewal. The returned task and a successor's claim response include the checkpoint.
 
@@ -335,6 +335,21 @@ it finishes; a cycle or parent/subticket order conflict is refused (409) and
 nothing is saved. When the last dependency finishes, a ticket blocked with cause
 `dependency` returns to `ready` with a `dependencies_released` event. Blocks with
 any other cause never add an edge and stay blocked.
+
+Check-again dates (BENCH-157): a blocker may carry `check_after`, epoch seconds or
+an ISO 8601 time (UTC without an offset); it is stored as epoch seconds. A block
+whose resolution `owner` is `agent` needs `check_after` or a `task_id`. When it has
+neither, the server sets `check_after` to 24 hours later and the create, update or
+release response carries a `warnings` entry saying so (older clients keep working).
+The lease sweep (every `LEASE_SWEEP_SECONDS`) returns an agent-owned blocked ticket
+whose `check_after` has passed to `ready`, clears its blocker and records a
+`block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.
+Tickets still waiting on an unfinished dependency are left alone, and blocks owned
+by anyone other than `agent` (including `user` and `shared`) are never reopened. The
+third expiry of the same reason leaves the ticket blocked, drops its date and sets
+`keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
+coming back". On upgrade, blocked agent-owned tickets with neither a date nor a
+`task_id` get a `check_after` spread evenly over the next 48 hours.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after
 a status change for context, but the prominent panel appears only while blocked.

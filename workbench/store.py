@@ -17,7 +17,7 @@ from pathlib import Path
 
 from workbench import burndown, dashboard
 from workbench.artifacts import Artifacts
-from workbench.blockers import validate_blocker
+from workbench.blockers import check_after_warning, validate_blocker
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.planning import Planning, listed_ids, progress
@@ -171,6 +171,11 @@ RELEASE_STATUSES = ('ready', 'blocked')
 CLAIM_EXPIRED_REQUEUED = 'claim_expired_requeued'
 SWEEP_ACTOR = 'lease-sweep'
 LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
+BLOCK_EXPIRED = 'block_expired'
+# BENCH-157: the expiry of the same block reason that stops the sweep reopening it ("keeps coming back").
+BLOCK_EXPIRY_LIMIT = 3
+# BENCH-157: existing agent blocks without a date get one spread over this window on upgrade.
+BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
 def require_current_version(sent: object, current: int) -> None:
@@ -252,6 +257,12 @@ def linked_task_id(row: dict) -> str:
     """BENCH-149: the ticket a stored blocker names in resolution.task_id, or ''."""
     blocker = json.loads(row['blocker']) if row.get('blocker') else {}
     return ((blocker or {}).get('resolution') or {}).get('task_id') or ''
+
+def with_warnings(task: dict, warning: str) -> dict:
+    """Add a response note to a task result; an empty warning leaves it unchanged."""
+    if warning:
+        task['warnings'] = [*task.get('warnings', []), warning]
+    return task
 
 def task_list_item(task: dict) -> dict:
     """BENCH-142: one row of the web task list (?view=list)."""
@@ -551,6 +562,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_documents(db)
             self._migrate_artifacts_and_milestones(db)
             self._migrate_task_columns(db)
+            self._migrate_block_dates(db)
             self._migrate_priorities(db, previous_schema_version)
             self._migrate_completed_at(db)
             self._migrate_task_extras(db)
@@ -709,6 +721,25 @@ idempotency_key FROM milestones''')
             db.execute('ALTER TABLE tasks ADD COLUMN model_selection TEXT')
         if 'cancellation' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN cancellation TEXT')
+
+    @staticmethod
+    def _migrate_block_dates(db: sqlite3.Connection) -> None:
+        """BENCH-157: blocked agent-owned tickets with neither check_after nor a ticket to wait on get a check date,
+        spread over 48 hours so they do not all return to ready at once. Repeatable: dated rows are skipped."""
+        rows = db.execute(
+            """SELECT id FROM tasks WHERE status='blocked' AND json_valid(blocker)
+            AND json_extract(blocker,'$.resolution.owner')='agent'
+            AND coalesce(json_extract(blocker,'$.resolution.task_id'),'')=''
+            AND json_extract(blocker,'$.check_after') IS NULL
+            AND NOT coalesce(json_extract(blocker,'$.keeps_coming_back'),0)
+            ORDER BY updated_at,id"""
+        ).fetchall()
+        now = time.time() if rows else 0.0
+        for index, row in enumerate(rows, start=1):
+            db.execute(
+                "UPDATE tasks SET blocker=json_set(blocker,'$.check_after',?) WHERE id=?",
+                (now + BLOCK_DATE_SPREAD_SECONDS * index / len(rows), row[0]),
+            )
 
     def _migrate_priorities(self, db: sqlite3.Connection, previous_schema_version: int) -> None:
         if previous_schema_version < SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD:
@@ -1492,7 +1523,9 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             blocker = task['blocker']
             if blocker:
                 resolution = blocker.get('resolution') or {}
-                task['blocker'] = {'cause': blocker.get('cause'), 'resolution': {
+                # BENCH-157: the check-again date and the keeps-coming-back mark appear only when set.
+                extra = {k: blocker[k] for k in ('check_after', 'keeps_coming_back') if blocker.get(k)}
+                task['blocker'] = {'cause': blocker.get('cause'), **extra, 'resolution': {
                     'owner': resolution.get('owner'), 'task_id': resolution.get('task_id'),
                     'user_action': (resolution.get('user_action') or '').strip().split('\n')[0][:200]}}
             # BENCH-149: the blocked page shows each linked ticket's title and status inline.
@@ -1768,7 +1801,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     }
                 ),
             )
-            return self.task(db,key)
+            return with_warnings(self.task(db,key), check_after_warning(data.get('blocker'), values['blocker']))
 
     def batch_create_tasks(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         require(isinstance(data, dict), 'Batch payload must be a JSON object')
@@ -2130,7 +2163,11 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         values = {**old, **{k:v for k,v in data.items() if k in UPDATE_FIELDS}}
         if values['status'] != 'cancelled' and 'cancellation' not in data:
             values['cancellation'] = None
+        # BENCH-157: a stored blocker was validated when it was set and may carry fields only the sweep writes.
+        stored_blocker = None if 'blocker' in data else old['blocker']
+        values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
+        values['blocker'] = stored_blocker or values['blocker']
         self.require_blocker_to_block(values,old)
         require(
             values['status'] != 'review' or old['status'] == 'review' or bool(values['result'].strip()),
@@ -2328,6 +2365,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             warning=self.cancelled_dependants_warning(db,key)
             if warning:
                 result_task['warnings']=[warning]
+        if 'blocker' in change.data and values['status'] == 'blocked':
+            with_warnings(result_task, check_after_warning(change.data['blocker'], values['blocker']))
         return result_task
 
     def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
@@ -2819,6 +2858,8 @@ ORDER BY e.id DESC LIMIT ?""",
                 result['claim_token'] = req.token
             result['documents'] = self.document_summaries(db,key)
             result['project'] = self.project(db,task['project_id'])
+            if action == 'release' and result['status'] == 'blocked':
+                with_warnings(result, check_after_warning(data.get('blocker'), result['blocker']))
             return result
 
     def _claim_next_key(self, db: sqlite3.Connection, req: ClaimRequest, work_type: str | None) -> str:
@@ -3260,6 +3301,55 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 requeued.append({'id': row['id'], **body})
         return requeued
 
+    def expire_blocks(self, now: float | None = None) -> list[dict]:
+        """BENCH-157: return agent-owned blocked tickets whose check_after has passed to ready, clearing the blocker,
+        with a block_expired event. The third expiry of the same reason leaves the ticket blocked, without a date and
+        marked keeps_coming_back. Blocks owned by anyone else, and tickets still waiting on an unfinished
+        dependency, are left alone."""
+        now = time.time() if now is None else float(now)
+        expired = []
+        with self.transaction() as db:
+            rows = db.execute(
+                f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
+                AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
+                AND json_extract(t.blocker,'$.check_after')<=?
+                AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
+                    WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
+                ORDER BY t.id""",
+                (now, *TERMINAL),
+            ).fetchall()
+            for row in rows:
+                blocker = json.loads(row['blocker'])
+                expiry = 1 + db.execute(
+                    'SELECT count(*) FROM events WHERE kind=? AND task_id=? AND json_valid(body) '
+                    "AND json_extract(body,'$.reason')=?",
+                    (BLOCK_EXPIRED, row['id'], blocker['reason']),
+                ).fetchone()[0]
+                stays = expiry >= BLOCK_EXPIRY_LIMIT
+                if stays:
+                    db.execute(
+                        'UPDATE tasks SET blocker=?,version=version+1,updated_at=?,updated_by=? WHERE id=?',
+                        (json.dumps({**blocker, 'check_after': None, 'keeps_coming_back': True}), now, SWEEP_ACTOR,
+                         row['id']),
+                    )
+                else:
+                    db.execute(
+                        "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+                        'WHERE id=?',
+                        (now, SWEEP_ACTOR, row['id']),
+                    )
+                body = {
+                    'reason': blocker['reason'],
+                    'check_after': blocker['check_after'],
+                    'expiry': expiry,
+                    'to': 'blocked' if stays else 'ready',
+                    'keeps_coming_back': stays,
+                    'blocker': blocker,
+                }
+                self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
+                expired.append({'id': row['id'], **body})
+        return expired
+
     def detail(self, key: str, events: str = 'full') -> dict:
         """Read one ticket; ``events='summary'`` keeps comments whole and shortens other events (BENCH-154)."""
         require(events in ('full', 'summary'), 'events must be full or summary')
@@ -3516,7 +3606,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             ),
             'release': "e.kind='release'",
             'created': "e.kind='created'",
-            'status': "e.kind IN ('updated','review_decided')",
+            'status': "e.kind IN ('updated','review_decided','block_expired')",
             'completed': (
                 "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR "
                 "(e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))"
@@ -3543,7 +3633,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
                 AND (e.kind IN \
 ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred',\
-'claim_expired_requeued','release','created','review_decided','document_approve','document_answer','document_reject',\
+'claim_expired_requeued','block_expired','release','created','review_decided','document_approve','document_answer','document_reject',\
 'document_request_changes','task_delivered','slate','schedule_triggered') OR
                      (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
 json_type(e.body,'$.cancellation') IS NOT NULL)))

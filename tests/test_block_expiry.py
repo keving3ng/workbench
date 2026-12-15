@@ -1,0 +1,131 @@
+"""BENCH-157: agent-owned blocks carry a check-again date, and the background sweep reopens them."""
+import json
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from workbench.store import BLOCK_EXPIRY_LIMIT, Store
+
+DAY = 86400
+
+
+class BlockExpiry(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name) / 'db'
+        self.store = Store(self.path)
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    @staticmethod
+    def blocker(owner: str = 'agent', reason: str = 'Waiting for the release', **extra) -> dict:
+        return {'cause': 'custom', 'reason': reason, 'resolution': {'owner': owner, 'action': 'Check again'}, **extra}
+
+    def blocked(self, **blocker) -> dict:
+        return self.store.create_task(
+            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(**blocker)}, 'agent'
+        )
+
+    def kinds(self, key: str) -> list[str]:
+        return [e['kind'] for e in self.store.detail(key)['events']]
+
+    def test_bench_157_agent_block_without_a_date_gets_one_and_the_response_says_so(self) -> None:
+        def via_update(blocker: dict) -> dict:
+            task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')
+            return self.store.update_task(task['id'], {'version': task['version'], 'status': 'blocked',
+                                                       'blocker': blocker}, 'agent', '')
+
+        def via_release(blocker: dict) -> dict:
+            task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')
+            claim = self.store.claim({}, 'worker', task['id'])
+            return self.store.claim({'to_status': 'blocked', 'blocker': blocker}, 'worker', task['id'],
+                                    claim['claim_token'], 'release')
+
+        def via_create(blocker: dict) -> dict:
+            return self.store.create_task(
+                {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': blocker}, 'agent')
+
+        for route in (via_create, via_update, via_release):
+            with self.subTest(route=route.__name__):
+                before = time.time()
+                task = route(self.blocker())
+                self.assertAlmostEqual(task['blocker']['check_after'], before + DAY, delta=60)
+                self.assertEqual(len(task['warnings']), 1)
+                self.assertIn('check_after was set to', task['warnings'][0])
+                self.assertEqual(self.store.detail(task['id'])['blocker'], task['blocker'])
+                given = route(self.blocker(check_after='2027-01-02T03:04:05Z'))
+                self.assertEqual(given['blocker']['check_after'], 1798859045.0)
+                self.assertNotIn('warnings', given)
+                user = route(self.blocker(owner='user'))
+                self.assertIsNone(user['blocker']['check_after'])
+                self.assertNotIn('warnings', user)
+        dep = self.store.create_task({'project_id': 'app', 'title': 'Dependency'}, 'agent')
+        waits = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': dep['id']})
+        self.assertIsNone(waits['blocker']['check_after'])
+        self.assertNotIn('warnings', waits)
+
+    def test_bench_157_sweep_returns_an_overdue_agent_block_to_ready_once_and_leaves_user_blocks(self) -> None:
+        agent = self.blocked()
+        user = self.blocked(owner='user', check_after=time.time() - DAY)
+        later = self.blocked(check_after=time.time() + 2 * DAY)
+        self.assertEqual(self.store.expire_blocks(), [])
+        swept = self.store.expire_blocks(time.time() + DAY + 60)
+        self.assertEqual([item['id'] for item in swept], [agent['id']])
+        self.assertEqual(self.store.expire_blocks(time.time() + DAY + 120), [])
+        task = self.store.detail(agent['id'])
+        self.assertEqual((task['status'], task['blocker']), ('ready', None))
+        self.assertEqual(self.kinds(agent['id']).count('block_expired'), 1)
+        event = json.loads(task['events'][-1]['body'])
+        self.assertEqual((event['reason'], event['expiry'], event['to']), ('Waiting for the release', 1, 'ready'))
+        for key in (user['id'], later['id']):
+            self.assertEqual(self.store.detail(key)['status'], 'blocked')
+            self.assertNotIn('block_expired', self.kinds(key))
+        self.assertEqual(self.store.expire_blocks(time.time() + 10 * 365 * DAY)[0]['id'], later['id'])
+        self.assertEqual(self.store.detail(user['id'])['status'], 'blocked')
+
+    def test_bench_157_third_expiry_of_the_same_reason_stays_blocked_and_is_listed(self) -> None:
+        task = self.blocked()
+        for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
+            if expiry > 1:
+                current = self.store.detail(task['id'])
+                self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                                    'blocker': self.blocker()}, 'agent', '')
+            swept = self.store.expire_blocks(time.time() + 2 * DAY)
+            self.assertEqual([(item['expiry'], item['to']) for item in swept],
+                             [(expiry, 'blocked' if expiry == BLOCK_EXPIRY_LIMIT else 'ready')])
+        stuck = self.store.detail(task['id'])
+        self.assertEqual(stuck['status'], 'blocked')
+        self.assertEqual((stuck['blocker']['check_after'], stuck['blocker']['keeps_coming_back']), (None, True))
+        self.assertEqual(self.store.expire_blocks(time.time() + 9 * DAY), [])
+        row = self.store.listing_page({'view': 'list', 'status': 'blocked'})['items'][0]
+        self.assertTrue(row['blocker']['keeps_coming_back'])
+        edited = self.store.update_task(task['id'], {'version': stuck['version'], 'title': 'Renamed'}, 'agent', '')
+        self.assertTrue(edited['blocker']['keeps_coming_back'])
+
+    def test_bench_157_upgrade_dates_existing_agent_blocks_over_48_hours(self) -> None:
+        dep = self.store.create_task({'project_id': 'app', 'title': 'Dependency'}, 'agent')
+        keys = [self.blocked()['id'] for _ in range(4)]
+        user = self.blocked(owner='user')['id']
+        waits = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': dep['id']})['id']
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE tasks SET blocker=json_remove(blocker,'$.check_after')")
+        before = time.time()
+        Store(self.path)
+        dates = sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys)
+        self.assertEqual(len({round(d / 3600) for d in dates}), 4)
+        self.assertGreater(dates[0], 11 * 3600)
+        self.assertLess(dates[-1], 48 * 3600 + 60)
+        self.assertAlmostEqual(dates[-1], 48 * 3600, delta=60)
+        for key in (user, waits):
+            self.assertIsNone(self.store.detail(key)['blocker'].get('check_after'))
+        Store(self.path)
+        self.assertEqual(
+            sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys), dates)
+
+
+if __name__ == '__main__':
+    unittest.main()

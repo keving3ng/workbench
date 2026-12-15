@@ -29,6 +29,8 @@ const fixtures = [
   { id: 'A-8', expect: 'outside', blocker: blocker('dependency', 'dependency_owner') },
   { id: 'A-9', expect: 'other', blocker: blocker('missing_information', 'agent') },
   { id: 'A-10', expect: 'other' },
+  // BENCH-157: the sweep marks a block that expired three times with the same reason.
+  { id: 'A-11', expect: 'repeat', blocker: { ...blocker('custom', 'agent'), keeps_coming_back: true } },
 ].map(task => ({ status: 'blocked', title: task.id, updated_at: now, ...task }));
 
 test('BENCH-149: each blocked ticket lands in exactly one section, in page order, empty sections hidden', () => {
@@ -36,7 +38,7 @@ test('BENCH-149: each blocked ticket lands in exactly one section, in page order
     assert.equal(S.sectionKey(task), task.expect, task.id);
   }
   const groups = S.group(fixtures);
-  assert.deepEqual(groups.map(g => g.key), ['you', 'check', 'ticket', 'outside', 'other']);
+  assert.deepEqual(groups.map(g => g.key), ['you', 'repeat', 'check', 'ticket', 'outside', 'other']);
   assert.equal(groups.reduce((sum, g) => sum + g.tasks.length, 0), fixtures.length);
   assert.deepEqual(S.group(fixtures.filter(t => t.expect === 'check')).map(g => g.key), ['check']);
 });
@@ -52,7 +54,7 @@ test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite 
   };
   const nodes = S.render(deps, tasks);
   const headings = nodes.filter(n => n.className.includes('blocked-section'));
-  assert.deepEqual(headings.map(h => h.children.at(-1).textContent), ['2', '1', '2', '3', '2']);
+  assert.deepEqual(headings.map(h => h.children.at(-1).textContent), ['2', '1', '1', '2', '3', '2']);
   const rows = Object.fromEntries(nodes.filter(n => n.className === 'blocked-row').map(n => [n.children[0].textContent, text(n)]));
   assert.match(rows['A-1'], /You need to: Approve the domain/);
   assert.match(rows['A-4'], /Waiting on B-1 · Build API · In progress/);

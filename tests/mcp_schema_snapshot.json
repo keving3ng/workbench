@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 19,
+  "mcp_schema_version": 20,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -104,6 +104,13 @@
                       "custom"
                     ],
                     "type": "string"
+                  },
+                  "check_after": {
+                    "type": [
+                      "number",
+                      "string",
+                      "null"
+                    ]
                   },
                   "reason": {
                     "type": "string"
@@ -505,6 +512,13 @@
                 "custom"
               ],
               "type": "string"
+            },
+            "check_after": {
+              "type": [
+                "number",
+                "string",
+                "null"
+              ]
             },
             "reason": {
               "type": "string"
@@ -1196,6 +1210,13 @@
               ],
               "type": "string"
             },
+            "check_after": {
+              "type": [
+                "number",
+                "string",
+                "null"
+              ]
+            },
             "reason": {
               "type": "string"
             },
@@ -1806,6 +1827,13 @@
                 "custom"
               ],
               "type": "string"
+            },
+            "check_after": {
+              "type": [
+                "number",
+                "string",
+                "null"
+              ]
             },
             "reason": {
               "type": "string"
