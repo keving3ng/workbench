@@ -13,7 +13,7 @@ const data={
 };
 test('BENCH-151: homepage dashboard renders every chart from the aggregate, escaped and linked',()=>{
   const html=D.render(data,id=>id==='app'?'App & co':id);
-  assert.equal((html.match(/<svg /g)||[]).length,5);
+  assert.equal((html.match(/class="dash-svg/g)||[]).length,5);
   assert.match(html,/App &amp; co/);
   assert.match(html,/&lt;App&gt;/);
   assert.doesNotMatch(html,/<App>/);
@@ -24,6 +24,7 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.match(html,/Backlog shrank by 1/);
   assert.match(html,/median 1\.5h, p90 1\.0d/);
   assert.match(html,/2026-12-15: 4 done/);
+  assert.doesNotMatch(html,/style=/,'the CSP blocks inline styles');
   const empty=D.render({},id=>id);
   assert.equal((empty.match(/class="dash-empty"/g)||[]).length,6);
   assert.deepEqual([0,1,3,5,30].map(D.heatLevel),[0,1,2,3,4]);

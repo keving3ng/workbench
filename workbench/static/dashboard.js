@@ -152,10 +152,17 @@
     return lineChart + distribution(cycle.distribution || []);
   }
 
+  // The page CSP forbids inline style attributes, so bar lengths are SVG geometry.
+  function hbar(share, slot) {
+    const width = Math.max(0, Math.min(100, 100 * share)).toFixed(1);
+    return '<svg class="dash-bar-track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">' +
+      `<rect class="dash-track" width="100" height="8" rx="4"/><rect class="dash-bar ${slot}" width="${width}" height="8" rx="4"/></svg>`;
+  }
+
   function distribution(buckets) {
     const max = Math.max(1, ...buckets.map(b => b.count));
     const rows = buckets.map(b => `<li><span class="dash-bar-label">${esc(b.label)}</span>` +
-      `<span class="dash-bar-track"><span class="dash-bar s1" style="width:${(100 * b.count) / max}%"></span></span>` +
+      hbar(b.count / max, 's1') +
       `<b>${b.count}</b></li>`);
     return `<h3 class="dash-subhead">Distribution</h3><ul class="dash-bars">${rows.join('')}</ul>`;
   }
@@ -178,7 +185,7 @@
     const top = items.slice(0, 10);
     const max = Math.max(1, ...top.map(p => p.done));
     const rows = top.map(p => `<li><a class="dash-bar-label" href="/?project=${encodeURIComponent(p.project_id)}">${esc(p.name)}</a>` +
-      `<span class="dash-bar-track"><span class="dash-bar s6" style="width:${(100 * p.done) / max}%"></span></span>` +
+      hbar(p.done / max, 's6') +
       `<b title="${p.events} events">${p.done}</b></li>`);
     return '<p class="dash-note">Tickets done in the last 7 days; hover a count for all activity.</p>' +
       `<ul class="dash-bars">${rows.join('')}</ul>`;
