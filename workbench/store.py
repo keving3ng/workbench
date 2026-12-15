@@ -1605,6 +1605,36 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if validate_graph:
             self.validate_work_graph(db)
 
+    def record_blocking_dependency(self, db: sqlite3.Connection, key: str, blocker: dict | None, actor: str) -> None:
+        """BENCH-156: a block with cause 'dependency' naming a ticket adds that ticket to depends_on, once.
+
+        The link then outlives the release, so the ticket is not offered again until that ticket finishes. Cycles and
+        parent/subticket order conflicts are refused; the caller's transaction then saves nothing.
+        """
+        named = ((blocker or {}).get('resolution') or {}).get('task_id') or ''
+        if not blocker or blocker.get('cause') != 'dependency' or not named:
+            return
+        dep = self.task(db, named)['id']
+        if db.execute('SELECT 1 FROM dependencies WHERE task_id=? AND depends_on=?', (key, dep)).fetchone():
+            return
+        refused = f'Cannot block {key} on {dep}: '
+        require(dep != key, refused + 'a ticket cannot depend on itself', 409)
+        cycle = db.execute('''WITH RECURSIVE ancestors(id) AS (
+            SELECT depends_on FROM dependencies WHERE task_id=? UNION
+            SELECT d.depends_on FROM dependencies d JOIN ancestors a ON d.task_id=a.id)
+            SELECT 1 FROM ancestors WHERE id=?''', (dep, key)).fetchone()
+        require(not cycle, refused + f'{dep} already depends on {key}, so this would create a dependency cycle', 409)
+        db.execute('INSERT INTO dependencies VALUES(?,?)', (key, dep))
+        try:
+            self.validate_work_graph(db)
+        except Problem as problem:
+            raise Problem(409, refused + f'with the parent/subticket order this would create a completion cycle '
+                          f'({problem.message})') from problem
+        task = self.task(db, key)
+        self.event(db, key, task['project_id'], 'dependency_added', actor, json.dumps(
+            {'depends_on': dep, 'reason': f'Blocked with cause dependency on {dep}; {key} returns to ready when '
+             f'{dep} is finished'}))
+
     def create_task(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         data = status_input(priority_input(data))
         project = string(data, 'project_id', required=True)
@@ -2084,6 +2114,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.store_review_reason(db,key,change,review_reason)
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
+            if values['status'] == 'blocked' and ('blocker' in data or old['status'] != 'blocked'):
+                self.record_blocking_dependency(db, key, values['blocker'], actor)
             if any(k in data for k in ('parent_id','depends_on')):
                 self.validate_work_graph(db)
             self._update_release_claim(db, key, values)
@@ -2632,9 +2664,9 @@ ORDER BY e.id DESC LIMIT ?""",
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         """BENCH-118: when a task finishes or is cancelled, ready every dependant that was only waiting on it.
 
-        A dependant moves when its blocker cause is 'dependency' or its resolution names this task, and
-        every dependency (and any other task its resolution names) is finished. Blocks for other
-        causes stay blocked; task() flags them as dependencies_resolved.
+        A dependant moves when its blocker cause is 'dependency' and every dependency (and any task its
+        resolution names) is finished. Blocks for other causes stay blocked, even when their resolution
+        names this task (BENCH-156); task() flags them as dependencies_resolved.
         """
         rows = db.execute(
             "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
@@ -2645,7 +2677,7 @@ ORDER BY e.id DESC LIMIT ?""",
         for row in rows:
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
-            if not blocker or not (blocker['cause']=='dependency' or named==key):
+            if not blocker or blocker['cause']!='dependency':
                 continue
             if db.execute(
                 "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status "
@@ -2659,7 +2691,9 @@ ORDER BY e.id DESC LIMIT ?""",
                 "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
                 (time.time(), actor, row['id']),
             )
-            self.event(db,row['id'],row['project_id'],'dependencies_released',actor,json.dumps({'trigger':key,'from':'blocked','to':'ready'}))
+            reason = f'{key} is finished and was the last ticket this one was waiting on'
+            self.event(db, row['id'], row['project_id'], 'dependencies_released', actor,
+                       json.dumps({'trigger': key, 'from': 'blocked', 'to': 'ready', 'reason': reason}))
             released.append(row['id'])
         return released
 
@@ -2874,6 +2908,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         key = task['id']
         if req.action=='release':
             self._claim_release(db, key, req)
+            if (req.data.get('to_status') or 'ready') == 'blocked':
+                self.record_blocking_dependency(db, key, validate_blocker(req.data.get('blocker')), req.actor)
         elif req.action=='transfer':
             req.token = secrets.token_urlsafe(32)
             db.execute(

@@ -59,10 +59,51 @@ class DependencyRelease(unittest.TestCase):
         trigger = [e for e in released['events'] if e['kind'] == 'dependencies_released'][-1]
         self.assertIn(self.second['id'], trigger['body'])
 
+    def refuse_claim(self, task: dict, cause: str, task_id: str) -> dict:
+        claim = self.store.claim({}, 'agent', task['id'])
+        return self.store.claim(
+            {'to_status': 'blocked', 'blocker': blocker(cause, task_id)}, 'agent', task['id'], claim['claim_token'],
+            'release',
+        )
+
+    def test_bench_156_refused_claim_records_dependency_once_and_finishing_it_readies(self) -> None:
+        self.refuse_claim(self.second, 'dependency', self.first['id'])
+        current = self.store.detail(self.second['id'])
+        self.store.update_task(
+            self.second['id'], {'version': current['version'], 'blocker': blocker('dependency', self.first['id'])},
+            'agent', '',
+        )
+        blocked = self.store.detail(self.second['id'])
+        self.assertEqual(blocked['depends_on'], [self.first['id']])
+        self.assertEqual(len([e for e in blocked['events'] if e['kind'] == 'dependency_added']), 1)
+        self.assertNotIn(self.second['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+        self.finish(self.first)
+        released = self.store.detail(self.second['id'])
+        self.assertEqual(released['status'], 'ready')
+        trigger = [e for e in released['events'] if e['kind'] == 'dependencies_released'][-1]
+        self.assertIn('last ticket', trigger['body'])
+
+    def test_bench_156_dependency_block_that_would_cycle_is_refused(self) -> None:
+        child = self.make('Child', parent_id=self.first['id'])
+        self.store.update_task(
+            self.first['id'], {'version': self.first['version'], 'depends_on': [self.second['id']]}, 'human', ''
+        )
+        for task, on, expected in ((self.second, self.first, 'dependency cycle'),
+                                   (child, self.first, 'completion cycle')):
+            with self.subTest(expected), self.assertRaises(Problem) as raised:
+                self.refuse_claim(task, 'dependency', on['id'])
+            self.assertEqual(raised.exception.status, 409)
+            self.assertIn(expected, raised.exception.message)
+            after = self.store.detail(task['id'])
+            self.assertEqual((after['status'], after['depends_on']), ('in_progress', []))
+
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])
+        self.refuse_claim(self.second, 'user_input', self.first['id'])
+        self.assertEqual(self.store.detail(self.second['id'])['depends_on'], [])
         self.assertFalse(self.store.detail(waiting['id'])['dependencies_resolved'])
         self.finish(self.first)
+        self.assertEqual(self.store.detail(self.second['id'])['status'], 'blocked')
         after = self.store.detail(waiting['id'])
         self.assertEqual(after['status'], 'blocked')
         self.assertTrue(after['dependencies_resolved'])

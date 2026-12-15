@@ -328,7 +328,13 @@ so the human knows their part. For `user`, `user_action` may refine the overall
 action. `user_action` holds the exact commands and click paths as numbered steps,
 not a summary; the "Your actions" lane renders it step by step. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
 without embedded credentials. Existing `depends_on`/`blocked_by` links remain the
-source of truth for task prerequisites; a blocker reference does not add an edge.
+source of truth for task prerequisites. Blocking (update or release to `blocked`)
+with cause `dependency` and a `task_id` also adds that ticket to `depends_on`
+once, with a `dependency_added` event, so the ticket is not offered again before
+it finishes; a cycle or parent/subticket order conflict is refused (409) and
+nothing is saved. When the last dependency finishes, a ticket blocked with cause
+`dependency` returns to `ready` with a `dependencies_released` event. Blocks with
+any other cause never add an edge and stay blocked.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after
 a status change for context, but the prominent panel appears only while blocked.
