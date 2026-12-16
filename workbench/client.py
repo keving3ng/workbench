@@ -27,6 +27,7 @@ TASK_ROUTE=re.compile(r'^/api/tasks/([^/?#]+)(?:/([a-z-]+))?/?(?:[?#].*)?$')
 FENCED_ACTIONS=('heartbeat','release','transfer','checkpoint','delivery')
 TOKEN_ROUTES=('claim','heartbeat')
 HIDDEN_TOKEN='(kept in the claim cache)'
+CREATE_ROUTES=('/api/tasks','/api/tasks/batch')
 
 def agent_name() -> str:
     return os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename)
@@ -183,6 +184,26 @@ def hide_tokens(value: object) -> object:
     return value
 
 
+def unauthenticated_filing_warning(method: str, path: str, result: object) -> str:
+    """BENCH-161: one stderr line when a ticket this call created was filed under an unauthenticated name, else ''.
+
+    Bullpen will not start such tickets without Kevin's approval, and nothing else tells the filer.
+    """
+    if method != 'POST' or path.split('?')[0].rstrip('/') not in CREATE_ROUTES or not isinstance(result, dict):
+        return ''
+    tasks = result.get('items') if isinstance(result.get('items'), list) else [result]
+    unauthenticated = [t for t in tasks if isinstance(t, dict) and t.get('created_by_authenticated') is False]
+    if not unauthenticated:
+        return ''
+    ids = ', '.join(str(t.get('id')) for t in unauthenticated)
+    name = unauthenticated[0].get('created_by') or agent_name()
+    return (
+        f'warning: {ids} filed under the unauthenticated name {name!r}; automated runs will not pick it up '
+        f'without Kevin\'s approval. To file under a known identity, set WORKBENCH_AGENT and put that agent\'s '
+        f'wbt_ token in ~/.config/workbench/tokens/<agent> or WORKBENCH_TOKEN_FILE (see docs/agents.md, Clients).'
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--as', dest='lane', help='act as this named lane of WORKBENCH_AGENT, using its claim cache')
@@ -197,6 +218,9 @@ def main() -> None:
         raw = Path(args.json[1:]).read_text() if args.json and args.json.startswith('@') else args.json
         result = cached_request(args.method,args.path,json.loads(raw) if raw else None)
         print(json.dumps(result if args.show_claim_token else hide_tokens(result),indent=2))
+        warning = unauthenticated_filing_warning(args.method, args.path, result)
+        if warning:
+            print(warning, file=sys.stderr)
     except (OSError,ValueError,RuntimeError,URLError) as error:
         print(str(error),file=sys.stderr)
         sys.exit(1)

@@ -1,6 +1,9 @@
 """BENCH-85: the actor comes from a credential; a spoofed X-Agent never yields an authenticated, trusted created_by."""
+import contextlib
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,6 +153,45 @@ class Credentials(unittest.TestCase):
             self.assertEqual(status, 201)
             self.assertEqual(task['created_by'], 'claude-mac')
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
+
+    def run_wb(self, home: str, credential: str, argv: list[str]) -> tuple[str, str]:
+        """Run wb.py in-process; its HTTP requests reach this test's server through the socket stub."""
+        def forward(req: object, _timeout: float) -> io.BytesIO:
+            headers = {k.title(): v for k, v in req.header_items() if k.lower() in ('x-agent', 'authorization')}
+            body = json.loads(req.data) if req.data else None
+            _, _, reply = self.call(req.get_method(), req.selector, body, auth=False, extra=headers)
+            return io.BytesIO(json.dumps(reply).encode())
+
+        (Path(home) / 'token').write_text(credential)
+        environment = {'WORKBENCH_URL': 'http://localhost', 'WORKBENCH_AGENT': 'claude-mac',
+                       'WORKBENCH_TOKEN_FILE': str(Path(home) / 'token'),
+                       'WORKBENCH_CLAIM_CACHE': str(Path(home) / 'claims.json')}
+        out, err = io.StringIO(), io.StringIO()
+        with (mock.patch.dict(os.environ, environment, clear=True),
+              mock.patch.object(client, 'open_api', forward), mock.patch.object(sys, 'argv', ['wb.py', *argv]),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+            client.main()
+        return out.getvalue(), err.getvalue()
+
+    def test_bench_161_wb_warns_on_stderr_only_when_a_create_comes_back_unauthenticated(self) -> None:
+        token = self.mint('claude-mac')['token']
+        create = ['POST', '/api/tasks', json.dumps({'project_id': 'tst', 'title': 't'})]
+        # (label, token, wb.py arguments, ticket's created_by_authenticated); TST-1 is the unauthenticated one.
+        cases = (('unauthenticated create', '', create, False),
+                 ('authenticated create', token, create, True),
+                 ('read of an unauthenticated ticket', '', ['GET', '/api/tasks/TST-1'], False))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for label, credential, argv, authenticated in cases:
+            warns = label == 'unauthenticated create'
+            with self.subTest(label):
+                out, err = self.run_wb(directory.name, credential, argv)
+                printed = json.loads(out)
+                self.assertEqual(bool(err), warns, err)
+                self.assertEqual(printed['created_by_authenticated'], authenticated)
+                if warns:
+                    self.assertEqual(err.count('\n'), 1)
+                    self.assertIn(f"{printed['id']} filed under the unauthenticated name 'claude-mac'", err)
 
     def test_token_with_mismatching_x_agent_is_rejected(self) -> None:
         token = self.mint('agent-a-leon')

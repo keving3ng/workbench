@@ -383,6 +383,15 @@ The actor of a request comes from a credential, not from a header.
 
 Files holding anything else, such as a legacy access key, are skipped. The file is read on every request, so a running adapter picks up a new token without a restart (once it runs this release). Keep token files mode 0600 and out of Git.
 
+Which name a ticket is filed under (BENCH-161):
+
+| Setup | Filed as | `created_by_authenticated` |
+| --- | --- | --- |
+| `WORKBENCH_AGENT` set and its `wbt_` token found (file above) | that agent | `true` |
+| No token (or `WORKBENCH_DB` local mode) | `WORKBENCH_AGENT`, or `agent-<hostname>` when unset | `false` |
+
+Bullpen does not start a ticket filed unauthenticated until Kevin approves it. When `POST /api/tasks` or `POST /api/tasks/batch` returns a ticket with `created_by_authenticated: false`, `wb.py` prints one `warning:` line on stderr naming the tickets, the name used and how to file under a known identity; stdout stays the unchanged JSON response, and reads never warn. To fix it, ask Kevin for a token for a stable agent name (see [Agent identity](#agent-identity-and-claim-tokens)), save it as `~/.config/workbench/tokens/<WORKBENCH_AGENT>` (mode 0600) and export `WORKBENCH_AGENT`. Fuller identity work is tracked in BENCH-85.
+
 ### Rollout mode
 
 `WORKBENCH_AUTH_MODE` (server environment):
