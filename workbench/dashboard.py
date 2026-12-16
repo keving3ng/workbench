@@ -4,6 +4,7 @@ One read builds every chart series from tasks and task events, so the browser ne
 Days are local calendar days for the caller's UTC offset (``tz`` in minutes east of UTC).
 """
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -30,6 +31,9 @@ CACHE_SECONDS = 30
 OTHER = 'other'
 MAX_OFFSET_MINUTES = 14 * 60
 CACHE_ENTRIES = 64
+# BENCH-165: agent runs are grouped by family so one-ticket coordinator names never reach the key.
+AGENT_FAMILIES = (('bullpen', 'bullpen'), ('claude-mac', 'claude-mac'), ('codex', 'codex'), ('claude', 'claude'))
+TICKET_SUFFIX = re.compile(r'([-_.][A-Za-z][A-Za-z0-9]*-\d+)+$')
 
 
 def offset_minutes(value: object) -> int:
@@ -233,8 +237,17 @@ def agent_runs(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window)
             if not coordinator or coordinator == actor:
                 continue
             actor = coordinator
-        runs.append((actor, created_at))
+        runs.append((agent_family(actor), created_at))
     return stacked(window, runs)
+
+
+def agent_family(actor: str) -> str:
+    """The agent family behind an actor name: a known prefix, else the name without trailing ticket ids."""
+    name = (actor or '').strip().lower()
+    for prefix, family in AGENT_FAMILIES:
+        if name.startswith(prefix):
+            return family
+    return TICKET_SUFFIX.sub('', name) or OTHER
 
 
 def heatmap(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window) -> dict:

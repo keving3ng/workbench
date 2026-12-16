@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workbench import burndown
+from workbench import burndown, dashboard
 from workbench.store import Store
 
 DAY = 86400
@@ -209,6 +209,18 @@ class Burndown(unittest.TestCase):
         self.assertEqual((stats['hot_project']['detail'], stats['hot_project']['value']), ('app', 3))
         self.assertEqual((stats['night_points']['value'], stats['night_points']['tickets']), (5.0, 1))
         self.assertEqual((stats['next_milestone']['value'], stats['next_milestone']['remaining']), (10, 6))
+
+    def test_bench_165_agent_runs_group_by_family_without_ticket_names(self) -> None:
+        agents = ['bullpen-coord-bullpen-BULLPEN-122', 'bullpen-coord-workbench-BENCH-9', 'claude-mac-lane',
+                  'Codex-mac', 'claude-worker-7', 'nightly-APP-12', 'helper']
+        self.add(*({'claim': NOW - 3600, 'agent': agent, 'done': NOW - 60} for agent in agents))
+        db = self.store.connect()
+        try:
+            series = dashboard.build(db, None, NOW, TZ)['agents']['series']
+        finally:
+            db.close()
+        totals = {item['key']: item['total'] for item in series}
+        self.assertEqual(totals, {'bullpen': 2, 'claude-mac': 1, 'codex': 1, 'claude': 1, 'nightly': 1, 'helper': 1})
 
 
 if __name__ == '__main__':

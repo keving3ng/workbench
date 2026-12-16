@@ -41,7 +41,8 @@
         reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,
         reviewKey: query.get('review_item') || ''
       } : {}),
-      resource: hash
+      // BENCH-165: route-style fragments such as #/dashboard name a page, not a ticket or document.
+      resource: hash.includes('/') ? '' : hash
     };
   }
 

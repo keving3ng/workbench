@@ -47,6 +47,7 @@ test('review queue preserves kind filter, project, position, and selected item',
 test('keeps existing audit and milestone fragment links compatible', () => {
   assert.equal(navigation.parse('/?view=audit#BENCH-19').view, 'audit');
   assert.equal(navigation.parse('/#BENCH-M12').resource, 'BENCH-M12');
+  assert.equal(navigation.parse('/#/dashboard').resource, '', 'BENCH-165: #/dashboard opened a "Task not found" message');
   assert.equal(navigation.parse('/?view=unknown&status=unknown#%E0%A4%A').view, 'tasks');
 });
 

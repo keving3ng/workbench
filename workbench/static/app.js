@@ -1055,6 +1055,7 @@ $('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&reso
 
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
 async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}
+WorkbenchDashboard.attach($('#home-dashboard'));
 $('#home-dashboard').addEventListener('click',event=>{
   const tile=event.target.closest('a[data-state]');
   if(!tile||event.metaKey||event.ctrlKey||event.shiftKey)return;

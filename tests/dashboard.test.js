@@ -13,7 +13,7 @@ const data={
 };
 test('BENCH-151: homepage dashboard renders every chart from the aggregate, escaped and linked',()=>{
   const html=D.render(data,id=>id==='app'?'App & co':id);
-  assert.equal((html.match(/class="dash-svg/g)||[]).length,5);
+  assert.equal((html.match(/class="dash-svg/g)||[]).length,6);
   assert.match(html,/App &amp; co/);
   assert.match(html,/&lt;App&gt;/);
   assert.doesNotMatch(html,/<App>/);
@@ -22,12 +22,11 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.match(html,/1 on you · 1 on agents/);
   assert.match(html,/href="\/\?project=app"/);
   assert.match(html,/Backlog shrank by 1/);
-  assert.match(html,/median 1\.5h, p90 1\.0d/);
-  assert.match(html,/2026-12-15: 4 done/);
+  assert.match(html,/typical 1\.5h, slowest 10% 1\.0d/);
+  assert.match(html,/data-tip="Tue Dec 15: 4 tickets done"/);
   assert.doesNotMatch(html,/style=/,'the CSP blocks inline styles');
   const empty=D.render({},id=>id);
-  assert.equal((empty.match(/class="dash-empty"/g)||[]).length,9);
-  assert.deepEqual([0,1,3,5,30].map(D.heatLevel),[0,1,2,3,4]);
+  assert.equal((empty.match(/class="dash-empty"/g)||[]).length,10);
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/dashboard\.js.*app\.js/);
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/dashboard\.js'/);
 });
@@ -64,4 +63,34 @@ test('BENCH-164: one headline day and date per queue, urgent first, growing with
   assert.equal((html.match(/class="dash-fun"><li>/g)||[]).length,1);
   assert.equal((html.match(/<li><span class="dash-tile-label">/g)||[]).length,2);
   assert.deepEqual([{days:1,date:'2026-12-16'},{days:null},{days:3}].map(D.headline),['about 1 day, Dec 16','More than a year','about 3 days']);
+});
+test('BENCH-165: tight round scales, short dates, labelled six-month grid with a spread key, agent families, tap readout',()=>{
+  for(const peak of [1,2,3,4,5,7,9,13,26,49,51,99,101,267,499,999,0.4,2.6,26.5]){
+    const sc=D.scale(peak,Number.isInteger(peak));
+    assert.ok(sc.max>=peak&&peak/sc.max>2/3,`peak ${peak} on 0–${sc.max}`);
+  }
+  assert.deepEqual([267,26].map(v=>D.scale(v).max),[300,30]);
+  const counts=Array(182).fill(0);[40,41,42,43,44,45,46,47].forEach((d,i)=>{counts[d]=i+1;});counts[181]=20;
+  assert.deepEqual(D.heatSteps(counts).map(s=>[s.level,s.from,s.to]),[[0,0,0],[1,1,3],[2,4,5],[3,6,7],[4,8,20]]);
+  const agents={days,series:[{key:'other',counts:[3,3],total:6},{key:'bullpen',counts:[1,0],total:1},{key:'codex',counts:[0,1],total:1}]};
+  const html=D.render({...data,agents,heatmap:{start:'2026-06-17',counts},cycle_time:{...data.cycle_time,weeks:[
+    {start:'2026-12-01',count:3,median_seconds:600,p90_seconds:93600},{start:'2026-12-08',count:2,median_seconds:900,p90_seconds:7200}]}},id=>id);
+  assert.doesNotMatch(html,/\d{4}-\d\d-\d\d|\d\d\/\d\d|p90|median/,'dates read "Jun 17" and times "typical"/"slowest 10%"');
+  assert.match(html,/since Jun 17\./);
+  for(const label of ['>Jul<','>Aug<','>Dec<','>Mon<','>Wed<','>Fri<'])assert.ok(html.includes(label),label);
+  assert.match(html,/dash-heat-key[^]*>Less<[^]*dash-swatch h4"><\/span>8–20<\/li><li>More</);
+  assert.match(html,/>15m<[^]*>30h</,'each cycle chart has its own unit and scale');
+  const key=html.match(/aria-label="Agent runs per day by agent family"[^]*?<ul class="dash-legend">(.*?)<\/ul>/)[1];
+  assert.deepEqual([...key.matchAll(/<\/span>([^<]*) <b>/g)].map(m=>m[1]),['Bullpen','Codex','Other']);
+  assert.match(key,/^<li><span class="dash-swatch s1">.*<li><span class="dash-swatch other">/);
+  const slot=(keys,k)=>D.render({throughput:{days,series:keys.map(key=>({key,counts:[1,0],total:1}))}},id=>id)
+    .match(new RegExp(`dash-swatch (\\w+)"></span>${k} `))[1];
+  assert.equal(slot(['app','ops','web'],'ops'),slot(['web','ops','app','other'],'ops'),'a project keeps its colour');
+  const listeners={};
+  const readout={textContent:''};
+  const item={getAttribute:()=>'Tue Dec 15: 4 tickets done',classList:{add(){}},closest:()=>panel};
+  const panel={querySelector:q=>(q==='.dash-readout'?readout:null)};
+  D.attach({addEventListener:(type,fn)=>{listeners[type]=fn;}});
+  listeners.click({target:{closest:()=>item}});
+  assert.equal(readout.textContent,'Tue Dec 15: 4 tickets done','a tap shows the day');
 });
