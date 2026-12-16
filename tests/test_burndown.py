@@ -1,4 +1,4 @@
-"""BENCH-153: burndown projections, progress totals and fun stats on the homepage dashboard."""
+"""BENCH-153/BENCH-164: burndown projections, progress totals and fun stats on the homepage dashboard."""
 import calendar
 import json
 import tempfile
@@ -26,7 +26,8 @@ class Burndown(unittest.TestCase):
         self.directory.cleanup()
 
     def add(self, *rows: dict) -> list[str]:
-        """Insert tickets with explicit history: project, status, created, done, complexity, claim, parent, blocker."""
+        """Insert tickets with explicit history: project, status, priority, created, done, complexity, claim, parent,
+        blocker."""
         ids = []
         with self.store.transaction() as db:
             for row in rows:
@@ -36,8 +37,9 @@ class Burndown(unittest.TestCase):
                 db.execute(
                     """INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,
                     created_by,created_at,updated_at,completed_at,complexity,parent_id,blocker)
-                    VALUES(?,?,?,?,'','',?,2,'[]','human',?,?,?,?,?,?)""",
+                    VALUES(?,?,?,?,'','',?,?,'[]','human',?,?,?,?,?,?)""",
                     (key, row.get('project', 'app'), number, row.get('title', key), row.get('status', 'done'),
+                     row.get('priority', 2),
                      created, created, row.get('done'), row.get('complexity'), row.get('parent'),
                      json.dumps(row['blocker']) if row.get('blocker') else None),
                 )
@@ -50,10 +52,11 @@ class Burndown(unittest.TestCase):
                 ids.append(key)
         return ids
 
-    def build(self, project_id: str | None = None, tz: int = TZ, now: float = NOW) -> dict:
+    def build(self, project_id: str | None = None, tz: int = TZ, now: float = NOW,
+              method: burndown.Method = burndown.SHIPPED) -> dict:
         db = self.store.connect()
         try:
-            return burndown.build(db, project_id, now, tz)
+            return burndown.build(db, project_id, now, tz, method)
         finally:
             db.close()
 
@@ -110,8 +113,8 @@ class Burndown(unittest.TestCase):
         self.assertEqual(data['method']['excluded'], {'cancelled': 1, 'retroactive': 1, 'bulk': 5, 'umbrella': 1})
         self.assertEqual(data['speed']['points_per_day'], 2.0)
         ready = data['queues']['ready']
-        self.assertEqual((ready['tickets'], ready['points'], ready['alone']['days']), (1, 3.0, [2, 2]))
-        self.assertEqual(ready['alone']['dates'], ['2026-12-16', '2026-12-16'])
+        self.assertEqual((ready['tickets'], ready['points'], ready['days'], ready['safe_days']), (1, 3.0, 2, 2))
+        self.assertEqual((ready['date'], ready['safe_date']), ('2026-12-16', '2026-12-16'))
         self.assertEqual({p['key']: p['tickets'] for p in data['done']}['all'], 26)
         self.assertEqual(self.build('old')['queues']['ready']['tickets'], 1)
 
@@ -133,23 +136,65 @@ class Burndown(unittest.TestCase):
         ready = sized['ready']
         self.assertEqual((ready['tickets'], ready['points'], ready['estimated']), (3, 12.0, 2))
         self.assertEqual((sized['blocked_user']['tickets'], sized['blocked_other']['tickets']), (1, 0))
-        self.assertEqual(sized['all']['points'], 14.0)
+        # The blocked ticket waits on a person, so it is not work agents can start.
+        self.assertEqual((sized['all']['points'], sized['blocked']['points']), (12.0, 2.0))
 
         self.add(*[{'status': 'ready', 'complexity': 10, 'created': NOW - d * DAY} for d in range(1, 9)])
         growing = self.build()['queues']['ready']
-        self.assertEqual((growing['state'], growing['arrivals']), ('ok', {'state': 'growing'}))
-        self.assertIsNotNone(growing['alone']['days'][0])
+        # BENCH-164: a growing queue gives the two speeds and no finish date.
+        self.assertEqual(growing['state'], 'growing')
+        self.assertGreater(growing['arrivals_per_day'], growing['points_per_day'])
+        self.assertNotIn('date', growing)
 
-    def test_backtest_projects_from_an_earlier_date_and_measures_what_happened(self) -> None:
-        self.history(days=30, complexity=2)
-        result = self.store.connect()
+    def test_one_record_day_does_not_set_the_headline(self) -> None:
+        """BENCH-164: one 200-point day among 2-point days barely moves the headline; a plain average would."""
+        self.history(days=40, complexity=2)
+        record = LOCAL_MIDNIGHT - 5 * DAY
+        self.add(*[{'done': record + 3600 + i, 'complexity': 10, 'claim': record, 'created': record - 30 * DAY}
+                   for i in range(20)], {'status': 'ready', 'complexity': 10, 'created': record - 30 * DAY})
+        ready = self.build()['queues']['ready']
+        self.assertEqual((ready['days'], ready['date']), (5, '2026-12-19'))
+        mean = next(m for m in burndown.METHODS if m.key == 'mean')
+        self.assertEqual(self.build(method=mean)['queues']['ready']['days'], 1)
+
+    def test_urgent_work_first_p3_and_waiting_work_left_out_of_headlines(self) -> None:
+        """BENCH-164: P0-P1 has its own queue; P3 is in no headline; waiting work is not startable."""
+        self.history(days=40, complexity=2)
+        person = {'cause': 'user_input', 'resolution': {'owner': 'user'}}
+        later = {'cause': 'resource', 'check_after': NOW + DAY, 'resolution': {'owner': 'agent'}}
+        self.add({'status': 'ready', 'priority': 0, 'complexity': 2},
+                 {'status': 'ready', 'priority': 1, 'complexity': 2},
+                 {'status': 'ready', 'priority': 2, 'complexity': 4},
+                 {'status': 'ready', 'priority': 3, 'complexity': 9},
+                 {'status': 'blocked', 'priority': 3, 'complexity': 9, 'blocker': person},
+                 {'status': 'blocked', 'priority': 2, 'complexity': 2, 'blocker': person},
+                 {'status': 'blocked', 'priority': 1, 'complexity': 2, 'blocker': later},
+                 {'status': 'blocked', 'priority': 2, 'complexity': 2, 'blocker': {'cause': 'dependency'}})
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET created_at=? WHERE status!='done'", (LOCAL_MIDNIGHT - 40 * DAY,))
+        data = self.build()
+        sizes = {key: (q['tickets'], q['points']) for key, q in data['queues'].items()}
+        self.assertEqual(sizes, {'urgent': (2, 4.0), 'ready': (3, 8.0), 'blocked': (3, 6.0), 'blocked_user': (1, 2.0),
+                                 'blocked_other': (2, 4.0), 'all': (4, 10.0)})
+        self.assertEqual(data['left_out'], {'p3': 2, 'person': 1, 'date': 1})
+        self.assertEqual([data['queues'][k]['days'] for k in ('urgent', 'ready', 'all')], [2, 4, 5])
+
+    def test_replay_scores_each_past_day_against_what_happened(self) -> None:
+        """BENCH-164: steady work is forecast exactly; an urgent ticket nobody finishes counts as late."""
+        self.history(days=40, complexity=2)
+        self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 6 * DAY + 3600})
+        data = self.build()
+        self.assertEqual((data['queues']['ready']['error_days'], data['queues']['urgent']['error_days']), (0.0, 2.5))
+        db = self.store.connect()
         try:
-            test = burndown.backtest(result, None, NOW - 10 * DAY, TZ)
+            rows = burndown.compare(db, None, NOW, TZ)
         finally:
-            result.close()
-        # Ten tickets were still open at the cut-off: 20 points at 2 a day, and they really took 10 days.
-        self.assertEqual((test['tickets'], test['points'], test['alone']['days']), (10, 20.0, [10, 10]))
-        self.assertEqual((test['actual_days'], test['cleared_days']), (10, 10))
+            db.close()
+        self.assertEqual([row['key'] for row in rows], [m.key for m in burndown.METHODS])
+        today = rows[0]
+        self.assertEqual((today['wanted']['typical_error'], today['wanted']['scored']), (0.0, 25))
+        late = [r for r in today['urgent']['records'] if r['error'] is not None]
+        self.assertEqual([(r['forecast'], r['error'], r['late']) for r in late[:2]], [(2, 4, True), (2, 3, True)])
 
     def test_fun_stats_come_from_real_history(self) -> None:
         self.history(days=3, complexity=2)

@@ -236,18 +236,15 @@
     return `${Number.isInteger(value) ? value : value.toFixed(1)} pts`;
   }
 
-  // [p50, p85] simulated days; null means beyond the one-year horizon.
-  function dayRange(days) {
-    const [likely, safe] = days || [];
-    if (likely === null || likely === undefined) return 'More than a year';
-    if (safe === null) return `${likely}+ days`;
-    return likely === safe ? plural(likely, 'day') : `${likely}–${safe} days`;
+  // BENCH-164: one headline day count and date per queue; the later, safer date goes in the small print.
+  function headline(queue) {
+    if (queue.days === null || queue.days === undefined) return 'More than a year';
+    const days = queue.days === 1 ? 'about 1 day' : `about ${queue.days} days`;
+    return queue.date ? `${days}, ${shortDate(queue.date)}` : days;
   }
 
-  function finishLine(range) {
-    const [likely, safe] = range.dates;
-    if (!likely) return 'No finish date within a year.';
-    return `Likely done ${shortDate(likely)}` + (safe && safe !== likely ? ` · 85% sure by ${shortDate(safe)}` : '') + '.';
+  function perDay(value) {
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
   }
 
   function queueSize(queue) {
@@ -256,26 +253,30 @@
   }
 
   const QUEUE_EMPTY = {
+    urgent: 'No P0 or P1 work is ready.',
     ready: 'The ready queue is empty.',
     blocked: 'Nothing is blocked.',
-    all: 'No ready or blocked work.',
+    all: 'No work agents can start.',
   };
 
   function queueCard(title, queue, key, extra) {
+    const value = text => `<span class="dash-tile-value">${text}</span>`;
+    const sub = text => `<span class="dash-tile-sub">${text}</span>`;
     let body;
     if (!queue || queue.state === 'empty') {
-      body = `<span class="dash-tile-value">0 days</span><span class="dash-tile-sub">${QUEUE_EMPTY[key]}</span>`;
+      body = value('Nothing left') + sub(QUEUE_EMPTY[key]);
     } else if (queue.state === 'no_history') {
-      body = `<span class="dash-tile-value">–</span><span class="dash-tile-sub">${esc(queueSize(queue))}</span>` +
-        '<span class="dash-tile-sub">No finished work in recent history yet, so there is no speed to project from.</span>';
+      body = value('–') + sub(esc(queueSize(queue))) +
+        sub('No finished work in recent history yet, so there is no speed to project from.');
+    } else if (queue.state === 'growing') {
+      body = value('Growing') + sub(esc(queueSize(queue))) +
+        sub(`New work arrives faster than it is finished: ${perDay(queue.arrivals_per_day)} pts a day in, ` +
+          `${perDay(queue.points_per_day)} done.`);
     } else {
-      const arrivals = queue.arrivals.state === 'growing'
-        ? 'With new tickets: the queue is growing; new work arrives faster than it is finished.'
-        : `With new tickets: ${dayRange(queue.arrivals.days)}. ${finishLine(queue.arrivals)}`;
-      body = `<span class="dash-tile-value">${dayRange(queue.alone.days)}</span>` +
-        `<span class="dash-tile-sub">${esc(queueSize(queue))}</span>` +
-        `<span class="dash-tile-sub">No new tickets: ${finishLine(queue.alone)}</span>` +
-        (key === 'blocked' ? '' : `<span class="dash-tile-sub">${arrivals}</span>`);
+      const safe = queue.safe_date && queue.safe_date !== queue.date
+        ? sub(`Later, safer date: ${shortDate(queue.safe_date)}.`)
+        : queue.safe_days === null ? sub('The safer date is more than a year out.') : '';
+      body = value(headline(queue)) + sub(esc(queueSize(queue))) + safe;
     }
     return `<div class="dash-tile dash-forecast"><span class="dash-tile-label">${title}</span>${body}${extra || ''}</div>`;
   }
@@ -283,24 +284,39 @@
   function blockedSplit(queues) {
     const rows = [['blocked_user', 'Waiting on you'], ['blocked_other', 'Waiting on anything else']].map(([key, label]) => {
       const queue = queues[key] || {};
-      const days = queue.state === 'ok' ? ` · ${dayRange(queue.alone.days)}` : '';
-      return `<li>${label}: <b>${plural(queue.tickets || 0, 'ticket')}</b>${queue.tickets ? ` · ${points(queue.points)}${days}` : ''}</li>`;
+      return `<li>${label}: <b>${plural(queue.tickets || 0, 'ticket')}</b>${queue.tickets ? ` · ${points(queue.points)}` : ''}</li>`;
     });
     return `<ul class="dash-split">${rows.join('')}</ul>`;
+  }
+
+  function offBy(error) {
+    if (error === null || error === undefined) return 'not measured yet (too little finished history)';
+    const days = Math.round(error);
+    return days ? `usually off by about ${plural(days, 'day')}` : 'usually right to the day';
   }
 
   function method(data) {
     const speed = data.speed || {};
     const m = data.method || {};
+    const queues = data.queues || {};
     const excluded = m.excluded || {};
     const left = Object.entries(excluded).filter(([, count]) => count).map(([key, count]) => `${count} ${key}`);
     const items = [
+      `Headline: the middle result of ${m.runs} simulated futures that replay real past days, drawn so a day
+        ${m.half_life_days} days older counts half. The later, safer date is the 85% result.`,
+      `Checked against the last ${m.replay_days} days, forecasting each day from what was known then:
+        P0 and P1 work ${offBy((queues.urgent || {}).error_days)}; P0–P2 work ${offBy((queues.ready || {}).error_days)}.`,
+      'Which work: Urgent is ready P0 and P1. Ready is ready P0–P2. Everything agents can start adds blocked P0–P2 ' +
+        'work that is not waiting on a person or a later check-again date. P3 is in none of them.',
       `Size: each ticket's complexity points (1–10). Without one, the median of finished tickets in the same project,
         then of all finished tickets. ${plural(m.estimated_open || 0, 'open ticket')} sized this way.`,
-      `Speed: ${points(speed.points_per_day || 0)} a day, weighted so a day ${m.half_life_days} days older counts half;
-        ${plural(speed.history_days || 0, 'past day')} (up to ${m.history_days}), idle days included; ${speed.active_days || 0} had finished work.`,
-      `New work: ${points(speed.arrivals_per_day || 0)} a day arrives on the same weighting.`,
-      `Range: ${m.runs} simulated futures that replay real past days, drawn by the same weights; the range is the 50% and 85% results.`,
+      `Speed: ${points(speed.points_per_day || 0)} a day over ${plural(speed.history_days || 0, 'past day')}
+        (up to ${m.history_days}), idle days included; ${speed.active_days || 0} had finished work.
+        New P0–P2 work: ${points(speed.arrivals_per_day || 0)} a day. When it arrives as fast as work is finished,
+        no date is shown.`,
+      'Also tried: capping one-off record days, sizes learned from similar finished tickets (project, work type, ' +
+        'priority), speed from the same priorities only, and counting only work agents can start. None was more ' +
+        'accurate on the 30-day replay they were checked on, so this method stays.',
       'Not counted toward speed: cancelled tickets, retroactive closes, bulk closes (' +
         `${m.bulk_size}+ unclaimed closes, each within ${m.bulk_minutes} minutes of the last) and umbrella tickets with subtickets` +
         (left.length ? ` (here: ${left.join(', ')})` : '') + '. They still count in the totals below.',
@@ -311,16 +327,27 @@
       items.filter(Boolean).map(item => `<li>${esc(item.replace(/\s+/g, ' '))}</li>`).join('') + '</ul></details>';
   }
 
+  function leftOut(left) {
+    const waiting = [left.person ? `${left.person} waiting on you` : '', left.date ? `${left.date} waiting for a later date` : '']
+      .filter(Boolean);
+    const parts = [
+      left.p3 ? `Left out of every queue: ${plural(left.p3, 'P3 ticket')} (wanted, not now).` : '',
+      waiting.length ? `Not work agents can start: ${waiting.join(', ')}.` : '',
+    ].filter(Boolean);
+    return parts.length ? `<p class="dash-note">${parts.join(' ')}</p>` : '';
+  }
+
   function forecast(data) {
     const queues = data.queues;
     if (!queues) return '<p class="dash-empty">No projection yet.</p>';
     const speed = data.speed || {};
     const note = `<p class="dash-note">Days of work left at the recent speed of ${points(speed.points_per_day || 0)} a day.</p>`;
-    return note + '<div class="dash-tiles dash-tiles-3">' +
+    return note + '<div class="dash-tiles dash-tiles-4 dash-forecasts">' +
+      queueCard('Urgent: P0 and P1 ready', queues.urgent, 'urgent') +
       queueCard('Ready queue', queues.ready, 'ready') +
-      queueCard('Blocked queue', queues.blocked, 'blocked', blockedSplit(queues)) +
-      queueCard('If everything were unblocked today', queues.all, 'all') +
-      '</div>' + method(data);
+      queueCard('Blocked queue, if unblocked', queues.blocked, 'blocked', blockedSplit(queues)) +
+      queueCard('Everything agents can start', queues.all, 'all') +
+      '</div>' + leftOut(data.left_out || {}) + method(data);
   }
 
   const PERIOD_LABELS = {
@@ -402,7 +429,7 @@
       '</div>';
   }
 
-  const api = { render, duration, niceMax, heatLevel, dayRange };
+  const api = { render, duration, niceMax, heatLevel, headline };
   root.WorkbenchDashboard = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

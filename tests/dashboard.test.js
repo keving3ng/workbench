@@ -31,27 +31,31 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/dashboard\.js.*app\.js/);
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/dashboard\.js'/);
 });
-test('BENCH-153: burndown ranges, growing and empty queues, period changes and fun stats render from the aggregate',()=>{
-  const ok=(days,dates)=>({days,dates});
+test('BENCH-164: one headline day and date per queue, urgent first, growing without a date, P3 count and measured error',()=>{
+  const empty={state:'empty',tickets:0,points:0,estimated:0};
   const burndown={
     speed:{points_per_day:2.5,arrivals_per_day:1,tickets_per_day:1,history_days:42,active_days:30},
     queues:{
-      ready:{state:'ok',tickets:4,points:10,estimated:1,alone:ok([4,6],['2026-12-18','2026-12-20']),arrivals:{state:'growing'}},
-      blocked:{state:'empty',tickets:0,points:0,estimated:0},
-      blocked_user:{state:'empty',tickets:0,points:0,estimated:0},blocked_other:{state:'empty',tickets:0,points:0,estimated:0},
-      all:{state:'ok',tickets:4,points:10,estimated:1,alone:ok([4,null],['2026-12-18',null]),arrivals:{state:'ok',days:[null,null],dates:[null,null]}},
+      urgent:{state:'ok',tickets:2,points:5,estimated:0,days:2,date:'2026-12-17',safe_days:3,safe_date:'2026-12-18',error_days:1.4},
+      ready:{state:'growing',tickets:4,points:10,estimated:1,days:4,points_per_day:2.5,arrivals_per_day:3.25,error_days:null},
+      blocked:empty,blocked_user:empty,blocked_other:empty,
+      all:{state:'ok',tickets:4,points:10,estimated:1,days:4,date:'2026-12-18',safe_days:null,safe_date:null},
     },
+    left_out:{p3:3,person:1,date:0},
     done:[{key:'today',tickets:2,points:5,previous_tickets:3,previous_points:6},{key:'all',tickets:40,points:90,previous_tickets:30,previous_points:70}],
     fun:[{key:'slowest',value:90000,detail:'<b>Big</b>',task_id:'APP-1'},{key:'hot_project',value:3,detail:'app'},{key:'unknown',value:1}],
-    method:{half_life_days:14,history_days:42,runs:1000,bulk_size:5,excluded:{bulk:5,cancelled:0},estimated_open:1,inactive_projects_left_out:true},
+    method:{half_life_days:14,history_days:42,replay_days:30,runs:500,bulk_size:5,excluded:{bulk:5,cancelled:0},estimated_open:1,inactive_projects_left_out:true},
   };
   const html=D.render({burndown},id=>id==='app'?'App':id);
-  assert.match(html,/4–6 days/);
-  assert.match(html,/Likely done Dec 18 · 85% sure by Dec 20/);
-  assert.match(html,/queue is growing/);
-  assert.match(html,/Nothing is blocked\./);
-  assert.match(html,/4\+ days/);
-  assert.match(html,/With new tickets: More than a year/);
+  const values=[...html.matchAll(/dash-forecast"><span class="dash-tile-label">([^<]*)<\/span><span class="dash-tile-value">([^<]*)</g)].map(m=>[m[1],m[2]]);
+  assert.deepEqual(values.map(v=>v[1]),['about 2 days, Dec 17','Growing','Nothing left','about 4 days, Dec 18']);
+  assert.match(values[0][0],/P0 and P1/);
+  assert.ok(!values.some(v=>/–/.test(v[1])),'no range in a headline');
+  assert.match(html,/Later, safer date: Dec 18\./);
+  assert.match(html,/safer date is more than a year out/);
+  assert.match(html,/3\.3 pts a day in, 2\.5 done/);
+  assert.match(html,/Left out of every queue: 3 P3 tickets \(wanted, not now\)\. Not work agents can start: 1 waiting on you\./);
+  assert.match(html,/P0 and P1 work usually off by about 1 day; P0–P2 work not measured yet/);
   assert.match(html,/▼ 1 vs yesterday \(3\)/);
   assert.match(html,/\+10 in 30 days/);
   assert.match(html,/href="\/#APP-1">&lt;b&gt;Big&lt;\/b&gt;/);
@@ -59,5 +63,5 @@ test('BENCH-153: burndown ranges, growing and empty queues, period changes and f
   assert.match(html,/here: 5 bulk\)/);
   assert.equal((html.match(/class="dash-fun"><li>/g)||[]).length,1);
   assert.equal((html.match(/<li><span class="dash-tile-label">/g)||[]).length,2);
-  assert.deepEqual([[3,3],[1,1],[2,null],[null,null]].map(D.dayRange),['3 days','1 day','2+ days','More than a year']);
+  assert.deepEqual([{days:1,date:'2026-12-16'},{days:null},{days:3}].map(D.headline),['about 1 day, Dec 16','More than a year','about 3 days']);
 });
