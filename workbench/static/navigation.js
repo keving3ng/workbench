@@ -72,7 +72,15 @@
     history[`${mode}State`]({ workbenchResource: Boolean(state.resource) }, '', build(state, pathname));
   }
 
-  const api = { parse, build, commit };
+  // BENCH-162: a fresh load of a status-filtered task link scrolls to the list below the dashboard.
+  // Plain loads, ticket links, and back/forward or reload (the browser restores scroll) stay put.
+  function opensAtList(urlLike, navigationType = 'navigate') {
+    if (navigationType !== 'navigate') return false;
+    const route = parse(urlLike);
+    return route.view === 'tasks' && !route.resource && new URL(urlLike, 'http://workbench.local').searchParams.has('status');
+  }
+
+  const api = { parse, build, commit, opensAtList };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

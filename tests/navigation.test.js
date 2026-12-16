@@ -100,3 +100,16 @@ test('schedules and stats views parse and build with optional project scope', ()
     assert.equal(navigation.build({ view, project: '', status: 'active' }), `/?view=${view}`);
   }
 });
+
+test('BENCH-162: only a fresh load of a status-filtered task link opens at the list', () => {
+  for (const [url, type, expected] of [
+    ['/?status=blocked', 'navigate', true],
+    ['/?project=workbench&status=ready', undefined, true],
+    ['/', 'navigate', false],
+    ['/?project=workbench', 'navigate', false],
+    ['/?status=blocked', 'back_forward', false],
+    ['/?status=blocked', 'reload', false],
+    ['/?status=blocked#BENCH-1', 'navigate', false],
+    ['/?view=documents&status=blocked', 'navigate', false],
+  ]) assert.equal(navigation.opensAtList(url, type), expected, `${url} ${type}`);
+});

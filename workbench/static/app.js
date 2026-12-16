@@ -50,6 +50,15 @@ const refresher=WorkbenchRefresh.createRefresher({
   onFailure:(error,first)=>{showConnectionProblem(true,error.message);if(first)toast('Refresh failed: '+error.message);},
   onRecovered:()=>showConnectionProblem(false),
 });
+// BENCH-162: bring the filtered list (with its column heading) to the top and give its first heading keyboard focus.
+function focusTaskList(){
+  const list=$('#task-list');
+  const head=$('.table-head');
+  const target=list.querySelector('.group-title')||list;
+  target.tabIndex=-1;
+  (head.hidden?target:head).scrollIntoView({block:'start'});
+  target.focus({preventScroll:true});
+}
 function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>refresher.tick(),15000); }
 // BENCH-120: a failed background refresh shows a banner instead of vanishing.
 function showConnectionProblem(failed,message){
@@ -572,7 +581,7 @@ document.querySelectorAll('dialog').forEach(WorkbenchDialogs.bindBackdropClose);
 let searchTimer;
 $('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
 $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
-(async()=>{try{await api('/meta');refreshAuth();try{await load();}finally{showWorkspace();}if(!new URLSearchParams(location.search).has('sort')&&projectSort==='name'){history.replaceState({workbenchResource:false},'',WorkbenchNavigation.build(routeState(),location.pathname));resourceHistory=false;}await openRouteResource();}catch(error){toast(error.message);}})();
+(async()=>{try{await api('/meta');refreshAuth();try{await load();}finally{showWorkspace();}if(WorkbenchNavigation.opensAtList(location.href,performance.getEntriesByType?.('navigation')[0]?.type))focusTaskList();if(!new URLSearchParams(location.search).has('sort')&&projectSort==='name'){history.replaceState({workbenchResource:false},'',WorkbenchNavigation.build(routeState(),location.pathname));resourceHistory=false;}await openRouteResource();}catch(error){toast(error.message);}})();
 
 function renderDocumentList(){
   const tabs=$('#tabs');tabs.replaceChildren();
