@@ -18,6 +18,16 @@ from pathlib import Path
 from workbench import burndown, dashboard, finished
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
+from workbench.boardroom import (
+    check_decision_slot,
+    ensure_boardroom_table,
+    insert_record,
+    link_superseded,
+    record_view,
+    retire_superseded,
+    search_records,
+    validate_record,
+)
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.planning import Planning, listed_ids, progress
@@ -569,6 +579,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_schedules(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
+            ensure_boardroom_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
             self.migrate_missing_completion_times(db)
@@ -965,6 +976,28 @@ e.kind='completed_at_unknown')""").fetchall():
         db.execute('''CREATE TABLE IF NOT EXISTS unauthenticated_writes (
             actor TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, count INTEGER NOT NULL,
             first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(actor,method,route))''')
+
+    def create_boardroom_record(
+            self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
+    ) -> dict:
+        with self.transaction() as db:
+            validate_record(kind, subject_key, body)
+            check_decision_slot(db, kind, subject_key, supersedes)
+            if supersedes is not None:
+                retire_superseded(db, supersedes)
+            record_id = insert_record(db, kind, subject_key, body, actor)
+            if supersedes is not None:
+                link_superseded(db, supersedes, record_id)
+            self.event(db, None, None, 'boardroom_record_created', actor,
+                       json.dumps({'id': record_id, 'kind': kind, 'supersedes': supersedes}, sort_keys=True))
+            row = db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone()
+            return record_view(row)
+
+    def search_boardroom_records(
+            self, kind: str | None = None, subject_key: str | None = None, include_superseded: bool = False,
+    ) -> list[dict]:
+        with self.connect() as db:
+            return search_records(db, kind, subject_key, include_superseded)
 
     def connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15, factory=Connection)
