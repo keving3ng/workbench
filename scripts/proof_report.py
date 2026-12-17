@@ -117,7 +117,8 @@ def table(title: str, groups: dict) -> list[str]:
     rows = [f'| {title} | real | n/a | n/a share |', '|---|---:|---:|---:|']
     for key, counts in sorted(groups.items(), key=lambda item: (-sum(item[1].values()), item[0])):
         total = counts['real'] + counts['na']
-        rows.append(f"| {key} | {counts['real']} | {counts['na']} | {counts['na'] / total:.0%} |")
+        share = f"{counts['na'] / total:.0%}" if total else '-'  # a line no finished ticket answered
+        rows.append(f"| {key} | {counts['real']} | {counts['na']} | {share} |")
     return rows
 
 

@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/proof_report.py'
 def result(red_green: str, ui: str = 'n/a: no UI change') -> str:
     return '\n'.join([
         'Did it.', '## Proof', 'change: abc1234 on main, pushed to origin/main', 'slop: check PASS',
-        'tests: `npm test` exit 0', f'red/green: {red_green}', f'ui: {ui}', 'live: n/a: no deploy',
+        'tests: `npm test` exit 0', f'red/green: {red_green}', f'ui: {ui}',
         'not verified: n/a: nothing outstanding',
     ])
 
@@ -48,6 +48,7 @@ class ProofReportTest(unittest.TestCase):
             '| ui | reword the guide | 2 |',
             '| not verified | leave it | 0 |',
             '| tests | leave it | 0 | never skipped |',
+            '| live | 0 | 0 | - |',  # BENCH-163: a line no ticket answered no longer divides by zero
             '| alpha | 0 | 2 | 100% |',
             '| bullpen | 0 | 1 | 100% |',
         ]
