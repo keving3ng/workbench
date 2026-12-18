@@ -65,6 +65,11 @@ class TokenCapabilityTests(unittest.TestCase):
                    context(self.store, capabilities, {'version': 1, 'outcome': 'approved'}))
         self.assertEqual(refused.exception.status, 403)
 
+    def test_a_boardroom_write_token_cannot_claim_a_ticket(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'tasks', 'BENCH-1', 'claim'], context(self.store, ('boardroom_write',), {}))
+        self.assertEqual(refused.exception.status, 403)
+
     def test_a_restricted_token_is_refused_on_a_read_it_has_no_capability_for(self) -> None:
         with self.assertRaises(Problem) as refused:
             handle(
