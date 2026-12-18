@@ -591,6 +591,22 @@ class ClientAgentName(unittest.TestCase):
                 with mock.patch.dict(os.environ, {'WORKBENCH_AGENT': 'claude-mac-tdarr161'}):
                     self.assertEqual(client.agent_name(), 'claude-mac-tdarr161')
 
+    def test_claude_mac_worker_falls_back_to_the_shared_workers_token(self) -> None:
+        """BENCH-206: a claude-mac-* worker with no token file of its own uses the shared claude-mac-workers token."""
+        with tempfile.TemporaryDirectory() as home:
+            tokens = Path(home) / 'tokens'
+            tokens.mkdir()
+            (tokens / 'claude-mac-workers').write_text('wbt_shared\n')
+            env = {k: v for k, v in os.environ.items() if k != 'WORKBENCH_TOKEN_FILE'}
+            with (
+                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
+                mock.patch.dict(os.environ, env, clear=True),
+            ):
+                self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_shared')
+                (tokens / 'claude-mac-tdarr161').write_text('wbt_own\n')
+                self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_own')
+                self.assertEqual(client.read_agent_token('codex-mac'), '')
+
     def test_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
         """BENCH-206: no stored claude-mac token, so the run keeps the old host-based name and still works (warned by BENCH-161)."""
         with tempfile.TemporaryDirectory() as home:

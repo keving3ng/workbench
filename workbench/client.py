@@ -48,12 +48,20 @@ def stored_token_exists(agent: str) -> bool:
         return False
     return value.startswith(TOKEN_PREFIX)
 
+SHARED_WORKER_TOKEN_NAME='claude-mac-workers'
+MAC_WORKER_PREFIX='claude-mac-'
+
 def token_file_candidates(agent: str) -> list[Path]:
-    """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>."""
+    """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>.
+
+    BENCH-206: a claude-mac-* worker with no file of its own falls back to the shared claude-mac-workers file.
+    """
     candidates=[]
     if os.getenv('WORKBENCH_TOKEN_FILE'):
         candidates.append(Path(os.environ['WORKBENCH_TOKEN_FILE']).expanduser())
     candidates.append(DEFAULT_TOKEN_DIRECTORY.expanduser()/agent)
+    if agent.startswith(MAC_WORKER_PREFIX):
+        candidates.append(DEFAULT_TOKEN_DIRECTORY.expanduser()/SHARED_WORKER_TOKEN_NAME)
     return candidates
 
 def read_agent_token(agent: str) -> str:
