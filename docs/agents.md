@@ -233,6 +233,8 @@ The server also sweeps orphaned claims on its own (BENCH-148). Every `LEASE_SWEE
 
 Checkpoint writes increment the task version and count as activity, but do not extend `claim_until`; continue using heartbeat for lease renewal. The returned task and a successor's claim response include the checkpoint.
 
+Boardroom pulls changes from Workbench on its own schedule; Workbench never writes into Boardroom (BENCH-222). `GET /api/boardroom/sync?cursor=<cursor>&limit=<1-1000>` returns `tasks` changed after the cursor (by `updated_at`, then id), new task `events` (by id; `dispatch` events are the usage record) and new agent `runs` (run metrics, by `recorded_at`), plus the next `cursor` and `more` when any stream had rows left over. Omit `cursor` for the first pull, store the returned one and send it back next time; an idle pull returns the same cursor. Only a signed-in session or a token minted with the `boardroom_sync` capability can read it, since it carries run metrics. Claim tokens are never included. Workbench keeps no raw MCP call log (the MCP adapter runs on the agent's machine), so the feed has none. Asks resolved in Boardroom come back through `POST /api/boardroom/asks/{id}/resolve`.
+
 MCP implementation references: [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), and [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
 

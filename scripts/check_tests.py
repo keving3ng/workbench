@@ -14,8 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 531  # BENCH-214: CI time per PR per day (main was at 530)
-MAX_TEST_LINES = 10625
+MAX_TEST_CASES = 534  # BENCH-222: Boardroom change feed (main was at 531)
+MAX_TEST_LINES = 10700
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)

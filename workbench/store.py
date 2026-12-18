@@ -80,6 +80,7 @@ from workbench.statuses import (
     default_new_status,
     status_input,
 )
+from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
@@ -1105,6 +1106,25 @@ e.kind='completed_at_unknown')""").fetchall():
         row = validate_run(data, actor)
         with self.transaction() as db:
             return insert_run(db, row)
+
+    def sync_changes(self, cursor: str | None, limit: str | None = None) -> dict:
+        """BENCH-222: tasks, task events and run metrics changed after `cursor`, for Boardroom's scheduled pull."""
+        position, size = decode_cursor(cursor), page_limit(limit)
+        with self.connect() as db:
+            db.execute('BEGIN')
+            task_rows = changed_task_ids(db, position['task'], size)
+            events = new_events(db, position['event'], size)
+            runs = new_runs(db, position['run'], size)
+            more = any(len(rows) > size for rows in (task_rows, events, runs))
+            task_rows, events, runs = task_rows[:size], events[:size], runs[:size]
+            tasks = [self.task(db, row['id'], lean=True) for row in task_rows]
+        if task_rows:
+            position['task'] = [task_rows[-1]['updated_at'], task_rows[-1]['id']]
+        if events:
+            position['event'] = events[-1]['id']
+        if runs:
+            position['run'] = [runs[-1]['recorded_at'], runs[-1]['agent'], runs[-1]['run_key']]
+        return {'tasks': tasks, 'events': events, 'runs': runs, 'cursor': encode_cursor(position), 'more': more}
 
     def run_summary(self) -> list[dict]:
         with self.connect() as db:

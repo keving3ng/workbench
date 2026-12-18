@@ -437,6 +437,14 @@ def close_boardroom_thread(c: RouteContext) -> Response:
     return created(c.store.close_thread(c.params['id'], memory_diff, no_changes, c.actor))
 
 
+def sync_changes(c: RouteContext) -> Response:
+    # BENCH-222: the feed carries run metrics, which are Kevin's, so an unrestricted agent token is not enough:
+    # only a login session or a token minted with boardroom_sync (Boardroom's scheduled pull) reads it.
+    synced = c.capabilities is not None and 'boardroom_sync' in c.capabilities
+    require(c.human_session or synced, 'Only Kevin or the Boardroom sync token can read the change feed', 403)
+    return ok(c.store.sync_changes(c.query.get('cursor'), c.query.get('limit')))
+
+
 def boardroom_summary(c: RouteContext) -> Response:
     return ok(c.store.boardroom_summary(human=c.human_session))
 
@@ -605,6 +613,7 @@ ROUTES = (
     route('POST', '/api/agent-runs', record_agent_run, server_only=True),
     route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
     route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
+    route('GET', '/api/boardroom/sync', sync_changes, server_only=True, capability='boardroom_sync'),
     route('POST', '/api/boardroom/records', record_boardroom_record, server_only=True, capability='boardroom_write'),
     route(
         'POST', '/api/boardroom/threads/{id}/close', close_boardroom_thread,
