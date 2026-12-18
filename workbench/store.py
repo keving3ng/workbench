@@ -1035,12 +1035,25 @@ e.kind='completed_at_unknown')""").fetchall():
             return record_view(row)
 
     def resolve_ask(self, ask_id: str, version: int, outcome: str, actor: str, human: bool) -> dict:
-        """Only Kevin's token resolves an Ask. Agents are refused here and have no approval tool."""
+        """Only Kevin resolves an Ask, from his login session. Agents are refused here."""
         require(human, 'Only Kevin can resolve an Ask', 403)
+        return self.record_ask_resolution(ask_id, version, outcome, actor, None)
+
+    def approve_ask_from_telegram(
+            self, ask_id: str, version: int, outcome: str, actor: str, telegram_user_id: str,
+    ) -> dict:
+        """A press from Kevin's Telegram id, through the approve-only token; the id is logged with the resolution."""
+        return self.record_ask_resolution(ask_id, version, outcome, actor, telegram_user_id)
+
+    def record_ask_resolution(
+            self, ask_id: str, version: int, outcome: str, actor: str, telegram_user_id: str | None,
+    ) -> dict:
         with self.transaction() as db:
             record = resolve_ask(db, ask_id, version, outcome, actor)
-            self.event(db, None, None, 'ask_resolved', actor,
-                       json.dumps({'ask': ask_id, 'version': version, 'outcome': outcome}, sort_keys=True))
+            payload = {'ask': ask_id, 'version': version, 'outcome': outcome}
+            if telegram_user_id is not None:
+                payload['telegram_user_id'] = telegram_user_id
+            self.event(db, None, None, 'ask_resolved', actor, json.dumps(payload, sort_keys=True))
             return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:

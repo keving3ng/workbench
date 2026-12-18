@@ -37,7 +37,7 @@ TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
 # BENCH-183: what a restricted token may call. Each capability is listed on the routes it unlocks.
-TOKEN_CAPABILITIES = ('boardroom_write',)
+TOKEN_CAPABILITIES = ('boardroom_write', 'boardroom_approve')
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60

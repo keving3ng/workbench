@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -64,6 +65,52 @@ class TokenCapabilityTests(unittest.TestCase):
             handle('POST', ['api', 'boardroom', 'asks', 'ask-1', 'resolve'],
                    context(self.store, capabilities, {'version': 1, 'outcome': 'approved'}))
         self.assertEqual(refused.exception.status, 403)
+
+    def open_ask(self) -> str:
+        body = {
+            'what': 'Raise the trial price', 'why': 'Flat conversion', 'default_action': 'keep',
+            'deadline': time.time() + 3600,
+        }
+        return self.store.create_ask(body, 'pm')['id']
+
+    def test_an_approve_token_resolves_an_ask_for_a_telegram_press_and_logs_the_id(self) -> None:
+        ask_id = self.open_ask()
+        response = handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                          context(self.store, ('boardroom_approve',),
+                                  {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
+        self.assertEqual(response.status, 200)
+        logged = self.store.connect().execute("SELECT body FROM events WHERE kind = 'ask_resolved'").fetchall()
+        self.assertIn('"telegram_user_id": "42"', logged[-1][0])
+
+    def test_an_approve_token_without_a_telegram_id_is_refused(self) -> None:
+        ask_id = self.open_ask()
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, ('boardroom_approve',), {'version': 1, 'outcome': 'approved'}))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_a_boardroom_write_token_cannot_approve_an_ask(self) -> None:
+        ask_id = self.open_ask()
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, ('boardroom_write',),
+                           {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_an_unrestricted_agent_token_cannot_approve_an_ask(self) -> None:
+        ask_id = self.open_ask()
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, None, {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_a_telegram_id_that_is_not_digits_is_refused(self) -> None:
+        ask_id = self.open_ask()
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, ('boardroom_approve',),
+                           {'version': 1, 'outcome': 'approved', 'telegram_user_id': 'kevin'}))
+        self.assertEqual(refused.exception.status, 400)
 
     def test_a_boardroom_write_token_cannot_claim_a_ticket(self) -> None:
         with self.assertRaises(Problem) as refused:

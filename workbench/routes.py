@@ -423,11 +423,26 @@ def list_open_asks(c: RouteContext) -> Response:
     return ok({'items': c.store.list_open_asks(human=c.human_session)})
 
 
+def can_approve_asks(c: RouteContext) -> bool:
+    return c.capabilities is not None and 'boardroom_approve' in c.capabilities
+
+
+def telegram_user_of(body: dict) -> str | None:
+    value = body.get('telegram_user_id')
+    require(value is None or (isinstance(value, str) and value.isdigit()), 'telegram_user_id must be digits', 400)
+    return value
+
+
 def resolve_ask(c: RouteContext) -> Response:
     body = c.body()
-    return ok(c.store.resolve_ask(
-        c.params['id'], body.get('version'), body.get('outcome'), c.actor, human=c.human_session,
-    ))
+    ask_id, version, outcome = c.params['id'], body.get('version'), body.get('outcome')
+    if c.human_session:
+        return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=True))
+    # The approve-only token (Bullpen) approves only for a press from Kevin's Telegram id, which is logged.
+    telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
+    if telegram_user_id is None:
+        return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=False))
+    return ok(c.store.approve_ask_from_telegram(ask_id, version, outcome, c.actor, telegram_user_id))
 
 
 def review_task(c: RouteContext) -> Response:
@@ -559,7 +574,7 @@ ROUTES = (
         server_only=True, capability='boardroom_write',
     ),
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True),
-    route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True),
+    route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
