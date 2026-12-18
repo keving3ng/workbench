@@ -57,6 +57,18 @@ class BoardroomRecordTests(unittest.TestCase):
             self.store.create_boardroom_record('decision', 'pricing', {'text': 'v3'}, 'kevin', supersedes=first['id'])
         self.assertEqual(refused.exception.status, 409)
 
+    def test_generic_writes_cannot_bypass_the_ask_path(self) -> None:
+        ask_body = {'what': 'x', 'why': 'y', 'default_action': 'z', 'deadline': 4102444800, 'version': 9}
+        initiative = self.store.create_boardroom_record('initiative', None, {'text': 'a'}, 'pm')
+        cases = [
+            ('ask through the generic path', 'ask', None, ask_body, None),
+            ('decision superseding an initiative', 'decision', 'pricing', {'text': 'd'}, initiative['id']),
+        ]
+        for name, kind, subject_key, body, supersedes in cases:
+            with self.subTest(name), self.assertRaises(Problem):
+                self.store.create_boardroom_record(kind, subject_key, body, 'pm', supersedes=supersedes)
+        self.assertEqual(self.store.search_boardroom_records('initiative')[0]['status'], 'live')
+
     def test_non_decision_records_may_share_a_subject_key(self) -> None:
         self.store.create_boardroom_record('initiative', 'pricing', {'text': 'a'}, 'pm')
         self.store.create_boardroom_record('initiative', 'pricing', {'text': 'b'}, 'pm')

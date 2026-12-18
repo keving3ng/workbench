@@ -25,6 +25,7 @@ from workbench.boardroom import (
     link_superseded,
     live_ask_row,
     record_view,
+    require_same_kind,
     resolve_ask,
     retire_superseded,
     search_records,
@@ -983,12 +984,12 @@ e.kind='completed_at_unknown')""").fetchall():
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
     ) -> dict:
+        require(kind != 'ask', 'Asks are created with create_ask, not the generic record path', 400)
         with self.transaction() as db:
             validate_record(kind, subject_key, body)
-            if kind == 'ask':
-                validate_ask(body)
             check_decision_slot(db, kind, subject_key, supersedes)
             if supersedes is not None:
+                require_same_kind(db, supersedes, kind)
                 retire_superseded(db, supersedes)
             record_id = insert_record(db, kind, subject_key, body, actor)
             if supersedes is not None:

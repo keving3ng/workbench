@@ -167,3 +167,11 @@ def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str,
         db, 'ask_resolution', key, {'ask': ask_id, 'version': version, 'outcome': outcome}, approver,
     )
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (resolution_id,)).fetchone())
+
+
+def require_same_kind(db: sqlite3.Connection, superseded_id: str, kind: str) -> None:
+    """A record may only replace one of its own kind, so a generic write cannot retire an Ask or another type."""
+    row = db.execute('SELECT kind FROM boardroom_records WHERE id = ?', (superseded_id,)).fetchone()
+    require(row is not None, f'Record {superseded_id} not found', 404)
+    require(row['kind'] == kind,
+            f'Record {superseded_id} is a {row["kind"]}, not a {kind}, and cannot supersede one', 400)
