@@ -1,10 +1,35 @@
 const NOT_INSTRUMENTED = 'not instrumented yet';
 const ROWS = [
-  { title: 'Runner job pickup time (queued to started)', ticket: 'BENCH-207', value: (s) => `p50 ${s.pickup_seconds_p50}s · p90 ${s.pickup_seconds_p90}s (n=${s.pickup_sample})`, note: 'GitHub job timestamps, jonas-label jobs, last 7 days' },
-  { title: '% of Actions minutes on the Jonas runner', ticket: 'BENCH-211', value: (s) => `${s.jonas_minutes_share_pct}%`, note: 'Job minutes, jonas label vs all jobs, 12 runner repos, last 7 days' },
-  { title: 'CI time per PR (push to green), median', ticket: 'BENCH-214', value: (s) => `${s.ci_minutes_per_pr_median} min (n=${s.ci_minutes_per_pr_sample} PRs)`, note: 'First run to last run per PR head commit, successful heads only' },
-  { title: 'Runner job success rate (runner-caused failures)', ticket: 'BENCH-210', value: () => NOT_INSTRUMENTED, note: 'Rule approved: runner lost, or died during runner setup' },
-  { title: 'Workbench auth coverage (% requests authenticated)', ticket: 'BENCH-212', value: () => NOT_INSTRUMENTED, note: 'Needs a request counter for all requests' },
+  {
+    title: 'Runner job pickup time (queued to started)',
+    ticket: 'BENCH-207',
+    value: (s) => `p50 ${s.pickup_seconds_p50}s · p90 ${s.pickup_seconds_p90}s (n=${s.pickup_sample})`,
+    note: 'GitHub job timestamps, jonas-label jobs, last 7 days',
+  },
+  {
+    title: '% of Actions minutes on the Jonas runner',
+    ticket: 'BENCH-211',
+    value: (s) => `${s.jonas_minutes_share_pct}%`,
+    note: 'Job minutes, jonas label vs all jobs, 12 runner repos, last 7 days',
+  },
+  {
+    title: 'CI time per PR (push to green), median',
+    ticket: 'BENCH-214',
+    value: (s) => `${s.ci_minutes_per_pr_median} min (n=${s.ci_minutes_per_pr_sample} PRs)`,
+    note: 'First run to last run per PR head commit, successful heads only',
+  },
+  {
+    title: 'Runner job success rate (runner-caused failures)',
+    ticket: 'BENCH-210',
+    value: () => NOT_INSTRUMENTED,
+    note: 'Rule approved: runner lost, or died during runner setup',
+  },
+  {
+    title: 'Workbench auth coverage (% requests authenticated)',
+    ticket: 'BENCH-212',
+    value: () => NOT_INSTRUMENTED,
+    note: 'Needs a request counter for all requests',
+  },
   { title: 'Time to recover after a Jonas restart or reboot', ticket: 'BENCH-213', value: () => NOT_INSTRUMENTED, note: 'Needs restart events recorded' },
   { title: 'Workbench MCP call success rate', ticket: 'BENCH-197', value: () => NOT_INSTRUMENTED, note: 'Needs call outcome recording' },
   { title: 'Runner queue time at peak (16 runners busy)', ticket: 'BENCH-215', value: () => NOT_INSTRUMENTED, note: 'Needs peak window definition' },
@@ -17,15 +42,21 @@ function renderRows(snapshot) {
   for (const row of ROWS) {
     const tr = document.createElement('tr');
     const value = snapshot ? row.value(snapshot) : NOT_INSTRUMENTED;
-    tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td><td></td><td class="muted">${row.note}</td>`;
+    tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
+      + `<td></td><td class="muted">${row.note}</td>`;
     tr.children[1].textContent = value;
     body.appendChild(tr);
   }
 }
 
+// Standalone page: app.js is not loaded here, so this is its only fetch. It reads a static JSON file.
+async function api(path) {
+  const response = await fetch(path, { cache: 'no-store' });
+  return response.ok ? response.json() : null;
+}
+
 async function load() {
-  const response = await fetch('/okr.json', { cache: 'no-store' });
-  const snapshot = response.ok ? await response.json() : null;
+  const snapshot = await api('/okr.json');
   document.getElementById('generated').textContent = snapshot
     ? `GitHub data generated ${snapshot.generated_at} (refresh: python3 scripts/okr_github.py workbench/static/okr.json)`
     : 'No snapshot loaded.';
