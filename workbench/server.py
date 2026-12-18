@@ -305,6 +305,12 @@ class Handler(BaseHTTPRequestHandler):
     def has_body(self) -> bool:
         return int(self.headers.get('Content-Length', '0') or '0') > 0
 
+    def capabilities(self) -> tuple | None:
+        token = self.identity.token
+        if not token or token.get('capabilities') is None:
+            return None
+        return tuple(token['capabilities'])
+
     def route_context(self) -> routes.RouteContext:
         return routes.RouteContext(
             store=self.server.store,
@@ -314,6 +320,7 @@ class Handler(BaseHTTPRequestHandler):
             has_body=self.has_body,
             token=self.headers.get('X-Claim-Token', ''),
             authenticated=self.identity.authenticated,
+            capabilities=self.capabilities(),
             human=self.identity.human,
             human_session=self.identity.human_session,
             auth_mode=self.auth_settings().mode,

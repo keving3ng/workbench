@@ -112,6 +112,7 @@ class RouteContext:
     has_body: Callable[[], bool]
     token: str = ''
     authenticated: bool = False
+    capabilities: tuple | None = None
     human: bool = False
     human_session: bool = False
     auth_mode: str = 'off'
@@ -129,6 +130,7 @@ class Route:
     pattern: tuple
     handler: Callable[[RouteContext], Response]
     server_only: bool = False
+    capability: str | None = None
 
     def match(self, method: str, parts: Sequence[str]) -> dict | None:
         """Path parameters when this route serves the request, else None."""
@@ -397,6 +399,20 @@ def agent_run_summary(c: RouteContext) -> Response:
     return ok({'items': c.store.run_summary()})
 
 
+def record_boardroom_record(c: RouteContext) -> Response:
+    body = c.body()
+    return created(c.store.create_boardroom_record(
+        body.get('kind'), body.get('subject_key'), body.get('body'), c.actor,
+    ))
+
+
+def close_boardroom_thread(c: RouteContext) -> Response:
+    body = c.body()
+    memory_diff = body.get('memory_diff', [])
+    no_changes = body.get('no_changes', False)
+    return created(c.store.close_thread(c.params['id'], memory_diff, no_changes, c.actor))
+
+
 def boardroom_summary(c: RouteContext) -> Response:
     return ok(c.store.boardroom_summary(human=c.human_session))
 
@@ -484,8 +500,9 @@ def export(c: RouteContext) -> Response:
     return ok(c.store.export())
 
 
-def route(method: str, path: str, handler: Callable[[RouteContext], Response], server_only: bool = False) -> Route:
-    return Route(method, tuple(path.strip('/').split('/')), handler, server_only)
+def route(method: str, path: str, handler: Callable[[RouteContext], Response], server_only: bool = False,
+          capability: str | None = None) -> Route:
+    return Route(method, tuple(path.strip('/').split('/')), handler, server_only, capability)
 
 
 ROUTES = (
@@ -534,6 +551,11 @@ ROUTES = (
     route('POST', '/api/agent-runs', record_agent_run, server_only=True),
     route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
     route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
+    route('POST', '/api/boardroom/records', record_boardroom_record, server_only=True, capability='boardroom_write'),
+    route(
+        'POST', '/api/boardroom/threads/{id}/close', close_boardroom_thread,
+        server_only=True, capability='boardroom_write',
+    ),
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
@@ -578,5 +600,15 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
     if found is None:
         raise Problem(404, not_found)
     selected, params = found
+    require_capability(selected, context)
     context.params = params
     return selected.handler(context)
+
+
+def require_capability(selected: Route, context: RouteContext) -> None:
+    """A restricted token (BENCH-183) reaches only the routes that list one of its capabilities."""
+    if context.capabilities is None:
+        return
+    if selected.capability in context.capabilities:
+        return
+    raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')

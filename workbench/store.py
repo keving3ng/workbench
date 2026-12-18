@@ -981,6 +981,10 @@ e.kind='completed_at_unknown')""").fetchall():
             id TEXT PRIMARY KEY, agent TEXT NOT NULL, scope TEXT NOT NULL, label TEXT NOT NULL,
             token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at REAL NOT NULL,
             last_used_at REAL, revoked_at REAL, revoked_by TEXT)''')
+        # BENCH-183: NULL capabilities means unrestricted, so tokens minted before this column keep their access.
+        token_columns = {row['name'] for row in db.execute('PRAGMA table_info(agent_tokens)')}
+        if 'capabilities' not in token_columns:
+            db.execute('ALTER TABLE agent_tokens ADD COLUMN capabilities TEXT')
         db.execute('''CREATE TABLE IF NOT EXISTS human_sessions (
             session_hash TEXT PRIMARY KEY, credential_digest TEXT NOT NULL,
             created_at REAL NOT NULL, expires_at REAL NOT NULL)''')

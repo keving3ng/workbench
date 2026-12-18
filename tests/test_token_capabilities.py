@@ -1,0 +1,81 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from workbench.auth import AuthStore
+from workbench.errors import Problem
+from workbench.routes import RouteContext, handle
+from workbench.store import Store
+
+
+def context(store: Store, capabilities: tuple | None, method_body: dict | None = None,
+            human_session: bool = False) -> RouteContext:
+    body = method_body or {}
+    return RouteContext(
+        store=store,
+        actor='chief-of-staff',
+        query={},
+        read_body=lambda maximum=None: body,
+        has_body=lambda: bool(body),
+        capabilities=capabilities,
+        human_session=human_session,
+    )
+
+
+class TokenCapabilityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'workbench.db')
+        self.auth = AuthStore(self.store)
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def test_a_token_minted_without_capabilities_is_unrestricted(self) -> None:
+        minted = self.auth.mint_token({'agent': 'leon'}, 'kevin')
+        self.assertIsNone(self.auth.lookup_token(minted['token'])['capabilities'])
+
+    def test_a_restricted_token_records_its_capabilities(self) -> None:
+        minted = self.auth.mint_token({'agent': 'chief-of-staff', 'capabilities': ['boardroom_write']}, 'kevin')
+        self.assertEqual(self.auth.lookup_token(minted['token'])['capabilities'], ['boardroom_write'])
+
+    def test_an_unknown_capability_is_refused(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.auth.mint_token({'agent': 'chief-of-staff', 'capabilities': ['approve_asks']}, 'kevin')
+        self.assertEqual(refused.exception.status, 400)
+
+    def test_a_boardroom_write_token_can_write_a_decision_and_close_a_thread(self) -> None:
+        capabilities = ('boardroom_write',)
+        decision = handle(
+            'POST', ['api', 'boardroom', 'records'],
+            context(self.store, capabilities, {'kind': 'decision', 'subject_key': 'pricing', 'body': {'text': 'v1'}}),
+        )
+        self.assertEqual(decision.status, 201)
+        closed = handle(
+            'POST', ['api', 'boardroom', 'threads', 'thread-1', 'close'],
+            context(self.store, capabilities, {'memory_diff': [decision.data['id']], 'no_changes': False}),
+        )
+        self.assertEqual(closed.status, 201)
+
+    def test_a_boardroom_write_token_is_refused_on_other_writes(self) -> None:
+        capabilities = ('boardroom_write',)
+        with self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', 'ask-1', 'resolve'],
+                   context(self.store, capabilities, {'version': 1, 'outcome': 'approved'}))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_a_restricted_token_is_refused_on_a_read_it_has_no_capability_for(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            handle(
+                'GET', ['api', 'boardroom', 'summary'],
+                context(self.store, ('boardroom_write',), human_session=True),
+            )
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_an_unrestricted_caller_keeps_its_access(self) -> None:
+        response = handle('GET', ['api', 'boardroom', 'summary'], context(self.store, None, human_session=True))
+        self.assertEqual(response.status, 200)
+
+
+if __name__ == '__main__':
+    unittest.main()

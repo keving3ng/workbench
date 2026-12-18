@@ -36,6 +36,8 @@ COOKIE_SECURE_ENV = 'COOKIE_SECURE'
 TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
+# BENCH-183: what a restricted token may call. Each capability is listed on the routes it unlocks.
+TOKEN_CAPABILITIES = ('boardroom_write',)
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60
@@ -236,13 +238,15 @@ class AuthStore:
         label = data.get('label', '')
         if not isinstance(label, str) or len(label) > TOKEN_LABEL_LIMIT:
             raise Problem(400, 'label must be a short string')
+        capabilities = checked_capabilities(data.get('capabilities'))
         raw = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
         token_id = 'tok_' + secrets.token_hex(TOKEN_ID_BYTES)
         now = time.time()
         with self.store.transaction() as db:
             db.execute(
-                'INSERT INTO agent_tokens(id,agent,scope,label,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
-                (token_id, agent, scope, label, secret_digest(raw), actor, now),
+                'INSERT INTO agent_tokens(id,agent,scope,label,token_hash,created_by,created_at,capabilities)'
+                ' VALUES(?,?,?,?,?,?,?,?)',
+                (token_id, agent, scope, label, secret_digest(raw), actor, now, capabilities),
             )
             self.store.event(db, None, None, 'auth_token_minted', actor, _event_body(token_id, agent, scope, label))
             row = self._token(db, token_id)
@@ -381,7 +385,20 @@ class AuthStore:
     def _public(row: sqlite3.Row) -> dict:
         item = dict(row)
         item.pop('token_hash')
+        item['capabilities'] = json.loads(item['capabilities']) if item.get('capabilities') is not None else None
         return item
+
+
+def checked_capabilities(value: object) -> str | None:
+    """None means unrestricted. A list names what the token may call and is stored as JSON."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise Problem(400, 'capabilities must be a list of names')
+    unknown = sorted(set(value) - set(TOKEN_CAPABILITIES))
+    if unknown:
+        raise Problem(400, f'Unknown capabilities: {", ".join(unknown)}')
+    return json.dumps(sorted(set(value)))
 
 
 def _event_body(token_id: str, agent: str, scope: str, label: str) -> str:
