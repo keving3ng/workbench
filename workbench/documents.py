@@ -159,6 +159,12 @@ def _review_row(row: sqlite3.Row) -> dict:
         review[key]=json.loads(review[key]) if review.get(key) else None
     return review
 
+def refuse_reserved_title(title: str, old: dict | None, reserved_ok: bool) -> None:
+    # BENCH-178: role documents are written only by the role module, never by a generic write.
+    reserved = is_reserved_title(title) or bool(old and is_reserved_title(old['title']))
+    require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
+
+
 class Documents:
     def document(self, db: sqlite3.Connection, key: str, history: bool = False) -> dict:
         row=db.execute('''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
@@ -445,9 +451,7 @@ t ON t.id=d.task_id WHERE 1=1'''
                 )
             values={**(old or {}),**data}
             title=string(values,'title',required=True,limit=300)
-            # BENCH-178: role documents are written only by the role module, never by a generic write.
-            reserved=is_reserved_title(title) or bool(old and is_reserved_title(old['title']))
-            require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
+            refuse_reserved_title(title, old, reserved_ok)
             string(values,'content',required=True,limit=1000000)
             content=values['content'] # preserve imported text exactly, including trailing newlines
             kind=values.get('kind','document')
