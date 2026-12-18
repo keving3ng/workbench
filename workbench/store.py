@@ -23,9 +23,12 @@ from workbench.boardroom import (
     ensure_boardroom_table,
     insert_record,
     link_superseded,
+    live_ask_row,
     record_view,
+    resolve_ask,
     retire_superseded,
     search_records,
+    validate_ask,
     validate_record,
 )
 from workbench.documents import Documents
@@ -982,6 +985,8 @@ e.kind='completed_at_unknown')""").fetchall():
     ) -> dict:
         with self.transaction() as db:
             validate_record(kind, subject_key, body)
+            if kind == 'ask':
+                validate_ask(body)
             check_decision_slot(db, kind, subject_key, supersedes)
             if supersedes is not None:
                 retire_superseded(db, supersedes)
@@ -992,6 +997,29 @@ e.kind='completed_at_unknown')""").fetchall():
                        json.dumps({'id': record_id, 'kind': kind, 'supersedes': supersedes}, sort_keys=True))
             row = db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone()
             return record_view(row)
+
+    def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
+        """An Ask is immutable once sent: an edit supersedes it with the next version."""
+        with self.transaction() as db:
+            validate_ask(body)
+            version = 1
+            if supersedes is not None:
+                version = json.loads(live_ask_row(db, supersedes)['body'])['version'] + 1
+            record_id = insert_record(db, 'ask', None, {**body, 'version': version}, actor)
+            if supersedes is not None:
+                retire_superseded(db, supersedes)
+                link_superseded(db, supersedes, record_id)
+            row = db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone()
+            return record_view(row)
+
+    def resolve_ask(self, ask_id: str, version: int, outcome: str, actor: str, human: bool) -> dict:
+        """Only Kevin's token resolves an Ask. Agents are refused here and have no approval tool."""
+        require(human, 'Only Kevin can resolve an Ask', 403)
+        with self.transaction() as db:
+            record = resolve_ask(db, ask_id, version, outcome, actor)
+            self.event(db, None, None, 'ask_resolved', actor,
+                       json.dumps({'ask': ask_id, 'version': version, 'outcome': outcome}, sort_keys=True))
+            return record
 
     def search_boardroom_records(
             self, kind: str | None = None, subject_key: str | None = None, include_superseded: bool = False,

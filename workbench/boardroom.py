@@ -24,6 +24,7 @@ def ensure_boardroom_table(db: sqlite3.Connection) -> None:
     db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS boardroom_one_live_decision
         ON boardroom_records(subject_key)
         WHERE kind = 'decision' AND status = 'live' AND subject_key IS NOT NULL''')
+    ensure_resolution_index(db)
 
 
 def validate_record(kind: str, subject_key: str | None, body: dict) -> None:
@@ -114,3 +115,55 @@ def record_view(row: sqlite3.Row) -> dict:
         'created_by': row['created_by'],
         'created_at': row['created_at'],
     }
+
+
+ASK_FIELDS = ('what', 'why', 'default_action')
+ASK_OUTCOMES = ('approved', 'rejected')
+
+
+def ensure_resolution_index(db: sqlite3.Connection) -> None:
+    """One resolution per Ask version: a second resolution must match the first or is refused."""
+    db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS boardroom_one_resolution_per_ask_version
+        ON boardroom_records(subject_key) WHERE kind = 'ask_resolution' ''')
+
+
+def validate_ask(body: dict) -> None:
+    for field in ASK_FIELDS:
+        value = body.get(field)
+        require(isinstance(value, str) and value.strip() != '', f'ask.{field} must be a non-empty string')
+    deadline = body.get('deadline')
+    require(isinstance(deadline, (int, float)) and not isinstance(deadline, bool), 'ask.deadline must be a timestamp')
+
+
+def ask_resolution_key(ask_id: str, version: int) -> str:
+    return f'{ask_id}@v{version}'
+
+
+def live_ask_row(db: sqlite3.Connection, ask_id: str) -> sqlite3.Row:
+    row = db.execute("SELECT * FROM boardroom_records WHERE id = ? AND kind = 'ask'", (ask_id,)).fetchone()
+    require(row is not None, f'Ask {ask_id} not found', 404)
+    return row
+
+
+def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str, approver: str) -> dict:
+    """Compare-and-set: only the live version, before its deadline, resolves.
+
+    The same outcome again is idempotent."""
+    require(outcome in ASK_OUTCOMES, f'outcome must be one of {", ".join(ASK_OUTCOMES)}')
+    ask = live_ask_row(db, ask_id)
+    body = json.loads(ask['body'])
+    require(ask['status'] == 'live' and body.get('version') == version,
+            f'Ask {ask_id} version {version} is stale; reload the Ask and try again', 409)
+    require(time.time() < body['deadline'], f'Ask {ask_id} has expired and cannot be resolved', 409)
+    key = ask_resolution_key(ask_id, version)
+    existing = db.execute(
+        "SELECT id, body FROM boardroom_records WHERE kind = 'ask_resolution' AND subject_key = ?", (key,),
+    ).fetchone()
+    if existing is not None:
+        require(json.loads(existing['body'])['outcome'] == outcome,
+                f'Ask {ask_id} version {version} was already resolved differently', 409)
+        return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (existing['id'],)).fetchone())
+    resolution_id = insert_record(
+        db, 'ask_resolution', key, {'ask': ask_id, 'version': version, 'outcome': outcome}, approver,
+    )
+    return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (resolution_id,)).fetchone())
