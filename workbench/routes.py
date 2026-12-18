@@ -606,9 +606,16 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
 
 
 def require_capability(selected: Route, context: RouteContext) -> None:
-    """A restricted token (BENCH-183) reaches only the routes that list one of its capabilities."""
-    if context.capabilities is None:
+    """Capability routes (BENCH-183) need a signed-in caller or an agent token whose capabilities name them.
+
+    A missing capability list means an unrestricted token or a login session, so only a request with no
+    credential at all is refused outright.
+    """
+    if context.capabilities is not None:
+        if selected.capability in context.capabilities:
+            return
+        raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
+    if selected.capability is None:
         return
-    if selected.capability in context.capabilities:
-        return
-    raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
+    if not context.authenticated:
+        raise Problem(403, 'Sign in or use an agent token for this endpoint', 'capability_denied')

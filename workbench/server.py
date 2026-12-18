@@ -162,6 +162,9 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith('/api/auth/'):
             return False
         self.authorize(path)
+        if self.capabilities() is not None:
+            # BENCH-183: a restricted token has no business with login, sessions or token administration.
+            raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
         if self.handle_auth_identity(path, method, auth):
             return True
         if not self.identity.human_session:

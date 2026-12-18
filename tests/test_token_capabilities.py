@@ -9,7 +9,7 @@ from workbench.store import Store
 
 
 def context(store: Store, capabilities: tuple | None, method_body: dict | None = None,
-            human_session: bool = False) -> RouteContext:
+            human_session: bool = False, authenticated: bool = True) -> RouteContext:
     body = method_body or {}
     return RouteContext(
         store=store,
@@ -19,6 +19,7 @@ def context(store: Store, capabilities: tuple | None, method_body: dict | None =
         has_body=lambda: bool(body),
         capabilities=capabilities,
         human_session=human_session,
+        authenticated=authenticated,
     )
 
 
@@ -69,6 +70,14 @@ class TokenCapabilityTests(unittest.TestCase):
             handle(
                 'GET', ['api', 'boardroom', 'summary'],
                 context(self.store, ('boardroom_write',), human_session=True),
+            )
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_a_caller_with_no_credential_is_refused_on_a_capability_route(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            handle(
+                'POST', ['api', 'boardroom', 'records'],
+                context(self.store, None, {'kind': 'decision', 'subject_key': 'x', 'body': {}}, authenticated=False),
             )
         self.assertEqual(refused.exception.status, 403)
 
