@@ -14,8 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 529  # BENCH-210: runner success rate per day (main was at 528)
-MAX_TEST_LINES = 10485
+MAX_TEST_CASES = 530  # BENCH-211: jonas minutes share per day (main was at 529)
+MAX_TEST_LINES = 10552
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)

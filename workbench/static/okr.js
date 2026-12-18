@@ -10,8 +10,9 @@ const ROWS = [
   {
     title: '% of Actions minutes on the Jonas runner',
     ticket: 'BENCH-211',
-    value: (s) => `${s.jonas_minutes_share_pct}%`,
-    note: 'Job minutes, jonas label vs all jobs, 12 runner repos, last 7 days',
+    value: (s) => (s.jonas_minutes_share_by_day ? shareDays(s) : NOT_IN_SNAPSHOT),
+    note: 'Job minutes, jonas label vs all jobs (GitHub-hosted and any other self-hosted), 12 runner repos, '
+      + 'by UTC day the job finished, last 7 days (today is partial)',
   },
   {
     title: 'CI time per PR (push to green), median',
@@ -39,6 +40,16 @@ const ROWS = [
   { title: 'Agent task completion rate (no retry or manual fix)', ticket: 'BENCH-216', value: () => NOT_INSTRUMENTED, note: 'Needs manual-fix definition' },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
+
+// BENCH-211: 7-day total, then one line per day, e.g. "2026-12-17: 14.2% (30.5 of 214.8 min)".
+function shareDays(s) {
+  const days = s.jonas_minutes_share_by_day.map((d) => {
+    const total = d.jonas_minutes + d.github_hosted_minutes + d.other_self_hosted_minutes;
+    if (d.share_pct === null) return `${d.day}: no job minutes`;
+    return `${d.day}: ${d.share_pct}% (${d.jonas_minutes} of ${Math.round(total * 10) / 10} min)`;
+  });
+  return [`7 days: ${s.jonas_minutes_share_pct}%`, ...days].join('\n');
+}
 
 // BENCH-210: one line per day, e.g. "2026-12-17: 96.0% (24 ok, 1 runner failure, 3 code failures left out)".
 function runnerDays(days) {

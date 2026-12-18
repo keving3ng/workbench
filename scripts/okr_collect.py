@@ -19,12 +19,13 @@ from okr_github import compute_snapshot
 METRIC_FIELDS = (
     'pickup_seconds_p50',
     'pickup_seconds_p90',
-    'jonas_minutes_share_pct',
     'ci_minutes_per_pr_median',
 )
 
 
 RUNNER_SUCCESS_METRIC = 'runner_success_pct'
+JONAS_SHARE_METRIC = 'jonas_minutes_share_pct'
+JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes')
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
 
 
@@ -41,6 +42,11 @@ def rows_for(snapshot: dict) -> list[dict]:
         rows.append(
             {'day': entry['day'], 'metric': RUNNER_SUCCESS_METRIC, 'value': entry['rate_pct'], 'detail': detail},
         )
+    # BENCH-211: the jonas minutes share is posted per finished day, not as one 7-day figure.
+    for entry in snapshot['jonas_minutes_share_by_day']:
+        detail = {key: entry[key] for key in JONAS_SHARE_MINUTES}
+        detail['generated_at'] = snapshot['generated_at']
+        rows.append({'day': entry['day'], 'metric': JONAS_SHARE_METRIC, 'value': entry['share_pct'], 'detail': detail})
     return rows
 
 

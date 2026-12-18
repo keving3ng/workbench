@@ -104,6 +104,34 @@ def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
     return rows
 
 
+def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
+    """BENCH-211: job minutes per UTC day the job finished, split jonas / GitHub-hosted / other self-hosted."""
+    started, completed = job.get("started_at"), job.get("completed_at")
+    if not started or not completed:
+        return
+    labels = job.get("labels", [])
+    kind = "jonas" if JONAS_LABEL in labels else "other_self_hosted" if "self-hosted" in labels else "github_hosted"
+    day = days.setdefault(completed[:10], {"jonas": 0.0, "github_hosted": 0.0, "other_self_hosted": 0.0})
+    day[kind] += (parse(completed) - parse(started)).total_seconds() / 60
+
+
+def jonas_share_by_day(days: dict[str, dict], today: datetime) -> list[dict]:
+    """One entry per UTC day for the last WINDOW_DAYS days, oldest first; today is partial."""
+    rows = []
+    for back in range(WINDOW_DAYS - 1, -1, -1):
+        day = (today - timedelta(days=back)).strftime("%Y-%m-%d")
+        minutes = days.get(day, {"jonas": 0.0, "github_hosted": 0.0, "other_self_hosted": 0.0})
+        total = sum(minutes.values())
+        rows.append({
+            "day": day,
+            "share_pct": round(100 * minutes["jonas"] / total, 1) if total else None,
+            "jonas_minutes": round(minutes["jonas"], 1),
+            "github_hosted_minutes": round(minutes["github_hosted"], 1),
+            "other_self_hosted_minutes": round(minutes["other_self_hosted"], 1),
+        })
+    return rows
+
+
 def add_job(job: dict, tally: dict) -> None:
     tally["jobs"] += 1
     labels = job.get("labels", [])
@@ -134,11 +162,13 @@ def compute_snapshot() -> dict:
     tally = {"pickups": [], "jonas_minutes": 0.0, "all_minutes": 0.0, "jobs": 0, "never_started": 0}
     ci_per_sha: dict[str, dict] = {}
     runner_days: dict[str, dict] = {}
+    minute_days: dict[str, dict] = {}
     for repo in REPOS:
         for run in runs_for(repo, since):
             for job in jobs_for(repo, run["id"]):
                 add_job(job, tally)
                 add_runner_outcome(repo, job, runner_days)
+                add_minutes_by_day(job, minute_days)
             if run.get("event") == "pull_request":
                 add_pr_run(repo, run, ci_per_sha)
     pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
@@ -156,6 +186,7 @@ def compute_snapshot() -> dict:
         "pickup_seconds_p90": statistics.quantiles(pickups, n=DECILES)[8] if len(pickups) >= DECILES else None,
         "pickup_sample": len(pickups),
         "jonas_minutes_share_pct": round(100 * jonas_minutes / all_minutes, 1) if all_minutes else None,
+        "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now),
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),
         "runner_success_by_day": runner_success_by_day(runner_days),
