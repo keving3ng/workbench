@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from workbench import mcp
+from workbench.local import dispatch
 from workbench.store import Problem, Store
 from workbench.tool_arguments import ServerSchemaProbe
 
@@ -48,10 +49,24 @@ class ErrorTextsBench77(unittest.TestCase):
         self.assertEqual(raised.exception.code, 'stale_version')
         self.assertIn('version 99 is stale; the current version is 1', raised.exception.message)
 
-    def test_missing_version_says_current(self) -> None:
-        with self.assertRaises(Problem) as raised:
-            self.store.update_task(self.ticket['id'], {'title': 'x'}, 'human', '')
-        self.assertEqual(raised.exception.code, 'version_required')
+    def test_bench_189_update_task_tool_errors_name_the_fix(self) -> None:
+        cases = (
+            ({'title': 'x'}, '"code": "version_required", "field": "version", "current_version": 1'),
+            ({'version': 9, 'title': 'x'}, '"code": "stale_version", "field": "version", "sent_version": 9, '
+             '"current_version": 1'),
+            ({'version': 1, 'status': 'blocked', 'blocker': 'waiting'}, '"resolution": {"owner"'),
+        )
+        database = Path(self.directory.name) / 'names.db'
+
+        def relay(method: str, path: str, data: dict | None = None, *rest: object, **options: object) -> object:
+            return dispatch(database, method, path, data or {}, 'agent')
+
+        for arguments, expected in cases:
+            with self.subTest(arguments=arguments), patch('workbench.mcp.request', side_effect=relay):
+                result = mcp.call_tool({'name': 'update_task', 'arguments': {'id': self.ticket['id'], **arguments}},
+                                       CURRENT)
+                self.assertTrue(result['isError'])
+                self.assertIn(expected, result['content'][0]['text'])
 
     def test_idless_claim_explains_choices(self) -> None:
         with self.assertRaises(Problem) as raised:

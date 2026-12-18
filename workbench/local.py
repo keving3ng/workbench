@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -37,7 +38,9 @@ def dispatch_request(database: str | Path, request: LocalRequest, actor: str, to
     try:
         return routes.handle(request.method, parts, context, local=True, not_found=LOCAL_NOT_FOUND).data
     except Problem as error:
-        raise RuntimeError(f'HTTP {error.status}: {error.message}') from None
+        extra = {**({'code': error.code} if error.code else {}), **error.details}
+        suffix = f' {json.dumps(extra)}' if extra else ''
+        raise RuntimeError(f'HTTP {error.status}: {error.message}{suffix}') from None
 
 
 def dispatch(database: str | Path, method: str, path: str, data: dict, actor: str) -> object:

@@ -9,6 +9,11 @@ CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
+BLOCKER_SHAPE = (
+    'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
+    '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
+    '"task_id", "url"}; optional "check_after"}. Send null to clear it.'
+)
 
 def check_after_time(value: object) -> float | None:
     if value is None:
@@ -40,7 +45,7 @@ def check_after_warning(raw: object, blocker: dict | None) -> str:
 def validate_blocker(value: object) -> dict | None:
     if value is None:
         return None
-    require(isinstance(value, dict), 'blocker must be an object or null')
+    require(isinstance(value, dict), 'blocker must be an object or null. ' + BLOCKER_SHAPE)
     require(not set(value) - {'cause', 'reason', 'resolution', 'check_after'}, 'Unknown blocker field')
     cause = string(value, 'cause', required=True)
     require(cause in CAUSES, 'Invalid blocker cause')

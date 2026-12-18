@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from workbench.blockers import BLOCKER_SHAPE
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.verified_done import PROOF_FORMAT
 
@@ -8,6 +9,7 @@ OBJECT = {'type':'object'}
 INCLUDE_PAUSED = {'type': 'boolean', 'description': 'BENCH-185: also list tickets held by paused and archived projects'}
 BLOCKER = {
     'type': ['object', 'null'],
+    'description': BLOCKER_SHAPE,
     'additionalProperties': False,
     'required': ['cause', 'reason', 'resolution'],
     'properties': {
@@ -360,8 +362,10 @@ TOOLS = [
     ),
     tool(
         'update_task',
-        'Edit a task with its current version. Include claim_token for claimed tasks. done requires result with '
-        'evidence. review or blocked releases the claim. Submitting to review with a valid `## Proof` result (see '
+        'Edit a task with its current version. Without version the call is refused with a 409 whose current_version '
+        'field holds the version to send; a stale version gets the same 409. Include claim_token for claimed tasks. '
+        'done requires result with evidence. review or blocked releases the claim. Submitting to review with a valid '
+        '`## Proof` result (see '
         'docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). '
         'Review is only for human decisions: a submission that does not auto-complete needs review_reason (decision, '
         'with the question and options in reason; security_close for security-labelled tickets; proposal_review when '
@@ -379,7 +383,7 @@ TOOLS = [
             'reason': TEXT,
             'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
         },
-        ['id', 'version'],
+        ['id'],
     ),
     tool(
         'validate_proof',
