@@ -70,6 +70,23 @@ class AskApprovalTests(unittest.TestCase):
         self.store.resolve_ask(second['id'], 2, 'approved', 'kevin', human=True)
         self.assertEqual(len(self.store.search_boardroom_records('ask_resolution')), 1)
 
+    def test_open_asks_lists_only_unresolved_live_asks_for_kevin(self) -> None:
+        open_ask = self.store.create_ask(ask_body(3600), 'pm')
+        resolved = self.store.create_ask(ask_body(3600), 'pm')
+        self.store.resolve_ask(resolved['id'], 1, 'approved', 'kevin', human=True)
+        ids = [item['id'] for item in self.store.list_open_asks(human=True)]
+        self.assertEqual(ids, [open_ask['id']])
+
+    def test_agents_cannot_list_open_asks(self) -> None:
+        self.store.create_ask(ask_body(3600), 'pm')
+        with self.assertRaises(Problem) as refused:
+            self.store.list_open_asks(human=False)
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_expired_asks_are_not_listed(self) -> None:
+        self.store.create_ask(ask_body(-1), 'pm')
+        self.assertEqual(self.store.list_open_asks(human=True), [])
+
 
 if __name__ == '__main__':
     unittest.main()

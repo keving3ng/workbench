@@ -207,3 +207,22 @@ def initiative_summary(db: sqlite3.Connection) -> dict:
         'unlinked': len(unlinked),
         'hidden': sum(row['hidden'] for row in rows),
     }
+
+
+def open_asks(db: sqlite3.Connection) -> list[dict]:
+    """Live Asks that have no resolution for their current version and have not passed their deadline."""
+    now = time.time()
+    rows = db.execute("SELECT * FROM boardroom_records WHERE kind = 'ask' AND status = 'live'").fetchall()
+    asks: list[dict] = []
+    for row in rows:
+        view = record_view(row)
+        body = view['body']
+        if body['deadline'] <= now:
+            continue
+        key = ask_resolution_key(view['id'], body['version'])
+        resolved = db.execute(
+            "SELECT 1 FROM boardroom_records WHERE kind = 'ask_resolution' AND subject_key = ?", (key,),
+        ).fetchone()
+        if resolved is None:
+            asks.append(view)
+    return asks

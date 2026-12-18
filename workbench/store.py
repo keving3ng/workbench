@@ -25,6 +25,7 @@ from workbench.boardroom import (
     insert_record,
     link_superseded,
     live_ask_row,
+    open_asks,
     record_view,
     require_same_kind,
     resolve_ask,
@@ -999,6 +1000,11 @@ e.kind='completed_at_unknown')""").fetchall():
                        json.dumps({'id': record_id, 'kind': kind, 'supersedes': supersedes}, sort_keys=True))
             row = db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone()
             return record_view(row)
+
+    def list_open_asks(self, human: bool) -> list[dict]:
+        require(human, 'Only Kevin can read open Asks', 403)
+        with self.connect() as db:
+            return open_asks(db)
 
     def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
         """An Ask is immutable once sent: an edit supersedes it with the next version."""
