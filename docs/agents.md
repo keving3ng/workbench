@@ -411,6 +411,7 @@ Bullpen does not start a ticket filed unauthenticated until Kevin approves it. W
 - `GET /api/auth/tokens` lists token metadata (id, agent, scope, label, created/used/revoked times; never the token, a prefix of it, or its hash) and unauthenticated writes (actor, method, route, count, first/last seen; no payloads). A signed-in session sees every client (`scope: all`); an agent token sees only its own tokens and the unauthenticated writes inside its own name scope (`scope: own`).
 - With a signed-in session: `POST /api/auth/tokens {"agent","scope","label"}` returns the new token **once**; `POST /api/auth/tokens/{id}/revoke`. `POST /api/auth/sign-out-everywhere` ends all sessions.
 - Against a database file (local development, recovery): `python3 -m workbench.admin list|mint|revoke --db PATH`. `mint` prints only the token on stdout.
+- `GET /api/okr/auth-coverage` (BENCH-212) returns one row per UTC day: `authenticated` and `unauthenticated` API request counts (reads included; static files, health checks and sign-in excluded) and `coverage_pct`. Counts are kept in memory and written every scheduler tick (30 s), so a restart loses at most one tick. The OKR page at `/okr` shows it.
 - Mint and revoke are recorded as `auth_token_minted` / `auth_token_revoked` events with the token id, agent, scope and label.
 
 ### Migration

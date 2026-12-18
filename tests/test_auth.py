@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,6 +14,8 @@ import test_http
 
 from workbench import client
 from workbench.auth import LOGIN_GATE, AuthSettings, AuthStore, hash_password, settings_from_environment
+from workbench.server import ScheduleTicker
+from workbench.store import Store
 
 # BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
@@ -23,29 +26,26 @@ TEST_ITERATIONS = 1000
 
 
 class RequestCoverage(unittest.TestCase):
-    """BENCH-212: each request counts once under its day, authenticated or not, so coverage is a share of all
-    requests."""
+    """BENCH-212: each API request counts once under its day, authenticated or not, reads included."""
 
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
+    setUp = test_http.HTTP.setUp
 
-    def setUp(self) -> None:
-        test_http.HTTP.setUp(self)
-        self.use_mode('off')
-
-    def use_mode(self, mode: str) -> None:
-        self.server.auth_settings = AuthSettings(mode=mode)
-
-    def test_coverage_counts_authenticated_and_unauthenticated_requests(self) -> None:
-        auth = AuthStore(self.server.store)
-        auth.record_request_identity(True)
-        auth.record_request_identity(True)
-        auth.record_request_identity(False)
-        auth.record_request_identity(False)
-        rows = auth.auth_coverage_daily()
-        self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]['authenticated'], rows[0]['unauthenticated']), (2, 2))
-        self.assertEqual(rows[0]['coverage_pct'], 50.0)
+    def test_bench_212_coverage_counts_every_api_request_and_reads_take_no_write_lock(self) -> None:
+        token = AuthStore(self.server.store).mint_token({'agent': 'codex', 'label': 'test'}, 'test')
+        bearer = {'Authorization': 'Bearer ' + token['token']}
+        for path, *rest in (('/app.js', False), ('/api/projects',), ('/api/projects', False, bearer)):
+            self.call('GET', path, None, *rest)
+        self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'}, auth=False, extra=bearer)
+        # Reads are counted in memory: another process sees them only after the scheduler's tick writes them.
+        other = AuthStore(Store(self.server.store.path))
+        self.assertEqual(other.auth_coverage_daily(), [])
+        ScheduleTicker(self.server.store).tick()
+        self.assertEqual([(r['authenticated'], r['unauthenticated']) for r in other.auth_coverage_daily()], [(2, 1)])
+        status, _, rows = self.call('GET', '/api/okr/auth-coverage', auth=False, extra=bearer)
+        day = time.strftime('%Y-%m-%d', time.gmtime())
+        self.assertEqual(rows, [{'day': day, 'authenticated': 3, 'unauthenticated': 1, 'coverage_pct': 75.0}], status)
 
 
 class Credentials(unittest.TestCase):

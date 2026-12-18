@@ -31,8 +31,10 @@ const ROWS = [
   {
     title: 'Workbench auth coverage (% requests authenticated)',
     ticket: 'BENCH-212',
-    value: () => NOT_INSTRUMENTED,
-    note: 'Needs a request counter for all requests',
+    live: true,
+    value: (days) => (days ? coverageDays(days) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench: authenticated API requests / all API requests (reads included), by UTC day. '
+      + 'Static files, health checks and sign-in are not counted',
   },
   { title: 'Time to recover after a Jonas restart or reboot', ticket: 'BENCH-213', value: () => NOT_INSTRUMENTED, note: 'Needs restart events recorded' },
   { title: 'Workbench MCP call success rate', ticket: 'BENCH-197', value: () => NOT_INSTRUMENTED, note: 'Needs call outcome recording' },
@@ -62,11 +64,23 @@ function runnerDays(days) {
   }).join('\n');
 }
 
-function renderRows(snapshot) {
+// BENCH-212: one line per day, newest first, e.g. "2026-12-18: 82.5% (165 of 200 requests)".
+function coverageDays(days) {
+  if (!days.length) return 'no requests counted yet';
+  return days.slice().reverse().map((d) => {
+    const total = d.authenticated + d.unauthenticated;
+    return `${d.day}: ${d.coverage_pct === null ? 'no requests' : `${d.coverage_pct}%`} `
+      + `(${d.authenticated} of ${total} requests)`;
+  }).join('\n');
+}
+
+function renderRows(snapshot, coverage) {
   const body = document.getElementById('rows');
   for (const row of ROWS) {
     const tr = document.createElement('tr');
-    const value = snapshot ? row.value(snapshot) : NOT_INSTRUMENTED;
+    let value = NOT_INSTRUMENTED;
+    if (row.live) value = row.value(coverage);
+    else if (snapshot) value = row.value(snapshot);
     tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
       + `<td></td><td class="muted">${row.note}</td>`;
     tr.children[1].textContent = value;
@@ -74,7 +88,7 @@ function renderRows(snapshot) {
   }
 }
 
-// Standalone page: app.js is not loaded here, so this is its only fetch. It reads a static JSON file.
+// Standalone page: app.js is not loaded here. It reads the static GitHub snapshot and Workbench's own counts.
 async function api(path) {
   const response = await fetch(path, { cache: 'no-store' });
   return response.ok ? response.json() : null;
@@ -85,6 +99,6 @@ async function load() {
   document.getElementById('generated').textContent = snapshot
     ? `GitHub data generated ${snapshot.generated_at} (refresh: python3 scripts/okr_github.py workbench/static/okr.json)`
     : 'No snapshot loaded.';
-  renderRows(snapshot);
+  renderRows(snapshot, await api('/api/okr/auth-coverage'));
 }
 load();

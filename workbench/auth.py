@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
+from weakref import WeakKeyDictionary
 
 from workbench.actors import HUMAN_ACTOR, agent_actor, require_browser_origin
 from workbench.errors import Problem
@@ -45,6 +46,9 @@ AGENT_NAME_LIMIT = 120
 TOKEN_LABEL_LIMIT = 200
 UNAUTHENTICATED_WRITE_ROWS_LIMIT = 1000
 ROUTE_TEMPLATE_LIMIT = 120
+# BENCH-212: request counts not yet written, per store: {(utc_day, authenticated): count}.
+PENDING_REQUESTS: WeakKeyDictionary = WeakKeyDictionary()
+PENDING_REQUESTS_LOCK = threading.Lock()
 
 SESSION_COOKIE = 'wb_session'
 # Browsers accept this prefix only on a Secure, Path=/, Domain-less cookie, so a sibling subdomain cannot plant it.
@@ -349,20 +353,38 @@ class AuthStore:
         return row['authenticated_since'] if row is not None else None
 
     def record_request_identity(self, authenticated: bool) -> None:
-        """BENCH-212: count one request, authenticated or not, under its UTC day. Reads count too."""
+        """BENCH-212: count one API request, authenticated or not, under its UTC day. Reads count too.
+        Counted in memory; flush_request_counts writes them, so a read never takes the write lock."""
         day = time.strftime('%Y-%m-%d', time.gmtime())
-        authenticated_count = 1 if authenticated else 0
-        unauthenticated_count = 0 if authenticated else 1
-        with self.store.transaction() as db:
-            db.execute(
-                '''INSERT INTO request_auth_daily(day,authenticated,unauthenticated) VALUES(?,?,?)
-                   ON CONFLICT(day) DO UPDATE SET authenticated=authenticated+excluded.authenticated,
-                   unauthenticated=unauthenticated+excluded.unauthenticated''',
-                (day, authenticated_count, unauthenticated_count),
-            )
+        with PENDING_REQUESTS_LOCK:
+            pending = PENDING_REQUESTS.setdefault(self.store, {})
+            pending[day, authenticated] = pending.get((day, authenticated), 0) + 1
+
+    def flush_request_counts(self) -> None:
+        """BENCH-212: add the in-memory request counts to request_auth_daily in one transaction."""
+        with PENDING_REQUESTS_LOCK:
+            pending = PENDING_REQUESTS.pop(self.store, {})
+        if not pending:
+            return
+        try:
+            with self.store.transaction() as db:
+                db.executemany(
+                    '''INSERT INTO request_auth_daily(day,authenticated,unauthenticated) VALUES(?,?,?)
+                       ON CONFLICT(day) DO UPDATE SET authenticated=authenticated+excluded.authenticated,
+                       unauthenticated=unauthenticated+excluded.unauthenticated''',
+                    [(day, count if authenticated else 0, 0 if authenticated else count)
+                     for (day, authenticated), count in pending.items()],
+                )
+        except BaseException:
+            with PENDING_REQUESTS_LOCK:
+                current = PENDING_REQUESTS.setdefault(self.store, {})
+                for key, count in pending.items():
+                    current[key] = current.get(key, 0) + count
+            raise
 
     def auth_coverage_daily(self) -> list:
         """BENCH-212: per-day request counts and the authenticated share, oldest first."""
+        self.flush_request_counts()
         with self.store.connect() as db:
             rows = [dict(row) for row in db.execute('SELECT * FROM request_auth_daily ORDER BY day')]
         for row in rows:

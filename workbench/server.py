@@ -392,6 +392,8 @@ class ScheduleTicker:
 
     def tick(self) -> None:
         self.store.tick_schedules()
+        # BENCH-212: requests are counted in memory; one write per tick keeps reads off the write lock.
+        AuthStore(self.store).flush_request_counts()
 
 
 class LeaseSweeper(ScheduleTicker):
