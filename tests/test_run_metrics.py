@@ -13,7 +13,6 @@ DAY_TWO = DAY_ONE + 86400
 def run(**changes: object) -> dict:
     report = {
         'run_key': 'run-1',
-        'agent': 'leon',
         'task_id': 'BENCH-176',
         'turns': 4,
         'tool_calls': 9,
@@ -34,20 +33,21 @@ class RunMetricsTests(unittest.TestCase):
         self.directory.cleanup()
 
     def test_a_successful_run_is_recorded_with_its_day(self) -> None:
-        stored = self.store.record_run(run())
+        stored = self.store.record_run(run(), 'leon')
         self.assertEqual(stored['day'], '2026-12-15')
         self.assertEqual(stored['outcome'], 'succeeded')
+        self.assertEqual(stored['agent'], 'leon')
 
     def test_a_failed_run_is_counted_as_failed_in_the_summary(self) -> None:
-        self.store.record_run(run(run_key='run-1', outcome='succeeded'))
-        self.store.record_run(run(run_key='run-2', outcome='failed', turns=1, tool_calls=0))
+        self.store.record_run(run(run_key='run-1'), 'leon')
+        self.store.record_run(run(run_key='run-2', outcome='failed', turns=1, tool_calls=0), 'leon')
         [row] = self.store.run_summary()
         self.assertEqual((row['runs'], row['failed'], row['turns'], row['tool_calls']), (2, 1, 5, 9))
 
     def test_summary_groups_by_agent_and_day(self) -> None:
-        self.store.record_run(run(run_key='a', agent='leon'))
-        self.store.record_run(run(run_key='b', agent='chief-of-staff'))
-        self.store.record_run(run(run_key='c', agent='leon', started_at=DAY_TWO + 60))
+        self.store.record_run(run(run_key='a'), 'leon')
+        self.store.record_run(run(run_key='b'), 'chief-of-staff')
+        self.store.record_run(run(run_key='c', started_at=DAY_TWO + 60), 'leon')
         rows = {(row['day'], row['agent']): row['runs'] for row in self.store.run_summary()}
         self.assertEqual(rows, {
             ('2026-12-15', 'leon'): 1,
@@ -55,11 +55,22 @@ class RunMetricsTests(unittest.TestCase):
             ('2026-12-16', 'leon'): 1,
         })
 
-    def test_a_run_key_is_recorded_once(self) -> None:
-        self.store.record_run(run())
+    def test_a_run_key_is_recorded_once_per_agent(self) -> None:
+        self.store.record_run(run(), 'leon')
         with self.assertRaises(Problem) as refused:
-            self.store.record_run(run())
+            self.store.record_run(run(), 'leon')
         self.assertEqual(refused.exception.status, 409)
+
+    def test_two_agents_can_use_the_same_run_key(self) -> None:
+        self.store.record_run(run(), 'leon')
+        self.store.record_run(run(), 'chief-of-staff')
+        self.assertEqual(len(self.store.run_summary()), 2)
+
+    def test_a_report_naming_another_agent_is_refused(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.store.record_run(run(agent='chief-of-staff'), 'leon')
+        self.assertEqual(refused.exception.status, 403)
+        self.assertEqual(self.store.run_summary(), [])
 
     def test_bad_reports_are_refused(self) -> None:
         bad_reports = [
@@ -72,7 +83,7 @@ class RunMetricsTests(unittest.TestCase):
         ]
         for report in bad_reports:
             with self.subTest(report=report), self.assertRaises(Problem) as refused:
-                self.store.record_run(report)
+                self.store.record_run(report, 'leon')
             self.assertEqual(refused.exception.status, 400)
 
 

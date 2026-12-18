@@ -4,16 +4,19 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 
-from workbench.errors import Problem, require, string
+from workbench.errors import Problem, require
 
 RUN_OUTCOMES = ('succeeded', 'failed')
+TABLE = 'agent_run_loop'
+RUN_KEY_LIMIT = 200
 
 
 def ensure_run_metrics_table(db: sqlite3.Connection) -> None:
-    db.execute('''
-        CREATE TABLE IF NOT EXISTS agent_run_metrics (
-            run_key TEXT PRIMARY KEY,
+    # Runs are keyed by agent and run key together, so one agent's run key cannot collide with another's.
+    db.execute(f'''
+        CREATE TABLE IF NOT EXISTS {TABLE} (
             agent TEXT NOT NULL,
+            run_key TEXT NOT NULL,
             task_id TEXT,
             turns INTEGER NOT NULL,
             tool_calls INTEGER NOT NULL,
@@ -21,10 +24,11 @@ def ensure_run_metrics_table(db: sqlite3.Connection) -> None:
             duration_seconds REAL NOT NULL,
             started_at REAL NOT NULL,
             day TEXT NOT NULL,
-            recorded_at REAL NOT NULL
+            recorded_at REAL NOT NULL,
+            PRIMARY KEY (agent, run_key)
         )
     ''')
-    db.execute('CREATE INDEX IF NOT EXISTS agent_run_metrics_day_agent ON agent_run_metrics(day, agent)')
+    db.execute(f'CREATE INDEX IF NOT EXISTS {TABLE}_day_agent ON {TABLE}(day, agent)')
 
 
 def count_field(data: dict, field: str) -> int:
@@ -48,16 +52,25 @@ def started_field(data: dict) -> float:
     return float(value)
 
 
-def validate_run(data: dict) -> dict:
-    """Check one run report and return the row to store. Raises Problem on any bad field."""
+def run_key_field(data: dict) -> str:
+    value = data.get('run_key')
+    if not isinstance(value, str) or not value.strip() or len(value) > RUN_KEY_LIMIT:
+        raise Problem(400, 'run_key must be text of 1 to 200 characters')
+    return value
+
+
+def validate_run(data: dict, actor: str) -> dict:
+    """Check one run report and return the row to store. The agent is the authenticated actor, never the body."""
+    named = data.get('agent', actor)
+    require(named == actor, 'A run can only be recorded for the authenticated agent', 403)
     outcome = data.get('outcome')
     require(outcome in RUN_OUTCOMES, 'outcome must be succeeded or failed')
     task_id = data.get('task_id')
     require(task_id is None or isinstance(task_id, str), 'task_id must be text')
     started_at = started_field(data)
     return {
-        'run_key': string(data, 'run_key', required=True, limit=200),
-        'agent': string(data, 'agent', required=True, limit=100),
+        'agent': actor,
+        'run_key': run_key_field(data),
         'task_id': task_id,
         'turns': count_field(data, 'turns'),
         'tool_calls': count_field(data, 'tool_calls'),
@@ -69,14 +82,16 @@ def validate_run(data: dict) -> dict:
 
 
 def insert_run(db: sqlite3.Connection, row: dict) -> dict:
-    """Store one run. A run key can be recorded once, so a retried report is refused rather than counted twice."""
-    existing = db.execute('SELECT run_key FROM agent_run_metrics WHERE run_key=?', (row['run_key'],)).fetchone()
+    """Store one run. A run key can be recorded once per agent, so a retried report is refused, not counted twice."""
+    existing = db.execute(
+        f'SELECT run_key FROM {TABLE} WHERE agent=? AND run_key=?', (row['agent'], row['run_key'])
+    ).fetchone()
     require(existing is None, 'This run is already recorded', 409)
     stored = {**row, 'recorded_at': time.time()}
     db.execute(
-        '''INSERT INTO agent_run_metrics (run_key, agent, task_id, turns, tool_calls, outcome,
+        f'''INSERT INTO {TABLE} (agent, run_key, task_id, turns, tool_calls, outcome,
            duration_seconds, started_at, day, recorded_at)
-           VALUES (:run_key, :agent, :task_id, :turns, :tool_calls, :outcome, :duration_seconds,
+           VALUES (:agent, :run_key, :task_id, :turns, :tool_calls, :outcome, :duration_seconds,
            :started_at, :day, :recorded_at)''',
         stored,
     )
@@ -86,13 +101,13 @@ def insert_run(db: sqlite3.Connection, row: dict) -> dict:
 def summary(db: sqlite3.Connection) -> list[dict]:
     """Runs per agent per day: counts, failures, totals and the mean duration."""
     rows = db.execute(
-        '''SELECT day, agent,
+        f'''SELECT day, agent,
               COUNT(*) AS runs,
               SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed,
               SUM(turns) AS turns,
               SUM(tool_calls) AS tool_calls,
               AVG(duration_seconds) AS mean_duration_seconds
-           FROM agent_run_metrics
+           FROM {TABLE}
            GROUP BY day, agent
            ORDER BY day DESC, agent'''
     ).fetchall()

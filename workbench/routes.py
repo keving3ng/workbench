@@ -390,7 +390,7 @@ def validate_proof(c: RouteContext) -> Response:
 
 
 def record_agent_run(c: RouteContext) -> Response:
-    return created(c.store.record_run(c.body()))
+    return created(c.store.record_run(c.body(), c.actor))
 
 
 def agent_run_summary(c: RouteContext) -> Response:

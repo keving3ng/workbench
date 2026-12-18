@@ -1052,8 +1052,8 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             return flagged_thread_closes(db)
 
-    def record_run(self, data: dict) -> dict:
-        row = validate_run(data)
+    def record_run(self, data: dict, actor: str) -> dict:
+        row = validate_run(data, actor)
         with self.transaction() as db:
             return insert_run(db, row)
 
