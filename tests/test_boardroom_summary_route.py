@@ -28,11 +28,16 @@ class BoardroomSummaryRouteTests(unittest.TestCase):
     def test_summary_route_returns_the_initiative_summary_to_a_login_session(self) -> None:
         response = boardroom_summary(self.context(human_session=True))
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.data, self.store.boardroom_summary())
+        self.assertEqual(response.data, self.store.boardroom_summary(human=True))
 
     def test_summary_route_refuses_an_unauthenticated_caller(self) -> None:
         with self.assertRaises(Problem) as refused:
             boardroom_summary(self.context(human_session=False))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_the_store_refuses_the_summary_without_a_human(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.store.boardroom_summary(human=False)
         self.assertEqual(refused.exception.status, 403)
 
 

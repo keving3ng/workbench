@@ -1061,7 +1061,8 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             return run_summary(db)
 
-    def boardroom_summary(self) -> dict:
+    def boardroom_summary(self, human: bool = False) -> dict:
+        require(human, 'Only Kevin can read the Boardroom summary', 403)
         with self.connect() as db:
             return initiative_summary(db)
 

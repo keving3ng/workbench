@@ -398,9 +398,7 @@ def agent_run_summary(c: RouteContext) -> Response:
 
 
 def boardroom_summary(c: RouteContext) -> Response:
-    if not c.human_session:
-        raise Problem(403, 'Sign in to Workbench to see the Boardroom summary')
-    return ok(c.store.boardroom_summary())
+    return ok(c.store.boardroom_summary(human=c.human_session))
 
 
 def list_open_asks(c: RouteContext) -> Response:

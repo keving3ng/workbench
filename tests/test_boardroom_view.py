@@ -24,7 +24,7 @@ class BoardroomViewTests(unittest.TestCase):
         self.store.create_boardroom_record('initiative', 'growth', {'ticket_ids': [linked]}, 'pm')
         untagged = self.ticket([])
         self.store.create_boardroom_record('initiative', 'growth-2', {'ticket_ids': [untagged]}, 'pm')
-        summary = self.store.boardroom_summary()
+        summary = self.store.boardroom_summary(human=True)
         counts = {row['subject_key']: row['linked'] for row in summary['initiatives']}
         self.assertEqual(counts, {'growth': 1, 'growth-2': 1})
 
@@ -32,21 +32,21 @@ class BoardroomViewTests(unittest.TestCase):
         finished = self.ticket(['boardroom'], status='done')
         open_ticket = self.ticket(['boardroom'])
         self.store.create_boardroom_record('initiative', 'growth', {'ticket_ids': [finished, open_ticket]}, 'pm')
-        row = self.store.boardroom_summary()['initiatives'][0]
+        row = self.store.boardroom_summary(human=True)['initiatives'][0]
         self.assertEqual((row['linked'], row['done']), (2, 1))
 
     def test_tagged_tickets_with_no_initiative_are_counted_as_unlinked(self) -> None:
         self.ticket(['boardroom'])
         self.ticket(['boardroom'])
         self.ticket(['other'])
-        self.assertEqual(self.store.boardroom_summary()['unlinked'], 2)
+        self.assertEqual(self.store.boardroom_summary(human=True)['unlinked'], 2)
 
     def test_links_to_missing_tickets_are_counted_as_hidden(self) -> None:
         present = self.ticket(['boardroom'])
         self.store.create_boardroom_record(
             'initiative', 'growth', {'ticket_ids': [present, 'APP-999']}, 'pm',
         )
-        summary = self.store.boardroom_summary()
+        summary = self.store.boardroom_summary(human=True)
         self.assertEqual(summary['hidden'], 1)
         self.assertEqual(summary['initiatives'][0]['linked'], 1)
 
