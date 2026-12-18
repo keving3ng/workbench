@@ -313,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
             token=self.headers.get('X-Claim-Token', ''),
             authenticated=self.identity.authenticated,
             human=self.identity.human,
+            human_session=self.identity.human_session,
             auth_mode=self.auth_settings().mode,
         )
 

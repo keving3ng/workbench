@@ -113,6 +113,7 @@ class RouteContext:
     token: str = ''
     authenticated: bool = False
     human: bool = False
+    human_session: bool = False
     auth_mode: str = 'off'
     params: dict = field(default_factory=dict)
 
@@ -389,12 +390,14 @@ def validate_proof(c: RouteContext) -> Response:
 
 
 def list_open_asks(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_open_asks(human=c.human)})
+    return ok({'items': c.store.list_open_asks(human=c.human_session)})
 
 
 def resolve_ask(c: RouteContext) -> Response:
     body = c.body()
-    return ok(c.store.resolve_ask(c.params['id'], body.get('version'), body.get('outcome'), c.actor, human=c.human))
+    return ok(c.store.resolve_ask(
+        c.params['id'], body.get('version'), body.get('outcome'), c.actor, human=c.human_session,
+    ))
 
 
 def review_task(c: RouteContext) -> Response:
