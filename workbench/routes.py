@@ -322,6 +322,10 @@ def probably_finished(c: RouteContext) -> Response:
     return ok(c.store.probably_finished(c.query))
 
 
+def stuck_chains(c: RouteContext) -> Response:
+    return ok(c.store.stuck_chains(c.query))
+
+
 def complete_user_action(c: RouteContext) -> Response:
     return ok(c.store.complete_user_action(c.params['id'], c.body(), c.actor, human=c.human))
 
@@ -574,6 +578,7 @@ ROUTES = (
     route('GET', '/api/tasks/ready-queue', ready_queue),
     route('GET', '/api/tasks/interrupted', interrupted_tasks),
     route('GET', '/api/tasks/probably-finished', probably_finished),
+    route('GET', '/api/tasks/stuck-chains', stuck_chains),
     route('GET', '/api/tasks/{id}', task_detail),
     route('PATCH', '/api/tasks/{id}', update_task),
     route('POST', '/api/tasks/{id}/validate-proof', validate_proof),

@@ -15,7 +15,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import burndown, dashboard, finished
+from workbench import burndown, dashboard, finished, wait_graph
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
@@ -1759,13 +1759,12 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         for dep in values:
             require(dep != key, 'Task cannot depend on itself')
             self.task(db, dep)
-            cycle = db.execute('''WITH RECURSIVE ancestors(id) AS (
-                SELECT depends_on FROM dependencies WHERE task_id=? UNION
-                SELECT d.depends_on FROM dependencies d JOIN ancestors a ON d.task_id=a.id)
-                SELECT 1 FROM ancestors WHERE id=?''', (dep,key)).fetchone()
-            require(not cycle, 'Dependency would create a cycle', 409)
+        before = {r[0] for r in db.execute('SELECT depends_on FROM dependencies WHERE task_id=?', (key,))}
         db.execute('DELETE FROM dependencies WHERE task_id=?', (key,))
         db.executemany('INSERT INTO dependencies VALUES(?,?)', [(key,v) for v in values])
+        if set(values) - before:
+            # BENCH-174: resolution links of blocked tickets count, so a cycle through them is refused too.
+            wait_graph.refuse_cycle(db, [key], f'Cannot make {key} depend on {listed_ids(values)}: ')
         if validate_graph:
             self.validate_work_graph(db)
 
@@ -1783,12 +1782,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             return
         refused = f'Cannot block {key} on {dep}: '
         require(dep != key, refused + 'a ticket cannot depend on itself', 409)
-        cycle = db.execute('''WITH RECURSIVE ancestors(id) AS (
-            SELECT depends_on FROM dependencies WHERE task_id=? UNION
-            SELECT d.depends_on FROM dependencies d JOIN ancestors a ON d.task_id=a.id)
-            SELECT 1 FROM ancestors WHERE id=?''', (dep, key)).fetchone()
-        require(not cycle, refused + f'{dep} already depends on {key}, so this would create a dependency cycle', 409)
         db.execute('INSERT INTO dependencies VALUES(?,?)', (key, dep))
+        wait_graph.refuse_cycle(db, [key], refused)
         try:
             self.validate_work_graph(db)
         except Problem as problem:
@@ -1973,6 +1968,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self._batch_record(db, entry, actor, now)
 
             self.validate_work_graph(db)
+            wait_graph.refuse_cycle(db, [p['key'] for p in prepared], 'Cannot create this batch: ')
             return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
 
     def _batch_prepare_item(self, db: sqlite3.Connection, idx: int, raw_item: object, state: BatchState) -> None:
@@ -2280,6 +2276,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.task(db,values['blocker']['resolution']['task_id'])
             if values['status'] == 'blocked' and ('blocker' in data or old['status'] != 'blocked'):
                 self.record_blocking_dependency(db, key, values['blocker'], actor)
+                wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
             if any(k in data for k in ('parent_id','depends_on')):
                 self.validate_work_graph(db)
             self._update_release_claim(db, key, values)
@@ -2705,6 +2702,15 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             items=finished.find(db,project,now)
         return {'items': items, 'count': len(items), 'checked_at': now}
 
+    def stuck_chains(self, filters: dict | None = None) -> dict:
+        """BENCH-174: blocked tickets whose wait chain (depends_on, blocked_by and blocker.resolution.task_id) is
+        circular or runs into a cancelled resolution ticket, so it can never reach done. Read-only."""
+        project=(filters or {}).get('project_id') or None
+        with self.connect() as db:
+            self.require_project(db,project)
+            items=wait_graph.stuck(db,project)
+        return {'items': items, 'count': len(items)}
+
     def complete_user_action(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         """BENCH-145: the user did the manual step, so the ticket returns to ready for its agent."""
         require(human,'Only Kevin, signed in to the web UI, can mark a manual action done',403)
@@ -3092,6 +3098,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             self._claim_release(db, key, req)
             if (req.data.get('to_status') or 'ready') == 'blocked':
                 self.record_blocking_dependency(db, key, validate_blocker(req.data.get('blocker')), req.actor)
+                wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
         elif req.action=='transfer':
             req.token = secrets.token_urlsafe(32)
             db.execute(
