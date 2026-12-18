@@ -397,6 +397,12 @@ def agent_run_summary(c: RouteContext) -> Response:
     return ok({'items': c.store.run_summary()})
 
 
+def boardroom_summary(c: RouteContext) -> Response:
+    if not c.human_session:
+        raise Problem(403, 'Sign in to Workbench to see the Boardroom summary')
+    return ok(c.store.boardroom_summary())
+
+
 def list_open_asks(c: RouteContext) -> Response:
     return ok({'items': c.store.list_open_asks(human=c.human_session)})
 
@@ -529,6 +535,7 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
     route('POST', '/api/agent-runs', record_agent_run, server_only=True),
     route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
+    route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
