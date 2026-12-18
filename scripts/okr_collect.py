@@ -24,12 +24,24 @@ METRIC_FIELDS = (
 )
 
 
+RUNNER_SUCCESS_METRIC = 'runner_success_pct'
+RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
+
+
 def rows_for(snapshot: dict) -> list[dict]:
     day = snapshot['generated_at'][:10]
-    return [
+    rows = [
         {'day': day, 'metric': name, 'value': snapshot[name], 'detail': {'generated_at': snapshot['generated_at']}}
         for name in METRIC_FIELDS
     ]
+    # BENCH-210: one row per finished day in the window; later runs replace partial days.
+    for entry in snapshot['runner_success_by_day']:
+        detail = {key: entry[key] for key in RUNNER_COUNTS}
+        detail.update(rule=snapshot['runner_failure_rule'], generated_at=snapshot['generated_at'])
+        rows.append(
+            {'day': entry['day'], 'metric': RUNNER_SUCCESS_METRIC, 'value': entry['rate_pct'], 'detail': detail},
+        )
+    return rows
 
 
 def post_rows(url: str, token: str, rows: list[dict]) -> dict:

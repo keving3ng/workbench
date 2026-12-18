@@ -2,3 +2,4 @@
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
   .muted { color: var(--text-muted, #777); }
 .okr-page { padding: 16px; max-width: 960px; margin: 0 auto; }
+.okr-page td:nth-child(2) { white-space: pre-line; }

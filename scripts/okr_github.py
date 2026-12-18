@@ -10,6 +10,18 @@ REPOS = ["partiful-api", "jonas-config", "kwant", "keg-discord", "vivisualizer",
 JONAS_LABEL = "jonas"
 WINDOW_DAYS = 7
 DECILES = 10
+# BENCH-210: approved rule (Kevin, Dec 18). Only these count against the runner success rate.
+RUNNER_LOST_MARKERS = ("lost communication with the server", "received a shutdown signal",
+                       "was not acquired by runner")
+SETUP_STEP = "Set up job"
+FAILED_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
+RUNNER_FAILURE_RULE = (
+    "A job counts as a runner failure only if GitHub loses the runner (runner lost communication, "
+    "shut down mid-job or was never acquired) or the job dies during runner setup (its 'Set up job' "
+    "step did not succeed). Every other failure is a code failure and is left out. "
+    "Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day the job finished. "
+    "Cancelled and skipped jobs are not counted."
+)
 
 
 # Refresh the OKR snapshot: python3 scripts/okr_github.py workbench/static/okr.json
@@ -38,6 +50,58 @@ def jobs_for(repo: str, run_id: int) -> list[dict]:
     for page in data:
         jobs.extend(page.get("jobs", []))
     return jobs
+
+
+def annotations_for(repo: str, job_id: int) -> list[str] | None:
+    """Messages GitHub attached to a job; None when the token cannot read check-run annotations."""
+    try:
+        pages = gh_json(f"repos/keving3ng/{repo}/check-runs/{job_id}/annotations?per_page=100")
+    except subprocess.CalledProcessError:
+        return None
+    return [item.get("message") or "" for page in pages for item in page]
+
+
+def runner_outcome(job: dict, messages: list[str]) -> str | None:
+    """Classify a finished jonas job: 'ok', 'runner' failure, 'code' failure, or None (not counted)."""
+    conclusion = job.get("conclusion")
+    if conclusion == "success":
+        return "ok"
+    if conclusion not in (*FAILED_CONCLUSIONS, "cancelled"):
+        return None
+    if any(marker in message.lower() for message in messages for marker in RUNNER_LOST_MARKERS):
+        return "runner"
+    if conclusion == "cancelled":
+        return None
+    setup = next((step for step in job.get("steps") or [] if step.get("name") == SETUP_STEP), None)
+    return "code" if setup and setup.get("conclusion") == "success" else "runner"
+
+
+def add_runner_outcome(repo: str, job: dict, days: dict[str, dict]) -> None:
+    if JONAS_LABEL not in job.get("labels", []) or not job.get("completed_at"):
+        return
+    needs_messages = job.get("conclusion") in (*FAILED_CONCLUSIONS, "cancelled")
+    messages = annotations_for(repo, job["id"]) if needs_messages else []
+    outcome = runner_outcome(job, messages or [])
+    if outcome:
+        day = days.setdefault(job["completed_at"][:10], {"ok": 0, "runner": 0, "code": 0, "unchecked": 0})
+        day[outcome] += 1
+        day["unchecked"] += messages is None and outcome == "code"
+
+
+def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
+    rows = []
+    for day, counts in sorted(days.items()):
+        counted = counts["ok"] + counts["runner"]
+        rows.append({
+            "day": day,
+            "rate_pct": round(100 * counts["ok"] / counted, 1) if counted else None,
+            "succeeded": counts["ok"],
+            "runner_failures": counts["runner"],
+            "code_failures_excluded": counts["code"],
+            # Code failures whose annotations could not be read, so a lost runner could not be ruled out.
+            "code_failures_unchecked": counts["unchecked"],
+        })
+    return rows
 
 
 def add_job(job: dict, tally: dict) -> None:
@@ -69,10 +133,12 @@ def compute_snapshot() -> dict:
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     tally = {"pickups": [], "jonas_minutes": 0.0, "all_minutes": 0.0, "jobs": 0, "never_started": 0}
     ci_per_sha: dict[str, dict] = {}
+    runner_days: dict[str, dict] = {}
     for repo in REPOS:
         for run in runs_for(repo, since):
             for job in jobs_for(repo, run["id"]):
                 add_job(job, tally)
+                add_runner_outcome(repo, job, runner_days)
             if run.get("event") == "pull_request":
                 add_pr_run(repo, run, ci_per_sha)
     pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
@@ -92,6 +158,8 @@ def compute_snapshot() -> dict:
         "jonas_minutes_share_pct": round(100 * jonas_minutes / all_minutes, 1) if all_minutes else None,
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),
+        "runner_success_by_day": runner_success_by_day(runner_days),
+        "runner_failure_rule": RUNNER_FAILURE_RULE,
     }
 
 

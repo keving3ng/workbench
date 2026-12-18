@@ -1,4 +1,5 @@
 const NOT_INSTRUMENTED = 'not instrumented yet';
+const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
 const ROWS = [
   {
     title: 'Runner job pickup time (queued to started)',
@@ -21,8 +22,10 @@ const ROWS = [
   {
     title: 'Runner job success rate (runner-caused failures)',
     ticket: 'BENCH-210',
-    value: () => NOT_INSTRUMENTED,
-    note: 'Rule approved: runner lost, or died during runner setup',
+    value: (s) => (s.runner_success_by_day ? runnerDays(s.runner_success_by_day) : NOT_IN_SNAPSHOT),
+    note: 'Rule (approved Dec 18): a job counts as a runner failure only if GitHub loses the runner, or the job dies '
+      + 'during runner setup. Every other failure is a code failure and is left out. '
+      + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished',
   },
   {
     title: 'Workbench auth coverage (% requests authenticated)',
@@ -36,6 +39,17 @@ const ROWS = [
   { title: 'Agent task completion rate (no retry or manual fix)', ticket: 'BENCH-216', value: () => NOT_INSTRUMENTED, note: 'Needs manual-fix definition' },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
+
+// BENCH-210: one line per day, e.g. "2026-12-17: 96.0% (24 ok, 1 runner failure, 3 code failures left out)".
+function runnerDays(days) {
+  if (!days.length) return 'no jonas jobs finished in the window';
+  return days.map((d) => {
+    const rate = d.rate_pct === null ? 'no counted jobs' : `${d.rate_pct}%`;
+    const unchecked = d.code_failures_unchecked ? `, ${d.code_failures_unchecked} not checked for a lost runner` : '';
+    return `${d.day}: ${rate} (${d.succeeded} ok, ${d.runner_failures} runner, `
+      + `${d.code_failures_excluded} code left out${unchecked})`;
+  }).join('\n');
+}
 
 function renderRows(snapshot) {
   const body = document.getElementById('rows');
