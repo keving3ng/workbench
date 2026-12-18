@@ -42,6 +42,8 @@ STATIC_FILES = {
     '/boardroom/asks': 'asks.html',
     '/okr': 'okr.html',
     '/okr.json': 'okr.json',
+    '/okr.css': 'okr.css',
+    '/okr.js': 'okr.js',
     '/asks.css': 'asks.css',
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',
