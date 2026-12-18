@@ -42,7 +42,7 @@ GUIDANCE = {
     ),
 }
 
-FETCH_OWNERS = {'app.js': {'api'}}
+FETCH_OWNERS = {'app.js': {'api'}, 'asks.js': {'api'}}
 TIMER_OWNERS = {
     'app.js': {
         'toast': 'toast expiry',

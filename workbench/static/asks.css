@@ -1,0 +1,9 @@
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; color: #1d1d1f; }
+  h1 { font-size: 1.4rem; }
+  .ask { border: 1px solid #d2d2d7; border-radius: 8px; padding: 1rem; margin: 0.75rem 0; }
+  .ask p { margin: 0.3rem 0; }
+  .meta { color: #6e6e73; font-size: 0.85rem; }
+  button { font-size: 1rem; padding: 0.5rem 1rem; margin-right: 0.5rem; border-radius: 6px; border: 1px solid #1d1d1f; background: #fff; cursor: pointer; }
+  button.approve { background: #1d1d1f; color: #fff; }
+  .status { min-height: 1.2rem; color: #6e6e73; }
+  .empty { color: #6e6e73; }

@@ -40,6 +40,8 @@ STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {
     '/': 'index.html',
     '/boardroom/asks': 'asks.html',
+    '/asks.css': 'asks.css',
+    '/asks.js': 'asks.js',
     '/app.js': 'app.js',
     '/navigation.js': 'navigation.js',
     '/blockers.js': 'blockers.js',
