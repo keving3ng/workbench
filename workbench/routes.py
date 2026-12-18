@@ -389,6 +389,14 @@ def validate_proof(c: RouteContext) -> Response:
     return ok(c.store.validate_proof(c.params['id'], c.body()))
 
 
+def record_agent_run(c: RouteContext) -> Response:
+    return created(c.store.record_run(c.body()))
+
+
+def agent_run_summary(c: RouteContext) -> Response:
+    return ok({'items': c.store.run_summary()})
+
+
 def list_open_asks(c: RouteContext) -> Response:
     return ok({'items': c.store.list_open_asks(human=c.human_session)})
 
@@ -519,6 +527,8 @@ ROUTES = (
     route('PATCH', '/api/tasks/{id}', update_task),
     route('POST', '/api/tasks/{id}/validate-proof', validate_proof),
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
+    route('POST', '/api/agent-runs', record_agent_run, server_only=True),
+    route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),

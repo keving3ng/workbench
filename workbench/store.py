@@ -57,6 +57,8 @@ from workbench.review_reasons import (
     submitter_is_stale,
     superseding_task_problem,
 )
+from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
+from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
@@ -590,6 +592,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
             ensure_boardroom_table(db)
+            ensure_run_metrics_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
             self.migrate_missing_completion_times(db)
@@ -1048,6 +1051,15 @@ e.kind='completed_at_unknown')""").fetchall():
     def flagged_closes(self) -> list[dict]:
         with self.connect() as db:
             return flagged_thread_closes(db)
+
+    def record_run(self, data: dict) -> dict:
+        row = validate_run(data)
+        with self.transaction() as db:
+            return insert_run(db, row)
+
+    def run_summary(self) -> list[dict]:
+        with self.connect() as db:
+            return run_summary(db)
 
     def boardroom_summary(self) -> dict:
         with self.connect() as db:
