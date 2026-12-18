@@ -42,3 +42,30 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 ## Using Workbench itself
 
 Follow `config/agent-instructions.md` for task capture and project memory. Knowledge API/model: `docs/project-knowledge.md`. Global Codex setup and repo-doc cutover: `docs/codex-setup.md`. Never report the intended hostname as deployed without live Keg/health evidence.
+
+## Code Review Rules
+
+Reviewers (Gauntlet, Codex, humans) enforce these on every diff. Nested `AGENTS.md` files add rules for their folder.
+
+Blockers (request changes):
+
+- `npm test` fails, or a check ceiling or baseline (`scripts/check_tests.py`, `scripts/js_baseline.json`, `slop-baseline.json`) is loosened without a stated reason in the same commit.
+- Claim-token fencing or optimistic version checks are bypassed, or a claim token appears in a list, detail, event or export response.
+- A claim, task change, document revision or review decision and its audit event are written outside one SQLite transaction.
+- An agent can approve documents, implementation launches automatically on approval, or authentication, claim gating or the move to Ready is weakened.
+- The MCP tool surface (names, arguments or descriptions) changes without a `MCP_SCHEMA_VERSION` bump.
+- A schema change does not migrate an existing database in `Store.__init__`, or has no migration test.
+- Deployment tooling, Compose config, a service registry or infrastructure execution is added (Keg owns it), or Workbench starts mounting repositories, running task text, launching agents or holding repository/SSH credentials.
+- Data, generated keys, secrets or client credentials are committed or reach the build context (`keg.json`).
+- A new runtime dependency without a concrete need named on the ticket.
+- Comments or docstrings outside the exemptions above.
+- `tools/slopkit/` or `ruff.toml` is changed by anyone but Kevin.
+
+Tests expected:
+
+- A behaviour change or bug fix comes with a test through a public interface (HTTP route, MCP tool, `Store` method, or a `workbench/static` module required from node) that fails without the change.
+- Regression tests carry the ticket in the test or class name (`test_bench_91_...`).
+- No duplicate tests: extend the existing test or use `subTest`/a table. No tests of private helpers, mocks, exact markup/CSS/copy, trivial getters or library behaviour.
+- Contract tests (MCP tool contracts, claims and leases, auth, idempotency, migrations, claim-token redaction) are not deleted or weakened.
+
+Not blockers (comment only): naming and style preferences ruff does not flag, and follow-up ideas outside the ticket's scope.
