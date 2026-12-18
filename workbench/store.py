@@ -40,6 +40,7 @@ from workbench.boardroom import (
 )
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
+from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
     hides_paused,
@@ -90,7 +91,6 @@ from workbench.verified_done import (
     verification_problems,
 )
 from workbench.work_types import WORK_TYPES
-from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 
 COMPLETED_AT_SCHEMA_VERSION = 6
 FUZZY_MATCH_THRESHOLD = 0.6

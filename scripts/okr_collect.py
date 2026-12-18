@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from okr_github import compute_snapshot  # noqa: E402
+from okr_github import compute_snapshot
 
 METRIC_FIELDS = (
     'pickup_seconds_p50',

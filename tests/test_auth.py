@@ -23,7 +23,8 @@ TEST_ITERATIONS = 1000
 
 
 class RequestCoverage(unittest.TestCase):
-    """BENCH-212: each request counts once under its day, authenticated or not, so coverage is a share of all requests."""
+    """BENCH-212: each request counts once under its day, authenticated or not, so coverage is a share of all
+    requests."""
 
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
