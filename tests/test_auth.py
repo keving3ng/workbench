@@ -576,7 +576,7 @@ class Settings(unittest.TestCase):
 
 class ClientAgentName(unittest.TestCase):
     def test_unnamed_run_uses_claude_mac_when_its_stored_token_exists(self) -> None:
-        """BENCH-206: an unnamed run on the Mac files as claude-mac, so its token is accepted and not unauthenticated."""
+        """BENCH-206: an unnamed run on the Mac files as claude-mac, so its token is accepted, not unauthenticated."""
         with tempfile.TemporaryDirectory() as home:
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
@@ -608,7 +608,8 @@ class ClientAgentName(unittest.TestCase):
                 self.assertEqual(client.read_agent_token('codex-mac'), '')
 
     def test_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
-        """BENCH-206: no stored claude-mac token, so the run keeps the old host-based name and still works (warned by BENCH-161)."""
+        """BENCH-206: no stored claude-mac token, so the run keeps the old host-based name and still works
+        (warned by BENCH-161)."""
         with tempfile.TemporaryDirectory() as home:
             tokens = Path(home) / 'tokens'
             tokens.mkdir()

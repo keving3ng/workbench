@@ -32,7 +32,7 @@ CREATE_ROUTES=('/api/tasks','/api/tasks/batch')
 MAC_AGENT='claude-mac'
 
 def agent_name() -> str:
-    """BENCH-206: an unnamed run on the Mac that has the stored claude-mac token files as claude-mac, not agent-<host>."""
+    """BENCH-206: an unnamed run on the Mac with the stored claude-mac token files as claude-mac, not agent-<host>."""
     configured=os.getenv('WORKBENCH_AGENT')
     if configured:
         return configured

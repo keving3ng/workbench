@@ -16,7 +16,6 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from workbench import burndown, dashboard, finished, wait_graph
-from workbench.paused import active_project_sql, include_paused
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
@@ -41,6 +40,7 @@ from workbench.boardroom import (
 )
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
+from workbench.paused import COUNT_VISIBLE_SQL, hides_paused, include_paused, visible_task_sql
 from workbench.planning import Planning, listed_ids, progress
 from workbench.review_reasons import (
     PROPOSAL_REVIEW,
@@ -1542,10 +1542,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             sql+=" AND status NOT IN ('done','cancelled')"
         elif status and status!='all':
             require(status in STATES,'Invalid task status')
-            sql+=' AND status=?'
+            sql+=' AND status=?'+(visible_task_sql(filters) if status in PAUSED_HIDDEN_STATES else '')
             args.append(status)
-            if status in PAUSED_HIDDEN_STATES:
-                sql+=active_project_sql(filters)
         for key in (
             'project_id',
             'claim_owner',
@@ -1692,10 +1690,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if filters.get('project_id'):
                 sql += ' AND project_id=?'
                 args.append(filters['project_id'])
-            if active_project_sql(filters):
-                # BENCH-185: the Blocked and Review tab counts match their lists.
-                sql += " AND NOT (status IN ('blocked','review') AND project_id NOT IN " \
-                    "(SELECT id FROM projects WHERE status='active'))"
+            if hides_paused(filters):
+                sql += COUNT_VISIBLE_SQL  # BENCH-185: the Blocked and Review tab counts match their lists
             if filters.get('work_type') and self.schema_version >= MILESTONES_SCHEMA_VERSION:
                 sql += ' AND work_type=?'
                 args.append(filters['work_type'])
@@ -2691,7 +2687,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             self.require_project(db,project)
             rows=db.execute(
                 f"SELECT id FROM tasks WHERE status='blocked' AND json_extract(blocker,'$.resolution.owner') IN "
-                f"({owners}) AND (? IS NULL OR project_id=?){active_project_sql(filters)} ORDER BY updated_at,id",
+                f"({owners}) AND (? IS NULL OR project_id=?){visible_task_sql(filters)} ORDER BY updated_at,id",
                 (*USER_OWNERS, project, project),
             ).fetchall()
             items=[action_item(self.task(db,row['id'],lean=True)) for row in rows]

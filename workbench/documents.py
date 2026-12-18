@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 from workbench.errors import Problem, require, string
-from workbench.paused import ACTIVE_PROJECT_SQL, active_project_sql
+from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
     HUMAN_ACTOR,
@@ -347,14 +347,18 @@ t ON t.id=d.task_id WHERE 1=1'''
     def review_count(self) -> int:
         """Pending grouped items in the unified review queue. BENCH-142: counts without building full tasks or
         reading review requests. BENCH-185: paused and archived projects are not counted."""
-        hidden=ACTIVE_PROJECT_SQL
         with self.connect() as db:
-            review = {r[0]: r[1] for r in db.execute("SELECT id,work_type FROM tasks WHERE status='review'" + hidden)}
+            review = {
+                r[0]: r[1]
+                for r in db.execute("SELECT id,work_type FROM tasks WHERE status='review'" + TASK_VISIBLE_SQL)
+            }
             unfinished = {r[0] for r in db.execute(
                 "SELECT d.task_id FROM dependencies d JOIN tasks t ON t.id=d.depends_on JOIN tasks r ON r.id=d.task_id "
                 "WHERE r.status='review' AND t.status NOT IN ('done','cancelled')")}
             subtrees = self.subtrees(db, list(review))
-            in_review = [r[0] for r in db.execute("SELECT task_id FROM documents WHERE status='in_review'" + hidden)]
+            in_review = [
+                r[0] for r in db.execute("SELECT task_id FROM documents WHERE status='in_review'" + ACTIVE_PROJECT_SQL)
+            ]
         with_documents = set(in_review) & set(review)
         decidable = sum(
             key in with_documents or not (key in unfinished or gating(work_type, subtrees[key]))
@@ -365,7 +369,8 @@ t ON t.id=d.task_id WHERE 1=1'''
     def review_entries(self, filters: dict | None = None) -> list[dict]:
         filters=filters or {}
         project=filters.get('project_id')
-        hidden=active_project_sql(filters)  # BENCH-185: paused and archived projects wait out of the queue
+        # BENCH-185: tickets held by paused and archived projects wait out of the queue
+        hidden_tasks,hidden_documents=visible_task_sql(filters),visible_document_sql(filters)
         with self.connect() as db:
             self.require_project(db,project)
             projects={row['id']:row['name'] for row in db.execute('SELECT id,name FROM projects')}
@@ -373,7 +378,7 @@ t ON t.id=d.task_id WHERE 1=1'''
                 row['id']
                 for row in db.execute(
                     "SELECT id FROM tasks WHERE status='review' AND (? IS NULL OR project_id=?)"
-                    + hidden
+                    + hidden_tasks
                     + ' ORDER BY updated_at DESC,id',
                     (project, project),
                 )
@@ -404,7 +409,7 @@ t ON t.id=d.task_id WHERE 1=1'''
                 """SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by,
                 (SELECT status FROM tasks WHERE tasks.id=documents.task_id) AS task_status
                 FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?)"""
-                + hidden
+                + hidden_documents
                 + ' ORDER BY updated_at DESC,id',
                 (project, project),
             ).fetchall()

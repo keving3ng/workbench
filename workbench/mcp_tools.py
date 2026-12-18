@@ -12,7 +12,7 @@ from workbench.verified_done import PROOF_FORMAT
 
 TEXT = {'type':'string'}
 OBJECT = {'type':'object'}
-INCLUDE_PAUSED = {'type': 'boolean', 'description': 'BENCH-185: also list tickets of paused and archived projects'}
+INCLUDE_PAUSED = {'type': 'boolean', 'description': 'BENCH-185: also list tickets held by paused and archived projects'}
 BLOCKER = {
     'type': ['object', 'null'],
     'additionalProperties': False,

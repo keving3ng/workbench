@@ -62,50 +62,45 @@ class ProjectPaused(unittest.TestCase):
         self.assertEqual(self.store.claim({'project_id': 'idle'}, 'agent')['id'], self.idle['id'])
 
     def test_bench_185_paused_tickets_leave_the_manual_blocked_and_review_queues_until_resume(self) -> None:
-        blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
-        made = {}
-        for project in ('live', 'idle'):
-            made[project] = [
-                self.store.create_task(
-                    {'project_id': project, 'title': 'Wait', 'status': 'blocked', 'blocker': blocker}, 'human'
-                )['id'],
-                self.store.create_task({'project_id': project, 'title': 'Decide'}, 'human')['id'],
-            ]
-            self.store.update_task(made[project][1], {'version': 1, 'status': 'review', 'result': 'Pick one'}, 'human', '', True)
-        everywhere = {'ready': [self.live['id'], self.idle['id']], 'blocked': [], 'review': []}
-        for project in ('live', 'idle'):
-            everywhere['blocked'].append(made[project][0])
-            everywhere['review'].append(made[project][1])
-        only_live = {'ready': [self.live['id']], 'blocked': [made['live'][0]], 'review': [made['live'][1]]}
+        def make(project: str, status: str, depends_on: tuple = (), **resolution) -> str:
+            resolution = {'owner': 'user', 'action': 'Sign in', **resolution}
+            blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': resolution}
+            key = self.store.create_task({'project_id': project, 'title': status, 'status': 'blocked',
+                                          'blocker': blocker, 'depends_on': list(depends_on)}, 'human')['id']
+            if status == 'review':
+                self.store.update_task(key, {'version': 1, 'status': 'review', 'result': 'Pick'}, 'human', '', True)
+            return key
+
+        live = [make('live', 'blocked'), make('live', 'review')]
+        idle = [make('idle', 'blocked'), make('idle', 'review')]
+        # Like INFRA-105 waiting on Filmdiary: through the blocker's resolution ticket or an open dependency.
+        waits_on_idle = [make('live', 'blocked', task_id=idle[0]), make('live', 'blocked', depends_on=idle[:1])]
 
         def queues(**filters) -> dict:
             return {
                 'ready': [t['id'] for t in self.store.ready_queue(filters)['items']],
                 'blocked': [t['id'] for t in self.store.listing({**filters, 'status': 'blocked'})],
-                'review': [t['id'] for t in self.store.listing({**filters, 'status': 'review'})],
                 'actions': [t['id'] for t in self.store.your_actions(filters)['items']],
+                'review': [t['id'] for t in self.store.listing({**filters, 'status': 'review'})],
                 'review_queue': [item['key'] for item in self.store.review_queue(filters)],
-                'counts': {k: v for k, v in self.store.status_counts(filters).items() if k != 'ready'},
+                'counts': [self.store.status_counts(filters).get(s) for s in ('blocked', 'review')],
             }
 
-        def expected(ids: dict) -> dict:
-            return {
-                **ids,
-                'actions': ids['blocked'],
-                'review_queue': ids['review'],
-                'counts': {'blocked': len(ids['blocked']), 'review': len(ids['review'])},
-            }
+        def expected(ready: list, blocked: list, review: list) -> dict:
+            return {'ready': ready, 'blocked': blocked, 'actions': blocked, 'review': review, 'review_queue': review,
+                    'counts': [len(blocked), len(review)]}
 
+        ready = [self.live['id'], self.idle['id']]
+        everywhere = expected(ready, [live[0], idle[0], *waits_on_idle], [live[1], idle[1]])
         self.pause()
-        self.assertEqual(queues(), expected(only_live))
+        self.assertEqual(queues(), expected([self.live['id']], live[:1], live[1:]))
         self.assertEqual(self.store.review_count(), 1)
-        self.assertEqual(queues(include_paused='true'), expected(everywhere))
+        self.assertEqual(queues(include_paused='true'), everywhere)
         named = queues(project_id='idle')
-        self.assertEqual((named['blocked'], named['actions'], named['review']), (made['idle'][:1], made['idle'][:1],
-                                                                                   made['idle'][1:]))
-        self.assertEqual([self.store.detail(key)['status'] for key in made['idle']], ['blocked', 'review'])
+        self.assertEqual([named['blocked'], named['actions'], named['review']], [idle[:1], idle[:1], idle[1:]])
+        self.assertEqual([self.store.detail(key)['status'] for key in idle], ['blocked', 'review'])
         self.store.save_project({'status': 'active'}, 'human', 'idle')
-        self.assertEqual(queues(), expected(everywhere))
+        self.assertEqual(queues(), everywhere)
         self.assertEqual(self.store.review_count(), 2)
 
     def test_save_project_tool_accepts_the_status_fields(self) -> None:
