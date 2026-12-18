@@ -292,6 +292,7 @@ function render(){
   $('#home-dashboard').hidden=true;
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
   $('#new-task').hidden=view==='audit'||view==='reviews'||view==='stats';$('.kind-filter').hidden=view==='audit'||view==='reviews'||view==='stats';$('.toolbar').hidden=view==='audit'||view==='reviews'||view==='stats';$('.list-footer').hidden=view==='audit'||view==='reviews'||view==='stats';
+  $('#boardroom-view').classList.toggle('active',view==='boardroom');
   $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');$('#schedules-view')?.classList.toggle('active',view==='schedules');
   $('#milestone-task-filter').hidden=view!=='tasks';updateFilterDropdownUI();$('#documents-view').classList.toggle('active',view==='documents'&&!docKind);$('#memories-view').classList.toggle('active',view==='documents'&&docKind==='memory');$('#artifacts-view').classList.toggle('active',view==='artifacts');
   $('#new-task').textContent=view==='milestones'?'+ New milestone':view==='schedules'?'+ New schedule':view==='artifacts'?'+ Save artifact':view==='documents'?(docKind==='memory'?'+ New memory':'+ New document'):'+ New task';
@@ -353,6 +354,10 @@ function render(){
   }
   if(view==='milestones'){renderMilestoneList();return;}
   if(view==='schedules'){renderScheduleList();return;}
+  if(view==='boardroom'){
+    renderBoardroomView();
+    return;
+  }
   if(view==='documents'){renderDocumentList();return;}
   if(view==='artifacts'){renderArtifactList();return;}
   renderHomeDashboard();
@@ -872,6 +877,32 @@ function taskHierarchy(task){
   else box.append(el('p','Break this work into smaller tickets when it needs more than one step.','muted'));
   const add=el('button','+ Add subticket','secondary');add.disabled=task.claim_active||['done','cancelled'].includes(task.status);add.onclick=()=>openTaskForm({projectId:task.project_id,parent:task});box.append(add);return box;
 }
+async function renderBoardroomView(){
+  const list=$('#task-list');
+  $('#load-more').hidden=true;
+  let summary;
+  try {
+    summary=await api('/boardroom/summary');
+  } catch (error) {
+    list.replaceChildren(empty('Boardroom unavailable',error.message));
+    $('#list-summary').textContent='';
+    return;
+  }
+  list.replaceChildren(boardroomSummaryPanel(summary));
+  $('#list-summary').textContent=`${summary.initiatives.length} initiatives`;
+}
+function boardroomSummaryPanel(summary){
+  const panel=el('div',undefined,'boardroom-summary');
+  panel.append(el('p',`Unlinked tickets: ${summary.unlinked} · Hidden links: ${summary.hidden}`,'boardroom-counts'));
+  if(!summary.initiatives.length){
+    panel.append(empty('No initiatives yet','Link tickets to an initiative by id to see progress here.'));
+    return panel;
+  }
+  summary.initiatives.forEach(item=>{
+    panel.append(el('div',`${item.subject_key}: ${item.done} of ${item.linked} done, ${item.hidden} hidden links`,'boardroom-initiative'));
+  });
+  return panel;
+}
 function renderMilestoneList(){
   const tabs=$('#tabs');tabs.replaceChildren(el('span','Larger project outcomes','tab active'));const list=$('#task-list');list.replaceChildren();
   const filtered=milestones.filter(m=>(!selected||(m.project_ids||[m.project_id]).includes(selected))&&(!search||[m.title,m.description,m.id].some(text=>text.toLowerCase().includes(search.toLowerCase()))));
@@ -895,6 +926,7 @@ $('#milestone-form').onsubmit=async event=>{
   try{const m=await api('/milestones'+(id?'/'+id:''),id?'PATCH':'POST',body);$('#milestone-editor').close();await load();await openMilestone(m.id);}catch(error){toast(error.message);}finally{button.disabled=false;}
 };
 $('#milestones-view').onclick=()=>navigateView('milestones');
+$('#boardroom-view').onclick=()=>navigateView('boardroom');
 $('#schedules-view')?.addEventListener('click',()=>navigateView('schedules'));
 function formatScheduleNextRun(sched){
   if(!sched.enabled||!sched.next_run_at)return 'Paused';
