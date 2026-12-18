@@ -574,6 +574,36 @@ class Settings(unittest.TestCase):
             hash_password('short')
 
 
+class ClientAgentName(unittest.TestCase):
+    def test_unnamed_run_uses_claude_mac_when_its_stored_token_exists(self) -> None:
+        """BENCH-206: an unnamed run on the Mac files as claude-mac, so its token is accepted and not unauthenticated."""
+        with tempfile.TemporaryDirectory() as home:
+            tokens = Path(home) / 'tokens'
+            tokens.mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in ('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE')}
+            with (
+                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
+                mock.patch.dict(os.environ, env, clear=True),
+            ):
+                self.assertNotEqual(client.agent_name(), 'claude-mac')
+                (tokens / 'claude-mac').write_text('wbt_mac\n')
+                self.assertEqual(client.agent_name(), 'claude-mac')
+                with mock.patch.dict(os.environ, {'WORKBENCH_AGENT': 'claude-mac-tdarr161'}):
+                    self.assertEqual(client.agent_name(), 'claude-mac-tdarr161')
+
+    def test_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
+        """BENCH-206: no stored claude-mac token, so the run keeps the old host-based name and still works (warned by BENCH-161)."""
+        with tempfile.TemporaryDirectory() as home:
+            tokens = Path(home) / 'tokens'
+            tokens.mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in ('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE')}
+            with (
+                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
+                mock.patch.dict(os.environ, env, clear=True),
+            ):
+                self.assertTrue(client.agent_name().startswith('agent-'))
+
+
 class ClientToken(unittest.TestCase):
     def test_client_skips_legacy_key_files_and_reads_the_agent_token_file(self) -> None:
         with tempfile.TemporaryDirectory() as home:

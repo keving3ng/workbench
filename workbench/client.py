@@ -29,8 +29,24 @@ TOKEN_ROUTES=('claim','heartbeat')
 HIDDEN_TOKEN='(kept in the claim cache)'
 CREATE_ROUTES=('/api/tasks','/api/tasks/batch')
 
+MAC_AGENT='claude-mac'
+
 def agent_name() -> str:
-    return os.getenv('WORKBENCH_AGENT','agent-'+os.uname().nodename)
+    """BENCH-206: an unnamed run on the Mac that has the stored claude-mac token files as claude-mac, not agent-<host>."""
+    configured=os.getenv('WORKBENCH_AGENT')
+    if configured:
+        return configured
+    if stored_token_exists(MAC_AGENT):
+        return MAC_AGENT
+    return 'agent-'+os.uname().nodename
+
+def stored_token_exists(agent: str) -> bool:
+    """True when ~/.config/workbench/tokens/<agent> holds a wbt_ token. Ignores WORKBENCH_TOKEN_FILE on purpose."""
+    try:
+        value=(DEFAULT_TOKEN_DIRECTORY.expanduser()/agent).read_text().strip()
+    except OSError:
+        return False
+    return value.startswith(TOKEN_PREFIX)
 
 def token_file_candidates(agent: str) -> list[Path]:
     """WORKBENCH_TOKEN_FILE first, then ~/.config/workbench/tokens/<agent>."""
