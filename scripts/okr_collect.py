@@ -19,13 +19,13 @@ from okr_github import compute_snapshot
 METRIC_FIELDS = (
     'pickup_seconds_p50',
     'pickup_seconds_p90',
-    'ci_minutes_per_pr_median',
 )
 
 
 RUNNER_SUCCESS_METRIC = 'runner_success_pct'
 JONAS_SHARE_METRIC = 'jonas_minutes_share_pct'
 JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes')
+CI_PER_PR_METRICS = (('ci_minutes_per_pr_median', 'median_minutes'), ('ci_minutes_per_pr_p90', 'p90_minutes'))
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
 
 
@@ -47,6 +47,11 @@ def rows_for(snapshot: dict) -> list[dict]:
         detail = {key: entry[key] for key in JONAS_SHARE_MINUTES}
         detail['generated_at'] = snapshot['generated_at']
         rows.append({'day': entry['day'], 'metric': JONAS_SHARE_METRIC, 'value': entry['share_pct'], 'detail': detail})
+    # BENCH-214: push-to-green CI time per PR, median and p90 per day the PR went green.
+    for entry in snapshot['ci_per_pr_by_day']:
+        detail = {'prs': entry['prs'], 'rule': snapshot['ci_per_pr_rule'], 'generated_at': snapshot['generated_at']}
+        rows.extend({'day': entry['day'], 'metric': metric, 'value': entry[field], 'detail': detail}
+                    for metric, field in CI_PER_PR_METRICS)
     return rows
 
 

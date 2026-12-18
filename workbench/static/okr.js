@@ -15,10 +15,12 @@ const ROWS = [
       + 'by UTC day the job finished, last 7 days (today is partial)',
   },
   {
-    title: 'CI time per PR (push to green), median',
+    title: 'CI time per PR (push to green), median and p90',
     ticket: 'BENCH-214',
-    value: (s) => `${s.ci_minutes_per_pr_median} min (n=${s.ci_minutes_per_pr_sample} PRs)`,
-    note: 'First run to last run per PR head commit, successful heads only',
+    value: (s) => (s.ci_per_pr_by_day ? ciDays(s) : NOT_IN_SNAPSHOT),
+    note: 'Per PR: first push (first pull_request workflow run) to every run on one head commit finished green. '
+      + 'PRs that never went green are left out. 12 runner repos, by UTC day the PR went green, last 7 days '
+      + '(today is partial)',
   },
   {
     title: 'Runner job success rate (runner-caused failures)',
@@ -51,6 +53,18 @@ function shareDays(s) {
     return `${d.day}: ${d.share_pct}% (${d.jonas_minutes} of ${Math.round(total * 10) / 10} min)`;
   });
   return [`7 days: ${s.jonas_minutes_share_pct}%`, ...days].join('\n');
+}
+
+// BENCH-214: 7-day figure, then one line per day, e.g. "2026-12-17: median 6.5 min · p90 21.0 min (4 PRs)".
+function ciDays(s) {
+  const days = s.ci_per_pr_by_day.map((d) => (d.prs
+    ? `${d.day}: median ${d.median_minutes} min · p90 ${d.p90_minutes} min (${d.prs} PR${d.prs === 1 ? '' : 's'})`
+    : `${d.day}: no PRs went green`));
+  const total = s.ci_minutes_per_pr_sample
+    ? `7 days: median ${s.ci_minutes_per_pr_median} min · p90 ${s.ci_minutes_per_pr_p90} min `
+      + `(${s.ci_minutes_per_pr_sample} PRs)`
+    : '7 days: no PRs went green';
+  return [total, ...days].join('\n');
 }
 
 // BENCH-210: one line per day, e.g. "2026-12-17: 96.0% (24 ok, 1 runner failure, 3 code failures left out)".

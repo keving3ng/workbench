@@ -14,8 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 530  # BENCH-211: jonas minutes share per day (main was at 529)
-MAX_TEST_LINES = 10552
+MAX_TEST_CASES = 531  # BENCH-214: CI time per PR per day (main was at 530)
+MAX_TEST_LINES = 10625
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)

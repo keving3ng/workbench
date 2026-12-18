@@ -148,19 +148,65 @@ def add_job(job: dict, tally: dict) -> None:
         tally["pickups"].append((parse(started) - parse(job.get("created_at"))).total_seconds())
 
 
-def add_pr_run(repo: str, run: dict, ci_per_sha: dict[str, dict]) -> None:
-    first = {"first": run["created_at"], "last": run["updated_at"], "ok": True}
-    entry = ci_per_sha.setdefault(f"{repo}@{run['head_sha']}", first)
-    entry["first"] = min(entry["first"], run["created_at"])
-    entry["last"] = max(entry["last"], run["updated_at"])
-    entry["ok"] = entry["ok"] and run.get("conclusion") == "success"
+GREEN_CONCLUSIONS = ("success", "skipped", "neutral")
+CI_PER_PR_RULE = (
+    "Per pull request: from the first push (the first pull_request workflow run created for the PR) to the "
+    "moment every workflow run on one head commit had finished green (success, skipped or neutral; a re-run "
+    "that passes counts when it finishes). PRs that never went green are left out. Day = UTC day the PR "
+    "went green. Only runs created in the window are seen, so a PR first pushed before it counts from its "
+    "first run inside the window."
+)
+
+
+def add_pr_run(repo: str, run: dict, prs: dict[str, dict]) -> None:
+    """BENCH-214: group pull_request runs by PR, then by head commit."""
+    numbers = [pr.get("number") for pr in run.get("pull_requests") or []]
+    key = f"{repo}#{numbers[0]}" if numbers else f"{repo}@{run.get('head_branch')}"
+    heads = prs.setdefault(key, {})
+    head = heads.setdefault(run["head_sha"], {"first": run["created_at"], "last": run["updated_at"], "ok": True})
+    head["first"] = min(head["first"], run["created_at"])
+    head["last"] = max(head["last"], run["updated_at"])
+    head["ok"] = head["ok"] and run.get("status") in (None, "completed") and run.get("conclusion") in GREEN_CONCLUSIONS
+
+
+def push_to_green(heads: dict[str, dict]) -> tuple[str, float] | None:
+    """(UTC day it went green, minutes from first push to the first all-green head commit), or None."""
+    green = [head["last"] for head in heads.values() if head["ok"]]
+    if not green:
+        return None
+    first_push, first_green = min(head["first"] for head in heads.values()), min(green)
+    return first_green[:10], (parse(first_green) - parse(first_push)).total_seconds() / 60
+
+
+def p90(values: list[float]) -> float:
+    return statistics.quantiles(values, n=DECILES, method="inclusive")[8] if len(values) > 1 else values[0]
+
+
+def ci_per_pr_by_day(prs: dict[str, dict], today: datetime) -> list[dict]:
+    """One entry per UTC day for the last WINDOW_DAYS days, oldest first; today is partial."""
+    by_day: dict[str, list[float]] = {}
+    for heads in prs.values():
+        result = push_to_green(heads)
+        if result:
+            by_day.setdefault(result[0], []).append(result[1])
+    rows = []
+    for back in range(WINDOW_DAYS - 1, -1, -1):
+        day = (today - timedelta(days=back)).strftime("%Y-%m-%d")
+        minutes = by_day.get(day, [])
+        rows.append({
+            "day": day,
+            "median_minutes": round(statistics.median(minutes), 1) if minutes else None,
+            "p90_minutes": round(p90(minutes), 1) if minutes else None,
+            "prs": len(minutes),
+        })
+    return rows
 
 
 def compute_snapshot() -> dict:
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     tally = {"pickups": [], "jonas_minutes": 0.0, "all_minutes": 0.0, "jobs": 0, "never_started": 0}
-    ci_per_sha: dict[str, dict] = {}
+    prs: dict[str, dict] = {}
     runner_days: dict[str, dict] = {}
     minute_days: dict[str, dict] = {}
     for repo in REPOS:
@@ -170,12 +216,9 @@ def compute_snapshot() -> dict:
                 add_runner_outcome(repo, job, runner_days)
                 add_minutes_by_day(job, minute_days)
             if run.get("event") == "pull_request":
-                add_pr_run(repo, run, ci_per_sha)
+                add_pr_run(repo, run, prs)
     pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
-    ci_minutes = [
-        (parse(v["last"]) - parse(v["first"])).total_seconds() / 60
-        for v in ci_per_sha.values() if v["ok"]
-    ]
+    ci_minutes = [result[1] for result in map(push_to_green, prs.values()) if result]
     return {
         "generated_at": now.isoformat(),
         "window_days": WINDOW_DAYS,
@@ -188,7 +231,10 @@ def compute_snapshot() -> dict:
         "jonas_minutes_share_pct": round(100 * jonas_minutes / all_minutes, 1) if all_minutes else None,
         "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now),
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
+        "ci_minutes_per_pr_p90": round(p90(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),
+        "ci_per_pr_by_day": ci_per_pr_by_day(prs, now),
+        "ci_per_pr_rule": CI_PER_PR_RULE,
         "runner_success_by_day": runner_success_by_day(runner_days),
         "runner_failure_rule": RUNNER_FAILURE_RULE,
     }
