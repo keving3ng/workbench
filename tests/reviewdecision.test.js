@@ -18,6 +18,9 @@ test('BENCH-93: approve needs no text and no text box shows until asked; each it
   assert.deepEqual(calls,[['approve','']]);
   assert.match(R.effects({kind:'document',document:{revision:2,task_id:'APP-1'}}).approve,/revision 2\. It starts no work; APP-1 still needs its own decision/);
   assert.match(R.effects({kind:'document',document:{revision:1}}).approve,/starts no work/);
+  // BENCH-184: a decision on a cancelled or claimed task's document leaves the task as it is.
+  assert.match(R.effects({kind:'document',document:{revision:1,task_id:'APP-1',task_status:'cancelled'}}).request_changes,/APP-1 stays cancelled/);
+  assert.match(R.effects({kind:'document',document:{revision:1,task_id:'APP-1',task_status:'in_progress'}}).reject,/agent working on APP-1 keeps it/);
 });
 test('BENCH-93: request changes and reject open a focused box that requires text; cancel closes it',async()=>{
   for(const [name,action] of [['Request changes','request_changes'],['Reject','reject']]){

@@ -33,6 +33,16 @@
       return {approve:`Approve marks ${id} done and closes it.`,request_changes:`Request changes sends ${id} back to Ready so an agent can revise it.`,reject:`Reject cancels ${id}.`};
     }
     const doc=item.document||{},rev=`revision ${doc.revision}`;
+    // BENCH-184: a decision leaves a cancelled task, or one an agent is working on, as it is.
+    const task=doc.task_id,keeps=`The agent working on ${task} keeps it`;
+    if(task&&doc.task_status==='cancelled')return {
+      approve:`Approve records your approval of ${rev}. ${task} stays cancelled.`,
+      request_changes:`Request changes marks ${rev} for revision. ${task} stays cancelled until you reopen it.`,
+      reject:`Reject records that ${rev} is rejected. ${task} stays cancelled.`};
+    if(task&&doc.task_status==='in_progress')return {
+      approve:`Approve records your approval of ${rev}. ${keeps}.`,
+      request_changes:`Request changes marks ${rev} for revision. ${keeps} and reads your feedback.`,
+      reject:`Reject records that ${rev} is rejected. ${keeps}.`};
     if(doc.task_id)return {approve:`Approve records your approval of ${rev}. It starts no work; ${doc.task_id} still needs its own decision.`,request_changes:`Request changes sends ${doc.task_id} back to Ready so an agent can write a new revision.`,reject:`Reject records that ${rev} is rejected. ${doc.task_id} stays in review for your decision.`};
     return {approve:`Approve records your approval of ${rev}. It starts no work; implementation needs its own planned task.`,request_changes:`Request changes marks ${rev} for revision.`,reject:`Reject records that ${rev} is rejected.`};
   }

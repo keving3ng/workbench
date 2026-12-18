@@ -79,6 +79,7 @@
           "revision": 1,
           "status": "in_review",
           "task_id": "APP-2",
+          "task_status": "review",
           "title": "The plan",
           "updated_at": 1800000000.028,
           "version": 2

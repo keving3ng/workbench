@@ -1,3 +1,4 @@
+import itertools
 import sqlite3
 import tempfile
 import unittest
@@ -304,6 +305,51 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(reopened.detail(self.task['id'])['documents'],[])
         with reopened.connect() as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 13)
+
+    def closed_task_with_document_in_review(self, status: str) -> dict:
+        """A task closed as status (done or cancelled) while its research document waits for review."""
+        self.task=self.store.create_task(
+            {'project_id': 'app', 'title': 'Research ' + status, 'status': 'ready', 'work_type': 'research'}, 'human')
+        claim=self.store.claim({},'writer',self.task['id'])
+        doc=self.store.save_document({'task_id': self.task['id'], 'title': 'Findings', 'content': 'Notes',
+                                      'kind': 'research'}, 'writer', token=claim['claim_token'])
+        submitted=self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
+                                             'writer', claim['claim_token'])
+        task=self.store.detail(self.task['id'])
+        if status=='cancelled':  # BENCH-145 completed the investigation; cancel it as a human would
+            task=self.store.update_task(task['id'], {'version': task['version'], 'status': 'cancelled'}, 'human', '',
+                                        True)
+        self.assertEqual(task['status'], status)
+        return submitted
+
+    def test_bench184_review_decisions_ignore_task_status_and_claim(self) -> None:
+        """BENCH-184: deciding on a document in review needs neither a reopened task nor a released claim."""
+        decided_as={'approve': 'approved', 'reject': 'rejected', 'request_changes': 'changes_requested'}
+        for status, action in itertools.product(('cancelled', 'done'), decided_as):
+            with self.subTest(status=status, action=action):
+                submitted=self.closed_task_with_document_in_review(status)
+                decided=self.decision(submitted, action, feedback='Not needed')
+                self.assertEqual(decided['status'], decided_as[action])
+                # Requested changes on done work requeue it (BENCH-145); a cancelled task stays cancelled.
+                self.assertEqual(self.store.detail(self.task['id'])['status'],
+                                 'ready' if (status, action) == ('done', 'request_changes') else status)
+                revised=self.store.save_document(
+                    {'version': decided['version'], 'title': 'Late note', 'content': 'Still useful'},
+                    'writer', decided['id'])
+                self.assertEqual(revised['revision'], 2)
+        self.task=self.store.create_task({'project_id': 'app', 'title': 'Claimed'}, 'human')
+        submitted=self.decision(self.create(),'submit')
+        task=self.store.detail(self.task['id'])
+        self.store.update_task(task['id'], {'version': task['version'], 'status': 'ready', 'reason': 'Rework'}, 'human',
+                               '', True)
+        claim=self.store.claim({},'writer',task['id'])
+        rejected=self.decision(submitted, 'reject', feedback='Not needed')
+        self.assertEqual(rejected['status'], 'rejected')
+        task=self.store.detail(self.task['id'])
+        self.assertEqual((task['status'], task['claim_owner'], task['claim_active']), ('in_progress', 'writer', True))
+        revised=self.store.save_document({'version': rejected['version'], 'title': 'Revised', 'content': 'Better'},
+                                         'writer', rejected['id'], claim['claim_token'])
+        self.assertEqual(revised['revision'], 2)
 
 
 if __name__ == '__main__':

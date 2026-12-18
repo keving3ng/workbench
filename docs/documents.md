@@ -127,7 +127,7 @@ To revise, read `GET /api/documents/{id}` (MCP `document`) for the content, immu
 
 The review endpoint also accepts `approve`, `answer`, `request_changes`, and `reject` with the current `version` and `revision`, plus `answers` when the revision asks questions. Those actions require a browser session and the browser write header. They are deliberately absent from the agent MCP tools. Change requests and rejection require nonempty `feedback`.
 
-A reviewer must wait for active work to be submitted before deciding; a decision never steals an agent's live claim. Requeue an expired in-progress task from the task editor if needed. Terminal tasks must be reopened before editing or reviewing their documents.
+BENCH-184: a decision on a document in review is taken whatever its task's status or claim. On a done task, approve and reject leave the task done and requesting changes reopens it to `ready` (BENCH-145). On a cancelled task, every decision leaves the task cancelled; reopen it from the task editor only if you want work to resume. While an agent holds the task's claim, or the task is in progress, a decision changes only the document: the task, its claim and its lease stay with the agent, who reads the decision from the document. New revisions may be saved on a done or cancelled task (while a task is claimed, only the claim holder may write them, as before); submitting a revision for review moves the task, so a closed task must be reopened before a submission.
 
 ## Pictures
 

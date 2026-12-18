@@ -397,7 +397,8 @@ t ON t.id=d.task_id WHERE 1=1'''
                 items.append(item)
                 by_task[task_id]=item
             docs = db.execute(
-                """SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by
+                """SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by,
+                (SELECT status FROM tasks WHERE tasks.id=documents.task_id) AS task_status
                 FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC,id""",
                 (project, project),
             ).fetchall()
@@ -441,7 +442,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             self.project(db,project)
             require(not data.get('project_id') or data['project_id']==project,'Document scope cannot change')
             if task:
-                require(task['status'] not in TERMINAL,'Reopen the task before writing a document',409)
+                # BENCH-184: a closed task still takes new revisions; only its claim, while held, fences the write.
                 self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
             if old:
                 require(
@@ -569,8 +570,12 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         """A submission puts the task in review; requested changes send it back to ready. Other decisions leave a
         task's status alone; a decision on the document of a done task, or a submission on a task already in review,
-        leaves the task untouched."""
+        leaves the task untouched. BENCH-184: a decision leaves a cancelled task, and a task an agent is working on,
+        exactly as they are: its claim and lease stay with the agent, and only a task-state change reopens it."""
         if task['status']=='done' and action!='request_changes':
+            return
+        working=task['status']=='in_progress' or task['claim_active']
+        if action!='submit' and (task['status']=='cancelled' or working):
             return
         if task['status']=='review' and action=='submit':
             return  # BENCH-145: a further document leaves the review, its reason and its submitter as they are
@@ -645,18 +650,12 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 'Document changed; review its current revision before deciding',
                 409,
             )
-            if task:
-                # BENCH-145: an investigation completes once its document is submitted; the document's own review
-                # stays the human's gate, so a decision on it is still taken when the task is done.
-                decided_after_done=task['status']=='done' and action not in ('submit','publish')
-                require(
-                    task['status'] not in TERMINAL or decided_after_done,
-                    'Reopen the task before reviewing a document',
-                    409,
-                )
             answers=None
             if action in ('submit','publish'):
                 if task:
+                    # BENCH-184: only a submission moves the task, so only a submission needs it open. Decisions
+                    # below are taken whatever the task's status or claim.
+                    require(task['status'] not in TERMINAL,'Reopen the task before submitting a document',409)
                     self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
                 require(
                     doc['status'] in ('draft', 'changes_requested', 'published'),
@@ -674,13 +673,6 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 status='published' if action=='publish' else 'in_review'
             else:
                 require(doc['status']=='in_review','Only a submitted document can receive a review decision',409)
-                if task:
-                    require(
-                        not task['claim_active'] and task['status'] != 'in_progress',
-                        'Requeue expired work or ask the working agent to finish and submit its documents before '
-                        'reviewing',
-                        409,
-                    )
                 asked=doc['review_request']
                 require(
                     action in allowed_actions(asked),
