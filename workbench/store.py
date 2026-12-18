@@ -21,6 +21,7 @@ from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
     check_decision_slot,
     ensure_boardroom_table,
+    initiative_summary,
     insert_record,
     link_superseded,
     live_ask_row,
@@ -1021,6 +1022,10 @@ e.kind='completed_at_unknown')""").fetchall():
             self.event(db, None, None, 'ask_resolved', actor,
                        json.dumps({'ask': ask_id, 'version': version, 'outcome': outcome}, sort_keys=True))
             return record
+
+    def boardroom_summary(self) -> dict:
+        with self.connect() as db:
+            return initiative_summary(db)
 
     def search_boardroom_records(
             self, kind: str | None = None, subject_key: str | None = None, include_superseded: bool = False,

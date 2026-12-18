@@ -32,6 +32,10 @@ def validate_record(kind: str, subject_key: str | None, body: dict) -> None:
     require(subject_key is None or (isinstance(subject_key, str) and subject_key.strip() != ''),
             'subject_key must be a non-empty string or null')
     require(isinstance(body, dict), 'body must be an object')
+    if kind == 'initiative':
+        ticket_ids = body.get('ticket_ids', [])
+        require(isinstance(ticket_ids, list) and all(isinstance(item, str) for item in ticket_ids),
+                'initiative.ticket_ids must be a list of ticket ids')
 
 
 def live_decision_for(db: sqlite3.Connection, subject_key: str) -> str | None:
@@ -175,3 +179,31 @@ def require_same_kind(db: sqlite3.Connection, superseded_id: str, kind: str) -> 
     require(row is not None, f'Record {superseded_id} not found', 404)
     require(row['kind'] == kind,
             f'Record {superseded_id} is a {row["kind"]}, not a {kind}, and cannot supersede one', 400)
+
+
+def initiative_summary(db: sqlite3.Connection) -> dict:
+    """Initiatives with explicit ticket links. Links are ids, not tags, so retagging a ticket never drops it."""
+    tickets = db.execute('SELECT id, status, labels FROM tasks').fetchall()
+    known = {row['id']: row for row in tickets}
+    rows: list[dict] = []
+    linked_all: set[str] = set()
+    for record in search_records(db, 'initiative', None, False):
+        linked = record['body'].get('ticket_ids', [])
+        linked_all.update(linked)
+        present = [ticket_id for ticket_id in linked if ticket_id in known]
+        rows.append({
+            'id': record['id'],
+            'subject_key': record['subject_key'],
+            'linked': len(present),
+            'done': sum(1 for ticket_id in present if known[ticket_id]['status'] == 'done'),
+            'hidden': len(linked) - len(present),
+        })
+    unlinked = [
+        row['id'] for row in tickets
+        if 'boardroom' in json.loads(row['labels']) and row['id'] not in linked_all
+    ]
+    return {
+        'initiatives': rows,
+        'unlinked': len(unlinked),
+        'hidden': sum(row['hidden'] for row in rows),
+    }
