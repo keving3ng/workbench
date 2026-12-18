@@ -39,6 +39,7 @@ LOG_FIELD_LIMIT = 160
 STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {
     '/': 'index.html',
+    '/boardroom/asks': 'asks.html',
     '/app.js': 'app.js',
     '/navigation.js': 'navigation.js',
     '/blockers.js': 'blockers.js',

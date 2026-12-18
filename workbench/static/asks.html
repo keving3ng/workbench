@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boardroom asks</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; color: #1d1d1f; }
+  h1 { font-size: 1.4rem; }
+  .ask { border: 1px solid #d2d2d7; border-radius: 8px; padding: 1rem; margin: 0.75rem 0; }
+  .ask p { margin: 0.3rem 0; }
+  .meta { color: #6e6e73; font-size: 0.85rem; }
+  button { font-size: 1rem; padding: 0.5rem 1rem; margin-right: 0.5rem; border-radius: 6px; border: 1px solid #1d1d1f; background: #fff; cursor: pointer; }
+  button.approve { background: #1d1d1f; color: #fff; }
+  .status { min-height: 1.2rem; color: #6e6e73; }
+  .empty { color: #6e6e73; }
+</style>
+</head>
+<body>
+<h1>Boardroom asks</h1>
+<p class="status" id="status"></p>
+<div id="asks"></div>
+<script>
+  const statusLine = document.getElementById('status');
+  const askList = document.getElementById('asks');
+
+  function setStatus(message) {
+    statusLine.textContent = message;
+  }
+
+  function askCard(ask) {
+    const card = document.createElement('div');
+    card.className = 'ask';
+    const what = document.createElement('p');
+    what.textContent = ask.body.what;
+    const why = document.createElement('p');
+    why.textContent = 'Why: ' + ask.body.why;
+    const fallback = document.createElement('p');
+    fallback.textContent = 'If no answer: ' + ask.body.default_action + ' (never approved automatically)';
+    const meta = document.createElement('p');
+    meta.className = 'meta';
+    meta.textContent = 'From ' + ask.created_by + ' · version ' + ask.body.version;
+    const approve = document.createElement('button');
+    approve.className = 'approve';
+    approve.textContent = 'Approve';
+    approve.addEventListener('click', () => resolve(ask, 'approved'));
+    const reject = document.createElement('button');
+    reject.textContent = 'Reject';
+    reject.addEventListener('click', () => resolve(ask, 'rejected'));
+    card.append(what, why, fallback, meta, approve, reject);
+    return card;
+  }
+
+  async function loadAsks() {
+    const response = await fetch('/api/boardroom/asks', { credentials: 'same-origin' });
+    if (!response.ok) {
+      setStatus('Sign in to Workbench to see asks (HTTP ' + response.status + ').');
+      askList.replaceChildren();
+      return;
+    }
+    const data = await response.json();
+    setStatus('');
+    if (data.items.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = 'No open asks.';
+      askList.replaceChildren(empty);
+      return;
+    }
+    askList.replaceChildren(...data.items.map(askCard));
+  }
+
+  async function resolve(ask, outcome) {
+    setStatus('Saving…');
+    const response = await fetch('/api/boardroom/asks/' + encodeURIComponent(ask.id) + '/resolve', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: ask.body.version, outcome }),
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      setStatus('Not saved: ' + (problem.error || 'HTTP ' + response.status) + '. Reload to see the current state.');
+      return;
+    }
+    setStatus(outcome === 'approved' ? 'Approved.' : 'Rejected.');
+    await loadAsks();
+  }
+
+  loadAsks().catch((error) => setStatus('Could not load asks: ' + error.message));
+</script>
+</body>
+</html>
