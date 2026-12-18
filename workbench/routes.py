@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from workbench.artifacts import picture_type
-from workbench.errors import Problem
+from workbench.errors import Problem, require
 from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
@@ -396,6 +396,8 @@ def record_agent_run(c: RouteContext) -> Response:
 
 
 def agent_run_summary(c: RouteContext) -> Response:
+    # Run metrics are Kevin's to read; an anonymous caller gets nothing, not an empty list.
+    require(c.human_session, 'Only Kevin can read run metrics', 403)
     return ok({'items': c.store.run_summary()})
 
 
