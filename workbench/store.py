@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from workbench import burndown, dashboard, finished, wait_graph
+from workbench.paused import active_project_sql, include_paused
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
@@ -132,6 +133,7 @@ def priority_input(data: dict) -> dict:
     return values
 
 PROJECT_STATUSES = ('active', 'paused', 'archived')
+PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
 RESERVED_AGENT_NAMES = frozenset({'human'})
 HUMAN_ACTOR = 'human'
@@ -1542,6 +1544,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             require(status in STATES,'Invalid task status')
             sql+=' AND status=?'
             args.append(status)
+            if status in PAUSED_HIDDEN_STATES:
+                sql+=active_project_sql(filters)
         for key in (
             'project_id',
             'claim_owner',
@@ -1688,6 +1692,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if filters.get('project_id'):
                 sql += ' AND project_id=?'
                 args.append(filters['project_id'])
+            if active_project_sql(filters):
+                # BENCH-185: the Blocked and Review tab counts match their lists.
+                sql += " AND NOT (status IN ('blocked','review') AND project_id NOT IN " \
+                    "(SELECT id FROM projects WHERE status='active'))"
             if filters.get('work_type') and self.schema_version >= MILESTONES_SCHEMA_VERSION:
                 sql += ' AND work_type=?'
                 args.append(filters['work_type'])
@@ -2675,14 +2683,15 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
 
     def your_actions(self, filters: dict | None = None) -> dict:
         """BENCH-145: blocked tasks waiting on the user's hands, oldest first, with the steps to take. BENCH-148:
-        requeued_last_day counts orphaned claims the lease sweep returned to ready in the last 24 hours."""
+        requeued_last_day counts orphaned claims the lease sweep returned to ready in the last 24 hours. BENCH-185:
+        paused and archived projects are left out unless project_id names one or include_paused is set."""
         project=(filters or {}).get('project_id')
         owners=','.join('?' * len(USER_OWNERS))
         with self.connect() as db:
             self.require_project(db,project)
             rows=db.execute(
                 f"SELECT id FROM tasks WHERE status='blocked' AND json_extract(blocker,'$.resolution.owner') IN "
-                f"({owners}) AND (? IS NULL OR project_id=?) ORDER BY updated_at,id",
+                f"({owners}) AND (? IS NULL OR project_id=?){active_project_sql(filters)} ORDER BY updated_at,id",
                 (*USER_OWNERS, project, project),
             ).fetchall()
             items=[action_item(self.task(db,row['id'],lean=True)) for row in rows]
@@ -3315,7 +3324,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             return self.task(db,key)
 
     def ready_queue(self, filters: dict | None = None) -> dict:
-        """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets."""
+        """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets, in an active
+        project unless include_paused is set (BENCH-185)."""
         filters=filters or {}
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
@@ -3330,8 +3340,9 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
 AND dep.status NOT IN ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
-            AND t.project_id IN (SELECT id FROM projects WHERE status='active')
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
+        if not include_paused(filters):
+            sql+=" AND t.project_id IN (SELECT id FROM projects WHERE status='active')"
         args=[time.time(),project,project,work_type,work_type]
         if filters.get('milestone_id'):
             sql+=""" AND t.id IN (WITH RECURSIVE scope(id,milestone_id) AS (

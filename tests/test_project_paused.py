@@ -61,6 +61,53 @@ class ProjectPaused(unittest.TestCase):
         self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual(self.store.claim({'project_id': 'idle'}, 'agent')['id'], self.idle['id'])
 
+    def test_bench_185_paused_tickets_leave_the_manual_blocked_and_review_queues_until_resume(self) -> None:
+        blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
+        made = {}
+        for project in ('live', 'idle'):
+            made[project] = [
+                self.store.create_task(
+                    {'project_id': project, 'title': 'Wait', 'status': 'blocked', 'blocker': blocker}, 'human'
+                )['id'],
+                self.store.create_task({'project_id': project, 'title': 'Decide'}, 'human')['id'],
+            ]
+            self.store.update_task(made[project][1], {'version': 1, 'status': 'review', 'result': 'Pick one'}, 'human', '', True)
+        everywhere = {'ready': [self.live['id'], self.idle['id']], 'blocked': [], 'review': []}
+        for project in ('live', 'idle'):
+            everywhere['blocked'].append(made[project][0])
+            everywhere['review'].append(made[project][1])
+        only_live = {'ready': [self.live['id']], 'blocked': [made['live'][0]], 'review': [made['live'][1]]}
+
+        def queues(**filters) -> dict:
+            return {
+                'ready': [t['id'] for t in self.store.ready_queue(filters)['items']],
+                'blocked': [t['id'] for t in self.store.listing({**filters, 'status': 'blocked'})],
+                'review': [t['id'] for t in self.store.listing({**filters, 'status': 'review'})],
+                'actions': [t['id'] for t in self.store.your_actions(filters)['items']],
+                'review_queue': [item['key'] for item in self.store.review_queue(filters)],
+                'counts': {k: v for k, v in self.store.status_counts(filters).items() if k != 'ready'},
+            }
+
+        def expected(ids: dict) -> dict:
+            return {
+                **ids,
+                'actions': ids['blocked'],
+                'review_queue': ids['review'],
+                'counts': {'blocked': len(ids['blocked']), 'review': len(ids['review'])},
+            }
+
+        self.pause()
+        self.assertEqual(queues(), expected(only_live))
+        self.assertEqual(self.store.review_count(), 1)
+        self.assertEqual(queues(include_paused='true'), expected(everywhere))
+        named = queues(project_id='idle')
+        self.assertEqual((named['blocked'], named['actions'], named['review']), (made['idle'][:1], made['idle'][:1],
+                                                                                   made['idle'][1:]))
+        self.assertEqual([self.store.detail(key)['status'] for key in made['idle']], ['blocked', 'review'])
+        self.store.save_project({'status': 'active'}, 'human', 'idle')
+        self.assertEqual(queues(), expected(everywhere))
+        self.assertEqual(self.store.review_count(), 2)
+
     def test_save_project_tool_accepts_the_status_fields(self) -> None:
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
         self.assertEqual(properties['status']['enum'], ['active', 'paused', 'archived'])

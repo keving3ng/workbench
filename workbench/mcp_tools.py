@@ -12,6 +12,7 @@ from workbench.verified_done import PROOF_FORMAT
 
 TEXT = {'type':'string'}
 OBJECT = {'type':'object'}
+INCLUDE_PAUSED = {'type': 'boolean', 'description': 'BENCH-185: also list tickets of paused and archived projects'}
 BLOCKER = {
     'type': ['object', 'null'],
     'additionalProperties': False,
@@ -288,9 +289,11 @@ TOOLS = [
         'tasks',
         'Find tasks. Returns compact summaries by default (pass compact=false for full descriptions; read one task '
         'with task). Results are paginated; use offset to fetch more. Priorities are P0 critical, P1 high, P2 '
-        'normal/default, P3 low/deferred; lower numbers are more urgent.',
+        'normal/default, P3 low/deferred; lower numbers are more urgent. status=blocked or review leaves out '
+        'paused and archived projects unless project_id names one or include_paused=true.',
         {
             'compact': {'type': 'boolean'},
+            'include_paused': INCLUDE_PAUSED,
             'project_id': TEXT,
             'parent_id': TEXT,
             'milestone_id': TEXT,
@@ -432,9 +435,11 @@ TOOLS = [
     tool(
         'ready_queue',
         'List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. '
-        'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue.',
+        'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue. '
+        'Paused and archived projects are left out unless include_paused=true (their tickets cannot be claimed).',
         {
             'project_id': TEXT,
+            'include_paused': INCLUDE_PAUSED,
             'milestone_id': TEXT,
             'work_type': FIELDS['work_type'],
             'limit': {'type': 'integer'},
@@ -446,8 +451,8 @@ TOOLS = [
         'your_actions',
         'List blocked tickets waiting on the user\'s own hands (blocker resolution owner user or shared), oldest '
         'first, with user_action as the exact steps and a count. Read-only; only the user marks one done, in the web '
-        'UI.',
-        {'project_id': TEXT},
+        'UI. Paused and archived projects are left out unless project_id names one or include_paused=true.',
+        {'project_id': TEXT, 'include_paused': INCLUDE_PAUSED},
         read=True,
     ),
     tool(

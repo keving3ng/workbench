@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 518  # BENCH-184: review decisions on closed or claimed tasks
+MAX_TEST_CASES = 519  # BENCH-185: paused projects leave the manual, blocked and review queues
 MAX_TEST_LINES = 10203
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'

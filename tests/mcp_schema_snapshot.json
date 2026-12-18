@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 20,
+  "mcp_schema_version": 21,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1024,6 +1024,9 @@
     "ready_queue": {
       "additionalProperties": false,
       "properties": {
+        "include_paused": {
+          "type": "boolean"
+        },
         "limit": {
           "type": "integer"
         },
@@ -1656,6 +1659,9 @@
         "complexity": {
           "type": "integer"
         },
+        "include_paused": {
+          "type": "boolean"
+        },
         "label": {
           "type": "string"
         },
@@ -2077,6 +2083,9 @@
     "your_actions": {
       "additionalProperties": false,
       "properties": {
+        "include_paused": {
+          "type": "boolean"
+        },
         "project_id": {
           "type": "string"
         }
