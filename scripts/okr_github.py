@@ -37,7 +37,7 @@ def jobs_for(repo: str, run_id: int) -> list[dict]:
     return jobs
 
 
-def main() -> None:
+def compute_snapshot() -> dict:
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     pickups: list[float] = []
@@ -86,7 +86,11 @@ def main() -> None:
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),
     }
-    text = json.dumps(result, indent=2) + "\n"
+    return result
+
+
+def main() -> None:
+    text = json.dumps(compute_snapshot(), indent=2) + "\n"
     if len(sys.argv) > 1:
         Path(sys.argv[1]).write_text(text)
     print(text, end="")

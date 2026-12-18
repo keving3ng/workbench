@@ -66,6 +66,8 @@ API_INDEX = {
         'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
         'GET /api/stats?project_id=...',
         'GET /api/auth/coverage (daily authenticated vs unauthenticated request counts)',
+        'GET /api/okr/history?metric=... (daily platform OKR values)',
+        'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         'GET /api/dashboard?project_id=...&tz=<minutes east of UTC> (homepage chart aggregates)',
         'GET /api/search?q=...&project_id=...&kind=...',
         'GET /api/projects/{id}/context',
@@ -340,6 +342,14 @@ def stats(c: RouteContext) -> Response:
     return ok(c.store.stats(c.query))
 
 
+def write_okr_history(c: RouteContext) -> Response:
+    return created({'written': c.store.write_okr_history(c.body())})
+
+
+def read_okr_history(c: RouteContext) -> Response:
+    return ok(c.store.read_okr_history(c.query.get('metric')))
+
+
 def auth_coverage(c: RouteContext) -> Response:
     return ok(AuthStore(c.store).auth_coverage_daily())
 
@@ -574,6 +584,8 @@ ROUTES = (
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
     route('GET', '/api/auth/coverage', auth_coverage, server_only=True),
+    route('GET', '/api/okr/history', read_okr_history, server_only=True),
+    route('POST', '/api/okr/history', write_okr_history, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),

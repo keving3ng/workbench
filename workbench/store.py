@@ -82,6 +82,7 @@ from workbench.verified_done import (
     verification_problems,
 )
 from workbench.work_types import WORK_TYPES
+from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 
 COMPLETED_AT_SCHEMA_VERSION = 6
 FUZZY_MATCH_THRESHOLD = 0.6
@@ -1000,6 +1001,16 @@ e.kind='completed_at_unknown')""").fetchall():
         db.execute('''CREATE TABLE IF NOT EXISTS request_auth_daily (
             day TEXT PRIMARY KEY, authenticated INTEGER NOT NULL DEFAULT 0,
             unauthenticated INTEGER NOT NULL DEFAULT 0)''')
+
+    def write_okr_history(self, body: dict, now: float | None = None) -> int:
+        with self.transaction() as db:
+            ensure_okr_history_table(db)
+            return upsert_rows(db, body.get('rows'), time.time() if now is None else now)
+
+    def read_okr_history(self, metric: str | None = None) -> list:
+        with self.connect() as db:
+            ensure_okr_history_table(db)
+            return list_rows(db, metric)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
