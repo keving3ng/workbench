@@ -40,6 +40,8 @@ STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {
     '/': 'index.html',
     '/boardroom/asks': 'asks.html',
+    '/okr': 'okr.html',
+    '/okr.json': 'okr.json',
     '/asks.css': 'asks.css',
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',
@@ -293,6 +295,9 @@ class Handler(BaseHTTPRequestHandler):
         if not name:
             raise Problem(404, 'Not found')
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
+        if mime == 'application/json':
+            # Bare 'application/json' means the body is a Python object to encode; static files are raw bytes.
+            mime = 'application/json; charset=utf-8'
         body = (STATIC / name).read_bytes()
         if name in STATIC_TYPES:
             self.send(200, body, mime, {'Cache-Control': 'public, max-age=86400'})

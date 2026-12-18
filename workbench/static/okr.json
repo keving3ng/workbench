@@ -1,0 +1,13 @@
+{
+  "generated_at": "2026-12-18T06:17:49.702662+00:00",
+  "window_days": 7,
+  "repos": 12,
+  "jobs_seen": 217,
+  "jonas_jobs_never_started": 10,
+  "pickup_seconds_p50": 40.0,
+  "pickup_seconds_p90": 65.0,
+  "pickup_sample": 28,
+  "jonas_minutes_share_pct": 12.7,
+  "ci_minutes_per_pr_median": 1.6,
+  "ci_minutes_per_pr_sample": 9
+}
