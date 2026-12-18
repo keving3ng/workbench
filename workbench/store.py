@@ -997,6 +997,9 @@ e.kind='completed_at_unknown')""").fetchall():
         db.execute('''CREATE TABLE IF NOT EXISTS unauthenticated_writes (
             actor TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, count INTEGER NOT NULL,
             first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(actor,method,route))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS request_auth_daily (
+            day TEXT PRIMARY KEY, authenticated INTEGER NOT NULL DEFAULT 0,
+            unauthenticated INTEGER NOT NULL DEFAULT 0)''')
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

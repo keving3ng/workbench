@@ -348,6 +348,28 @@ class AuthStore:
             row = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
         return row['authenticated_since'] if row is not None else None
 
+    def record_request_identity(self, authenticated: bool) -> None:
+        """BENCH-212: count one request, authenticated or not, under its UTC day. Reads count too."""
+        day = time.strftime('%Y-%m-%d', time.gmtime())
+        authenticated_count = 1 if authenticated else 0
+        unauthenticated_count = 0 if authenticated else 1
+        with self.store.transaction() as db:
+            db.execute(
+                '''INSERT INTO request_auth_daily(day,authenticated,unauthenticated) VALUES(?,?,?)
+                   ON CONFLICT(day) DO UPDATE SET authenticated=authenticated+excluded.authenticated,
+                   unauthenticated=unauthenticated+excluded.unauthenticated''',
+                (day, authenticated_count, unauthenticated_count),
+            )
+
+    def auth_coverage_daily(self) -> list:
+        """BENCH-212: per-day request counts and the authenticated share, oldest first."""
+        with self.store.connect() as db:
+            rows = [dict(row) for row in db.execute('SELECT * FROM request_auth_daily ORDER BY day')]
+        for row in rows:
+            total = row['authenticated'] + row['unauthenticated']
+            row['coverage_pct'] = round(100 * row['authenticated'] / total, 1) if total else None
+        return rows
+
     def record_unauthenticated_write(self, actor: str, method: str, route: str) -> None:
         """Count one unauthenticated write. Actor and route come from the caller, so the table is capped:
         once it holds UNAUTHENTICATED_WRITE_ROWS_LIMIT rows, only existing rows are still counted."""

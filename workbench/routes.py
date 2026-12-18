@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from workbench.artifacts import picture_type
+from workbench.auth import AuthStore
 from workbench.errors import Problem, require
 from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.schema_version import MCP_SCHEMA_VERSION
@@ -64,6 +65,7 @@ API_INDEX = {
         'POST /api/tasks/{id}/review',
         'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
         'GET /api/stats?project_id=...',
+        'GET /api/auth/coverage (daily authenticated vs unauthenticated request counts)',
         'GET /api/dashboard?project_id=...&tz=<minutes east of UTC> (homepage chart aggregates)',
         'GET /api/search?q=...&project_id=...&kind=...',
         'GET /api/projects/{id}/context',
@@ -338,6 +340,10 @@ def stats(c: RouteContext) -> Response:
     return ok(c.store.stats(c.query))
 
 
+def auth_coverage(c: RouteContext) -> Response:
+    return ok(AuthStore(c.store).auth_coverage_daily())
+
+
 def dashboard(c: RouteContext) -> Response:
     return ok(c.store.dashboard(c.query))
 
@@ -567,6 +573,7 @@ ROUTES = (
     route('GET', '/api/your-actions', your_actions),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
+    route('GET', '/api/auth/coverage', auth_coverage, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),

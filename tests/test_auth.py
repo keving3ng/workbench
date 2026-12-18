@@ -22,6 +22,31 @@ PASSWORD = 'correct horse battery staple'
 TEST_ITERATIONS = 1000
 
 
+class RequestCoverage(unittest.TestCase):
+    """BENCH-212: each request counts once under its day, authenticated or not, so coverage is a share of all requests."""
+
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+
+    def setUp(self) -> None:
+        test_http.HTTP.setUp(self)
+        self.use_mode('off')
+
+    def use_mode(self, mode: str) -> None:
+        self.server.auth_settings = AuthSettings(mode=mode)
+
+    def test_coverage_counts_authenticated_and_unauthenticated_requests(self) -> None:
+        auth = AuthStore(self.server.store)
+        auth.record_request_identity(True)
+        auth.record_request_identity(True)
+        auth.record_request_identity(False)
+        auth.record_request_identity(False)
+        rows = auth.auth_coverage_daily()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['authenticated'], rows[0]['unauthenticated']), (2, 2))
+        self.assertEqual(rows[0]['coverage_pct'], 50.0)
+
+
 class Credentials(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call

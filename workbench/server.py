@@ -155,6 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
         self.identity = identify(self.headers, self.command, settings, auth)
+        auth.record_request_identity(self.identity.authenticated)
         if self.command not in ('GET', 'HEAD') and not self.identity.authenticated and settings.mode == 'warn':
             auth.record_unauthenticated_write(self.identity.actor, self.command, route_template(path))
 
