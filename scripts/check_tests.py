@@ -14,8 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 519  # BENCH-185: paused projects leave the manual, blocked and review queues
-MAX_TEST_LINES = 10203
+MAX_TEST_CASES = 522  # BENCH-185: paused projects leave the queues (main was already at 521, BENCH-206)
+MAX_TEST_LINES = 10300
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
