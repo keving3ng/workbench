@@ -1,7 +1,9 @@
+import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from workbench.auth import AuthStore
 from workbench.errors import Problem
@@ -75,12 +77,39 @@ class TokenCapabilityTests(unittest.TestCase):
 
     def test_an_approve_token_resolves_an_ask_for_a_telegram_press_and_logs_the_id(self) -> None:
         ask_id = self.open_ask()
-        response = handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
-                          context(self.store, ('boardroom_approve',),
-                                  {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
+        with mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': '42'}):
+            response = handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                              context(self.store, ('boardroom_approve',),
+                                      {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
         self.assertEqual(response.status, 200)
         logged = self.store.connect().execute("SELECT body FROM events WHERE kind = 'ask_resolved'").fetchall()
         self.assertIn('"telegram_user_id": "42"', logged[-1][0])
+
+    def test_an_approve_token_approves_only_for_the_configured_kevin_telegram_id(self) -> None:
+        ask_id = self.open_ask()
+        with mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': '42'}):
+            for telegram_user_id in ('43', '4', '420'):
+                with self.assertRaises(Problem) as refused:
+                    handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                           context(self.store, ('boardroom_approve',),
+                                   {'version': 1, 'outcome': 'approved', 'telegram_user_id': telegram_user_id}))
+                self.assertEqual(refused.exception.status, 403, telegram_user_id)
+
+    def test_an_approve_token_approves_nothing_when_no_kevin_telegram_id_is_configured(self) -> None:
+        ask_id = self.open_ask()
+        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, ('boardroom_approve',),
+                           {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_an_approve_token_cannot_reject_an_ask(self) -> None:
+        ask_id = self.open_ask()
+        with mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': '42'}), self.assertRaises(Problem) as refused:
+            handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
+                   context(self.store, ('boardroom_approve',),
+                           {'version': 1, 'outcome': 'rejected', 'telegram_user_id': '42'}))
+        self.assertEqual(refused.exception.status, 403)
 
     def test_an_approve_token_without_a_telegram_id_is_refused(self) -> None:
         ask_id = self.open_ask()

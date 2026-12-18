@@ -5,6 +5,8 @@ table with origin checks, auth, static files and the /api/auth/* endpoints; loca
 directly. Routes marked server_only (binary downloads, human review and UI-only views) are not
 offered in local mode.
 """
+import hmac
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
@@ -427,10 +429,19 @@ def can_approve_asks(c: RouteContext) -> bool:
     return c.capabilities is not None and 'boardroom_approve' in c.capabilities
 
 
+KEVIN_TELEGRAM_ENV = 'WORKBENCH_KEVIN_TELEGRAM_ID'
+
+
 def telegram_user_of(body: dict) -> str | None:
     value = body.get('telegram_user_id')
     require(value is None or (isinstance(value, str) and value.isdigit()), 'telegram_user_id must be digits', 400)
     return value
+
+
+def is_kevin_telegram(telegram_user_id: str) -> bool:
+    # Fail closed: with no configured id, the approve-only token approves nothing.
+    configured = os.environ.get(KEVIN_TELEGRAM_ENV, '').strip()
+    return configured != '' and hmac.compare_digest(configured, telegram_user_id)
 
 
 def resolve_ask(c: RouteContext) -> Response:
@@ -440,7 +451,8 @@ def resolve_ask(c: RouteContext) -> Response:
         return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=True))
     # The approve-only token (Bullpen) approves only for a press from Kevin's Telegram id, which is logged.
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
-    if telegram_user_id is None:
+    approvable = telegram_user_id is not None and outcome == 'approved' and is_kevin_telegram(telegram_user_id)
+    if not approvable:
         return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=False))
     return ok(c.store.approve_ask_from_telegram(ask_id, version, outcome, c.actor, telegram_user_id))
 
