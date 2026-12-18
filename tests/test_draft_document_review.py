@@ -4,13 +4,10 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 
-class DraftDocumentReview(unittest.TestCase):
-    """BENCH-112: a draft attached document can never strand a task in review."""
-
+class DraftDocumentReviewBench112(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'workbench.db')

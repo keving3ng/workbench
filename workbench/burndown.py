@@ -1,24 +1,3 @@
-"""Burndown projections, progress totals and fun stats for the homepage dashboard (BENCH-153).
-
-Sizing: a ticket's ``complexity`` (1-10 points). Without one, the median of finished tickets in the same project,
-then the median of all finished tickets, then 1 point (a learned, per-group size is one of the replayed methods).
-
-Speed rule: a finished ticket counts toward speed only when it was finished by real work. Cancelled tickets never
-count. Tickets closed with a retroactive reason, closed by the bulk review re-evaluation, closed in a burst of
-BULK_SIZE or more unclaimed closes within BULK_SECONDS of each other, and umbrella tickets with subtickets are left
-out of speed and arrivals. They still appear in the "done so far" totals.
-
-Projection (BENCH-164): one headline day count per queue. Urgent is ready P0-P1, ready is ready P0-P2, all is
-ready and blocked P0-P2 that agents can start; P3 is left out and counted. Each simulated day replays one real past
-local day, drawn with weights that halve every HALF_LIFE_DAYS days of age; idle days are drawn like any other day.
-The headline is the 50% result of RUNS runs and the later, safer date the 85% result. The seed is fixed, so one input
-always gives the same answer. When new work arrives at least as fast as work is finished, the queue is 'growing' and
-gets no date. ``replay`` forecasts from each of the last REPLAY_DAYS days with what was known then and scores the
-error; ``compare`` does that for every method in METHODS (scripts/burndown_backtest.py prints the table).
-
-Usage: Workbench holds no token, cost or usage-limit data (dispatch events record only machine, coordinator, model
-and phase), so usage limits are not modelled; days lost to them are already idle days in the history.
-"""
 import functools
 import json
 import math
@@ -85,8 +64,6 @@ class Ticket:
 
 @dataclass
 class Facts:
-    """Every ticket in scope plus the event facts the projection and fun stats need."""
-
     tickets: list[Ticket]
     blocked_counts: dict[str, int] = field(default_factory=dict)
     excluded: dict[str, int] = field(default_factory=dict)
@@ -97,12 +74,6 @@ def median_or_none(values: list[int]) -> float | None:
 
 
 def size_tickets(tickets: list[Ticket], learned: bool = True, before: float | None = None) -> None:
-    """Complexity where known. Otherwise the median of finished tickets, finished before ``before`` when given.
-
-    One median: the project's, then everyone's. Learned: the most specific group with MIN_MATCHES finished tickets
-    of the same project, work type and priority, then project and work type, project, work type and priority, then
-    everyone's. Then 1 point.
-    """
     finished = [t for t in tickets if t.status == 'done' and t.complexity is not None
                 and (before is None or (t.completed_at is not None and t.completed_at < before))]
     overall = median_or_none([t.complexity for t in finished]) or DEFAULT_POINTS
@@ -124,7 +95,6 @@ def size_tickets(tickets: list[Ticket], learned: bool = True, before: float | No
 
 
 def bulk_closed(tickets: list[Ticket]) -> set[str]:
-    """Unclaimed closes that land in a burst of BULK_SIZE or more, each within BULK_SECONDS of the previous one."""
     unclaimed = sorted(
         (t for t in tickets if t.status == 'done' and t.completed_at is not None and t.claimed_at is None),
         key=lambda t: t.completed_at,
@@ -143,7 +113,6 @@ def task_ids_with(db: sqlite3.Connection, sql: str, params: tuple = ()) -> set[s
 
 
 def attach_claims(db: sqlite3.Connection, tickets: dict[str, Ticket]) -> None:
-    """The last claim before each completion: the cycle time start and the agent who finished it."""
     kinds = ','.join('?' * len(CLAIM_KINDS))
     rows = db.execute(
         f'SELECT task_id, created_at, actor FROM events WHERE kind IN ({kinds}) AND task_id IS NOT NULL ORDER BY id',
@@ -190,7 +159,6 @@ def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
 
 
 def exclusion(ticket: Ticket, retroactive: set[str], bulk: set[str], parents: set[str]) -> str | None:
-    """Why a ticket is left out of speed and arrivals, or None when it counts."""
     if ticket.id in parents:
         return 'umbrella'
     if ticket.status == 'cancelled':
@@ -206,8 +174,6 @@ def exclusion(ticket: Ticket, retroactive: set[str], bulk: set[str], parents: se
 
 @dataclass
 class Clock:
-    """Local calendar days for one UTC offset."""
-
     now: float
     offset: int
 
@@ -223,11 +189,6 @@ class Clock:
 
 
 def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = None) -> list[tuple[float, float, float]]:
-    """(points finished, points arrived, tickets finished) for each complete local day before today, oldest first.
-
-    The history starts at the first day any ticket existed, so a young instance is not diluted by empty days.
-    With ``priorities`` only tickets of those priorities add up, over the same days.
-    """
     counted = [t for t in facts.tickets if t.counted]
     if not counted:
         return []
@@ -248,7 +209,6 @@ def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = Non
 
 
 def weights(count: int) -> list[float]:
-    """Oldest first; the newest day weighs 1 and weight halves every HALF_LIFE_DAYS days."""
     return [0.5 ** ((count - 1 - i) / HALF_LIFE_DAYS) for i in range(count)]
 
 
@@ -258,13 +218,11 @@ def weighted_mean(values: list[float], weight: list[float]) -> float:
 
 
 def nearest_rank(sorted_days: list[float], fraction: float) -> int | None:
-    """Nearest-rank percentile of ascending day counts; None when it lies beyond CAP_DAYS."""
     value = sorted_days[max(1, math.ceil(len(sorted_days) * fraction)) - 1]
     return None if value == math.inf else int(value)
 
 
 def first_reach(peaks: list[float], target: float) -> float:
-    """Days until a non-decreasing cumulative path reaches target (day 1 is the first day); inf when it never does."""
     if target <= 0:
         return 0
     index = bisect_left(peaks, target)
@@ -273,7 +231,6 @@ def first_reach(peaks: list[float], target: float) -> float:
 
 def sample_path(rng: random.Random, days: list[tuple[float, float]], cum_weights: list[float], goal: float,
                 arrivals: bool) -> tuple[list[float], list[float]]:
-    """One simulated future: running points finished, and the running peak of finished minus arrived."""
     done_path: list[float] = [0.0]
     net_path: list[float] = [0.0]
     peaks: list[float] = [0.0]
@@ -289,19 +246,12 @@ def sample_path(rng: random.Random, days: list[tuple[float, float]], cum_weights
 
 def simulate(days: list[tuple[float, float]], targets: dict[str, float], arrivals: bool = True,
              runs: int = RUNS, seed: int = SEED) -> dict:
-    """Monte Carlo days to finish each target; see simulate_inputs. Inputs only change when tickets are created,
-    finished or move queue, so the answer is memoized and comments, claims and other events reuse it."""
     return simulate_inputs(tuple(days), tuple(targets.items()), arrivals, runs, seed)
 
 
 @functools.lru_cache(maxsize=256)
 def simulate_inputs(days: tuple[tuple[float, float], ...], target_items: tuple[tuple[str, float], ...], arrivals: bool,
                     runs: int, seed: int) -> dict:
-    """Monte Carlo days to finish each target, without and with arrivals, from (finished, arrived) past days.
-
-    Each simulated day replays one past day drawn by recency weight. Returns
-    {target: {'alone': [p50, p85], 'arrivals': [p50, p85]}}; a None day means beyond CAP_DAYS.
-    """
     targets = dict(target_items)
     rng = random.Random(seed)
     cum_weights = list(accumulate(weights(len(days))))
@@ -310,8 +260,6 @@ def simulate_inputs(days: tuple[tuple[float, float], ...], target_items: tuple[t
     results: dict[str, dict[str, list[float]]] = {key: {'alone': [], 'arrivals': []} for key in targets}
     stuck = 0
     for _ in range(runs):
-        # Once over half the runs never reach even the smallest target, every arrivals median is already beyond
-        # the horizon, so later runs skip that path: the answer is the same and a near-growing queue stays fast.
         with_arrivals = arrivals and stuck * 2 <= runs
         done_path, net_peaks = sample_path(rng, days, cum_weights, goal, with_arrivals)
         stuck += with_arrivals and first_reach(net_peaks, smallest) == math.inf
@@ -329,8 +277,6 @@ def simulate_inputs(days: tuple[tuple[float, float], ...], target_items: tuple[t
 
 @dataclass(frozen=True)
 class Method:
-    """One way to turn open work and past days into a headline number of days (BENCH-164)."""
-
     key: str
     label: str
     simulated: bool = False
@@ -340,8 +286,6 @@ class Method:
     startable: bool = False
 
 
-# Every method the 30-day replay compares; scripts/burndown_backtest.py prints the table. TODAY is the BENCH-153
-# headline; SHIPPED is the one with the smallest typical error on the replay (see docs/screenshots/BENCH-164).
 TODAY = Method('today', 'BENCH-153 (today): simulated futures, one median size', simulated=True)
 METHODS = (
     TODAY,
@@ -370,7 +314,6 @@ class Queue:
 
 
 def waiting(ticket: Ticket, now: float) -> str | None:
-    """'person' or 'date' when a blocked ticket waits on someone or on a later check-again date, else None."""
     if ticket.status != 'blocked':
         return None
     if blocked_owner(ticket.blocker) == 'user':
@@ -388,11 +331,6 @@ def startable(ticket: Ticket, now: float) -> bool:
 
 
 def queues(facts: Facts, now: float) -> tuple[dict[str, Queue], dict[str, int]]:
-    """Open P0-P2 work in active projects, and how many open tickets each headline leaves out.
-
-    urgent: ready P0 and P1. ready: ready P0-P2. blocked: blocked P0-P2, split by who it waits on. all: ready and
-    blocked P0-P2 that agents can start (not waiting on a person or a later date). P3 is in none of them.
-    """
     found = {key: Queue() for key in QUEUE_CLASSES}
     left = {'p3': 0, 'person': 0, 'date': 0}
     for ticket in facts.tickets:
@@ -417,7 +355,6 @@ def queues(facts: Facts, now: float) -> tuple[dict[str, Queue], dict[str, int]]:
 
 
 def cap_value(values: list[float], rule: str | None) -> float:
-    """The most one past day may count for: its 90th percentile, or 3x the median, of days with any points."""
     busy = sorted(v for v in values if v > 0)
     if not rule or not busy:
         return math.inf
@@ -434,7 +371,6 @@ class Pace:
 
 
 def pace(past: list[tuple[float, float, float]], rule: str | None) -> Pace:
-    """Recency-weighted points finished and arrived a day, after capping one-off record days."""
     if not past:
         return Pace(0.0, 0.0, [])
     done_cap = cap_value([d[0] for d in past], rule)
@@ -445,14 +381,12 @@ def pace(past: list[tuple[float, float, float]], rule: str | None) -> Pace:
 
 
 def class_pace(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> Pace:
-    """Arrivals of these priorities; speed from all counted work, or from these priorities with class_speed."""
     own = history(facts, clock, priorities)
     every = own if method.class_speed else history(facts, clock)
     return pace([(e[0], o[1], e[2]) for e, o in zip(every, own, strict=True)], method.cap)
 
 
 def estimate(method: Method, points: float, speed: Pace) -> int | None:
-    """Headline days to finish ``points`` (day 1 is today); None without any recent speed."""
     if points <= 0:
         return 0
     if speed.done <= 0:
@@ -463,7 +397,6 @@ def estimate(method: Method, points: float, speed: Pace) -> int | None:
 
 
 def safe_days(points: float, speed: Pace) -> int | None:
-    """The later, safer finish: the 85% result of simulated futures replaying the capped past days."""
     return simulate(speed.days, {'q': points}, False)['q']['alone'][1]
 
 
@@ -472,7 +405,6 @@ def date_of(clock: Clock, days: int | None) -> str | None:
 
 
 def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict:
-    """Each queue's state ('ok', 'growing', 'empty' or 'no_history'), one headline day count and its date."""
     found, left = queues(facts, clock.now)
     paces = {URGENT: class_pace(facts, clock, method, URGENT), WANTED: class_pace(facts, clock, method, WANTED)}
     out = {}
@@ -511,15 +443,6 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
 
 def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...],
            days: int = REPLAY_DAYS) -> list[dict]:
-    """Forecast from each of the last ``days`` local midnights with what was known then; compare with what happened.
-
-    The queue is every counted ticket of these priorities that existed then and was not finished yet (statuses at
-    that moment are not stored, so blocked and needs-spec work counts too, and priorities are today's). Sizes use
-    only tickets finished by then. ``actual`` is the day count until finished tickets of these priorities added up
-    to the queue's points. When that has not happened yet but the forecast day has passed, the error is a lower
-    bound (``late``); when the forecast day is still ahead, the day is not scored. Sizes are left as of the last day,
-    so callers size again afterwards.
-    """
     records = []
     for back in range(days, 0, -1):
         day = clock.today - back
@@ -553,13 +476,11 @@ def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ..
 
 
 def typical_error(records: list[dict]) -> float | None:
-    """The median absolute error in days over the scored replay days; None below MIN_SCORED of them."""
     errors = [r['error'] for r in records if r['error'] is not None]
     return float(statistics.median(errors)) if len(errors) >= MIN_SCORED else None
 
 
 def done_totals(facts: Facts, clock: Clock) -> list[dict]:
-    """Tickets and points finished today, in 7 and 30 local days, and all time, each with the period before."""
     done = [t for t in facts.tickets if t.status == 'done']
     days = [(clock.day(t.completed_at) if t.completed_at is not None else None, t.size) for t in done]
 
@@ -627,7 +548,6 @@ def daily_counts(done: list[Ticket], clock: Clock) -> dict[int, list[Ticket]]:
 
 
 def streaks(days: set[int], today: int) -> tuple[int, int]:
-    """Longest run of consecutive days, and the run ending today (or yesterday, when today has none yet)."""
     longest = run = 0
     previous = None
     for day in sorted(days):
@@ -684,7 +604,6 @@ def peak_hour(done: list[Ticket], clock: Clock) -> dict:
 
 
 def cycle_extremes(done: list[Ticket]) -> list[dict]:
-    """Fastest and slowest claimed ticket, claim to done; sub-minute closes are bookkeeping, not work."""
     timed = [(t.completed_at - t.claimed_at, t) for t in done if t.counted and t.claimed_at is not None]
     timed = [(seconds, t) for seconds, t in timed if seconds >= FAST_FLOOR_SECONDS]
     if not timed:
@@ -717,7 +636,6 @@ def busiest_agent(done: list[Ticket], clock: Clock) -> dict | None:
 
 
 def hot_project(done: list[Ticket], clock: Clock) -> dict | None:
-    """The project with the longest current run of days with a finished ticket (at least two days)."""
     days: dict[str, set[int]] = {}
     for ticket in done:
         days.setdefault(ticket.project_id, set()).add(clock.day(ticket.completed_at))
@@ -754,7 +672,6 @@ def most_blocked(facts: Facts) -> dict | None:
 
 def compare(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
             days: int = REPLAY_DAYS) -> list[dict]:
-    """The 30-day replay of every method in METHODS, for P0-P1 and for P0-P2 work (read-only)."""
     clock = Clock(now, offset_minutes * 60)
     facts = load(db, project_id)
     rows = []

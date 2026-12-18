@@ -1,4 +1,3 @@
-"""BENCH-113: a project's last_activity_at follows its work, not only its own settings."""
 import sqlite3
 import tempfile
 import unittest
@@ -9,7 +8,7 @@ from workbench.store import Store
 LONG_AGO = 1_700_000_000.0
 
 
-class ProjectActivity(unittest.TestCase):
+class ProjectActivityBench113(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'activity.db'

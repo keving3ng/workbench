@@ -1,6 +1,5 @@
 (function(root){
   const LABEL='Agent stalled / lease expired';
-  // A claimed in-progress ticket whose lease lapsed, or one the server flagged as a stalled P0/P1 claim.
   function stalled(task){
     if(!task||task.status!=='in_progress')return null;
     if(task.interruption_reason==='priority_stalled')return {reason:'priority_stalled',label:'Agent stalled / no recent activity'};

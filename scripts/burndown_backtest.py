@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""BENCH-164: replay the last 30 days and compare every burndown method with what really happened.
-
-Opens a Workbench database read-only. For each of the last --days local midnights before --now, each method in
-burndown.METHODS forecasts the open P0-P1 and P0-P2 work from what was known then; the table shows the typical
-(median) and mean absolute error in days. Add --days-detail to print each replayed day of one method.
-
-    python3 scripts/burndown_backtest.py path/to/copy-of-workbench.db --tz -300
-"""
 import argparse
 import calendar
 import sqlite3
@@ -27,8 +19,11 @@ def cell(result: dict) -> str:
     return f"{typical:g} / {result['mean_error']:g} ({result['scored']} days{late})"
 
 
+DESCRIPTION = 'BENCH-164: replay the last 30 days and compare every burndown method with what really happened.'
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('database')
     parser.add_argument('--tz', type=int, default=0, help='UTC offset in minutes east of UTC')
     parser.add_argument('--project', default=None)

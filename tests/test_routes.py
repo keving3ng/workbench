@@ -1,4 +1,3 @@
-"""BENCH-104: the HTTP server and local WORKBENCH_DB mode serve the same route table."""
 import unittest
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
@@ -8,7 +7,7 @@ from workbench import mcp, routes
 NOT_ROUTED_TOOLS = {
     'agent_loop',
     'process_intake',
-}  # agent_loop reads a file; process_intake calls GitHub and reuses tool routes
+}
 SAMPLE_VALUES = {'string': 'X-1', 'integer': 1, 'number': 1, 'boolean': True, 'array': ['X-1'], 'object': {}}
 
 
@@ -42,7 +41,7 @@ def requested_routes() -> list[tuple[str, str]]:
     return sorted(set(calls))
 
 
-class RouteParity(unittest.TestCase):
+class RouteParityBench104(unittest.TestCase):
     def test_every_mcp_request_resolves_in_server_and_local_mode(self) -> None:
         calls = requested_routes()
         self.assertIn(('GET', '/api/schedules'), calls)

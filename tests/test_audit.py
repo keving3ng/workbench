@@ -1,4 +1,3 @@
-"""Audit history must stay ordered, factual, and free of claim secrets."""
 import json
 import tempfile
 import unittest

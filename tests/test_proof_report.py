@@ -48,7 +48,7 @@ class ProofReportTest(unittest.TestCase):
             '| ui | reword the guide | 2 |',
             '| not verified | leave it | 0 |',
             '| tests | leave it | 0 | never skipped |',
-            '| live | 0 | 0 | - |',  # BENCH-163: a line no ticket answered no longer divides by zero
+            '| live | 0 | 0 | - |',
             '| alpha | 0 | 2 | 100% |',
             '| bullpen | 0 | 1 | 100% |',
         ]

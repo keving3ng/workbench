@@ -212,7 +212,6 @@ test('BENCH-56: empty omnibox displays recently viewed tasks and projects persis
   assert.equal(emptyResults[1].id, 'task:BENCH-49');
   assert.equal(emptyResults[1].recent, true);
   assert.match(emptyResults[1].context, /^Recent · /);
-  // Ensure recent items are deduplicated from the remainder of the list
   assert.equal(emptyResults.filter(r => r.id === 'project:map').length, 1);
   assert.equal(emptyResults.filter(r => r.id === 'task:BENCH-49').length, 1);
 });
@@ -231,15 +230,12 @@ test('BENCH-56: keyboard navigation (ArrowDown, ArrowUp, Enter, Escape) and sele
   assert.equal(ctx.nodes['#omnibox-results'].children.length, 2);
   assert.equal(input.getAttribute('aria-activedescendant'), 'omnibox-option-0');
 
-  // ArrowDown moves selection to second item (MAP-5)
   input.dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
   assert.equal(input.getAttribute('aria-activedescendant'), 'omnibox-option-1');
 
-  // ArrowUp moves selection back to first item (BENCH-60)
   input.dispatch('keydown', { key: 'ArrowUp', preventDefault() {} });
   assert.equal(input.getAttribute('aria-activedescendant'), 'omnibox-option-0');
 
-  // Enter selects active result, closes dialog, opens task, and persists to localStorage
   input.dispatch('keydown', { key: 'Enter', preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(dialog.open, false);
@@ -247,7 +243,6 @@ test('BENCH-56: keyboard navigation (ArrowDown, ArrowUp, Enter, Escape) and sele
   const recent = JSON.parse(storage.getItem('workbench.omnibox.recent'));
   assert.equal(recent[0].targetId, 'BENCH-60');
 
-  // Escape closes the omnibox dialog
   ctx.openOmnibox();
   assert.equal(dialog.open, true);
   input.dispatch('keydown', { key: 'Escape', preventDefault() {} });

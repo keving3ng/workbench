@@ -1,4 +1,3 @@
-"""Same agent operations against an explicitly selected local DB, without a server."""
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit

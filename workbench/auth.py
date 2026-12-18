@@ -1,12 +1,3 @@
-"""Credential-based identity (BENCH-85): agent bearer tokens, the human web session and the rollout mode.
-
-The actor of a request comes from a credential, not from a header:
-- an agent bearer token (`Authorization: Bearer wbt_...`) maps to a fixed agent name, or to a name prefix;
-- a human login session cookie maps to `human`.
-X-Agent is only a label inside the token's scope. Requests without a credential are handled by the
-rollout mode: `off` and `warn` keep today's header attribution but mark the actor unauthenticated
-(`warn` also records the write so stragglers can be found), `enforce` rejects them with 401.
-"""
 import base64
 import hashlib
 import hmac
@@ -37,7 +28,6 @@ COOKIE_SECURE_ENV = 'COOKIE_SECURE'
 TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
-# BENCH-183: what a restricted token may call. Each capability is listed on the routes it unlocks.
 TOKEN_CAPABILITIES = ('boardroom_write', 'boardroom_approve', 'boardroom_sync')
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
@@ -46,12 +36,10 @@ AGENT_NAME_LIMIT = 120
 TOKEN_LABEL_LIMIT = 200
 UNAUTHENTICATED_WRITE_ROWS_LIMIT = 1000
 ROUTE_TEMPLATE_LIMIT = 120
-# BENCH-212: request counts not yet written, per store: {(utc_day, authenticated): count}.
 PENDING_REQUESTS: WeakKeyDictionary = WeakKeyDictionary()
 PENDING_REQUESTS_LOCK = threading.Lock()
 
 SESSION_COOKIE = 'wb_session'
-# Browsers accept this prefix only on a Secure, Path=/, Domain-less cookie, so a sibling subdomain cannot plant it.
 HOST_ONLY_PREFIX = '__Host-'
 SESSION_BYTES = 32
 SESSION_TTL_SECONDS = 30 * 86400
@@ -65,7 +53,6 @@ LOGIN_QUEUE_TIMEOUT_SECONDS = 5.0
 
 
 class AuthBackingStore(Protocol):
-    """The part of Store that AuthStore uses; named here because auth.py must not import store."""
     def connect(self) -> sqlite3.Connection: ...
 
     def transaction(self) -> AbstractContextManager[sqlite3.Connection]: ...
@@ -75,7 +62,6 @@ class AuthBackingStore(Protocol):
 
 @dataclass(frozen=True)
 class AuthSettings:
-    """Process-wide authentication settings, read once at startup."""
     mode: str = DEFAULT_AUTH_MODE
     password_hash: str = ''
     cookie_secure: bool = False
@@ -87,14 +73,6 @@ class AuthSettings:
 
 @dataclass(frozen=True)
 class Identity:
-    """Who a request speaks for.
-
-    authenticated: the actor was proven by a token or a login session.
-    human: the request may act as Kevin (review decisions). Under `enforce` this needs a login session;
-    under `off`/`warn` the legacy same-origin browser check is still accepted.
-    human_session: the request holds a valid login session (required to mint or revoke tokens).
-    token: the agent token's public row (id, agent, scope, ...) when the request authenticated with one.
-    """
     actor: str
     authenticated: bool
     human: bool
@@ -103,7 +81,6 @@ class Identity:
 
 
 def settings_from_environment(environ: Mapping[str, str] | None = None) -> AuthSettings:
-    """Read the rollout mode and the admin password hash. A bad mode refuses to start; a bad hash disables login."""
     environ = os.environ if environ is None else environ
     mode = (environ.get(AUTH_MODE_ENV) or DEFAULT_AUTH_MODE).strip().lower()
     if mode not in AUTH_MODES:
@@ -115,8 +92,6 @@ def settings_from_environment(environ: Mapping[str, str] | None = None) -> AuthS
     return AuthSettings(mode=mode, password_hash=password_hash, cookie_secure=environ.get(COOKIE_SECURE_ENV) == '1')
 
 
-# --- password hashing -------------------------------------------------------------------------
-
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
@@ -126,7 +101,6 @@ def _unb64(text: str) -> bytes:
 
 
 def hash_password(password: str, iterations: int = PASSWORD_ITERATIONS) -> str:
-    """Return `pbkdf2_sha256$<iterations>$<salt>$<hash>` for storing in the password-hash secret."""
     if len(password) < PASSWORD_MIN_LENGTH:
         raise ValueError(f'Password must have at least {PASSWORD_MIN_LENGTH} characters')
     salt = secrets.token_bytes(PASSWORD_SALT_BYTES)
@@ -148,12 +122,6 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 class LoginGate:
-    """Check one sign-in at a time, and pause after each failure while still holding the gate.
-
-    That caps password guessing at roughly one attempt per second for the whole service (one replica),
-    and parallel requests cannot race past it. There is no lockout, so nobody can lock Kevin out by
-    sending wrong passwords; a flood only makes his own sign-in wait its turn.
-    """
     def __init__(
         self,
         failure_delay: float = LOGIN_FAILURE_DELAY_SECONDS,
@@ -164,7 +132,6 @@ class LoginGate:
         self.lock = threading.Lock()
 
     def verify(self, password: str, encoded: str) -> bool:
-        # A bounded wait keeps a flood from piling up request threads.
         if not self.lock.acquire(timeout=self.queue_timeout):
             raise Problem(429, 'Sign-in is busy; try again in a moment', 'login_busy')
         try:
@@ -179,10 +146,7 @@ class LoginGate:
 LOGIN_GATE = LoginGate()
 
 
-# --- request parsing ----------------------------------------------------------------------------
-
 def secret_digest(value: str) -> str:
-    """Tokens and session ids are high-entropy random values, so a plain SHA-256 is a safe stored form."""
     return hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -193,7 +157,6 @@ def bearer_token(headers: Mapping[str, str]) -> str:
 
 
 def session_cookie_name(settings: AuthSettings) -> str:
-    # Plain HTTP development cannot set Secure cookies, which the prefix requires.
     return HOST_ONLY_PREFIX + SESSION_COOKIE if settings.cookie_secure else SESSION_COOKIE
 
 
@@ -212,7 +175,6 @@ def session_cookie_header(value: str, settings: AuthSettings, max_age: int = SES
 
 
 def token_allows(token: dict, claimed: str) -> bool:
-    """A token's X-Agent may be empty, its agent name, or (prefix scope only) `<agent>-<anything>`."""
     if not claimed or claimed == token['agent']:
         return True
     return token['scope'] == 'prefix' and claimed.startswith(token['agent'] + PREFIX_SEPARATOR)
@@ -227,10 +189,7 @@ def validate_agent_name(name: str | None) -> str:
     return name
 
 
-# --- persistence --------------------------------------------------------------------------------
-
 class AuthStore:
-    """Token, session and straggler records. Raw tokens and session ids are never stored or returned twice."""
     def __init__(self, store: AuthBackingStore) -> None:
         self.store = store
 
@@ -278,7 +237,6 @@ class AuthStore:
             return [self._public(row) for row in db.execute('SELECT * FROM agent_tokens ORDER BY created_at')]
 
     def lookup_token(self, raw: str) -> dict | None:
-        """Return the active token row for a raw bearer value, or None."""
         if not raw.startswith(TOKEN_PREFIX):
             return None
         with self.store.connect() as db:
@@ -294,7 +252,6 @@ class AuthStore:
             return self._public(row)
 
     def create_session(self, password_hash: str) -> str:
-        """Start a session bound to the current password hash: changing the password ends every session."""
         raw = secrets.token_urlsafe(SESSION_BYTES)
         now = time.time()
         with self.store.transaction() as db:
@@ -328,12 +285,6 @@ class AuthStore:
             db.execute('DELETE FROM human_sessions WHERE session_hash=?', (secret_digest(raw),))
 
     def record_cutover(self, mode: str) -> float:
-        """Fix `authenticated_since` the first time the server runs in enforce; it never changes afterwards.
-
-        Trust lists grandfather tickets created before it and require created_by_authenticated for every
-        ticket created after it. It is not set by warn, so warn changes nothing about trust; and from
-        enforce on, every write is authenticated anyway.
-        """
         if mode != 'enforce':
             raise ValueError('The cutover is recorded only in enforce mode')
         with self.store.transaction() as db:
@@ -353,15 +304,12 @@ class AuthStore:
         return row['authenticated_since'] if row is not None else None
 
     def record_request_identity(self, authenticated: bool) -> None:
-        """BENCH-212: count one API request, authenticated or not, under its UTC day. Reads count too.
-        Counted in memory; flush_request_counts writes them, so a read never takes the write lock."""
         day = time.strftime('%Y-%m-%d', time.gmtime())
         with PENDING_REQUESTS_LOCK:
             pending = PENDING_REQUESTS.setdefault(self.store, {})
             pending[day, authenticated] = pending.get((day, authenticated), 0) + 1
 
     def flush_request_counts(self) -> None:
-        """BENCH-212: add the in-memory request counts to request_auth_daily in one transaction."""
         with PENDING_REQUESTS_LOCK:
             pending = PENDING_REQUESTS.pop(self.store, {})
         if not pending:
@@ -383,7 +331,6 @@ class AuthStore:
             raise
 
     def auth_coverage_daily(self) -> list:
-        """BENCH-212: per-day request counts and the authenticated share, oldest first."""
         self.flush_request_counts()
         with self.store.connect() as db:
             rows = [dict(row) for row in db.execute('SELECT * FROM request_auth_daily ORDER BY day')]
@@ -393,8 +340,6 @@ class AuthStore:
         return rows
 
     def record_unauthenticated_write(self, actor: str, method: str, route: str) -> None:
-        """Count one unauthenticated write. Actor and route come from the caller, so the table is capped:
-        once it holds UNAUTHENTICATED_WRITE_ROWS_LIMIT rows, only existing rows are still counted."""
         now = time.time()
         route = route[:ROUTE_TEMPLATE_LIMIT]
         with self.store.transaction() as db:
@@ -434,7 +379,6 @@ class AuthStore:
 
 
 def checked_capabilities(value: object) -> str | None:
-    """None means unrestricted. A list names what the token may call and is stored as JSON."""
     if value is None:
         return None
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
@@ -449,13 +393,10 @@ def _event_body(token_id: str, agent: str, scope: str, label: str) -> str:
     return json.dumps({'token_id': token_id, 'agent': agent, 'scope': scope, 'label': label})
 
 
-# Kevin's own exact-scope agent identities may read every client's token status, to check readiness for enforce.
-# Any other token sees only its own tokens and the unauthenticated writes inside its own name scope.
 FULL_STATUS_AGENTS = frozenset({'claude-mac', 'codex-mac'})
 
 
 def token_status_for(identity: Identity, tokens: list[dict], unauthenticated_writes: list[dict]) -> dict:
-    """Token status visible to this caller. Rows carry metadata only, never a token or its hash."""
     if identity.human_session:
         return {'items': tokens, 'unauthenticated_writes': unauthenticated_writes, 'scope': 'all'}
     token = identity.token
@@ -471,19 +412,14 @@ def token_status_for(identity: Identity, tokens: list[dict], unauthenticated_wri
 
 
 def route_template(path: str) -> str:
-    """Collapse ids out of a path so straggler records group by endpoint: /api/tasks/BENCH-1/claim ->
-    /api/tasks/{id}/claim."""
     parts = path.strip('/').split('/')
     return '/' + '/'.join('{id}' if index == ID_SEGMENT_INDEX else part for index, part in enumerate(parts))
 
-
-# --- identity resolution ----------------------------------------------------------------------
 
 READ_METHODS = ('GET', 'HEAD')
 
 
 def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, auth: AuthStore) -> Identity:
-    """Derive the request's actor from its credential, applying the rollout mode to requests without one."""
     is_write = method not in READ_METHODS
     claimed = (headers.get('X-Agent') or '').strip()
     raw_token = bearer_token(headers)
@@ -493,7 +429,6 @@ def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, au
             return _token_identity(token, claimed)
         if is_write and settings.mode == 'enforce':
             raise Problem(401, 'Bearer token is unknown or revoked; ask Kevin for a Workbench token', 'invalid_token')
-        # off/warn: an unrecognised bearer (for example a legacy access key) counts as no credential.
     if not claimed:
         return _browser_identity(headers, is_write, settings, auth)
     actor = agent_actor(claimed)

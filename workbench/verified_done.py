@@ -1,26 +1,17 @@
-"""BENCH-115: the server-side rule for when a task may skip human review and go straight to done.
-
-The caller's word is never enough. Every condition is read from the task, its documents, its events and the
-`## Proof` block in its result. The Proof format is the one `slop.py proof` prints (kegclaude `slopkit/`).
-Each problem is a sentence an agent can act on.
-"""
 import json
 import re
 import sqlite3
 import unicodedata
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
-# Labels that keep a ticket in front of a human: human-only steps, the security core and design choices.
 HUMAN_ONLY_LABELS = frozenset(
     {'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'}
 )
 FIX_LABELS = frozenset({'bug', 'fix'})
-INVISIBLE_CATEGORY = 'Cf'  # zero-width spaces, joiners and direction marks: a label shows the same without them
+INVISIBLE_CATEGORY = 'Cf'
 
 
 def label_key(label: str) -> str:
-    """BENCH-146: the form a label is matched in. 'Security ', a full-width or zero-width-padded 'security' all read
-    as security on the board, so each must hit the held set too."""
     text = unicodedata.normalize('NFKC', label)
     return ''.join(ch for ch in text if unicodedata.category(ch) != INVISIBLE_CATEGORY).strip().casefold()
 
@@ -49,7 +40,6 @@ PROOF_FORMAT = (
 )
 
 
-# What each Proof line must contain, quoted back to an agent whose result lacks it.
 PROOF_LINE_HELP = {
     'change': 'the commit, branch and where it is pushed: `<sha> on main, pushed to origin/main`',
     'slop': '`check PASS` plus details, or `n/a: <reason>`',
@@ -64,7 +54,6 @@ PROOF_EXEMPT_WORK_TYPES = ('research', 'proposal')
 
 
 def proof_block_problems(result: str | None) -> list[str]:
-    """BENCH-110: the format problems that stop a ticket in a project that requires Proof, with what each line needs."""
     values = proof_lines(result)
     if values is None:
         return ['the result has no `## Proof` block. ' + PROOF_COMMAND_HINT]
@@ -78,7 +67,6 @@ def proof_block_problems(result: str | None) -> list[str]:
 
 
 def proof_lines(result: str | None) -> dict[str, list[str]] | None:
-    """Values per line name from the Proof block, or None when the result has no `## Proof` header."""
     lines = (result or '').splitlines()
     if PROOF_HEADER not in lines:
         return None
@@ -93,12 +81,10 @@ def proof_lines(result: str | None) -> dict[str, list[str]] | None:
 
 
 def applies(values: dict[str, list[str]]) -> bool:
-    """True when a line names a real check rather than `n/a: <reason>`."""
     return any(not value.startswith(NOT_APPLICABLE) for value in values)
 
 
 def shape_problems(values: dict[str, list[str]]) -> list[str]:
-    """Every line must be present and non-empty; a line that does not apply says `n/a: <reason>`."""
     problems = []
     for name in PROOF_LINE_NAMES:
         if not values[name]:
@@ -109,7 +95,6 @@ def shape_problems(values: dict[str, list[str]]) -> list[str]:
 
 
 def check_problems(values: dict[str, list[str]], labels: set[str]) -> list[str]:
-    """What the lines claim: tests passed, a fix was proven, the change is pushed."""
     problems = []
     tests = values['tests']
     if not applies(tests):
@@ -136,8 +121,6 @@ def check_problems(values: dict[str, list[str]], labels: set[str]) -> list[str]:
 
 
 def lint_substitute_problems(slop: list[str]) -> list[str]:
-    """BENCH-145: a repo without the slop kit writes `slop: n/a: no slopkit in this repo; `<lint>` exit 0`. Once the
-    line names a command, it is held to the tests line's rule: the command in backticks and every exit code 0."""
     problems = []
     for value in slop:
         if not value.startswith(NOT_APPLICABLE) or ('`' not in value and not EXIT_CODE.search(value)):
@@ -151,7 +134,6 @@ def lint_substitute_problems(slop: list[str]) -> list[str]:
 
 
 def change_problems(values: dict[str, list[str]], delivered_default_branch: bool) -> list[str]:
-    """The change must be pushed and on the default branch (by the Proof line or by a delivery receipt)."""
     change = values['change']
     if not applies(change):
         return ['Proof line `change:` may not be n/a; name the commit, branch and where it is pushed']
@@ -184,7 +166,6 @@ def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
 
 
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
-    """A runtime change needs live evidence in the Proof and a healthy delivery on the default branch."""
     if receipts and not applies(values['live']):
         return ['With a delivery recorded, Proof line `live:` may not be n/a; give the release and its health']
     if not (applies(values['live']) or receipts):
@@ -199,7 +180,6 @@ def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list
 
 
 def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    """Non-proof conditions: type, labels, documents, subtickets and dependencies."""
     problems = []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
         problems.append(f"work_type {task['work_type']} always goes to human review")
@@ -220,7 +200,6 @@ def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
 
 
 def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    """Everything standing between this task and done without a human; an empty list means verified."""
     problems = guard_problems(db, task)
     values = proof_lines(task['result'])
     if values is None:

@@ -1,4 +1,3 @@
-// BENCH-149: the blocked page groups tickets into sections by why they are blocked.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const S = require('../workbench/static/blockedsections.js');
@@ -29,7 +28,6 @@ const fixtures = [
   { id: 'A-8', expect: 'outside', blocker: blocker('dependency', 'dependency_owner') },
   { id: 'A-9', expect: 'other', blocker: blocker('missing_information', 'agent') },
   { id: 'A-10', expect: 'other' },
-  // BENCH-157: the sweep marks a block that expired three times with the same reason.
   { id: 'A-11', expect: 'repeat', blocker: { ...blocker('custom', 'agent'), keeps_coming_back: true } },
 ].map(task => ({ status: 'blocked', title: task.id, updated_at: now, ...task }));
 

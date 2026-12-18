@@ -1,9 +1,3 @@
-"""HTTP-shaped errors and the request validators that raise them.
-
-Every module may import this one; it imports nothing from workbench, so it cannot form a cycle.
-"""
-
-
 class Problem(Exception):
     def __init__(self, status: int, message: str, code: str | None = None, details: dict | None = None) -> None:
         self.status, self.message = status, message

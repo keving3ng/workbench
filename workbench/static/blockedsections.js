@@ -1,7 +1,5 @@
 'use strict';
 (function (root) {
-  // BENCH-149: the blocked page groups tickets by why they are blocked, using the existing blocker
-  // fields (cause, resolution.owner, resolution.task_id) and the linked tickets the list row carries.
   const SECTIONS = [
     { key: 'you', title: 'Waiting on you' },
     { key: 'repeat', title: 'Keeps coming back' },
@@ -22,7 +20,6 @@
   function sectionKey(task) {
     const cause = task.blocker?.cause;
     const owner = task.blocker?.resolution?.owner;
-    // BENCH-157: the sweep stopped reopening this block after its third expiry with the same reason.
     if (task.blocker?.keeps_coming_back) return 'repeat';
     if (owner === 'user' || owner === 'shared' || cause === 'user_input') return 'you';
     if (cause === 'verification') return 'check';
@@ -32,7 +29,6 @@
     return 'other';
   }
 
-  // True when every linked ticket is finished, so the block should be lifted.
   function prerequisitesDone(task) {
     const linked = linkedTickets(task);
     return linked.length > 0 && linked.every(item => FINISHED.has(item.status));
@@ -42,14 +38,12 @@
     return Number.isFinite(task.updated_at) && nowSeconds - task.updated_at >= STALE_SECONDS;
   }
 
-  // Non-empty sections in page order: [{key, title, tasks}].
   function group(tasks) {
     const buckets = Object.fromEntries(SECTIONS.map(section => [section.key, []]));
     for (const task of tasks) buckets[sectionKey(task)].push(task);
     return SECTIONS.map(section => ({ ...section, tasks: buckets[section.key] })).filter(section => section.tasks.length);
   }
 
-  // The one-line note under a row: what the user must do, or the linked tickets with their status.
   function note(task, key, names) {
     if (key === 'you') {
       const action = task.blocker?.resolution?.user_action;
@@ -61,7 +55,6 @@
     return 'Waiting on ' + linkedTickets(task).map(describe).join('; ');
   }
 
-  // deps: el(tag, text, className), dot(state), names, taskRow(task), nowSeconds.
   function render(deps, tasks) {
     const nodes = [];
     for (const section of group(tasks)) {
@@ -95,14 +88,12 @@
     return wrap;
   }
 
-  // BENCH-159: open, unclaimed tickets whose work looks finished. Listing only; nothing here closes a ticket.
   const RULE_LABELS = {
     healthy_delivery: 'Healthy delivery',
     document_approved: 'Document approved',
     subtasks_done: 'All subtasks done',
   };
 
-  // [{label, href}] links to the evidence for one matched rule; label-only entries have no href.
   function evidenceLinks(evidence) {
     if (evidence.rule === 'healthy_delivery') {
       const what = [evidence.commit_sha && 'commit ' + evidence.commit_sha.slice(0, 7), evidence.branch && 'on ' + evidence.branch,
@@ -126,7 +117,6 @@
     return anchor;
   }
 
-  // deps: el(tag, text, className), dot(state), names. Returns [] when nothing looks finished.
   function renderFinished(deps, items) {
     if (!items?.length) return [];
     const heading = deps.el('div', undefined, 'group-title blocked-section');

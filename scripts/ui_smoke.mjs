@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// BENCH-108: drive the real web UI in headless Chrome and keep what it showed as release evidence.
-//
-//   node scripts/ui_smoke.mjs --local                 seeded temp database on a local server (default)
-//   node scripts/ui_smoke.mjs https://host --out dir   an already running server, read-only (GET navigation only)
-//
-// No packages: Chrome is driven over the DevTools protocol with Node's built-in WebSocket and fetch.
-// Each view gets a PNG and an entry in report.json. The exit code is 1 when any view fails; the
-// failing view names are printed. Needs Chrome (CHROME_PATH overrides the macOS and Linux defaults).
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,14 +33,20 @@ function parseArguments(argv) {
 
 async function waitFor(check, what, timeoutMs = START_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
+  let lastError = null;
   while (Date.now() < deadline) {
-    try { const value = await check(); if (value) return value; } catch { /* not ready yet */ }
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
     await sleep(200);
   }
-  throw new Error(`Timed out waiting for ${what}`);
+  const cause = lastError ? `: last error ${lastError.message}` : '';
+  throw new Error(`Timed out waiting for ${what}${cause}`, { cause: lastError ?? undefined });
 }
 
-// A seeded database with a review item whose document is long enough to collapse.
 function seedLocalDatabase(directory) {
   const script = [
     'import sys', `sys.path.insert(0, ${JSON.stringify(REPO)})`,
@@ -92,7 +90,6 @@ async function startChrome() {
   return { websocketUrl: target.webSocketDebuggerUrl, stop: () => chrome.kill() };
 }
 
-// A minimal DevTools protocol client: request/response by id, plus a feed of page problems.
 async function connect(websocketUrl) {
   const socket = new WebSocket(websocketUrl);
   await new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error('DevTools connection failed')); });
@@ -134,7 +131,6 @@ async function visit(page, url) {
   await sleep(SETTLE_MS);
 }
 
-// The BENCH-97 check: expanded review text must still be expanded after a refresh period.
 async function reviewExpansionCheck(page) {
   const present = await page.evaluate("Boolean(document.querySelector('.review-expand'))");
   if (!present) return { checked: false, note: 'no long document in this queue' };
@@ -145,7 +141,6 @@ async function reviewExpansionCheck(page) {
   return { checked: true, before, after, ok: before === 'true' && after === 'true' };
 }
 
-// Open every entry in the review queue in turn: each card has to render (BENCH-41 crashed on a task card).
 async function reviewWalk(page) {
   const count = await page.evaluate("document.querySelectorAll('.review-queue-item').length");
   const opened = [];
@@ -163,7 +158,6 @@ async function reviewChecks(page) {
   return { expansion, walk, ok: (expansion.ok !== false) && walk.ok };
 }
 
-// The task modal shows a blocked panel before the description when the task has a blocker.
 const BLOCKER_ORDER_CHECK = `(() => {
   const dialog = document.querySelector('#task-dialog');
   const panel = dialog?.querySelector('.blocker-panel');

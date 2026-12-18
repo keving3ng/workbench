@@ -2,8 +2,6 @@
 (function (root) {
   const GITHUB_REPO = /github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/;
 
-  // deps: document, el, dot, date, time, labels, blockers, recovery,
-  // openTask(id), taskHref(id), isDoneTab(), findProject(id).
   function create(deps) {
     const { document, el, labels } = deps;
 
@@ -25,7 +23,6 @@
     function mainColumn(task) {
       const workType = task.work_type || 'planned';
       const main = el('span', undefined, 'task-main');
-      // BENCH-150: the title comes before the tags so they wrap under it instead of squeezing it.
       main.append(deps.dot(task.status), el('span', task.id, 'ticket-key'), el('span', (task.parent_id ? '↳ ' : '') + task.title, 'task-name'));
       main.append(el('span', labels.workTypes[workType], 'work-type-badge ' + workType));
       if (task.complexity !== null && task.complexity !== undefined) main.append(el('span', `[C: ${task.complexity}]`, 'complexity-badge'));

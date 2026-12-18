@@ -1,4 +1,3 @@
-"""Validate MCP tool arguments with actionable, field-named errors and detect a stale adapter."""
 import http.client
 import sqlite3
 import time
@@ -8,22 +7,18 @@ from workbench.schema_version import MCP_SCHEMA_VERSION
 
 SERVER_VERSION_TTL_SECONDS = 60
 OUTDATED_GAP = 1
-# What fetching /api/meta can raise: network (OSError), HTTP status (RuntimeError), bad JSON (ValueError),
-# a broken HTTP exchange, or a local WORKBENCH_DB error.
 META_FETCH_ERRORS = (OSError, RuntimeError, ValueError, http.client.HTTPException, sqlite3.Error)
 RELOAD_HINT = ('Ask the user to reload the Workbench MCP server (restart the client or reconnect the MCP); '
                'do not route around it with curl, wb.py or the web UI.')
 
 
 class ServerSchemaProbe:
-    """Caches the server's reported MCP schema version for a short time."""
-
     def __init__(self, fetch_meta: Callable[[], object], clock: Callable[[], float] = time.monotonic) -> None:
         self.fetch_meta = fetch_meta
         self.clock = clock
         self.cached_version = None
         self.fetched_at = None
-        self.adapter_version = MCP_SCHEMA_VERSION  # raised when a ToolCatalog syncs to the server's catalog
+        self.adapter_version = MCP_SCHEMA_VERSION
 
     def server_version(self) -> int | None:
         now = self.clock()
@@ -33,7 +28,7 @@ class ServerSchemaProbe:
             meta = self.fetch_meta()
             reported = meta.get('mcp_schema_version') if isinstance(meta, dict) else None
             self.cached_version = reported if isinstance(reported, int) else None
-        except META_FETCH_ERRORS:  # an unreachable server must never mask the original argument error
+        except META_FETCH_ERRORS:
             self.cached_version = None
         self.fetched_at = now
         return self.cached_version
@@ -43,7 +38,6 @@ class ServerSchemaProbe:
         return reported is not None and reported > self.adapter_version
 
     def outdated_warning(self) -> dict[str, object] | None:
-        """BENCH-133: a warning for every response once the server schema is over one version ahead."""
         reported = self.server_version()
         if reported is None or reported - self.adapter_version <= OUTDATED_GAP:
             return None
@@ -75,13 +69,6 @@ def valid_route(spec: object) -> bool:
 
 
 class ToolCatalog:
-    """The tools this adapter lists and calls: its own at start, the server's once the server is newer (BENCH-138).
-
-    A session started before a server release keeps pace without a restart: when the probe reports a newer schema,
-    sync() fetches GET /api/mcp/tools, adopts its tool definitions and REST routes, and raises the probe's adapter
-    version so adapter_outdated stops. Calls still go through the ordinary REST API with the agent's own credentials.
-    """
-
     def __init__(self, tools: list[dict], routes: dict[str, dict], fetch: Callable[[], object] | None = None) -> None:
         self.tools = tools
         self.routes = routes
@@ -92,13 +79,12 @@ class ToolCatalog:
         return next((t for t in self.tools if t['name'] == name), None)
 
     def sync(self, probe: ServerSchemaProbe) -> bool:
-        """Adopt the server's catalog when its schema is newer; True when the tool list changed."""
         reported = probe.server_version()
         if self.fetch is None or reported is None or reported <= self.version:
             return False
         try:
             fetched = self.fetch()
-        except META_FETCH_ERRORS:  # keep the tools we have; adapter_outdated still tells the agent to reload
+        except META_FETCH_ERRORS:
             return False
         if not isinstance(fetched, dict):
             return False
@@ -119,11 +105,6 @@ TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id'}}
 
 
 def apply_argument_aliases(tool_name: str, schema: dict, args: dict) -> dict:
-    """Map common alternative names (task_id, expected_version; project_id for project_context) onto the tool's own
-    argument names.
-
-    An alias is applied only when the tool does not itself define the alias name and the target is missing.
-    """
     properties = schema['properties']
     mapped = dict(args)
     aliases = {**ARGUMENT_ALIASES, **TOOL_ARGUMENT_ALIASES.get(tool_name, {})}
@@ -134,7 +115,6 @@ def apply_argument_aliases(tool_name: str, schema: dict, args: dict) -> dict:
 
 
 def argument_problems(schema: dict, args: dict) -> tuple[list[str], list[str]]:
-    """Return (unknown, missing) argument names for a tool call."""
     properties = schema['properties']
     unknown = sorted(set(args) - set(properties))
     missing = [name for name in schema['required'] if name not in args]

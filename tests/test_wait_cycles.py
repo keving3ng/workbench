@@ -1,8 +1,3 @@
-"""BENCH-174: cycles through blocker.resolution.task_id are refused, and stuck chains are reported.
-
-Reproduces the 2026-12-18 loop: BULLPEN-83 depends on BULLPEN-82, BULLPEN-82 on INFRA-97, INFRA-97 on
-INFRA-94/95/96, and INFRA-95/96 were blocked with resolution.task_id BULLPEN-83.
-"""
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +10,7 @@ def blocker(cause: str, task_id: str) -> dict:
             'resolution': {'owner': 'agent', 'action': 'Wait for the prototype', 'task_id': task_id}}
 
 
-class WaitCycles(unittest.TestCase):
+class WaitCyclesBench174(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'cycles.db')
@@ -30,7 +25,6 @@ class WaitCycles(unittest.TestCase):
         return self.store.create_task(data, 'human')['id']
 
     def chain(self, ninety_five: dict) -> dict:
-        """INFRA-94..97 and BULLPEN-82/83 wired as in the incident, apart from the link under test."""
         ids = {n: self.make('infra', f'INFRA-{n}') for n in (94, 96)}
         ids[95] = self.make('infra', 'INFRA-95', **ninety_five)
         ids[97] = self.make('infra', 'INFRA-97')
@@ -82,7 +76,7 @@ class WaitCycles(unittest.TestCase):
             with self.assertRaises(Problem) as raised:
                 self.store.batch_create_tasks({'tasks': tasks}, 'human')
             self.assertEqual(len(raised.exception.details['cycle']), 5)
-            with self.assertRaises(Problem):  # the whole batch was rolled back
+            with self.assertRaises(Problem):
                 self.store.detail('INFRA-1')
             return []
 
@@ -104,7 +98,6 @@ class WaitCycles(unittest.TestCase):
         self.patch(ids[94], {'status': 'blocked', 'blocker': blocker('external_system', gone)})
         found = {item['id']: item['reason'] for item in self.store.stuck_chains()['items']}
         self.assertEqual(found, {ids[94]: 'cancelled_resolution', ids[83]: 'cancelled_resolution'})
-        # Data written before BENCH-174 (or by hand) can still hold a loop; the report must find it.
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET blocker=? WHERE id=?',
                        (f'{{"cause":"dependency","resolution":{{"task_id":"{ids[83]}"}}}}', ids[96]))

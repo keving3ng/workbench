@@ -1,4 +1,3 @@
-"""BENCH-78: release can park work as blocked; coordinators annotate claimed tickets without tokens."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +11,7 @@ BLOCKER = {
 }
 
 
-class ReleaseHandoff(unittest.TestCase):
+class ReleaseHandoffBench78(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'handoff.db')

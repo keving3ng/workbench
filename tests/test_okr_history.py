@@ -1,4 +1,3 @@
-"""BENCH-212 follow-up: daily OKR history rows are validated, replaced per (day, metric), and read back."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +6,7 @@ from workbench.errors import Problem
 from workbench.store import Store
 
 
-class OkrHistory(unittest.TestCase):
+class OkrHistoryBench212(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'db.sqlite')

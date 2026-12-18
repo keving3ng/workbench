@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""Static checks for the browser JS in workbench/static; runs in `npm test`.
-
-Stdlib only (the repo has no npm dependencies). Each rule prints file:line and fix guidance:
-
-1. raw-fetch: `fetch(` only inside api() in app.js.
-2. window-global: no `window.<name> =` (or globalThis/self, dot or bracket) assignments.
-3. empty-catch: no `.catch(() => {})` or `catch {}`.
-4. timer: setTimeout/setInterval only inside the named helpers in TIMER_OWNERS.
-5. layout: per-file counts of lines over 160 characters and lines holding more than one
-   statement may only go down (scripts/js_baseline.json).
-6. test-slices-app: tests/*.js never read workbench/static/app.js; they require() the module that
-   holds the code under test (BENCH-105).
-
-Existing instances of rules 1-4 are listed in scripts/js_baseline.json under "exceptions" with the
-ticket that removes them; an exception is keyed by file, rule and the enclosing top-level owner
-(function, const, or `$('#id') event` handler), so a new instance anywhere else still fails.
-Run `python3 scripts/check_js.py --update` after removing instances to lower the baseline; it
-refuses to raise any count.
-"""
 import json
 import re
 import sys
@@ -78,14 +59,16 @@ OWNER_PATTERNS = (
 
 
 class Scanner:
-    """Blanks string, template, regex and comment contents so the rules only see code."""
-
     def __init__(self, text: str) -> None:
         self.text = text
         self.out = []
         self.index = 0
         self.template_depths = []
         self.brace_depth = 0
+        self.comment_lines = []
+
+    def record_comment(self) -> None:
+        self.comment_lines.append(self.text.count('\n', 0, self.index) + 1)
 
     def previous_code_char(self) -> str:
         for char in reversed(self.out):
@@ -105,11 +88,13 @@ class Scanner:
         self.out.append('\n' if char == '\n' else '_')
 
     def skip_line_comment(self) -> None:
+        self.record_comment()
         while self.index < len(self.text) and self.text[self.index] != '\n':
             self.out.append(' ')
             self.index += 1
 
     def skip_block_comment(self) -> None:
+        self.record_comment()
         end = self.text.find('*/', self.index + 2)
         end = len(self.text) if end == -1 else end + 2
         for char in self.text[self.index:end]:
@@ -158,7 +143,6 @@ class Scanner:
             self.index += 1
 
     def skip_template(self) -> None:
-        """Blank template text up to its end or the next ${, which resumes code."""
         while self.index < len(self.text):
             char = self.text[self.index]
             if char == '\\':
@@ -229,13 +213,11 @@ def owner_of(line: str) -> str | None:
 
 
 def is_module_wrapper(raw_lines: list[str]) -> bool:
-    """True for files whose code sits inside one `(function (root) { ... })` wrapper."""
     code = [line for line in raw_lines if line.strip() and line.strip() not in ("'use strict';", '"use strict";')]
     return bool(code) and bool(MODULE_WRAPPER.match(code[0]))
 
 
 def declaration_text(line: str, wrapped: bool) -> str:
-    """The text to match owner patterns against: column 0, or the wrapper body's own indent."""
     if not wrapped:
         return line
     if line.startswith(MODULE_INDENT) and not line.startswith(MODULE_INDENT + ' '):

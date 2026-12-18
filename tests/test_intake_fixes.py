@@ -1,4 +1,3 @@
-"""BENCH-84: process_intake keeps labels, never asks the submitter for a project, maps hints."""
 import unittest
 
 import test_intake
@@ -12,7 +11,7 @@ NO_HINTS_BODY = (
 BAD_HINT_BODY = '## Original request\n\nDo it.\n\n## Context and supporting links\n\n- work_type: someday\n'
 
 
-class IntakeFixes(unittest.TestCase):
+class IntakeFixesBench84(unittest.TestCase):
     def setUp(self) -> None:
         self.harness = test_intake.IntakeTests('setUp')
         self.harness.setUp()

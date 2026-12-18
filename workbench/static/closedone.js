@@ -1,6 +1,4 @@
 (function(root){
-  // BENCH-160: the signed-in human closes an unclaimed ready or blocked ticket in one tap.
-  // The server already lets the human complete without a claim; agents still need a claim or a reason.
   const STATES=['ready','blocked'];
   const RESULT='Closed as done from the ticket page.';
   function eligible(task){

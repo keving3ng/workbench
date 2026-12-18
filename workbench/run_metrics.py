@@ -1,5 +1,3 @@
-"""BENCH-176: loop metrics for each agent run, and the per-agent, per-day summary the Boardroom reads."""
-
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -12,7 +10,6 @@ RUN_KEY_LIMIT = 200
 
 
 def ensure_run_metrics_table(db: sqlite3.Connection) -> None:
-    # Runs are keyed by agent and run key together, so one agent's run key cannot collide with another's.
     db.execute(f'''
         CREATE TABLE IF NOT EXISTS {TABLE} (
             agent TEXT NOT NULL,
@@ -60,7 +57,6 @@ def run_key_field(data: dict) -> str:
 
 
 def validate_run(data: dict, actor: str) -> dict:
-    """Check one run report and return the row to store. The agent is the authenticated actor, never the body."""
     named = data.get('agent', actor)
     require(named == actor, 'A run can only be recorded for the authenticated agent', 403)
     outcome = data.get('outcome')
@@ -82,7 +78,6 @@ def validate_run(data: dict, actor: str) -> dict:
 
 
 def insert_run(db: sqlite3.Connection, row: dict) -> dict:
-    """Store one run. A run key can be recorded once per agent, so a retried report is refused, not counted twice."""
     existing = db.execute(
         f'SELECT run_key FROM {TABLE} WHERE agent=? AND run_key=?', (row['agent'], row['run_key'])
     ).fetchone()
@@ -99,7 +94,6 @@ def insert_run(db: sqlite3.Connection, row: dict) -> dict:
 
 
 def summary(db: sqlite3.Connection) -> list[dict]:
-    """Runs per agent per day: counts, failures, totals and the mean duration."""
     rows = db.execute(
         f'''SELECT day, agent,
               COUNT(*) AS runs,

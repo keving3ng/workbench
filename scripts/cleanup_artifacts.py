@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Retention policy and garbage collection utility for agent transcripts and scratch files."""
-
 from __future__ import annotations
 
 import argparse
@@ -44,7 +42,6 @@ class CleanupReport:
 
 
 def category_of(path: Path, brain_root: Path | None, protected: set[Path]) -> str | None:
-    """Return why a file may be pruned, or None when it must be kept."""
     resolved = path.resolve()
     if path.suffix.lower() in PROTECTED_EXTENSIONS or any(p == resolved or p in resolved.parents for p in protected):
         return None
@@ -81,7 +78,6 @@ def _walk_files(roots: Iterable[Path]) -> Iterable[Path]:
 
 
 def _classify(path: Path, now: float, options: CleanupOptions, protected: set[Path]) -> CandidateFile | None:
-    """Return a prune candidate for the file, or None when it is preserved."""
     category = category_of(path, options.brain_root, protected)
     if category is None:
         return None
@@ -108,7 +104,6 @@ def _delete_candidates(
 
 
 def _prune_empty_dirs(candidates: list[CandidateFile], root_set: set[Path]) -> None:
-    """Prune empty scratch/.system_generated directories without touching roots."""
     for item in candidates:
         parent = item.path.parent
         while parent.resolve() not in root_set and parent.name in PRUNABLE_DIR_NAMES:
@@ -120,7 +115,6 @@ def _prune_empty_dirs(candidates: list[CandidateFile], root_set: set[Path]) -> N
 
 
 def run_cleanup(roots: Iterable[Path], options: CleanupOptions | None = None) -> CleanupReport:
-    """Prune old agent transcripts, scratch files, and temporary outputs."""
     options = options or CleanupOptions()
     roots = list(roots)
     now = time.time() if options.now is None else options.now

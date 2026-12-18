@@ -1,6 +1,5 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
 const R=require('../workbench/static/reviewdecision.js');
-// BENCH-93: the review decision form shows only buttons until feedback is asked for.
 let focused=null;
 class Node{constructor(tag){this.tag=tag;this.children=[];this.className='';this.textContent='';this.attrs={};this.hidden=false;this.value='';}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}removeAttribute(k){delete this.attrs[k];}focus(){focused=this;}}
 const doc={createElement:t=>new Node(t)};
@@ -18,7 +17,6 @@ test('BENCH-93: approve needs no text and no text box shows until asked; each it
   assert.deepEqual(calls,[['approve','']]);
   assert.match(R.effects({kind:'document',document:{revision:2,task_id:'APP-1'}}).approve,/revision 2\. It starts no work; APP-1 still needs its own decision/);
   assert.match(R.effects({kind:'document',document:{revision:1}}).approve,/starts no work/);
-  // BENCH-184: a decision on a cancelled or claimed task's document leaves the task as it is.
   assert.match(R.effects({kind:'document',document:{revision:1,task_id:'APP-1',task_status:'cancelled'}}).request_changes,/APP-1 stays cancelled/);
   assert.match(R.effects({kind:'document',document:{revision:1,task_id:'APP-1',task_status:'in_progress'}}).reject,/agent working on APP-1 keeps it/);
 });

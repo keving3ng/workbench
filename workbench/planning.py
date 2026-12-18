@@ -1,4 +1,3 @@
-"""Project milestones and task hierarchy; grouping is separate from dependencies."""
 import json
 import sqlite3
 import time
@@ -12,8 +11,6 @@ MILESTONES_SCHEMA_VERSION = 4
 
 MILESTONE_STATES=('planned','active','done','cancelled')
 MILESTONE_SCOPES=('project','workspace')
-# Workspace initiatives have no owning project. Project keys need at least two
-# characters, so this prefix can never collide with a project's KEY-M<n>.
 INITIATIVE_PREFIX='I'
 
 NON_GATED_PARENT_TYPES=('proposal','research')
@@ -21,21 +18,17 @@ IMPLEMENTATION_TYPES=('planned','experimental')
 LISTED_ID_LIMIT=5
 
 def listed_ids(ids: Iterable[str]) -> str:
-    """Comma-separated ticket ids, shortened so a long list stays readable in an error or card."""
     ids=list(ids)
     shown=', '.join(ids[:LISTED_ID_LIMIT])
     return shown+(f' and {len(ids)-LISTED_ID_LIMIT} more' if len(ids)>LISTED_ID_LIMIT else '')
 
 def gating(work_type: str | None, descendants: list[dict]) -> list[dict]:
-    """Open descendants that stop a task closing. Proposal and research parents only wait on
-    proposal/research children; implementation tickets filed under them never gate (BENCH-125)."""
     open_children = [child for child in descendants if child['status'] not in TERMINAL]
     if work_type in NON_GATED_PARENT_TYPES:
         return [child for child in open_children if child['work_type'] not in IMPLEMENTATION_TYPES]
     return open_children
 
 def progress(rows: list) -> dict:
-    """Count work items at the leaves of this scope, avoiding parent double counts."""
     keys={r['id'] for r in rows}
     parents={r['parent_id'] for r in rows if r['parent_id'] in keys}
     leaves=[r for r in rows if r['id'] not in parents]
@@ -65,7 +58,6 @@ def milestone_target_date(values: dict) -> str | None:
 
 class Planning:
     def validate_work_graph(self, db: sqlite3.Connection) -> None:
-        """Both dependency waits and parent completion waits must stay acyclic."""
         edges={r[0]:set() for r in db.execute('SELECT id FROM tasks')}
         for row in db.execute('SELECT task_id,depends_on FROM dependencies'):
             edges[row[0]].add(row[1])
@@ -104,7 +96,6 @@ JOIN tree ON tree.id=t.id''',
         return gating(task.get('work_type'), self.descendants(db, task['id']))
 
     def subtrees(self, db: sqlite3.Connection, ids: list[str]) -> dict[str, list[dict]]:
-        """BENCH-142: descendants of many tasks in one query, keyed by the listed ancestor."""
         found: dict[str, list[dict]] = {key: [] for key in ids}
         if self.schema_version < MILESTONES_SCHEMA_VERSION:
             return found
@@ -119,7 +110,6 @@ JOIN tree ON tree.id=t.id''',
         return found
 
     def approval_block_reason(self, db: sqlite3.Connection, task: dict) -> str:
-        """Why approving or closing this task would be refused, or '' when nothing blocks it."""
         reasons=[]
         children=self.gating_children(db,task)
         if children:
@@ -152,7 +142,6 @@ JOIN tree ON tree.id=t.id''',
         return item
 
     def task_scope(self, db: sqlite3.Connection, key: str | None, project: str, data: dict, *claimant: str) -> None:
-        """Validate parent/milestone placement. claimant is (actor,) or (actor, claim_token)."""
         actor = claimant[0]
         token = claimant[1] if len(claimant) > 1 else ''
         for field in ('parent_id','milestone_id'):
@@ -180,7 +169,6 @@ JOIN tree ON tree.id=t.id''',
                 )
             require(milestone['status'] not in TERMINAL,'Reopen the milestone before assigning tickets',409)
             if milestone['project_id'] is None:
-                # Any project may join a workspace initiative; record it so project filters find the initiative.
                 db.execute(
                     'INSERT OR IGNORE INTO milestone_projects(milestone_id,project_id) VALUES(?,?)',
                     (milestone['id'], project),
@@ -220,8 +208,6 @@ JOIN tree ON tree.id=t.id''',
                 (p['name'] for p in projects if p['id'] == item['project_id']),
                 projects[0]['name'] if projects else item['project_id'],
             )
-        # Children inherit membership within their own project, so the projects holding explicit
-        # assignments plus the declared scope cover every ticket that can belong here.
         project_ids = sorted(
             {
                 *item['project_ids'],
@@ -313,7 +299,6 @@ JOIN tree ON tree.id=t.id''',
     def save_milestone(self, data: dict, actor: str, key: str | None = None) -> dict:
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
-            # Without project_id a new milestone is a workspace-level initiative open to every project.
             project=old['project_id'] if old else (string(data,'project_id') or None)
             if project is not None:
                 self.project(db,project)

@@ -1,4 +1,3 @@
-"""BENCH-106: one cheap marker tells the browser whether anything it could be showing has changed."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +5,7 @@ from pathlib import Path
 from workbench.store import Store
 
 
-class ChangeMarker(unittest.TestCase):
+class ChangeMarkerBench106(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'marker.db')

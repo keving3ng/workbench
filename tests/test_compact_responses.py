@@ -1,4 +1,3 @@
-"""BENCH-76: compact list/heartbeat payloads and no task version bump from document writes."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +7,7 @@ from workbench import mcp
 from workbench.store import TASK_LIST_FIELDS, TASK_SUMMARY_FIELDS, Problem, Store, task_summary
 
 
-class CompactResponses(unittest.TestCase):
+class CompactResponsesBench76(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'compact.db')
@@ -27,8 +26,7 @@ class CompactResponses(unittest.TestCase):
         full = self.store.listing({'project_id': 'app'})
         self.assertEqual(full[0]['description'], 'x' * 5000)
 
-    def test_compact_and_list_views_match_the_full_listing(self) -> None:
-        """BENCH-142: compact and view=list rows are built in batched queries but must agree with the full rows."""
+    def test_bench_142_compact_and_list_views_match_the_full_listing(self) -> None:
         part = self.store.create_task(
             {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human'
         )
@@ -57,7 +55,6 @@ class CompactResponses(unittest.TestCase):
         self.assertIsNone(rows[part['id']]['subtask_progress'])
         self.assertEqual(rows[child['id']]['blocker'], {'cause': 'dependency', 'resolution': {
             'owner': 'user', 'task_id': self.ticket['id'], 'user_action': 'Pick one'}})
-        # BENCH-149: the blocked page names each linked ticket (depends_on and resolution.task_id) with its status.
         self.assertEqual(rows[child['id']]['prerequisites'], [{'id': part['id'], 'title': 'Part', 'status': 'ready'},
                                                               {'id': self.ticket['id'], 'title': 'Ship',
                                                                'status': 'ready'}])

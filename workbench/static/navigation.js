@@ -3,7 +3,6 @@
   const views = new Set(['tasks', 'milestones', 'boardroom', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'actions', 'stats']);
   const statuses = new Set(['active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
 
-  // Bookmarks from before BENCH-91 may still say status=backlog.
   function canonicalStatus(status) {
     if (status === 'backlog') return 'needs_spec';
     return status === 'attention' ? 'review' : status;
@@ -41,7 +40,6 @@
         reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,
         reviewKey: query.get('review_item') || ''
       } : {}),
-      // BENCH-165: route-style fragments such as #/dashboard name a page, not a ticket or document.
       resource: hash.includes('/') ? '' : hash
     };
   }
@@ -72,8 +70,6 @@
     history[`${mode}State`]({ workbenchResource: Boolean(state.resource) }, '', build(state, pathname));
   }
 
-  // BENCH-162: a fresh load of a status-filtered task link scrolls to the list below the dashboard.
-  // Plain loads, ticket links, and back/forward or reload (the browser restores scroll) stay put.
   function opensAtList(urlLike, navigationType = 'navigate') {
     if (navigationType !== 'navigate') return false;
     const route = parse(urlLike);

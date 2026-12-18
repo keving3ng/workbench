@@ -150,11 +150,11 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
             module.main()
         self.assertEqual((home/'config.toml').read_text(),snapshot)
         self.assertEqual((home/'AGENTS.md').read_text().count(module.START),1)
-        self.assert_check(module,argv[2:],0,'')  # re-applying changes nothing, so the installed block is current
+        self.assert_check(module,argv[2:],0,'')
         router.write_text(router.read_text().replace(module.END,'an edit\n'+module.END))
         edited=router.read_text()
         self.assert_check(module,argv[2:],1,'managed block is stale: run configure_codex.py --apply')
-        self.assertEqual(router.read_text(),edited)  # --check never writes
+        self.assertEqual(router.read_text(),edited)
 
     def assert_check(self, module: ModuleType, options: list[str], code: int, message: str) -> None:
         error=io.StringIO()

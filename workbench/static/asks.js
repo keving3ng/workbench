@@ -5,8 +5,6 @@ function setStatus(message) {
 	statusLine.textContent = message;
 }
 
-// Standalone page: app.js is not loaded here, so this mirrors its api() for the
-// same-origin header and the response handling.
 async function api(path, method = "GET", body) {
 	const response = await fetch("/api" + path, {
 		method,

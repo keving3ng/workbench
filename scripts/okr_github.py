@@ -10,7 +10,6 @@ REPOS = ["partiful-api", "jonas-config", "kwant", "keg-discord", "vivisualizer",
 JONAS_LABEL = "jonas"
 WINDOW_DAYS = 7
 DECILES = 10
-# BENCH-210: approved rule (Kevin, Dec 18). Only these count against the runner success rate.
 RUNNER_LOST_MARKERS = ("lost communication with the server", "received a shutdown signal",
                        "was not acquired by runner")
 SETUP_STEP = "Set up job"
@@ -24,7 +23,6 @@ RUNNER_FAILURE_RULE = (
 )
 
 
-# Refresh the OKR snapshot: python3 scripts/okr_github.py workbench/static/okr.json
 def gh_json(path: str) -> object:
     out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True, check=True)
     if not out.stdout.startswith(("[", "{")):
@@ -53,7 +51,6 @@ def jobs_for(repo: str, run_id: int) -> list[dict]:
 
 
 def annotations_for(repo: str, job_id: int) -> list[str] | None:
-    """Messages GitHub attached to a job; None when the token cannot read check-run annotations."""
     try:
         pages = gh_json(f"repos/keving3ng/{repo}/check-runs/{job_id}/annotations?per_page=100")
     except subprocess.CalledProcessError:
@@ -62,7 +59,6 @@ def annotations_for(repo: str, job_id: int) -> list[str] | None:
 
 
 def runner_outcome(job: dict, messages: list[str]) -> str | None:
-    """Classify a finished jonas job: 'ok', 'runner' failure, 'code' failure, or None (not counted)."""
     conclusion = job.get("conclusion")
     if conclusion == "success":
         return "ok"
@@ -98,14 +94,12 @@ def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
             "succeeded": counts["ok"],
             "runner_failures": counts["runner"],
             "code_failures_excluded": counts["code"],
-            # Code failures whose annotations could not be read, so a lost runner could not be ruled out.
             "code_failures_unchecked": counts["unchecked"],
         })
     return rows
 
 
 def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
-    """BENCH-211: job minutes per UTC day the job finished, split jonas / GitHub-hosted / other self-hosted."""
     started, completed = job.get("started_at"), job.get("completed_at")
     if not started or not completed:
         return
@@ -116,7 +110,6 @@ def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
 
 
 def jonas_share_by_day(days: dict[str, dict], today: datetime) -> list[dict]:
-    """One entry per UTC day for the last WINDOW_DAYS days, oldest first; today is partial."""
     rows = []
     for back in range(WINDOW_DAYS - 1, -1, -1):
         day = (today - timedelta(days=back)).strftime("%Y-%m-%d")
@@ -159,7 +152,6 @@ CI_PER_PR_RULE = (
 
 
 def add_pr_run(repo: str, run: dict, prs: dict[str, dict]) -> None:
-    """BENCH-214: group pull_request runs by PR, then by head commit."""
     numbers = [pr.get("number") for pr in run.get("pull_requests") or []]
     key = f"{repo}#{numbers[0]}" if numbers else f"{repo}@{run.get('head_branch')}"
     heads = prs.setdefault(key, {})
@@ -170,7 +162,6 @@ def add_pr_run(repo: str, run: dict, prs: dict[str, dict]) -> None:
 
 
 def push_to_green(heads: dict[str, dict]) -> tuple[str, float] | None:
-    """(UTC day it went green, minutes from first push to the first all-green head commit), or None."""
     green = [head["last"] for head in heads.values() if head["ok"]]
     if not green:
         return None
@@ -183,7 +174,6 @@ def p90(values: list[float]) -> float:
 
 
 def ci_per_pr_by_day(prs: dict[str, dict], today: datetime) -> list[dict]:
-    """One entry per UTC day for the last WINDOW_DAYS days, oldest first; today is partial."""
     by_day: dict[str, list[float]] = {}
     for heads in prs.values():
         result = push_to_green(heads)

@@ -1,4 +1,3 @@
-"""BENCH-85: the actor comes from a credential; a spoofed X-Agent never yields an authenticated, trusted created_by."""
 import contextlib
 import io
 import json
@@ -17,7 +16,6 @@ from workbench.auth import LOGIN_GATE, AuthSettings, AuthStore, hash_password, s
 from workbench.server import ScheduleTicker
 from workbench.store import Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 BROWSER = test_http.BROWSER
@@ -25,9 +23,7 @@ PASSWORD = 'correct horse battery staple'
 TEST_ITERATIONS = 1000
 
 
-class RequestCoverage(unittest.TestCase):
-    """BENCH-212: each API request counts once under its day, authenticated or not, reads included."""
-
+class RequestCoverageBench212(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
     setUp = test_http.HTTP.setUp
@@ -38,7 +34,6 @@ class RequestCoverage(unittest.TestCase):
         for path, *rest in (('/app.js', False), ('/api/projects',), ('/api/projects', False, bearer)):
             self.call('GET', path, None, *rest)
         self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'}, auth=False, extra=bearer)
-        # Reads are counted in memory: another process sees them only after the scheduler's tick writes them.
         other = AuthStore(Store(self.server.store.path))
         self.assertEqual(other.auth_coverage_daily(), [])
         ScheduleTicker(self.server.store).tick()
@@ -48,7 +43,7 @@ class RequestCoverage(unittest.TestCase):
         self.assertEqual(rows, [{'day': day, 'authenticated': 3, 'unauthenticated': 1, 'coverage_pct': 75.0}], status)
 
 
-class Credentials(unittest.TestCase):
+class CredentialsBench85(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
 
@@ -85,10 +80,8 @@ class Credentials(unittest.TestCase):
         self.assertIn('SameSite=Strict', cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
 
-    # --- other origins (BENCH-96) --------------------------------------------------------------
 
-    def test_other_origin_browser_writes_and_upgrades_are_refused(self) -> None:
-        """BENCH-96: sibling subdomains are same-site, so SameSite cookies alone do not stop them."""
+    def test_bench_96_other_origin_browser_writes_and_upgrades_are_refused(self) -> None:
         agent = {'X-Agent': 'claude-mac'}
         writes = [('/api/auth/login', {'password': PASSWORD}, {}), ('/api/auth/logout', None, {}),
                   ('/api/tasks', {'project_id': 'tst', 'title': 't'}, agent)]
@@ -116,8 +109,7 @@ class Credentials(unittest.TestCase):
                 headers = {'X-Agent': 'claude-mac', 'Host': host, **({'Origin': origin} if origin else {})}
                 self.assertEqual(self.create(headers)[0], 201)
 
-    def test_secure_login_cookie_is_host_only_and_prefixed(self) -> None:
-        """BENCH-96: a sibling subdomain can plant a plain cookie name, never a __Host- one."""
+    def test_bench_96_secure_login_cookie_is_host_only_and_prefixed(self) -> None:
         self.server.auth_settings = AuthSettings(
             mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True
         )
@@ -131,7 +123,6 @@ class Credentials(unittest.TestCase):
         self.assertEqual(self.create({**BROWSER, 'Cookie': cookie})[0], 201)
         self.assertEqual(self.create({**BROWSER, 'Cookie': cookie.removeprefix('__Host-')})[0], 401)
 
-    # --- spoofing ------------------------------------------------------------------------------
 
     def test_spoofed_trusted_agent_is_never_authenticated(self) -> None:
         for mode in ('off', 'warn'):
@@ -165,7 +156,6 @@ class Credentials(unittest.TestCase):
         self.assertEqual(self.call('GET', '/api/tasks', auth=False)[0], 200)
         self.assertEqual(self.call('GET', '/api/projects', extra={'Authorization': 'Bearer legacy-key'})[0], 200)
 
-    # --- tokens --------------------------------------------------------------------------------
 
     def test_token_sets_actor_and_authenticated_flag(self) -> None:
         token = self.mint('claude-mac')
@@ -181,7 +171,6 @@ class Credentials(unittest.TestCase):
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
 
     def run_wb(self, home: str, credential: str, argv: list[str]) -> tuple[str, str]:
-        """Run wb.py in-process; its HTTP requests reach this test's server through the socket stub."""
         def forward(req: object, _timeout: float) -> io.BytesIO:
             headers = {k.title(): v for k, v in req.header_items() if k.lower() in ('x-agent', 'authorization')}
             body = json.loads(req.data) if req.data else None
@@ -202,7 +191,6 @@ class Credentials(unittest.TestCase):
     def test_bench_161_wb_warns_on_stderr_only_when_a_create_comes_back_unauthenticated(self) -> None:
         token = self.mint('claude-mac')['token']
         create = ['POST', '/api/tasks', json.dumps({'project_id': 'tst', 'title': 't'})]
-        # (label, token, wb.py arguments, ticket's created_by_authenticated); TST-1 is the unauthenticated one.
         cases = (('unauthenticated create', '', create, False),
                  ('authenticated create', token, create, True),
                  ('read of an unauthenticated ticket', '', ['GET', '/api/tasks/TST-1'], False))
@@ -273,7 +261,6 @@ class Credentials(unittest.TestCase):
         for item in result['items'] if 'items' in result else result['tasks']:
             self.assertFalse(self.call('GET', '/api/tasks/' + item['id'])[2]['created_by_authenticated'])
 
-    # --- warn mode audit -----------------------------------------------------------------------
 
     def test_warn_mode_records_unauthenticated_writes_only(self) -> None:
         self.use_mode('warn')
@@ -309,7 +296,6 @@ class Credentials(unittest.TestCase):
         self.create({'X-Agent': 'codex-mac'})
         self.assertEqual(AuthStore(self.server.store).unauthenticated_writes(), [])
 
-    # --- human session -------------------------------------------------------------------------
 
     def test_login_session_authenticates_human_and_logout_ends_it(self) -> None:
         self.use_mode('enforce')
@@ -323,7 +309,7 @@ class Credentials(unittest.TestCase):
             state,
             {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True},
         )
-        self.assertEqual(self.create(session)[0], 403)  # a session write still needs the same-origin headers
+        self.assertEqual(self.create(session)[0], 403)
         self.call('POST', '/api/auth/logout', auth=False, extra=session)
         self.assertEqual(self.create({**BROWSER, **session})[0], 401)
 
@@ -411,7 +397,6 @@ class Credentials(unittest.TestCase):
         self.assertEqual(approved['status'], 'done')
 
     def test_bench_146_agent_token_never_moves_a_security_ticket_out_of_review(self) -> None:
-        """BENCH-146: agents closed security tickets from review; labels that read as security slipped the held set."""
         self.use_mode('enforce')
         kevin = {**BROWSER, **self.login()}
         agent = self.bearer(self.mint('claude-mac'), 'claude-mac')
@@ -420,7 +405,7 @@ class Credentials(unittest.TestCase):
             with self.subTest(label=label):
                 body = {'project_id': 'tst', 'title': 's', 'labels': [label], 'result': 'Evidence'}
                 key = self.call('POST', '/api/tasks', body, auth=False, extra=kevin)[2]['id']
-                with self.server.store.transaction() as db:  # in review from before BENCH-145: no reason, no submitter
+                with self.server.store.transaction() as db:
                     db.execute("UPDATE tasks SET status='review',review_reason=NULL WHERE id=?", (key,))
                 for exit_change in exits:
                     task = self.call('GET', '/api/tasks/' + key, auth=False, extra=agent)[2]
@@ -434,7 +419,6 @@ class Credentials(unittest.TestCase):
                 self.assertEqual(closed['status'], 'done', closed)
 
     def test_bench_160_close_as_done_closes_for_kevin_and_refuses_an_unclaimed_agent(self) -> None:
-        """BENCH-160: the ticket page's one-tap close sends this body; an agent token sending it is still refused."""
         self.use_mode('enforce')
         kevin = {**BROWSER, **self.login()}
         agent = self.bearer(self.mint('claude-mac'), 'claude-mac')
@@ -458,7 +442,6 @@ class Credentials(unittest.TestCase):
                 done = [e for e in events if '"status": "done"' in e['body']]
                 self.assertEqual([e['actor'] for e in done], ['human'])
 
-    # --- token administration ------------------------------------------------------------------
 
     def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self) -> None:
         self.use_mode('warn')
@@ -555,7 +538,7 @@ class Credentials(unittest.TestCase):
         )
 
 
-class Cutover(unittest.TestCase):
+class CutoverBench85(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
     setUp = test_http.HTTP.setUp
@@ -583,7 +566,7 @@ class Cutover(unittest.TestCase):
         )
 
 
-class Settings(unittest.TestCase):
+class SettingsBench85(unittest.TestCase):
     def test_mode_defaults_off_and_rejects_unknown_values(self) -> None:
         self.assertEqual(settings_from_environment({}).mode, 'off')
         self.assertEqual(settings_from_environment({'WORKBENCH_AUTH_MODE': 'Enforce'}).mode, 'enforce')
@@ -600,9 +583,8 @@ class Settings(unittest.TestCase):
             hash_password('short')
 
 
-class ClientAgentName(unittest.TestCase):
-    def test_unnamed_run_uses_claude_mac_when_its_stored_token_exists(self) -> None:
-        """BENCH-206: an unnamed run on the Mac files as claude-mac, so its token is accepted, not unauthenticated."""
+class ClientAgentNameBench85(unittest.TestCase):
+    def test_bench_206_unnamed_run_uses_claude_mac_when_its_stored_token_exists(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
@@ -617,8 +599,7 @@ class ClientAgentName(unittest.TestCase):
                 with mock.patch.dict(os.environ, {'WORKBENCH_AGENT': 'claude-mac-tdarr161'}):
                     self.assertEqual(client.agent_name(), 'claude-mac-tdarr161')
 
-    def test_claude_mac_worker_falls_back_to_the_shared_workers_token(self) -> None:
-        """BENCH-206: a claude-mac-* worker with no token file of its own uses the shared claude-mac-workers token."""
+    def test_bench_206_claude_mac_worker_falls_back_to_the_shared_workers_token(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
@@ -633,9 +614,7 @@ class ClientAgentName(unittest.TestCase):
                 self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_own')
                 self.assertEqual(client.read_agent_token('codex-mac'), '')
 
-    def test_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
-        """BENCH-206: no stored claude-mac token, so the run keeps the old host-based name and still works
-        (warned by BENCH-161)."""
+    def test_bench_206_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
@@ -647,7 +626,7 @@ class ClientAgentName(unittest.TestCase):
                 self.assertTrue(client.agent_name().startswith('agent-'))
 
 
-class ClientToken(unittest.TestCase):
+class ClientTokenBench85(unittest.TestCase):
     def test_client_skips_legacy_key_files_and_reads_the_agent_token_file(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             legacy = Path(home) / 'legacy-key'

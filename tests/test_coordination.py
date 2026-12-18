@@ -114,7 +114,6 @@ class Coordination(unittest.TestCase):
         self.assertEqual(stalled['interruption_reason'], 'lease_expired')
         self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
-        # The UI's Resume / Re-queue action: a human PATCHes status=ready with no claim token.
         current=self.store.detail(ticket['id'])
         requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
         self.assertEqual(requeued['status'], 'ready')
@@ -126,8 +125,6 @@ class Coordination(unittest.TestCase):
         self.assertEqual(successor['checkpoint']['step'], 'Wire routes')
 
     def test_bench_148_sweep_requeues_orphaned_claims_after_grace(self) -> None:
-        """BENCH-148: an in_progress claim whose lease ended over the grace period ago, untouched since, goes back to
-        ready with a claim_expired_requeued event and its checkpoint; inside grace or with later activity it stays."""
         orphan=self.task(title='Orphan')
         claim=self.store.claim({'lease_seconds':60},'claude-mac-lane',orphan['id'])
         self.store.checkpoint(orphan['id'],{'step':'halfway'},'claude-mac-lane',claim['claim_token'])
@@ -306,10 +303,8 @@ class Coordination(unittest.TestCase):
         second_done=self.store.update_task(second['id'],{'version':1,'status':'done','result':'Done second'},'human','')
         self.assertIsNotNone(first_done['completed_at'])
         self.assertIsNotNone(second_done['completed_at'])
-        # Edit after completion does not change completed_at
         edited=self.store.update_task(first['id'],{'version':first_done['version'],'title':'B Task Edited'},'human','')
         self.assertEqual(edited['completed_at'],first_done['completed_at'])
-        # Simulate schema 5 pre-completed_at state with audit events vs historical import without completion event
         with sqlite3.connect(self.store.path) as db:
             db.execute('DROP INDEX IF EXISTS task_completion')
             db.execute('ALTER TABLE tasks DROP COLUMN completed_at')
@@ -344,10 +339,8 @@ class Coordination(unittest.TestCase):
             'implementation_model':'claude-opus-4-7',
             'rationale':'Cross-service migration'
         })
-        # Unrelated update preserves model_selection
         renamed=self.store.update_task(ticket['id'],{'version':1,'title':'Ship model selection'},'human','')
         self.assertEqual(renamed['model_selection']['planning_model'],'gpt-5.4')
-        # Updating to separate_plan=False requires planning_model=None
         with self.assertRaises(Problem):
             self.store.update_task(ticket['id'],{'version':2,'model_selection':{
                 'complexity':'bounded',
@@ -380,14 +373,12 @@ class Coordination(unittest.TestCase):
             'resolution':'wont_do',
             'reason':'Official API does not expose media_product_type for Instagram Login.'
         })
-        # Simulate pre-schema-8 database without cancellation column
         with sqlite3.connect(self.store.path) as db:
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
             db.execute('PRAGMA user_version=7')
         migrated=Store(self.store.path)
         self.assertEqual(migrated.schema_version,13)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
-        # Backfill/update Won't do on an already-cancelled task and verify audit log
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
             'resolution':'wont_do',
             'reason':'Intentionally not pursuing after docs review.'
@@ -401,10 +392,8 @@ class Coordination(unittest.TestCase):
                 for item in audit_items
             )
         )
-        # Reopening clears cancellation automatically unless provided
         reopened=migrated.update_task(legacy['id'],{'version':updated['version'],'status':'ready'},'human','')
         self.assertIsNone(reopened['cancellation'])
-        # Reject cancellation on non-cancelled task or unknown resolution
         with self.assertRaises(Problem):
             migrated.create_task(
                 {
@@ -551,7 +540,6 @@ class Coordination(unittest.TestCase):
         t1 = self.task(title='Fenced task')
         claim1 = self.store.claim({'project_id': 'app'}, 'agent-fence')
 
-        # Stale version on complete_current
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
                 'complete_current': {
@@ -563,7 +551,6 @@ class Coordination(unittest.TestCase):
             }, 'agent-fence')
         self.assertEqual(ctx.exception.status, 409)
 
-        # Wrong token on complete_current
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
                 'complete_current': {
@@ -575,7 +562,6 @@ class Coordination(unittest.TestCase):
             }, 'agent-fence')
         self.assertEqual(ctx.exception.status, 409)
 
-        # Attached draft document blocks completion
         self.store.save_document(
             {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
             'agent-fence',
@@ -594,7 +580,6 @@ class Coordination(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
         self.assertIn('Finish document reviews', ctx.exception.message)
 
-        # Concurrency: multiple agents race to claim single ready task
         t_single = self.task(title='Single ready task')
         def race(idx: int) -> dict:
             return self.store.next_task({'project_id': 'app'}, f'worker-{idx}')
@@ -632,7 +617,6 @@ class Coordination(unittest.TestCase):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
     def _assert_milestone_listing(self, project_milestone_id: str) -> None:
-        # Listing: unfiltered returns everything, project filter finds joined projects, scope narrows.
         self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone_id, 'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
         self.assertEqual(
@@ -666,7 +650,6 @@ class Coordination(unittest.TestCase):
             self.store.save_milestone(
                 {'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human'
             )
-        # A parent with two subtickets in one project, and a single ticket in another.
         parent = self.store.create_task(
             {'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human'
         )
@@ -692,7 +675,6 @@ class Coordination(unittest.TestCase):
         self.assertEqual(set(detail['project_ids']), {'app', 'api'})
         self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
         self._assert_milestone_listing(project_milestone['id'])
-        # Updates keep the initiative unowned and protect projects that still hold tickets.
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': detail['version'], 'project_id': 'app'}, 'human', initiative['id'])
         with self.assertRaises(Problem):
@@ -719,7 +701,6 @@ class Coordination(unittest.TestCase):
         task = legacy.create_task(
             {'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human'
         )
-        # Recreate the pre-BENCH-88 NOT NULL table, as an older release left it.
         with sqlite3.connect(path) as db:
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('''CREATE TABLE milestones_legacy (

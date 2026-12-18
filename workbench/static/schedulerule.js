@@ -4,7 +4,6 @@
   const DEFAULT_DAILY_TIME = '02:00';
   const SECONDS_PER_MINUTE = 60;
 
-  // Interval rules are edited in minutes so 30-minute and seconds-only rules survive a save (BENCH-120).
   function intervalMinutes(recurrence) {
     if (recurrence.seconds) return recurrence.seconds / SECONDS_PER_MINUTE;
     if (recurrence.minutes) return recurrence.minutes;
@@ -19,7 +18,6 @@
     return { kind: 'daily', time: (raw.daily_time || DEFAULT_DAILY_TIME).trim() };
   }
 
-  // Schedules run in UTC, so the list says so.
   function ruleLabel(schedule) {
     const recurrence = schedule.recurrence || {};
     const kind = recurrence.kind;

@@ -1,7 +1,5 @@
 'use strict';
 (function (root) {
-  // BENCH-151: the homepage throughput dashboard. Pure functions from the /api/dashboard
-  // aggregate to markup strings (inline SVG plus small HTML pieces); app.js inserts the result.
   const W = 360;
   const H = 150;
   const MINI_H = 84;
@@ -16,7 +14,6 @@
   ];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  // BENCH-165: agent families, always listed (and coloured) in this order.
   const AGENT_NAMES = { bullpen: 'Bullpen', 'claude-mac': 'Claude on the Mac', codex: 'Codex', claude: 'Claude', other: 'Other' };
   const AGENT_ORDER = ['bullpen', 'claude-mac', 'codex', 'claude'];
   const TAP_HINT = 'Point at or tap a day to see its numbers.';
@@ -26,8 +23,6 @@
     return String(value).replace(/[&<>"']/g, ch => map[ch]);
   }
 
-  // BENCH-165: about four round steps (1, 2 or 5 × 10^n) up to the first one at or above the peak,
-  // so the peak always fills more than two thirds of the height. Counts never get fractional steps.
   function scale(value, whole = true) {
     if (!(value > 0)) return { max: 1, step: 1 };
     const raw = value / 4;
@@ -41,7 +36,6 @@
     return String(Number(value.toFixed(2)));
   }
 
-  // 'YYYY-MM-DD' -> 'Jun 17': the one date form on the page.
   function shortDate(day) {
     if (!day) return '';
     const [, month, date] = day.split('-').map(Number);
@@ -55,9 +49,6 @@
     return (seconds / 86400).toFixed(1) + 'd';
   }
 
-  // BENCH-165: series sit in one fixed order (the given keys first, then by name) with "Other" last,
-  // and take the palette slots in that order: bar segments and the key share it, the validated
-  // neighbouring colours stay neighbours, and a series keeps its colour while the set is unchanged.
   function ordered(series, first = []) {
     const rank = key => (key === 'other' ? Infinity : first.includes(key) ? first.indexOf(key) - first.length : 0);
     return [...series].sort((a, b) => rank(a.key) - rank(b.key) || String(a.key).localeCompare(String(b.key)));
@@ -93,12 +84,10 @@
     return `<ul class="dash-legend">${rows.join('')}</ul>`;
   }
 
-  // BENCH-165: the numbers behind the day or row last pointed at or tapped (attach() fills it).
   function readout(hint) {
     return `<p class="dash-readout" aria-live="polite">${esc(hint || TAP_HINT)}</p>`;
   }
 
-  // A day's hit area, kept inside the plot so it never widens the card.
   function hit(x, width, plotH) {
     const from = Math.max(PAD.left, x);
     const to = Math.min(W - PAD.right, x + width);
@@ -107,7 +96,6 @@
 
   function stackedBars(chart, label, nameFor, first) {
     const days = chart.days || [];
-    // Grey "Other" sits on top of each bar and last in the key.
     const series = ordered(chart.series || [], first);
     if (!days.length || !series.some(s => s.total)) return '<p class="dash-empty">Nothing in the last 30 days.</p>';
     const totals = days.map((_, i) => series.reduce((sum, s) => sum + s.counts[i], 0));
@@ -163,15 +151,12 @@
       legend([{ slot: 'ink2', label: 'Created', value: created }, { slot: 'ink', label: 'Done', value: done }]) + readout();
   }
 
-  // Minutes below two hours, hours below three days, else days.
   function unitFor(seconds) {
     if (seconds < 7200) return [60, 'm'];
     if (seconds < 3 * 86400) return [3600, 'h'];
     return [86400, 'd'];
   }
 
-  // BENCH-165: typical and slowest-10% times get a chart each, on their own scale, so minutes
-  // are not flattened to zero under a day-long tail (one axis per chart).
   function cycleMini(weeks, field, title, tips) {
     const values = weeks.map(w => w[field]).filter(v => v !== null && v !== undefined);
     const [unit, suffix] = unitFor(Math.max(...values));
@@ -203,8 +188,6 @@
       cycleMini(weeks, 'p90_seconds', 'Slowest 10% take at least', tips) + readout('Point at or tap a week to see its numbers.');
   }
 
-  // The page CSP forbids inline style attributes, so bar lengths are SVG geometry. No viewBox:
-  // percentage widths keep the rounded ends round at any card width.
   function hbar(share) {
     const width = Math.max(0, Math.min(100, 100 * share)).toFixed(1);
     return '<svg class="dash-bar-track" height="8" aria-hidden="true">' +
@@ -246,8 +229,6 @@
       `<ul class="dash-bars">${rows.join('')}</ul>` + readout('Point at or tap a project to see all its activity.');
   }
 
-  // BENCH-165: shade steps from the real spread of active days (quartiles of non-zero counts),
-  // so the darkest shade marks the busiest quarter, not every active day.
   function heatSteps(counts) {
     const active = counts.filter(c => c > 0).sort((a, b) => a - b);
     if (!active.length) return [{ level: 0, from: 0, to: 0 }];
@@ -304,7 +285,6 @@
       heatKey(steps) + readout();
   }
 
-  // BENCH-165: show the numbers of the day, week or row last pointed at, focused or tapped.
   function attach(root) {
     const show = event => {
       const item = event.target && event.target.closest ? event.target.closest('[data-tip]') : null;
@@ -319,7 +299,6 @@
     ['pointerover', 'click', 'focusin'].forEach(type => root.addEventListener(type, show));
   }
 
-  // BENCH-153: burndown projections, progress totals and fun stats.
   function plural(count, word) {
     return `${count} ${word}${count === 1 ? '' : 's'}`;
   }
@@ -328,7 +307,6 @@
     return `${Number.isInteger(value) ? value : value.toFixed(1)} pts`;
   }
 
-  // BENCH-164: one headline day count and date per queue; the later, safer date goes in the small print.
   function headline(queue) {
     if (queue.days === null || queue.days === undefined) return 'More than a year';
     const days = queue.days === 1 ? 'about 1 day' : `about ${queue.days} days`;
@@ -502,12 +480,10 @@
     return `<section class="dash-panel${wide ? ' wide' : ''}"><h2>${esc(title)}</h2>${body}</section>`;
   }
 
-  // data: the /api/dashboard body; projectName(id) -> display name.
   function render(data, projectName) {
     const name = key => (key === 'other' ? 'Other' : projectName(key));
     const agentName = key => AGENT_NAMES[key] || key;
     const burndown = data.burndown || {};
-    // BENCH-165: cards are paired by height; the six-month grid takes the full width.
     return '<div class="dash-grid">' +
       panel('Work in progress', wipTiles(data.wip || {}), true) +
       panel('Work left', forecast(burndown), true) +

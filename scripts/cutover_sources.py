@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Replace imported prose with Workbench pointers after verifying the live copy.
-
-Preview is local and read-only. --apply requires a reachable authenticated service,
-matching source hashes and unchanged imported content. Bootstrap docs stay local.
-"""
 import argparse
 import hashlib
 import json
@@ -31,7 +26,6 @@ def pointer_text(record: dict, url: str) -> str:
 
 
 def plan_record(record: dict, url: str) -> Planned | None:
-    """Verify one candidate against disk and the live copy; None when it is already a pointer."""
     root=Path(record['repository']).resolve()
     path=root/record['path']
     if path.is_symlink() or not path.resolve().is_relative_to(root):
@@ -57,7 +51,6 @@ def back_up(planned: list[Planned], backup: Path) -> None:
 
 
 def write_pointers(planned: list[Planned]) -> list[str]:
-    """Recheck immediately before each write; a local edit is never overwritten."""
     changed=[]
     for _record,path,pointer,content in planned:
         if path.read_bytes()!=content:
@@ -86,8 +79,15 @@ def print_preview(count: int) -> None:
     )
 
 
+DESCRIPTION = """Replace imported prose with Workbench pointers after verifying the live copy.
+
+Preview is local and read-only. --apply requires a reachable authenticated service,
+matching source hashes and unchanged imported content. Bootstrap docs stay local.
+"""
+
+
 def main() -> None:
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--manifest',type=Path,default=ROOT/'data/knowledge-import.json')
     parser.add_argument('--apply',action='store_true')
     parser.add_argument('--url')
@@ -104,7 +104,6 @@ def main() -> None:
     os.environ.pop('WORKBENCH_DB',None)
     os.environ['WORKBENCH_URL']=args.url.rstrip('/')
     os.environ['WORKBENCH_TOKEN_FILE']=str(args.token_file)
-    # Verify every candidate first. Any conflict stops before changing repository files.
     planned=[p for p in (plan_record(r, args.url) for r in records) if p]
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     backup=ROOT/'data/source-backups'/stamp

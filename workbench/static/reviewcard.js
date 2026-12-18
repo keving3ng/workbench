@@ -1,14 +1,11 @@
 'use strict';
 (function (root) {
-  // BENCH-107: what the review queue shows for one item, read from the /api/reviews payload.
-  // Kept out of app.js so a node test can render it against payloads the real API produced.
   const KIND_LABELS = { proposal: 'Proposal', research: 'Research', decision: 'Decision', memory: 'Project memory' };
 
   function documentKindLabel(kind) {
     return KIND_LABELS[kind] || 'Document';
   }
 
-  // One entry per document, then one per task that can be decided, in queue order.
   function buildEntries(groups, filter) {
     const entries = [];
     groups.forEach(group => {
@@ -26,7 +23,6 @@
     return entries;
   }
 
-  // BENCH-145: why the task waits for you, with the question when it is a decision.
   const REASON_LABELS = { decision: 'Decision needed', security_close: 'Security close', proposal_review: 'Proposal review' };
 
   function reviewReasonText(task) {
@@ -39,9 +35,6 @@
     return entry.type === 'task' ? entry.task.title : entry.document.title;
   }
 
-  // deps: el, time, workTypes, markdown, collapsible, layout (WorkbenchReviewLayout),
-  // decisionForm(args), openTask(id), openDocument(doc), selectDocument(id) -> boolean,
-  // submitDraft(draft, button), loadContent(doc, host).
   function create(deps) {
     const { el, layout } = deps;
 
@@ -117,7 +110,6 @@
       return layout.arrange({ header, decision, acceptance: layout.acceptanceSection(el, item.task?.acceptance), rest });
     }
 
-    // The nodes inside the open card for this entry.
     function cardContents(item) {
       return item.type === 'task' ? taskCard(item) : documentCard(item);
     }

@@ -110,8 +110,7 @@ class IntakeTests(unittest.TestCase):
         self.assertIsNone(self.task)
         self.assertFalse(any(call[0] == 'comment' for call in self.github.calls))
 
-    def test_import_without_workbench_url_fails_before_creating_a_task(self) -> None:
-        """BENCH-111: the ticket URL has no built-in default, so a missing WORKBENCH_URL is an error."""
+    def test_bench_111_import_without_workbench_url_fails_before_creating_a_task(self) -> None:
         with patch.dict('os.environ', {}, clear=True), self.assertRaises(IntakeError):
             process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'}, self.request, self.github)
         self.assertIsNone(self.task)

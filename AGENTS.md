@@ -24,6 +24,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Preserve optimistic version checks and claim-token fencing. Do not expose claim tokens in list/detail/event/export responses.
 - Agent comments are permitted on tasks owned by other agents; task edits require ownership while claimed.
 - MCP tool surface changes need a `MCP_SCHEMA_VERSION` bump; `tests/test_mcp.py` (snapshot test) enforces it.
+- No comments or docstrings in code, tests, scripts, CSS, HTML, YAML or the Dockerfile (AGENTCONFIG-47). Rewrite the code until it needs no explanation; a reason or shortcut goes on the ticket. Exempt: shebang lines, generated files, the vendored `tools/slopkit/` copy, and Markdown. `scripts/check_comments.py` enforces it in `npm test`.
 - Avoid runtime dependencies unless a concrete need warrants one.
 - Keep data, generated keys, and client credentials out of Git and container build contexts.
 - HTTP tests use an in-memory socket stub. Local environment restrictions may prevent starting a real server or reaching the deployment host; report those limitations honestly.
@@ -33,10 +34,10 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Test behaviour through public interfaces (HTTP routes, MCP tools, `Store` methods), not private helpers, mocks or exact markup/CSS/copy.
 - One test per behaviour or branch. Before adding one, check that no existing test already covers it; extend that test or use `subTest`/a table instead of copy-paste.
 - No tests for trivial getters, constants, or framework/library behaviour.
-- Regression tests name their bug or ticket (for example a `BENCH-91:` docstring or test name).
+- Regression tests name their bug or ticket in the test or class name (for example `test_bench_91_...`).
 - A new test must fail without the change it guards; check that before committing.
 - Contract tests stay: MCP tool contracts, claims and leases, auth, idempotency, migrations, and claim-token redaction.
-- `python3 tools/slopkit/slop.py check` (the slopkit ruff ratchet against `slop-baseline.json`; install ruff with `pip install -r scripts/requirements-dev.txt`; `slop.py fix`, `baseline --tighten` and `report --by-rule` are in `tools/slopkit/`; the kit copy and `ruff.toml` are changed only by Kevin) runs first in `npm test`, then `scripts/check_imports.py` (no nested imports, no store cycles), then `scripts/check_js.py` (static JS rules and layout ratchet against `scripts/js_baseline.json`; JS tests `require()` the `workbench/static` module under test and never read `app.js`), then `scripts/check_tests.py`, which rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
+- `python3 tools/slopkit/slop.py check` (the slopkit ruff ratchet against `slop-baseline.json`; install ruff with `pip install -r scripts/requirements-dev.txt`; `slop.py fix`, `baseline --tighten` and `report --by-rule` are in `tools/slopkit/`; the kit copy and `ruff.toml` are changed only by Kevin) runs first in `npm test`, then `scripts/check_imports.py` (no nested imports, no store cycles), then `scripts/check_comments.py` (no comments), then `scripts/check_js.py` (static JS rules and layout ratchet against `scripts/js_baseline.json`; JS tests `require()` the `workbench/static` module under test and never read `app.js`), then `scripts/check_tests.py`, which rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
 
 ## Using Workbench itself
 

@@ -1,4 +1,3 @@
-"""BENCH-120: backend paper cuts from the 2026-12-10 audit."""
 import tempfile
 import threading
 import unittest
@@ -11,7 +10,7 @@ from workbench.store import Problem, Store
 SCHEDULE = {'project_id': 'app', 'title': 'Nightly', 'recurrence': {'kind': 'interval', 'minutes': 30}}
 
 
-class PaperCuts(unittest.TestCase):
+class PaperCutsBench120(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
@@ -21,8 +20,7 @@ class PaperCuts(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_claim_cache_writers_keep_each_others_tokens(self) -> None:
-        """BENCH-120: two adapters sharing an agent name must not erase each other's tokens."""
+    def test_bench_120_claim_cache_writers_keep_each_others_tokens(self) -> None:
         path = self.root / 'claims' / 'agent.json'
         first, second = ClaimCache(path), ClaimCache(path)
         first.remember('APP-1', 'token-one')
@@ -46,8 +44,7 @@ class PaperCuts(unittest.TestCase):
             thread.join()
         self.assertEqual(len(ClaimCache(path).tokens), 40)
 
-    def test_trigger_with_changes_is_atomic(self) -> None:
-        """BENCH-120: update_schedule trigger=true must not patch without triggering, or the reverse."""
+    def test_bench_120_trigger_with_changes_is_atomic(self) -> None:
         schedule = self.store.create_schedule(SCHEDULE, 'human')
         with self.assertRaises(Problem):
             self.store.trigger_schedule(schedule['id'], 'human', changes={'priority': 99})
@@ -69,8 +66,7 @@ class PaperCuts(unittest.TestCase):
         self.assertEqual(calls[0][0], 'POST')
         self.assertEqual(calls[0][2], {'title': 'Renamed'})
 
-    def test_heartbeat_leaves_task_version_alone(self) -> None:
-        """BENCH-120: a heartbeat renews the lease; it must not 409 a concurrent human edit."""
+    def test_bench_120_heartbeat_leaves_task_version_alone(self) -> None:
         ticket = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'human')
         claim = self.store.claim({}, 'agent', ticket['id'])
         renewed = self.store.claim({}, 'agent', ticket['id'], claim['claim_token'], 'heartbeat')
@@ -78,8 +74,7 @@ class PaperCuts(unittest.TestCase):
         self.assertGreaterEqual(renewed['claim_until'], claim['claim_until'])
         self.assertEqual(self.store.detail(ticket['id'])['version'], claim['version'])
 
-    def test_done_tasks_without_completion_time_are_annotated_once(self) -> None:
-        """BENCH-120: legacy done tasks with a null completed_at get one explanatory event, not a guessed date."""
+    def test_bench_120_done_tasks_without_completion_time_are_annotated_once(self) -> None:
         ticket = self.store.create_task({'project_id': 'app', 'title': 'Legacy', 'status': 'ready'}, 'human')
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET status='done',completed_at=NULL WHERE id=?", (ticket['id'],))

@@ -2,8 +2,6 @@
 (function (root) {
   const COLLAPSE_AT = 1200;
 
-  // Each collapsible remembers, by key, the review text the reader expanded,
-  // so a redraw of the review queue keeps it open.
   function create({ el }) {
     const expanded = new Set();
 

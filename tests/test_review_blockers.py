@@ -4,13 +4,10 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 
-class ReviewQueueBlockers(unittest.TestCase):
-    """BENCH-125: the review queue never offers an Approve that the server would refuse."""
-
+class ReviewQueueBlockersBench125(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
         self.store=Store(Path(self.directory.name)/'workbench.db')

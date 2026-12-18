@@ -1,7 +1,5 @@
 'use strict';
 (function (root) {
-  // BENCH-150: active projects carry no status; paused and archived ones sit in
-  // collapsed groups at the bottom of the sidebar instead of wearing a badge.
   const HELD = [['paused', 'Paused'], ['archived', 'Archived']];
 
   function split(items) {
@@ -12,7 +10,6 @@
     return { active, groups: groups.filter(group => group.items.length) };
   }
 
-  // deps: el, row(project) -> node, isOpen(group) -> bool, setOpen(status, open).
   function render(parent, items, deps) {
     const { active, groups } = split(items);
     active.forEach(project => parent.append(deps.row(project)));

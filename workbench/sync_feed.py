@@ -1,11 +1,3 @@
-"""BENCH-222: the change feed Boardroom pulls on a schedule. Workbench only answers reads; it never writes to Boardroom.
-
-One call returns what changed after a cursor: tasks by (updated_at, id), task events by id (dispatch events carry the
-usage record) and agent run metrics by (recorded_at, agent, run_key). The cursor is opaque to callers: pass back the
-`cursor` of the previous page, or nothing for the first pull. Each stream is capped at `limit` rows per page and
-`more` says whether any stream had rows left over. Writes take their timestamp inside the write lock, so a later
-commit never carries an earlier updated_at than one already returned.
-"""
 import base64
 import binascii
 import json

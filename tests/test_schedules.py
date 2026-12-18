@@ -24,7 +24,6 @@ class ScheduleTests(unittest.TestCase):
     def test_recurrence_normalization_and_calculation(self) -> None:
         base = datetime(2026, 11, 13, 1, 30, 0, tzinfo=timezone.utc).timestamp()
 
-        # Interval recurrence (hours, minutes, string shorthand)
         int_spec = normalize_recurrence({'kind': 'interval', 'hours': 6})
         self.assertEqual(int_spec['kind'], 'interval')
         self.assertEqual(int_spec['seconds'], 6 * 3600)
@@ -35,7 +34,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(str_int['minutes'], 45)
         self.assertEqual(compute_next_run(str_int, base), base + 45 * 60)
 
-        # Daily recurrence before and after target time on the same UTC day
         daily_later = compute_next_run({'kind': 'daily', 'time': '02:00'}, base)
         self.assertEqual(
             datetime.fromtimestamp(daily_later, tz=timezone.utc),
@@ -47,7 +45,6 @@ class ScheduleTests(unittest.TestCase):
             datetime(2026, 11, 14, 1, 0, 0, tzinfo=timezone.utc)
         )
 
-        # Cron recurrence (5-field and @aliases)
         cron_next = compute_next_run({'kind': 'cron', 'cron': '15 */4 * * *'}, base)
         self.assertEqual(
             datetime.fromtimestamp(cron_next, tz=timezone.utc),
@@ -59,7 +56,6 @@ class ScheduleTests(unittest.TestCase):
             datetime(2026, 11, 14, 0, 0, 0, tzinfo=timezone.utc)
         )
 
-        # Invalid recurrence inputs fail cleanly
         for invalid in (
             '',
             'not a cron',
@@ -94,7 +90,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertIsNone(sched['last_run_at'])
         self.assertIsNone(sched['last_task_id'])
 
-        # Idempotent retry returns the same schedule
         retry = self.store.create_schedule({
             'project_id': 'app',
             'title': 'Duplicate call',
@@ -103,7 +98,6 @@ class ScheduleTests(unittest.TestCase):
         }, 'human')
         self.assertEqual(retry['id'], sched['id'])
 
-        # Priority must be P1 (1) or P2 (2)
         for bad_priority in (0, 3, 4, -1):
             with self.assertRaises(Problem):
                 self.store.create_schedule({
@@ -113,7 +107,6 @@ class ScheduleTests(unittest.TestCase):
                     'recurrence': {'kind': 'interval', 'hours': 6},
                 }, 'human')
 
-        # Create a second paused schedule in ops project
         paused = self.store.create_schedule({
             'project_id': 'ops',
             'title': 'Weekly audit',
@@ -127,7 +120,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertFalse(paused['enabled'])
         self.assertIsNone(paused['next_run_at'])
 
-        # List and filter schedules
         all_scheds = self.store.list_schedules()
         self.assertEqual([s['id'] for s in all_scheds], ['APP-S1', 'OPS-S1'])
         self.assertEqual([s['id'] for s in self.store.list_schedules({'project_id': 'app'})], ['APP-S1'])
@@ -135,7 +127,6 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual([s['id'] for s in self.store.list_schedules({'enabled': 'false'})], ['OPS-S1'])
         self.assertEqual([s['id'] for s in self.store.list_schedules({'status': 'paused'})], ['OPS-S1'])
 
-        # Update schedule: pause and then re-enable with new recurrence
         updated_paused = self.store.update_schedule('APP-S1', {
             'version': sched['version'],
             'enabled': False,
@@ -172,10 +163,8 @@ class ScheduleTests(unittest.TestCase):
         due_at = sched['next_run_at']
         self.assertEqual(due_at, t0 + 4 * 3600)
 
-        # Before due time: nothing spawns
         self.assertEqual(self.store.tick_schedules(now=due_at - 1), [])
 
-        # At due time: spawns a ready task with P1 priority and advances next_run_at
         spawned = self.store.tick_schedules(now=due_at)
         self.assertEqual(len(spawned), 1)
         task = spawned[0]
@@ -194,11 +183,9 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(after_tick['last_task']['id'], task['id'])
         self.assertEqual(after_tick['next_run_at'], due_at + 4 * 3600)
 
-        # Repeated tick at the same timestamp is a no-op (idempotent)
         self.assertEqual(self.store.tick_schedules(now=due_at), [])
         self.assertEqual(len(self.store.listing({'project_id': 'app'})), 1)
 
-        # Audit log records the schedule_triggered event referencing schedule_id and task_id
         audit = self.store.audit({'project_id': 'app', 'event_type': 'schedule'})['items']
         self.assertEqual(len(audit), 1)
         self.assertEqual(audit[0]['task_id'], task['id'])

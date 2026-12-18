@@ -1,4 +1,3 @@
-"""Structured runtime delivery receipts are claim-fenced and auditable."""
 import json
 import tempfile
 import unittest
@@ -10,7 +9,6 @@ import test_http
 from workbench import mcp
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
 DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
 
 
@@ -78,7 +76,6 @@ class Delivery(unittest.TestCase):
         self.assertNotIn('evidence',event['metadata'])
 
     def test_bench_140_last_holder_amends_delivery_after_the_claim_ended(self) -> None:
-        """BENCH-140: a done or review ticket's delivery can be corrected by its last holder; history is kept."""
         unknown={**self.receipt,'health_status':'unknown'}
         for status in ('done','review'):
             with self.subTest(status=status):
@@ -98,7 +95,6 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(history,['unknown','healthy'])
 
     def test_bench_140_transferred_claim_makes_only_the_new_owner_the_last_holder(self) -> None:
-        """BENCH-140: after A transfers the claim to B and the ticket closes, A gets 409 and B can amend."""
         for status in ('done','review'):
             with self.subTest(status=status):
                 task=self.store.create_task({'project_id':'app','title':'Move '+status,'status':'ready'},'human')

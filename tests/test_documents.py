@@ -13,7 +13,6 @@ class DocumentWorkflow(unittest.TestCase):
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
-        # Planned, so submitting its document leaves it in review (BENCH-145 completes investigations instead).
         self.task = self.store.create_task(
             {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'},
             'human',
@@ -91,7 +90,7 @@ class DocumentWorkflow(unittest.TestCase):
         )
         self.assertTrue(any(r['action']=='request_changes' and r['revision']==1 for r in approved['reviews']))
         task=self.store.detail(self.task['id'])
-        self.assertEqual(task['status'],'review') # approval never silently starts implementation or completes work
+        self.assertEqual(task['status'],'review')
         self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
 
     def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
@@ -106,7 +105,6 @@ class DocumentWorkflow(unittest.TestCase):
             doc['id'],
         )
         self.assertEqual(revised['status'],'draft')
-        # BENCH-145: the human submitted this review, so an agent's revision waits beside it instead of pulling it out
         self.assertEqual(self.store.detail(self.task['id'])['status'],'review')
         self.assertEqual(revised['reviews'][-1]['revision'],1)
         with self.assertRaises(Problem):
@@ -292,7 +290,6 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(self.decision(submitted,'approve')['status'],'approved')
 
     def test_v1_database_migration_preserves_tasks_and_is_repeatable(self) -> None:
-        # Recreate the original schema shape without the new column/tables.
         with sqlite3.connect(self.path) as db:
             db.executescript(
                 'DROP TABLE document_reviews; DROP TABLE document_revisions; DROP TABLE documents; ALTER TABLE tasks '
@@ -307,7 +304,6 @@ class DocumentWorkflow(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 13)
 
     def closed_task_with_document_in_review(self, status: str) -> dict:
-        """A task closed as status (done or cancelled) while its research document waits for review."""
         self.task=self.store.create_task(
             {'project_id': 'app', 'title': 'Research ' + status, 'status': 'ready', 'work_type': 'research'}, 'human')
         claim=self.store.claim({},'writer',self.task['id'])
@@ -316,21 +312,19 @@ class DocumentWorkflow(unittest.TestCase):
         submitted=self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
                                              'writer', claim['claim_token'])
         task=self.store.detail(self.task['id'])
-        if status=='cancelled':  # BENCH-145 completed the investigation; cancel it as a human would
+        if status=='cancelled':
             task=self.store.update_task(task['id'], {'version': task['version'], 'status': 'cancelled'}, 'human', '',
                                         True)
         self.assertEqual(task['status'], status)
         return submitted
 
-    def test_bench184_review_decisions_ignore_task_status_and_claim(self) -> None:
-        """BENCH-184: deciding on a document in review needs neither a reopened task nor a released claim."""
+    def test_bench_184_bench184_review_decisions_ignore_task_status_and_claim(self) -> None:
         decided_as={'approve': 'approved', 'reject': 'rejected', 'request_changes': 'changes_requested'}
         for status, action in itertools.product(('cancelled', 'done'), decided_as):
             with self.subTest(status=status, action=action):
                 submitted=self.closed_task_with_document_in_review(status)
                 decided=self.decision(submitted, action, feedback='Not needed')
                 self.assertEqual(decided['status'], decided_as[action])
-                # Requested changes on done work requeue it (BENCH-145); a cancelled task stays cancelled.
                 self.assertEqual(self.store.detail(self.task['id'])['status'],
                                  'ready' if (status, action) == ('done', 'request_changes') else status)
                 revised=self.store.save_document(

@@ -1,10 +1,3 @@
-"""BENCH-174: the wait graph across depends_on, blocked_by and blocker.resolution.task_id links.
-
-A blocked ticket waits on the ticket its blocker resolution names, as well as on its depends_on tickets, so
-a cycle through any mix of those links means none of the tickets on it can ever finish. Writes that would
-close such a cycle are refused with the cycle named, and a read-only report lists blocked tickets whose
-chain is circular or leads to a ticket that will never be done.
-"""
 import json
 import sqlite3
 from collections import deque
@@ -24,10 +17,6 @@ def _resolution_target(blocker: str | None) -> str:
 
 
 def edges(db: sqlite3.Connection, unfinished_only: bool = False) -> dict[str, set[str]]:
-    """Ticket -> the tickets it waits on. A resolution link counts while its ticket is blocked.
-
-    With unfinished_only, links into done or cancelled tickets are dropped: those waits are already over.
-    """
     status = {row[0]: row[1] for row in db.execute('SELECT id,status FROM tasks')}
     graph: dict[str, set[str]] = {key: set() for key in status}
     for task_id, depends_on in db.execute('SELECT task_id,depends_on FROM dependencies'):
@@ -45,7 +34,6 @@ def edges(db: sqlite3.Connection, unfinished_only: bool = False) -> dict[str, se
 
 
 def _trace(previous: dict[str, str | None], node: str) -> list[str]:
-    """The BFS path from the start to node, read back through previous."""
     path = [node]
     while previous[path[-1]] is not None:
         path.append(previous[path[-1]])
@@ -53,7 +41,6 @@ def _trace(previous: dict[str, str | None], node: str) -> list[str]:
 
 
 def _path(graph: dict[str, set[str]], start: str, goal: str) -> list[str] | None:
-    """The shortest path start -> ... -> goal, or None."""
     previous: dict[str, str | None] = {start: None}
     queue = deque([start])
     while queue:
@@ -68,12 +55,10 @@ def _path(graph: dict[str, set[str]], start: str, goal: str) -> list[str] | None
 
 
 def cycle_through(graph: dict[str, set[str]], key: str) -> list[str] | None:
-    """The shortest wait cycle that starts and ends at key, or None."""
     return _path(graph, key, key)
 
 
 def refuse_cycle(db: sqlite3.Connection, keys: list[str], prefix: str = '') -> None:
-    """Raise 409 naming the cycle when any of keys now sits on a wait cycle (call inside the write)."""
     graph = edges(db)
     for key in keys:
         cycle = cycle_through(graph, key)
@@ -88,7 +73,6 @@ def refuse_cycle(db: sqlite3.Connection, keys: list[str], prefix: str = '') -> N
 
 
 def _visit(graph: dict[str, set[str]], root: str, seen: set[str], order: list[str]) -> None:
-    """Iterative depth-first walk from root, appending each node once all it reaches is finished."""
     seen.add(root)
     work = [(root, iter(sorted(graph.get(root, ()))))]
     while work:
@@ -113,7 +97,6 @@ def _reach(graph: dict[str, set[str]], start: str, skip: set[str]) -> set[str]:
 
 
 def _cyclic_nodes(graph: dict[str, set[str]]) -> set[str]:
-    """Nodes on some cycle (Kosaraju): strongly connected components of two or more, or with a self-loop."""
     order: list[str] = []
     seen: set[str] = set()
     for root in sorted(graph):
@@ -136,7 +119,6 @@ def _cyclic_nodes(graph: dict[str, set[str]]) -> set[str]:
 
 
 def stuck(db: sqlite3.Connection, project: str | None) -> list[dict]:
-    """Blocked tickets whose wait chain is circular or runs into a cancelled ticket named as the resolution."""
     graph = edges(db, unfinished_only=True)
     cyclic = _cyclic_nodes(graph)
     dead_ends = {}
@@ -160,7 +142,6 @@ def stuck(db: sqlite3.Connection, project: str | None) -> list[dict]:
 
 
 def _diagnose(graph: dict[str, set[str]], cyclic: set[str], dead_ends: dict[str, str], key: str) -> dict | None:
-    """The nearest problem on key's chain: a cycle it is on or waits on, or a cancelled resolution ticket."""
     previous: dict[str, str | None] = {key: None}
     queue = deque([key])
     while queue:

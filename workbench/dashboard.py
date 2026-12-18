@@ -1,8 +1,3 @@
-"""Homepage dashboard aggregates (BENCH-151).
-
-One read builds every chart series from tasks and task events, so the browser never sees raw events.
-Days are local calendar days for the caller's UTC offset (``tz`` in minutes east of UTC).
-"""
 import json
 import re
 import sqlite3
@@ -31,13 +26,11 @@ CACHE_SECONDS = 30
 OTHER = 'other'
 MAX_OFFSET_MINUTES = 14 * 60
 CACHE_ENTRIES = 64
-# BENCH-165: agent runs are grouped by family so one-ticket coordinator names never reach the key.
 AGENT_FAMILIES = (('bullpen', 'bullpen'), ('claude-mac', 'claude-mac'), ('codex', 'codex'), ('claude', 'claude'))
 TICKET_SUFFIX = re.compile(r'([-_.][A-Za-z][A-Za-z0-9]*-\d+)+$')
 
 
 def offset_minutes(value: object) -> int:
-    """The caller's UTC offset in minutes east of UTC (browsers report the negated getTimezoneOffset())."""
     try:
         offset = int(value or 0)
     except (TypeError, ValueError) as parse_error:
@@ -55,7 +48,6 @@ def day_label(index: int) -> str:
 
 
 def percentile(sorted_values: list[float], fraction: float) -> float | None:
-    """Nearest-rank percentile of an ascending list."""
     if not sorted_values:
         return None
     rank = max(1, -(-len(sorted_values) * fraction // 1))
@@ -63,21 +55,17 @@ def percentile(sorted_values: list[float], fraction: float) -> float | None:
 
 
 def top_keys(totals: dict[str, int]) -> list[str]:
-    """The busiest series, in name order so a key keeps its colour while the set is stable."""
     ranked = sorted(totals, key=lambda key: (-totals[key], key))[:TOP_SERIES]
     return sorted(ranked)
 
 
 class Window:
-    """The day range one dashboard read covers."""
-
     def __init__(self, now: float, offset_minutes: int) -> None:
         self.offset = offset_minutes * 60
         self.today = day_index(now, self.offset)
         self.now = now
 
     def start(self, days: int) -> float:
-        """Epoch seconds at the start of the local day ``days - 1`` days before today."""
         return (self.today - days + 1) * DAY - self.offset
 
     def days(self, count: int) -> list[int]:
@@ -88,7 +76,6 @@ class Window:
 
 
 def stacked(window: Window, rows: list[tuple[str, float]]) -> dict:
-    """Per-day counts of (series key, timestamp) rows over the throughput window, top series plus other."""
     totals: dict[str, int] = {}
     for key, _ in rows:
         totals[key] = totals.get(key, 0) + 1
@@ -139,7 +126,6 @@ def throughput_and_flow(db: sqlite3.Connection, scope: tuple[str, tuple], window
 
 
 def cycle_time(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window) -> dict:
-    """Claim to done per week (median, p90) and a duration histogram over the same weeks."""
     clause, params = scope
     since = window.start(CYCLE_WEEKS * 7)
     kinds = ','.join('?' * len(CLAIM_KINDS))
@@ -205,7 +191,6 @@ def work_in_progress(db: sqlite3.Connection, scope: tuple[str, tuple]) -> dict:
 
 
 def project_activity(db: sqlite3.Connection, project_id: str | None, window: Window) -> list[dict]:
-    """Projects that moved in the last week: tickets done and events recorded, busiest first."""
     since = window.start(ACTIVITY_DAYS)
     rows = db.execute(
         """SELECT p.id, p.name,
@@ -219,7 +204,6 @@ def project_activity(db: sqlite3.Connection, project_id: str | None, window: Win
 
 
 def agent_runs(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window) -> dict:
-    """Runs per day by agent: each claim starts a run; a dispatch without a claim by its coordinator counts too."""
     clause, params = scope
     rows = db.execute(
         f"""SELECT kind, actor, body, created_at FROM events WHERE kind IN ('claim','dispatch')
@@ -242,7 +226,6 @@ def agent_runs(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window)
 
 
 def agent_family(actor: str) -> str:
-    """The agent family behind an actor name: a known prefix, else the name without trailing ticket ids."""
     name = (actor or '').strip().lower()
     for prefix, family in AGENT_FAMILIES:
         if name.startswith(prefix):
@@ -284,8 +267,6 @@ def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_min
 
 
 class DashboardCache:
-    """Keeps one answer per (project, offset) until an event lands or CACHE_SECONDS pass."""
-
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.entries: dict[tuple, tuple[float, int, dict]] = {}

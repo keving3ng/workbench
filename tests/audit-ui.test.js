@@ -63,7 +63,6 @@ test('slate announcements render task links, complexity, time budget, and are fi
   const rationale=entry.children.find(ch=>ch.tag==='p'&&ch.textContent.includes('Rationale: Focused on priority MCP tools'));
   assert.ok(rationale);
 
-  // Test selecting slate filter
   c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:audit.state.type});c.request=String(audit.query());};
   const select=find(nodes['#task-list'],'select');
   select.value='slate';

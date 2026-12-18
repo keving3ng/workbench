@@ -1,4 +1,3 @@
-"""BENCH-116: a human review decision must not overwrite the agent's result."""
 import json
 import tempfile
 import unittest
@@ -6,14 +5,13 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 APPROVAL_TEXT = 'Approved by human review.'
 EVIDENCE = 'Shipped in abc123; tests green.'
 
 
-class ReviewKeepsResult(unittest.TestCase):
+class ReviewKeepsResultBench116(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'review.db'

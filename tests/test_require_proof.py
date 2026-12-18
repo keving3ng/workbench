@@ -1,4 +1,3 @@
-"""BENCH-110: a project can require a complete Proof block before its tickets move to review or done."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +5,6 @@ from pathlib import Path
 from workbench import mcp
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
 DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
 
 LINES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
@@ -22,7 +20,7 @@ def proof(**changes) -> str:
     )
 
 
-class RequireProof(unittest.TestCase):
+class RequireProofBench110(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'proof.db')

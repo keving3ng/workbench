@@ -1,4 +1,3 @@
-"""BENCH-115: verified tasks skip human review; agents can withdraw from review; the server checks every condition."""
 import sqlite3
 import tempfile
 import unittest
@@ -25,7 +24,7 @@ def proof(**changes) -> str:
     return 'Done.\n\n## Proof\n' + '\n'.join(f'{name}: {value}' for name, value in lines.items()) + '\n'
 
 
-class VerifiedDone(unittest.TestCase):
+class VerifiedDoneBench115(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'verified.db'
@@ -48,14 +47,12 @@ class VerifiedDone(unittest.TestCase):
         return self.update(key, token=token, status='review', result=result)
 
     def in_review(self, result: str = 'Done, see PR.', **fields) -> str:
-        """A task waiting in review for a decision (BENCH-145: a submission without a reason must auto-complete)."""
         key, token = self.start(**fields)
         submitted = self.update(key, token=token, status='review', result=result, review_reason='decision',
                                 reason='Ship it as is?')
         return submitted['id']
 
     def refused_submit(self, result: str, **fields) -> str:
-        """BENCH-145: a submission without review_reason that cannot auto-complete is refused, naming why."""
         key, token = self.start(**fields)
         with self.assertRaises(Problem) as raised:
             self.update(key, token=token, status='review', result=result)
@@ -189,8 +186,7 @@ class VerifiedDone(unittest.TestCase):
                 self.assertIn('agent', event['body'])
                 self.assertIn('PR is not merged yet', event['body'])
 
-    def test_gate_uses_stored_type_labels_and_result_not_the_request(self) -> None:
-        """BENCH-115 review: an agent cannot rewrite the facts in the same request that auto-dones the task."""
+    def test_bench_115_gate_uses_stored_type_labels_and_result_not_the_request(self) -> None:
         attacks = {
             'work_type': {'work_type': 'planned'},
             'labels': {'labels': []},

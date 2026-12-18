@@ -1,5 +1,3 @@
-"""BENCH-124: a paused project is left alone by every way an agent finds or claims work. BENCH-186: it parks its
-open tickets until it resumes."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +8,7 @@ from workbench.store import Problem, Store
 REASON = 'hiatus (Kevin, 2026-12-10)'
 
 
-class ProjectPaused(unittest.TestCase):
+class ProjectPausedBench124(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'paused.db')
@@ -74,7 +72,6 @@ class ProjectPaused(unittest.TestCase):
 
         live = [make('live', 'blocked'), make('live', 'review')]
         idle = [make('idle', 'blocked'), make('idle', 'review')]
-        # Like INFRA-105 waiting on Filmdiary: through the blocker's resolution ticket or an open dependency.
         waits_on_idle = [make('live', 'blocked', task_id=idle[0]), make('live', 'blocked', depends_on=idle[:1])]
 
         def queues(**filters) -> dict:
@@ -94,12 +91,10 @@ class ProjectPaused(unittest.TestCase):
         ready = [self.live['id'], self.idle['id']]
         everywhere = expected(ready, [live[0], idle[0], *waits_on_idle], [live[1], idle[1]])
         self.pause()
-        # BENCH-186 parked idle[0]; block it again, as an agent might while the project is paused.
         blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
         self.store.update_task(idle[0], {'version': 2, 'status': 'blocked', 'blocker': blocker}, 'human', '')
         self.assertEqual(queues(), expected([self.live['id']], live[:1], live[1:]))
         self.assertEqual(self.store.review_count(), 1)
-        # The re-blocked idle[0] is now the newest manual action, and BENCH-186 parked the ready IDLE-1.
         everywhere['actions'] = [live[0], *waits_on_idle, idle[0]]
         self.assertEqual(queues(include_paused='true'), {**everywhere, 'ready': [self.live['id']]})
         named = queues(project_id='idle')

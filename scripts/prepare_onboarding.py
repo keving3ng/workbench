@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Freeze local writes and prepare a verified, private NAS data handoff.
-
-This is an application backup operation. Keg performs all service registration,
-deployment, data restore, routing and release management.
-"""
 import argparse
 import hashlib
 import json
@@ -16,9 +11,15 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from workbench.store import Store
 
+DESCRIPTION = """Freeze local writes and prepare a verified, private NAS data handoff.
+
+This is an application backup operation. Keg performs all service registration,
+deployment, data restore, routing and release management.
+"""
+
 
 def main() -> None:
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--database',type=Path,default=Path('data/workbench.db'))
     parser.add_argument('--output',type=Path,default=Path('data/onboarding'))
     parser.add_argument('--url',default='https://workbench.example.test')
@@ -26,8 +27,6 @@ def main() -> None:
     store=Store(args.database)
     stamp=datetime.now(timezone.utc).isoformat()
     state=args.database.with_name('agent-backend.json')
-    # Take the write lock before creating the freeze. Store transactions recheck it
-    # after acquiring this lock, so queued agent writes cannot cross the freeze.
     with store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         temporary=state.with_suffix('.tmp')

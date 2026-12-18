@@ -1,4 +1,3 @@
-"""BENCH-77: argument aliases and actionable error texts."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +10,7 @@ from workbench.tool_arguments import ServerSchemaProbe
 CURRENT = ServerSchemaProbe(lambda: {})
 
 
-class ArgumentAliases(unittest.TestCase):
+class ArgumentAliasesBench77(unittest.TestCase):
     def run_tool(self, name: str, arguments: dict) -> object:
         with patch('workbench.mcp.request', return_value={'id': 'APP-1', 'status': 'in_progress'}) as request:
             result = mcp.call_tool({'name': name, 'arguments': arguments}, CURRENT)
@@ -33,7 +32,7 @@ class ArgumentAliases(unittest.TestCase):
             mcp.call_tool({'name': 'heartbeat', 'arguments': {'project_id': 'app'}}, CURRENT)
 
 
-class ErrorTexts(unittest.TestCase):
+class ErrorTextsBench77(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'names.db')

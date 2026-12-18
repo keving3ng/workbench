@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Install a shared Workbench instruction block and Codex MCP; default previews.
-
-Run outside the restricted Workbench-only session to edit ~/.codex and, optionally, a shared workspace router file.
-Existing settings and instructions are preserved and backed up.
-"""
 import argparse
 import json
 import os
@@ -31,7 +26,6 @@ def replace_block(original: str, block: str) -> str:
     if START in original:
         if END not in original:
             raise ValueError('Unterminated managed instruction block')
-        # The block ends with a newline, so drop the one after the old end marker: re-applying must not grow the file.
         return original[:original.index(START)].rstrip()+'\n'+block+after_block(original[original.index(END)+len(END):])
     return original.rstrip()+'\n'+block
 
@@ -65,7 +59,6 @@ def config(original: str, database: Path | str, url: str, token_file: Path | str
     return result
 
 def report_stale(targets: dict[Path, Callable[[str], str]]) -> int:
-    """Exit code 1 if an existing instructions file has an out-of-date managed block. Writes nothing."""
     stale = [
         path
         for path, transform in targets.items()
@@ -75,8 +68,15 @@ def report_stale(targets: dict[Path, Callable[[str], str]]) -> int:
         print('managed block is stale: run configure_codex.py --apply ('+str(path)+')',file=sys.stderr)
     return 1 if stale else 0
 
+DESCRIPTION = """Install a shared Workbench instruction block and Codex MCP; default previews.
+
+Run outside the restricted Workbench-only session to edit ~/.codex and, optionally, a shared workspace router file.
+Existing settings and instructions are preserved and backed up.
+"""
+
+
 def main() -> int:
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=DESCRIPTION)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--apply',action='store_true')
     mode.add_argument(
@@ -123,7 +123,6 @@ def main() -> int:
             path.parent.mkdir(parents=True,exist_ok=True)
             if path.exists():
                 shutil.copy2(path,path.with_name(path.name+'.before-workbench-'+stamp))
-            # Resolve symlinks so shared instructions keep their existing link topology.
             target=path.resolve() if path.is_symlink() else path
             temporary=target.with_name(target.name+'.workbench-tmp')
             temporary.write_text(new)

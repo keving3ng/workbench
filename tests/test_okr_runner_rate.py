@@ -1,4 +1,3 @@
-"""BENCH-210: runner job success rate per day counts only runner-caused failures (approved rule)."""
 import json
 import os
 import subprocess
@@ -23,13 +22,13 @@ def job(job_id: int, day: str, conclusion: str, steps: list, labels: tuple = ('s
 JOBS = [
     job(1, '2026-12-16', 'success', SETUP_OK[:1]),
     job(2, '2026-12-16', 'success', SETUP_OK[:1]),
-    job(3, '2026-12-16', 'failure', SETUP_FAILED),          # died during runner setup: runner failure
-    job(4, '2026-12-16', 'failure', SETUP_OK),              # test step failed: code failure, left out
-    job(5, '2026-12-16', 'failure', SETUP_OK, ('ubuntu-latest',)),  # not a jonas job
+    job(3, '2026-12-16', 'failure', SETUP_FAILED),
+    job(4, '2026-12-16', 'failure', SETUP_OK),
+    job(5, '2026-12-16', 'failure', SETUP_OK, ('ubuntu-latest',)),
     job(6, '2026-12-17', 'success', SETUP_OK[:1]),
-    job(7, '2026-12-17', 'failure', SETUP_OK),              # runner lost mid-job (annotation): runner failure
-    job(8, '2026-12-17', 'cancelled', SETUP_OK),            # cancelled without a lost runner: not counted
-    job(9, '2026-12-17', 'failure', SETUP_OK),              # annotations unreadable: code, flagged unchecked
+    job(7, '2026-12-17', 'failure', SETUP_OK),
+    job(8, '2026-12-17', 'cancelled', SETUP_OK),
+    job(9, '2026-12-17', 'failure', SETUP_OK),
 ]
 
 FAKE_GH = f'''#!{sys.executable}
@@ -51,7 +50,7 @@ else:
 '''
 
 
-class RunnerSuccessRate(unittest.TestCase):
+class RunnerSuccessRateBench210(unittest.TestCase):
     def test_bench_210_rate_per_day_counts_only_lost_runner_and_setup_failures(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             gh = Path(directory) / 'gh'

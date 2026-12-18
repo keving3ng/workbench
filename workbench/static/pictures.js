@@ -1,12 +1,8 @@
 'use strict';
 (function (root) {
-  // Markdown pictures (BENCH-152): ![alt](artifact:ART-...) shows a stored Workbench artifact.
-  // Only artifact references become <img>; a picture on any other address stays a plain link, so
-  // a document never makes the browser load from another site.
   const ARTIFACT_REF = /^artifact:(ART-[0-9A-F]{12})$/i;
   const ARTIFACT_PATH = /^\/api\/artifacts\/(ART-[0-9A-F]{12})\/(?:view|download)$/i;
 
-  // The artifact id a picture source refers to, or '' when it points anywhere else.
   function artifactId(source) {
     const text = String(source || '').trim();
     const match = text.match(ARTIFACT_REF) || text.match(ARTIFACT_PATH);
@@ -25,8 +21,6 @@
     }
   }
 
-  // The node for ![alt](source): a linked picture for an artifact (tap opens the full size),
-  // a plain link for any other web address, and the original text otherwise.
   function picture(doc, alt, source) {
     const id = artifactId(source);
     if (id) {

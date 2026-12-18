@@ -1,4 +1,3 @@
-"""BENCH-145: review is only for human decisions; the other exits, and the "Your actions" lane."""
 import sqlite3
 import tempfile
 import unittest
@@ -17,7 +16,7 @@ USER_BLOCKER = {
 }
 
 
-class ReviewReasons(unittest.TestCase):
+class ReviewReasonsBench145(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'reasons.db'
@@ -76,7 +75,7 @@ class ReviewReasons(unittest.TestCase):
                 self.assertIn('submit_document', self.refused(key, token, review_reason='proposal_review').message)
                 self.store.save_document({'task_id': key, 'title': 'Findings', 'content': 'x', 'kind': 'research'},
                                          'agent', token=token)
-                self.store.update_task(  # the draft must be submitted first; an approved one also counts
+                self.store.update_task(
                     key, {'version': self.store.detail(key)['version'], 'status': 'in_progress'}, 'agent', token)
                 doc = self.store.detail(key)['documents'][0]
                 with sqlite3.connect(self.path) as db:
@@ -105,8 +104,7 @@ class ReviewReasons(unittest.TestCase):
         reopened = self.store.detail(key)
         self.assertEqual((reopened['status'], reopened['completed_at']), ('ready', None))
 
-    def test_an_unclaimed_document_submit_never_completes_an_investigation(self) -> None:
-        """Security review of BENCH-145: an agent without the claim closed a ready investigation by submitting a doc."""
+    def test_bench_145_an_unclaimed_document_submit_never_completes_an_investigation(self) -> None:
         key = self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': 'ready', 'work_type': 'research'}, 'human'
         )['id']
@@ -116,14 +114,13 @@ class ReviewReasons(unittest.TestCase):
         self.assertNotIn('auto_done', [event['kind'] for event in task['events']])
 
     def idle(self, actor: str) -> None:
-        """The actor's last Workbench activity was more than a day ago."""
         with sqlite3.connect(self.path) as db:
             db.execute('UPDATE events SET created_at=created_at-? WHERE actor=?', (DAY + 60, actor))
             db.execute('UPDATE tasks SET updated_at=updated_at-? WHERE updated_by=?', (DAY + 60, actor))
 
     def test_any_authenticated_agent_moves_a_review_whose_submitter_is_unknown_or_inactive(self) -> None:
         legacy = self.store.create_task({'project_id': 'app', 'title': 'Legacy'}, 'human')['id']
-        with sqlite3.connect(self.path) as db:  # a row put in review before submitters were recorded
+        with sqlite3.connect(self.path) as db:
             db.execute("UPDATE tasks SET status='review' WHERE id=?", (legacy,))
         idle_key, idle_token = self.start()
         self.submit(idle_key, idle_token, review_reason='decision', reason='Ship?')
@@ -136,9 +133,7 @@ class ReviewReasons(unittest.TestCase):
                 moved = self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
                 self.assertEqual(moved['status'], 'ready')
 
-    def test_review_2_document_submit_names_this_cycles_submitter(self) -> None:
-        """Review of BENCH-145: a submit_document move recorded no submitter, so it read as unknown (instantly stale)
-        or as an earlier cycle's submitter."""
+    def test_bench_145_review_2_document_submit_names_this_cycles_submitter(self) -> None:
         key, token = self.start()
         self.submitted_document(key, token)
         with self.assertRaises(Problem) as fresh:
@@ -164,8 +159,7 @@ class ReviewReasons(unittest.TestCase):
             self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
         self.assertEqual(raised.exception.status, 403)
 
-    def test_review_1_held_labels_keep_every_review_exit_with_the_human(self) -> None:
-        """Review of BENCH-145: rescue and superseded exits checked review_reason only, never the labels."""
+    def test_bench_145_review_1_held_labels_keep_every_review_exit_with_the_human(self) -> None:
         for reason in ('decision', 'proposal_review'):
             with self.subTest(reason):
                 key, token = self.start(labels=['security'], work_type='research')
@@ -182,7 +176,6 @@ class ReviewReasons(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, actor=actor, authenticated=True, **change)
             self.assertIn('human-step', raised.exception.message)
-        # Security review of d0e10b5: the submitter's document write pulled a held ticket out of review.
         self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, 'agent')
         self.assertEqual(self.store.detail(key)['status'], 'review')
         self.idle('agent')
@@ -251,8 +244,7 @@ class ReviewReasons(unittest.TestCase):
         self.assertEqual((new.split('-')[0], cancelled['status']), ('APP_2', 'cancelled'))
 
 
-    def test_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
-        """Security review of BENCH-145: held labels and same-request edits could auto-close a ticket."""
+    def test_bench_145_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
         key, token = self.start(work_type='research', labels=['security'])
         self.submitted_document(key, token)
         held = self.store.detail(key)
@@ -269,8 +261,7 @@ class ReviewReasons(unittest.TestCase):
                 self.assertNotEqual(refused.status, 200)
                 self.assertEqual(self.store.detail(key)['title'], 'Ship caching')
 
-    def test_review_6_a_document_submit_on_a_task_in_review_keeps_its_submitter(self) -> None:
-        """Re-review of BENCH-145: any agent submitting a document on a task in review became its submitter."""
+    def test_bench_145_review_6_a_document_submit_on_a_task_in_review_keeps_its_submitter(self) -> None:
         key, token = self.start()
         self.submit(key, token, review_reason='decision', reason='Ship?')
         doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
@@ -285,7 +276,7 @@ class ReviewReasons(unittest.TestCase):
         self.assertEqual(raised.exception.status, 403)
 
 
-class YourActionsAndReviewLimit(unittest.TestCase):
+class YourActionsAndReviewLimitBench145(unittest.TestCase):
     setUp = test_http.HTTP.setUp
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call

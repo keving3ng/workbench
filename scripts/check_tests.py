@@ -1,20 +1,10 @@
 #!/usr/bin/env python3
-"""Cheap guard against test bloat; runs as part of `npm test`.
-
-Fails when:
-- a test class defines the same test method twice (unittest silently runs only the last one), or
-- the suite grows past the ceilings below.
-
-Raising a ceiling is allowed, but do it deliberately in the same commit as the new tests, after
-checking them against the Testing rules in AGENTS.md (one test per behaviour, table-driven over
-copy-paste, no tests of trivial or framework code).
-"""
 import ast
 import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 534  # BENCH-222: Boardroom change feed (main was at 531)
+MAX_TEST_CASES = 536
 MAX_TEST_LINES = 10700
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'

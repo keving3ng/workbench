@@ -1,4 +1,3 @@
-"""BENCH-118: finished or cancelled dependencies release dependants; blocked needs a blocker."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ def blocker(cause: str, task_id: str = '') -> dict:
     }
 
 
-class DependencyRelease(unittest.TestCase):
+class DependencyReleaseBench118(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'deps.db')

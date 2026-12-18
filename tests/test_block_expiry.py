@@ -1,4 +1,3 @@
-"""BENCH-157: agent-owned blocks carry a check-again date, and the background sweep reopens them."""
 import json
 import sqlite3
 import tempfile
@@ -11,7 +10,7 @@ from workbench.store import BLOCK_EXPIRY_LIMIT, Store
 DAY = 86400
 
 
-class BlockExpiry(unittest.TestCase):
+class BlockExpiryBench157(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'db'

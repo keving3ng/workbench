@@ -1,4 +1,3 @@
-"""Validation for optional structured task blockers; legacy callers may omit them."""
 import math
 import time
 from datetime import UTC, datetime
@@ -9,11 +8,9 @@ from workbench.errors import require, string
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
-# BENCH-157: an agent-owned block with neither check_after nor a ticket to wait on is checked again after a day.
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 
 def check_after_time(value: object) -> float | None:
-    """check_after as epoch seconds: a number, or an ISO 8601 time (UTC when it has no offset)."""
     if value is None:
         return None
     if isinstance(value, str):
@@ -33,7 +30,6 @@ def iso_time(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 def check_after_warning(raw: object, blocker: dict | None) -> str:
-    """The note a response carries when the server chose check_after because the caller sent none."""
     if not blocker or blocker.get('check_after') is None or not isinstance(raw, dict) or raw.get('check_after'):
         return ''
     return (

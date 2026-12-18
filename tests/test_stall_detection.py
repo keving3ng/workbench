@@ -1,4 +1,3 @@
-"""BENCH-79: a lease kept alive by heartbeats without progress is surfaced as no_progress."""
 import tempfile
 import time
 import unittest
@@ -10,7 +9,7 @@ from workbench.waiting import wait_for_work
 LONG_AGO = time.time() - NO_PROGRESS_SECONDS - 600
 
 
-class StallDetection(unittest.TestCase):
+class StallDetectionBench79(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'stall.db')

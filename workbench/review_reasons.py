@@ -1,16 +1,3 @@
-"""BENCH-145: review is only for human decisions.
-
-A task enters review with a `review_reason`:
-
-- `decision`: Kevin must choose; the request's `reason` states the question and the options.
-- `security_close`: a security-labelled ticket that the human closes.
-- `proposal_review`: the ticket's document is in review. An investigation (research or proposal work, or a planned
-  ticket titled "Investigate:") does not wait in review for it: it completes, and the document's own review stays
-  Kevin's gate.
-
-Every other piece of finished or waiting work has another exit, named in REVIEW_EXITS. This module reads the database
-but never imports the store, so the rules stay in one place.
-"""
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -18,7 +5,7 @@ from dataclasses import dataclass
 from workbench.errors import Problem, require
 from workbench.verified_done import HUMAN_ONLY_LABELS, label_keys
 
-HUMAN_ACTOR = 'human'  # the web UI's actor, as workbench.store names it; this module cannot import the store
+HUMAN_ACTOR = 'human'
 DECISION = 'decision'
 SECURITY_CLOSE = 'security_close'
 PROPOSAL_REVIEW = 'proposal_review'
@@ -47,14 +34,12 @@ REVIEW_EXITS = (
 
 @dataclass(frozen=True)
 class TaskChange:
-    """One update_task request: the stored task, the merged values being written, and the request body."""
     old: dict
     values: dict
     data: dict
 
 
 def review_reason_input(data: dict) -> str | None:
-    """The requested review_reason, or None when the request does not name one."""
     reason = data.get('review_reason')
     if reason is None:
         return None
@@ -66,7 +51,6 @@ def review_reason_input(data: dict) -> str | None:
 
 
 def refuse_reasonless_submission(problems: list[str]) -> Problem:
-    """A submission without review_reason that the server could not verify for done."""
     return Problem(
         400,
         'Review is only for human decisions, so this submission needs a review_reason. It could not complete on its '
@@ -81,19 +65,16 @@ def is_security_ticket(task: dict) -> bool:
 
 
 def is_investigation(task: dict) -> bool:
-    """Research or proposal work, or a planned ticket titled "Investigate:"."""
     if task['work_type'] in PROPOSAL_WORK_TYPES:
         return True
     return task['work_type'] == 'planned' and task['title'].strip().lower().startswith(INVESTIGATE_PREFIX)
 
 
 def held_labels(task: dict) -> list[str]:
-    """The stored labels that keep a ticket with a human (security, human-step, decision, ...)."""
     return sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
 
 
 def require_reason_fits(task: dict, reason: str, question: str) -> None:
-    """Each reason applies only to the work it names; a security ticket waits only as security_close."""
     require(
         reason == SECURITY_CLOSE or not is_security_ticket(task),
         'A security-labelled ticket waits in review only with review_reason security_close',
@@ -118,7 +99,6 @@ def require_reason_fits(task: dict, reason: str, question: str) -> None:
 
 
 def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    """Why an investigation cannot complete on its submitted document (empty when it can)."""
     problems = []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
@@ -151,7 +131,6 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
 
 
 def submitter_is_stale(db: sqlite3.Connection, submitter: str, now: float) -> bool:
-    """True when the agent that submitted a task for review is unknown or has done nothing in Workbench for 24h."""
     if submitter == HUMAN_ACTOR:
         return False
     if submitter in UNKNOWN_SUBMITTERS:
@@ -163,8 +142,6 @@ def submitter_is_stale(db: sqlite3.Connection, submitter: str, now: float) -> bo
 
 
 def superseding_task_problem(db: sqlite3.Connection, task: dict, reason: str) -> str:
-    """Why a superseded cancellation is refused ('' when cancellation.reason names a live superseding task in the same
-    project)."""
     named = [found for found in TASK_ID.findall(reason or '') if found != task['id']]
     if not named:
         return 'cancellation.reason must name the superseding ticket id (for example BENCH-12), other than this one'
@@ -176,7 +153,6 @@ def superseding_task_problem(db: sqlite3.Connection, task: dict, reason: str) ->
 
 
 def review_load(db: sqlite3.Connection) -> dict:
-    """Tasks waiting in review across every project, with a warning past the limit."""
     count = db.execute("SELECT count(*) FROM tasks WHERE status='review'").fetchone()[0]
     warning = None
     if count > REVIEW_LIMIT:
@@ -188,7 +164,6 @@ def review_load(db: sqlite3.Connection) -> dict:
 
 
 def action_item(task: dict) -> dict:
-    """One entry of the "Your actions" lane: a blocked task waiting on Kevin's hands."""
     resolution = task['blocker']['resolution']
     return {
         'id': task['id'],

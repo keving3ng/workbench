@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""BENCH-163: how often finished tickets skip their Proof lines with `n/a: <reason>`.
-
-Read-only. Pages through GET /api/tasks?status=done over the Workbench API (WORKBENCH_URL and the agent token, as
-scripts/wb.py), or reads a saved GET /api/export snapshot with --export. Never opens the live database file and never
-writes. Prints a Markdown report: per Proof line, real evidence against n/a by project and by finisher, the five most
-common n/a reasons with ticket ids, and one recommendation per line.
-
-    python3 scripts/proof_report.py --days 30 > proof-report.md
-    python3 scripts/proof_report.py --export workbench-export.json
-"""
 import argparse
 import json
 import os
@@ -27,21 +17,19 @@ from workbench.verified_done import NOT_APPLICABLE, PROOF_EXEMPT_WORK_TYPES, PRO
 DAY_SECONDS = 86400
 PAGE_SIZE = 500
 TOP_REASONS = 5
-LEAVE_SHARE = 0.2  # a line skipped on at most this share of planned/experimental tickets is left alone
-REJECT_SHARE = 0.5  # one reason behind at least this share of a line's skips is a reason to reject
-EXPECTED_NA = frozenset({'not verified'})  # `n/a: nothing outstanding` is the guide's own answer for this line
-# Lines whose evidence an agent can always produce for a code change; elsewhere (no UI, no deploy) n/a is often true.
+LEAVE_SHARE = 0.2
+REJECT_SHARE = 0.5
+EXPECTED_NA = frozenset({'not verified'})
 REJECTABLE = frozenset({'red/green', 'slop'})
 TICKET_ID = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 SHA = re.compile(r'\b[0-9a-f]{7,40}\b')
 NUMBER = re.compile(r'\d+')
 CLAUSE_END = re.compile(r'[;.(:—]| - ')
 REASON_WIDTH = 60
-LISTED_IDS = 20  # tickets named in the 'without a Proof block' sentence
+LISTED_IDS = 20
 
 
 def reason_group(value: str) -> str:
-    """The n/a reason reduced to its first clause, without ticket ids, hashes, numbers or quoting."""
     text = value.removeprefix(NOT_APPLICABLE).strip().replace('`', '')
     text = NUMBER.sub('N', SHA.sub('', TICKET_ID.sub('', text)))
     text = CLAUSE_END.split(text, maxsplit=1)[0]
@@ -53,7 +41,6 @@ def finished_since(tasks: list[dict], since: float) -> list[dict]:
 
 
 def fetch_done(since: float) -> list[dict]:
-    """Done tickets newest first, stopping at the first page that reaches past the window."""
     tasks, offset = [], 0
     while offset is not None:
         page = client.request(
@@ -67,7 +54,6 @@ def fetch_done(since: float) -> list[dict]:
 
 
 def tally(tasks: list[dict]) -> dict:
-    """Per line: real/n/a counts overall, by project and by finisher, the reasons, and the planned skip rate."""
     lines = {name: {
         'real': 0, 'na': 0, 'project': defaultdict(Counter), 'finisher': defaultdict(Counter),
         'reasons': defaultdict(list), 'held': 0, 'held_na': 0,
@@ -97,7 +83,6 @@ def tally(tasks: list[dict]) -> dict:
 
 
 def recommend(name: str, line: dict) -> tuple[str, int, str]:
-    """(advice, tickets affected, why) for one Proof line, from planned/experimental tickets only."""
     if not line['na']:
         return 'leave it', 0, 'never skipped'
     if name in EXPECTED_NA:
@@ -117,7 +102,7 @@ def table(title: str, groups: dict) -> list[str]:
     rows = [f'| {title} | real | n/a | n/a share |', '|---|---:|---:|---:|']
     for key, counts in sorted(groups.items(), key=lambda item: (-sum(item[1].values()), item[0])):
         total = counts['real'] + counts['na']
-        share = f"{counts['na'] / total:.0%}" if total else '-'  # a line no finished ticket answered
+        share = f"{counts['na'] / total:.0%}" if total else '-'
         rows.append(f"| {key} | {counts['real']} | {counts['na']} | {share} |")
     return rows
 
@@ -153,8 +138,20 @@ def render(data: dict, days: int, now: float) -> str:
     return '\n'.join(out) + '\n'
 
 
+DESCRIPTION = """BENCH-163: how often finished tickets skip their Proof lines with `n/a: <reason>`.
+
+Read-only. Pages through GET /api/tasks?status=done over the Workbench API (WORKBENCH_URL and the agent token, as
+scripts/wb.py), or reads a saved GET /api/export snapshot with --export. Never opens the live database file and never
+writes. Prints a Markdown report: per Proof line, real evidence against n/a by project and by finisher, the five most
+common n/a reasons with ticket ids, and one recommendation per line.
+
+    python3 scripts/proof_report.py --days 30 > proof-report.md
+    python3 scripts/proof_report.py --export workbench-export.json
+"""
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--days', type=int, default=30)
     parser.add_argument('--export', type=Path, help='a saved GET /api/export JSON file instead of the API')
     args = parser.parse_args()

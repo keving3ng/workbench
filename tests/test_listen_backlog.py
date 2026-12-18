@@ -1,5 +1,3 @@
-"""BENCH-141: a burst of connections must not stall behind the listen backlog."""
-
 import select
 import socket
 import tempfile
@@ -23,7 +21,7 @@ class QuietHandler(Handler):
         return
 
 
-class ListenBacklog(unittest.TestCase):
+class ListenBacklogBench141(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -33,7 +31,6 @@ class ListenBacklog(unittest.TestCase):
         self.results: list[tuple[float, bytes]] = []
 
     def open_connection(self) -> socket.socket:
-        """Start a connection without waiting for the server to accept it."""
         client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.addCleanup(client.close)
         client.setblocking(False)
@@ -48,7 +45,6 @@ class ListenBacklog(unittest.TestCase):
         self.results.append((time.monotonic() - started, status_line))
 
     def test_bench_141_burst_of_connections_is_served_without_a_retry_stall(self) -> None:
-        """On Linux a backlog of 5 makes two of eight clients wait a full second."""
         connections = [self.open_connection() for _ in range(BURST_CLIENTS)]
         started = time.monotonic()
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

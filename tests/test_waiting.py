@@ -1,4 +1,3 @@
-"""BENCH-75: wait_for_work long-poll returns as soon as work is claimable."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +21,7 @@ class FakeClock:
         self.now += seconds
 
 
-class WaitForWork(unittest.TestCase):
+class WaitForWorkBench75(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'wait.db')

@@ -11,8 +11,7 @@
     },
     "scripts/ui_fixtures.py": {
       "E402": 2,
-      "SIM117": 1,
-      "SLOP002": 2
+      "SIM117": 1
     },
     "tests/test_auth.py": {
       "B017": 1

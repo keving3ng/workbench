@@ -1,4 +1,3 @@
-"""BENCH-211: daily share of Actions job minutes on the jonas runner, last 7 days, posted one row per day."""
 import json
 import os
 import runpy
@@ -24,10 +23,10 @@ def job(back: int, minutes: int, labels: tuple) -> dict:
 
 JONAS, HOSTED, OTHER = ('self-hosted', 'jonas'), ('ubuntu-latest',), ('self-hosted', 'mac')
 JOBS = [
-    job(0, 10, JONAS), job(0, 30, HOSTED),        # today: 25%
-    job(1, 20, JONAS), job(1, 20, HOSTED), job(1, 40, OTHER),  # yesterday: 25%, other self-hosted counts in total
-    job(6, 6, HOSTED),                            # oldest day in the window: 0%
-    job(8, 50, JONAS),                            # outside the 7 days: dropped
+    job(0, 10, JONAS), job(0, 30, HOSTED),
+    job(1, 20, JONAS), job(1, 20, HOSTED), job(1, 40, OTHER),
+    job(6, 6, HOSTED),
+    job(8, 50, JONAS),
 ]
 
 FAKE_GH = f'''#!{sys.executable}
@@ -45,7 +44,7 @@ else:
 '''
 
 
-class JonasMinutesShare(unittest.TestCase):
+class JonasMinutesShareBench211(unittest.TestCase):
     def test_bench_211_share_of_minutes_on_jonas_per_day_for_last_7_days(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             gh = Path(directory) / 'gh'

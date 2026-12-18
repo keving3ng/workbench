@@ -1,4 +1,3 @@
-"""SQLite domain layer. Every write, audit event and claim is one transaction."""
 import base64
 import inspect
 import json
@@ -116,13 +115,11 @@ SCHEDULES_SCHEMA_VERSION = 11
 SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD = 5
 SEARCH_INDEX_SCHEMA_VERSION = 12
 
-# BENCH-117: default list order puts running work first, so a long list never cuts it off.
 STATUS_RANK_ORDER = (
     "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN "
     "'needs_spec' THEN 4 ELSE 5 END"
 )
 LOG = logging.getLogger('workbench.store')
-# BENCH-155: a write transaction holding the database lock longer than this is logged with its operation.
 SLOW_WRITE_SECONDS = 2.0
 APPROVAL_RESULT = 'Approved by human review.'
 LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
@@ -131,7 +128,6 @@ MODEL_SELECTION_FIELDS = ('complexity', 'separate_plan', 'planning_model', 'impl
 CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', 'requester_withdrew')
 
 def priority_input(data: dict) -> dict:
-    """Canonical requests use P0–P3; old-scale callers must opt in explicitly."""
     values = dict(data)
     if 'legacy_priority' in values:
         require('priority' not in values, 'Send priority (P0–P3) or legacy_priority, not both')
@@ -156,7 +152,6 @@ REVIEW_DOCUMENT_KINDS = ('proposal', 'research', 'decision')
 PENDING_REVIEW_STATES = ('draft', 'in_review', 'changes_requested')
 
 def has_unreviewed_review_documents(db: sqlite3.Connection, task_id: str) -> bool:
-    """Only review-kind documents (proposal/research/decision) gate completion; memories and notes never do."""
     kinds = ','.join('?' * len(REVIEW_DOCUMENT_KINDS))
     states = ','.join('?' * len(PENDING_REVIEW_STATES))
     return db.execute(f'SELECT 1 FROM documents WHERE task_id=? AND kind IN ({kinds}) AND status IN ({states})',
@@ -176,7 +171,6 @@ def last_claim_event(db: sqlite3.Connection, task_id: str) -> sqlite3.Row | None
 
 
 def claim_event_owner(event: sqlite3.Row) -> str | None:
-    """A claim_transferred event is written by the old owner, so its owner is body.new_owner, not the actor."""
     if event['kind'] == 'claim_transferred':
         return json.loads(event['body']).get('new_owner')
     return event['actor']
@@ -195,8 +189,6 @@ PROGRESS_EVENT_KINDS = (
 PROGRESS_EVENT_SQL = ','.join(f"'{kind}'" for kind in PROGRESS_EVENT_KINDS)
 
 def interruption_reason(task: dict, last_activity: float, last_progress: float, now: float) -> str:
-    """Why interrupted_tasks lists a task: expired lease, a quiet P0/P1, or a lease kept alive with no recorded
-    progress."""
     if not task['claim_until'] or task['claim_until'] <= now:
         return 'lease_expired'
     if task['priority'] <= 1 and last_activity < now - PRIORITY_STALL_SECONDS:
@@ -207,14 +199,11 @@ CLAIM_EXPIRED_REQUEUED = 'claim_expired_requeued'
 SWEEP_ACTOR = 'lease-sweep'
 LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 BLOCK_EXPIRED = 'block_expired'
-# BENCH-157: the expiry of the same block reason that stops the sweep reopening it ("keeps coming back").
 BLOCK_EXPIRY_LIMIT = 3
-# BENCH-157: existing agent blocks without a date get one spread over this window on upgrade.
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
 def require_current_version(sent: object, current: int) -> None:
-    """Optimistic concurrency check with an error that says what was sent and what is current."""
     if type(sent) is not int:
         raise Problem(
             409,
@@ -253,8 +242,6 @@ TASK_SUMMARY_FIELDS = (
     'created_by_authenticated',
 )
 
-# BENCH-142: what the web task list shows per row; long text (description, acceptance, result, checkpoint)
-# stays on /api/tasks/{id}. Receipts, blockers and subtask progress keep only what a row shows.
 TASK_LIST_FIELDS = (
     'id',
     'project_id',
@@ -285,33 +272,27 @@ def is_truthy(value: object) -> bool:
     return value is True or str(value).strip().lower() in ('1','true','yes')
 
 def task_summary(task: dict) -> dict:
-    """Small task shape for list views; read the full task with task/detail."""
     return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
 
 def linked_task_id(row: dict) -> str:
-    """BENCH-149: the ticket a stored blocker names in resolution.task_id, or ''."""
     blocker = json.loads(row['blocker']) if row.get('blocker') else {}
     return ((blocker or {}).get('resolution') or {}).get('task_id') or ''
 
 def with_warnings(task: dict, warning: str) -> dict:
-    """Add a response note to a task result; an empty warning leaves it unchanged."""
     if warning:
         task['warnings'] = [*task.get('warnings', []), warning]
     return task
 
 def task_list_item(task: dict) -> dict:
-    """BENCH-142: one row of the web task list (?view=list)."""
     return {field: task.get(field) for field in TASK_LIST_FIELDS}
 
 def lease_receipt(task: dict, token: str | None) -> dict:
-    """Minimal heartbeat response: enough to keep working without re-reading the task."""
     return {'id': task['id'], 'version': task['version'], 'status': task['status'], 'claim_owner': task['claim_owner'],
             'claim_until': task['claim_until'], 'lease_expires_at': task['claim_until'], 'claim_token': token}
 DEFAULT_BRANCHES = ('main', 'master')
 BRANCH_PREFIXES = ('refs/heads/', 'origin/', 'refs/remotes/origin/')
 
 def is_default_branch(branch: str | None) -> bool:
-    """True when a delivery receipt names the default branch (main/master, with optional remote or ref prefix)."""
     name = (branch or '').strip()
     for prefix in sorted(BRANCH_PREFIXES, key=len, reverse=True):
         if name.startswith(prefix):
@@ -320,7 +301,6 @@ def is_default_branch(branch: str | None) -> bool:
     return name in DEFAULT_BRANCHES
 
 def agent_name(raw_name: str | None) -> str:
-    """Return a stripped agent name, refusing names reserved for the Workbench web UI."""
     name = (raw_name or '').strip()
     require(
         name.lower() not in RESERVED_AGENT_NAMES,
@@ -329,7 +309,6 @@ def agent_name(raw_name: str | None) -> str:
     return name
 
 def closest_project(rows: list, key: str | None) -> tuple[str, str] | None:
-    """Best (id, name) match for a mistyped project ID, compared against IDs and names."""
     needle = str(key or '').strip().lower()
     best, best_score = None, 0.0
     for row in rows:
@@ -353,7 +332,6 @@ def closest_project(rows: list, key: str | None) -> tuple[str, str] | None:
     return best if best_score >= FUZZY_MATCH_THRESHOLD else None
 
 def project_not_found(db: sqlite3.Connection, key: str | None) -> Problem:
-    """404 naming the closest project so a wrong ID is never mistaken for an empty result."""
     match = closest_project(db.execute('SELECT id,name FROM projects ORDER BY id').fetchall(), key)
     message = f'Project "{key}" not found'
     message += f'; did you mean "{match[0]}" ({match[1]})?' if match else '; call projects to list valid IDs'
@@ -369,7 +347,6 @@ def project_summary(project: dict) -> dict:
 
 
 def model_selection(value: object) -> dict | None:
-    """Normalize optional recommendations without turning them into dispatch facts."""
     if value is None:
         return None
     require(isinstance(value, dict), 'model_selection must be an object or null')
@@ -395,7 +372,6 @@ def model_selection(value: object) -> dict | None:
     return result
 
 def cancellation(value: object) -> dict | None:
-    """Validate optional structured cancellation outcome and reason."""
     if value is None:
         return None
     require(isinstance(value, dict), 'cancellation must be an object or null')
@@ -408,7 +384,6 @@ def cancellation(value: object) -> dict | None:
 
 @dataclass
 class BatchState:
-    """Working state while a task batch is prepared: references, number allocation and idempotency bookkeeping."""
     default_project: str | None
     batch_idem: str | None
     prepared: list = dataclass_field(default_factory=list)
@@ -420,7 +395,6 @@ class BatchState:
 
 @dataclass
 class BatchEntry:
-    """One validated task of a batch, ready to insert."""
     prepared: dict
     values: dict
     source: dict
@@ -430,7 +404,6 @@ class BatchEntry:
 
 
 def resolve_batch_ref(ref: object, ref_map: dict, count: int, field_name: str) -> str:
-    """Resolve a batch index, ``#n``, ``$alias`` or task key to a task key."""
     if isinstance(ref, int) and not isinstance(ref, bool):
         require(0 <= ref < count, f'{field_name} index {ref} out of range (0..{count - 1})')
         return ref_map[f'#{ref}']
@@ -459,7 +432,6 @@ def batch_ref_id(item: dict) -> str | None:
 
 
 def resolve_batch_blocker(raw_blocker: object, ref_map: dict, count: int) -> object:
-    """Rewrite a blocker's resolution task reference to a task key."""
     if not (
         isinstance(raw_blocker, dict)
         and isinstance(raw_blocker.get('resolution'), dict)
@@ -490,7 +462,6 @@ UPDATE_FIELDS = (
 
 @dataclass
 class ReviewOutcome:
-    """How an update leaves review: the exit taken, any automatic completion route and submit problems."""
     review_exit: str | None
     auto_done_via: str
     submit_problems: list | None
@@ -535,7 +506,6 @@ AUDIT_METADATA_FIELDS = (
 
 @dataclass
 class ClaimRequest:
-    """One claim, heartbeat, release or transfer request; ``token`` becomes the token the caller holds."""
     data: dict
     actor: str
     token: str | None
@@ -554,7 +524,6 @@ class Connection(sqlite3.Connection):
 
 
 def event_summary(row: sqlite3.Row) -> dict:
-    """A comment in full, or one short line for any other event: no old/new text (BENCH-154)."""
     if row['kind'] == 'comment':
         return dict(row)
     try:
@@ -568,9 +537,8 @@ def event_summary(row: sqlite3.Row) -> dict:
 
 
 def transaction_operation() -> str:
-    """Name the Store method that opened a transaction: the frame above Store.transaction's context manager."""
     frame = inspect.currentframe()
-    for _ in range(3):  # this function, Store.transaction, contextmanager.__enter__
+    for _ in range(3):
         frame = frame.f_back if frame else None
     return frame.f_code.co_qualname if frame else 'unknown'
 
@@ -665,12 +633,10 @@ class Store(Documents, Artifacts, Planning, Schedules):
         if 'work_type' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute("ALTER TABLE tasks ADD COLUMN work_type TEXT NOT NULL DEFAULT 'planned'")
         project_columns={r[1] for r in db.execute('PRAGMA table_info(projects)')}
-        # BENCH-124: a project can be paused or archived so agents and dispatchers leave it alone.
         for column in ('status','status_reason','resume_on'):
             if column not in project_columns:
                 default="'active'" if column=='status' else "''"
                 db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
-        # BENCH-110: a project can require a complete Proof block before its tickets reach review or done.
         if 'require_proof' not in project_columns:
             db.execute('ALTER TABLE projects ADD COLUMN require_proof INTEGER NOT NULL DEFAULT 0')
 
@@ -693,7 +659,6 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
         if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(document_revisions)')}:
             db.execute("ALTER TABLE document_revisions ADD COLUMN source TEXT NOT NULL DEFAULT '{}'")
         review_columns={r[1] for r in db.execute('PRAGMA table_info(document_reviews)')}
-        # BENCH-94: a submission may carry the decision it asks for; a human decision may carry answers.
         if 'request' not in review_columns:
             db.execute('ALTER TABLE document_reviews ADD COLUMN request TEXT')
         if 'answers' not in review_columns:
@@ -718,7 +683,6 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
             created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
             UNIQUE(project_id,number))''')
         if any(r[1]=='project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')):
-            # BENCH-88: workspace-level initiatives have no owning project.
             db.execute('''CREATE TABLE milestones_v2 (
                 id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),number INTEGER NOT NULL,
                 title TEXT NOT NULL,description TEXT NOT NULL,outcome TEXT NOT NULL,status TEXT NOT NULL,
@@ -762,8 +726,6 @@ idempotency_key FROM milestones''')
 
     @staticmethod
     def _migrate_block_dates(db: sqlite3.Connection) -> None:
-        """BENCH-157: blocked agent-owned tickets with neither check_after nor a ticket to wait on get a check date,
-        spread over 48 hours so they do not all return to ready at once. Repeatable: dated rows are skipped."""
         rows = db.execute(
             """SELECT id FROM tasks WHERE status='blocked' AND json_valid(blocker)
             AND json_extract(blocker,'$.resolution.owner')='agent'
@@ -789,8 +751,6 @@ idempotency_key FROM milestones''')
                 'Cannot migrate invalid legacy task priorities',
                 500,
             )
-            # Run once: legacy Normal joins Medium at P2; Low becomes P3.
-            # Keep recency/claims intact, but fence stale optimistic versions.
             for row in db.execute('SELECT id,project_id,priority FROM tasks WHERE priority IN (3,4)').fetchall():
                 priority = LEGACY_PRIORITIES[row['priority']]
                 db.execute('UPDATE tasks SET priority=?,version=version+1 WHERE id=?',(priority,row['id']))
@@ -806,8 +766,6 @@ idempotency_key FROM milestones''')
         if 'completed_at' in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             return
         db.execute('ALTER TABLE tasks ADD COLUMN completed_at REAL')
-        # Historical imports may be done without a known completion date.
-        # Only explicit completion transitions are evidence for a backfill.
         for row in db.execute("SELECT id FROM tasks WHERE status='done'").fetchall():
             completed_at = self._legacy_completion_time(db, row['id'])
             if completed_at is not None:
@@ -833,7 +791,6 @@ idempotency_key FROM milestones''')
 
     def _migrate_task_extras(self, db: sqlite3.Connection) -> None:
         db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
-        # BENCH-142: newest receipt per listed task, and each project's newest event, without scanning events.
         db.execute('CREATE INDEX IF NOT EXISTS event_kind_ticket ON events(kind,task_id,id)')
         db.execute('CREATE INDEX IF NOT EXISTS event_project_time ON events(project_id,created_at)')
         if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
@@ -846,7 +803,6 @@ BETWEEN 1 AND 10)
                 BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
         if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
-        # BENCH-145: why a task waits in review, and the question when it waits for a decision.
         for column in ('review_reason','review_question'):
             if column not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
                 db.execute(f'ALTER TABLE tasks ADD COLUMN {column} TEXT')
@@ -897,23 +853,12 @@ BETWEEN 1 AND 10)
             self.rebuild_search_index(db)
 
     def migrate_backlog_status(self, db: sqlite3.Connection) -> None:
-        """BENCH-91: rename backlog rows to needs_spec.
-
-        Runs at every start rather than once per schema version, so rows written by the previous
-        release (during a container swap or after a rollback) are converted too. Recency is kept;
-        the version bump fences stale optimistic versions.
-        """
         for row in db.execute('SELECT id,project_id FROM tasks WHERE status=?', (LEGACY_NEEDS_SPEC,)).fetchall():
             db.execute('UPDATE tasks SET status=?,version=version+1 WHERE id=?', (NEEDS_SPEC, row['id']))
             self.event(db, row['id'], row['project_id'], 'status_migrated', 'schema-migration',
                        json.dumps({'previous_status': LEGACY_NEEDS_SPEC, 'status': NEEDS_SPEC}))
 
     def migrate_missing_completion_times(self, db: sqlite3.Connection) -> None:
-        """BENCH-120: annotate legacy done tasks that have no completed_at, once each.
-
-        The value stays null because no event proves when they finished (see the schema 6 backfill);
-        lists already sort them by updated_at. The event records why, so the gap is explained rather than silent.
-        """
         for row in db.execute("""SELECT id,project_id,updated_at FROM tasks WHERE status='done' AND completed_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id=tasks.id AND \
 e.kind='completed_at_unknown')""").fetchall():
@@ -933,11 +878,6 @@ e.kind='completed_at_unknown')""").fetchall():
             )
 
     def migrate_overwritten_review_results(self, db: sqlite3.Connection) -> None:
-        """BENCH-116: put back results that a human approval replaced with the approval text.
-
-        The agent's text survives in the latest 'updated' event that set a non-empty result. Runs at
-        every start and is idempotent: a restored task no longer carries the approval text.
-        """
         for row in db.execute(
             'SELECT id,project_id,created_by,title,description,acceptance FROM tasks WHERE result=?', (APPROVAL_RESULT,)
         ).fetchall():
@@ -985,17 +925,14 @@ e.kind='completed_at_unknown')""").fetchall():
             LOG.info('BENCH-116: restored result of %s', row['id'])
 
     def migrate_credentials(self, db: sqlite3.Connection) -> None:
-        """BENCH-85 schema, additive only so the previous release still runs on a migrated database."""
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
         if 'updated_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
-            # BENCH-95: who last changed the ticket. Nullable: existing rows stay unknown until their next change.
             db.execute('ALTER TABLE tasks ADD COLUMN updated_by TEXT')
         db.execute('''CREATE TABLE IF NOT EXISTS agent_tokens (
             id TEXT PRIMARY KEY, agent TEXT NOT NULL, scope TEXT NOT NULL, label TEXT NOT NULL,
             token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at REAL NOT NULL,
             last_used_at REAL, revoked_at REAL, revoked_by TEXT)''')
-        # BENCH-183: NULL capabilities means unrestricted, so tokens minted before this column keep their access.
         token_columns = {row['name'] for row in db.execute('PRAGMA table_info(agent_tokens)')}
         if 'capabilities' not in token_columns:
             db.execute('ALTER TABLE agent_tokens ADD COLUMN capabilities TEXT')
@@ -1046,7 +983,6 @@ e.kind='completed_at_unknown')""").fetchall():
             return open_asks(db)
 
     def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
-        """An Ask is immutable once sent: an edit supersedes it with the next version."""
         with self.transaction() as db:
             validate_ask(body)
             version = 1
@@ -1060,14 +996,12 @@ e.kind='completed_at_unknown')""").fetchall():
             return record_view(row)
 
     def resolve_ask(self, ask_id: str, version: int, outcome: str, actor: str, human: bool) -> dict:
-        """Only Kevin resolves an Ask, from his login session. Agents are refused here."""
         require(human, 'Only Kevin can resolve an Ask', 403)
         return self.record_ask_resolution(ask_id, version, outcome, actor, None)
 
     def approve_ask_from_telegram(
             self, ask_id: str, version: int, outcome: str, actor: str, telegram_user_id: str,
     ) -> dict:
-        """A press from Kevin's Telegram id, through the approve-only token; the id is logged with the resolution."""
         return self.record_ask_resolution(ask_id, version, outcome, actor, telegram_user_id)
 
     def record_ask_resolution(
@@ -1082,7 +1016,6 @@ e.kind='completed_at_unknown')""").fetchall():
             return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:
-        """Record that a Boardroom thread closed, with the records it wrote. Flags threads that wrote nothing."""
         body = thread_close_body(thread, memory_diff, no_changes)
         with self.transaction() as db:
             missing = missing_record_ids(db, memory_diff)
@@ -1108,7 +1041,6 @@ e.kind='completed_at_unknown')""").fetchall():
             return insert_run(db, row)
 
     def sync_changes(self, cursor: str | None, limit: str | None = None) -> dict:
-        """BENCH-222: tasks, task events and run metrics changed after `cursor`, for Boardroom's scheduled pull."""
         position, size = decode_cursor(cursor), page_limit(limit)
         with self.connect() as db:
             db.execute('BEGIN')
@@ -1180,7 +1112,6 @@ e.kind='completed_at_unknown')""").fetchall():
             self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, *details: str,
             reply: int | None = None
     ) -> int:
-        """Record an audit event; ``details`` is ``(actor, body)``."""
         actor, body = details
         now = time.time()
         event_id = db.execute(
@@ -1205,10 +1136,6 @@ e.kind='completed_at_unknown')""").fetchall():
         return event_id
 
     def index_search_item(self, db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
-        """Replace one search row.
-
-        ``fields`` is (project_id, task_id, document_id, doc_kind, author, created_at, title, body).
-        """
         project_id, task_id, document_id, doc_kind, author, created_at, title, body = fields
         db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
         if title or body:
@@ -1381,7 +1308,6 @@ e.kind='completed_at_unknown')""").fetchall():
             'created_at': float(row['created_at']),
         }
         if kind == 'tasks':
-            # BENCH-95: live last-change attribution; the index row only knows the creator.
             current = db.execute('SELECT * FROM tasks WHERE id=?', (entity_id,)).fetchone()
             current = dict(current) if current else {}
             item['updated_by'] = current.get('updated_by')
@@ -1389,7 +1315,6 @@ e.kind='completed_at_unknown')""").fetchall():
         return item
 
     def project_activity(self, db: sqlite3.Connection, key: str | None = None) -> dict:
-        """BENCH-113: project id -> newest of its own update, its tasks, its events and its documents, in one query."""
         rows = db.execute('''SELECT p.id, max(p.updated_at,
                 coalesce((SELECT max(updated_at) FROM tasks WHERE project_id=p.id), 0),
                 coalesce((SELECT max(created_at) FROM events WHERE project_id=p.id), 0),
@@ -1412,7 +1337,6 @@ e.kind='completed_at_unknown')""").fetchall():
         return item
 
     def task(self, db: sqlite3.Connection, key: str, lean: bool = False) -> dict:
-        """The full task; `lean` skips receipt and hierarchy lookups (for counts and action lists)."""
         row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
         require(row is not None, 'Task not found', 404)
         item = dict(row)
@@ -1450,8 +1374,6 @@ e.kind='completed_at_unknown')""").fetchall():
         return self.hierarchy(db,item)
 
     def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
-        """BENCH-124: claims on a paused or archived project are refused; heartbeat, release and transfer stay
-        allowed."""
         project = self.project(db, key)
         if project['status'] != 'active':
             detail = f": {project['status_reason']}" if project['status_reason'] else ''
@@ -1463,7 +1385,6 @@ e.kind='completed_at_unknown')""").fetchall():
             )
 
     def require_project(self, db: sqlite3.Connection, key: str) -> None:
-        """Reject an unknown project filter instead of silently matching nothing."""
         if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
             raise project_not_found(db, key)
 
@@ -1546,7 +1467,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                         {'from': previous['status'], 'to': status, 'reason': status_reason, 'resume_on': resume_on}
                     ),
                 )
-                # BENCH-186: pausing parks the project's open tickets; resuming returns them to ready.
                 if status == 'active':
                     resume_parked_tasks(db, key, actor, self.event)
                 else:
@@ -1557,7 +1477,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         return self.listing_page(filters)['items']
 
     def listing_page(self, filters: dict) -> dict:
-        """Matching tasks for one page plus the total that match, so callers can tell when a list is cut."""
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
             status=canonical_status(filters.get('status'))
@@ -1583,7 +1502,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             return {'items': [self.task(db, key) for key in ids], 'total': total}
 
     def _listing_where(self, filters: dict, status: str | None) -> tuple[str, list] | None:
-        """The task-id query and its arguments; None when the filters cannot match on this schema."""
         sql, args = 'SELECT id FROM tasks WHERE 1=1', []
         if status=='active':
             sql+=" AND status NOT IN ('done','cancelled')"
@@ -1658,12 +1576,9 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if not sort_by:
             return STATUS_RANK_ORDER+',priority,created_at,id'
         column=sort_columns[sort_by]
-        # Missing agents remain last in either direction; ties never jump.
         return f'{column} IS NULL,{column} {direction.upper()},created_at,id'
 
     def list_rows(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
-        """BENCH-142: task rows with the list and summary fields, in a fixed number of queries instead of several
-        per task. Blocker, subtask progress and receipt are cut to what a list row shows."""
         wanted = json.dumps(ids)
         present = {r[1] for r in db.execute('PRAGMA table_info(tasks)')}
         columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS) if c in present)
@@ -1703,12 +1618,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             blocker = task['blocker']
             if blocker:
                 resolution = blocker.get('resolution') or {}
-                # BENCH-157: the check-again date and the keeps-coming-back mark appear only when set.
                 extra = {k: blocker[k] for k in ('check_after', 'keeps_coming_back') if blocker.get(k)}
                 task['blocker'] = {'cause': blocker.get('cause'), **extra, 'resolution': {
                     'owner': resolution.get('owner'), 'task_id': resolution.get('task_id'),
                     'user_action': (resolution.get('user_action') or '').strip().split('\n')[0][:200]}}
-            # BENCH-149: the blocked page shows each linked ticket's title and status inline.
             task['prerequisites'] = [prerequisite_rows.get(i, {'id': i, 'title': '', 'status': None})
                                      for i in linked.get(key, [])]
             receipt = receipts.get(key)
@@ -1717,10 +1630,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         return items
 
     def change_marker(self) -> str:
-        """BENCH-106: a short token that changes whenever anything the web UI shows may have changed.
-
-        The newest event id catches task, document and review activity; the newest updated_at of each
-        table catches edits that write no event (milestones, schedules, project settings)."""
         with self.connect() as db:
             newest_event = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
             stamps = [
@@ -1730,7 +1639,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         return f"{newest_event}-{max(stamps):.6f}"
 
     def status_counts(self, filters: dict) -> dict:
-        """Return exact task counts by status using the task-list filters."""
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
             sql, args = 'SELECT status, count(*) AS total FROM tasks WHERE 1=1', []
@@ -1738,7 +1646,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 sql += ' AND project_id=?'
                 args.append(filters['project_id'])
             if hides_paused(filters):
-                sql += COUNT_VISIBLE_SQL  # BENCH-185: the Blocked and Review tab counts match their lists
+                sql += COUNT_VISIBLE_SQL
             if filters.get('work_type') and self.schema_version >= MILESTONES_SCHEMA_VERSION:
                 sql += ' AND work_type=?'
                 args.append(filters['work_type'])
@@ -1791,7 +1699,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         )
 
     def require_blocker_to_block(self, values: dict, old: dict | None = None) -> None:
-        """BENCH-118: a blocked task says why. Existing blocked tasks may be edited without gaining one."""
         if values['status'] != 'blocked' or values['blocker']:
             return
         require(
@@ -1814,17 +1721,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         db.execute('DELETE FROM dependencies WHERE task_id=?', (key,))
         db.executemany('INSERT INTO dependencies VALUES(?,?)', [(key,v) for v in values])
         if set(values) - before:
-            # BENCH-174: resolution links of blocked tickets count, so a cycle through them is refused too.
             wait_graph.refuse_cycle(db, [key], f'Cannot make {key} depend on {listed_ids(values)}: ')
         if validate_graph:
             self.validate_work_graph(db)
 
     def record_blocking_dependency(self, db: sqlite3.Connection, key: str, blocker: dict | None, actor: str) -> None:
-        """BENCH-156: a block with cause 'dependency' naming a ticket adds that ticket to depends_on, once.
-
-        The link then outlives the release, so the ticket is not offered again until that ticket finishes. Cycles and
-        parent/subticket order conflicts are refused; the caller's transaction then saves nothing.
-        """
         named = ((blocker or {}).get('resolution') or {}).get('task_id') or ''
         if not blocker or blocker.get('cause') != 'dependency' or not named:
             return
@@ -2006,8 +1907,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
                 for p in prepared
             ]
-            # Insert tasks first without parent_id so forward parent references in the same batch succeed,
-            # then apply task_scope and dependencies and validate_work_graph across the entire batch.
             for entry in entries:
                 park_new_task(db, entry.prepared['project'], entry.values)
                 self._batch_insert(db, entry, actor, now, authenticated)
@@ -2229,11 +2128,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def guard_claim(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, required: bool = False
     ) -> None:
-        """Fence writes on claimed tasks; raise a 409 whose code says exactly which check failed."""
         self._check_claim(db, key, (actor, token), required, False)
 
     def guard_heartbeat(self, db: sqlite3.Connection, key: str, actor: str, token: str) -> None:
-        """Like a required guard_claim, but an in-progress task's own expired lease may still be resumed."""
         self._check_claim(db, key, (actor, token), True, True)
 
     def _check_claim(
@@ -2278,7 +2175,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
-        """Completing work needs the caller's active claim, the human web UI, or an explicit retroactive reason."""
         if actor==HUMAN_ACTOR or retroactive_reason:
             return
         try:
@@ -2294,7 +2190,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             ) from error
 
     def require_no_draft_documents(self, db: sqlite3.Connection, key: str) -> None:
-        """BENCH-112: refuse (rather than auto-submit) so the agent decides which revision goes to the human."""
         drafts = [
             row['id']
             for row in db.execute("SELECT id FROM documents WHERE task_id=? AND status='draft' ORDER BY id", (key,))
@@ -2339,12 +2234,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def _update_values(
         self, db: sqlite3.Connection, old: dict, data: dict, actor: str, review_reason: str | None
     ) -> dict:
-        """The merged task values for an update, after the validation that needs only the request and stored task."""
         key = old['id']
         values = {**old, **{k:v for k,v in data.items() if k in UPDATE_FIELDS}}
         if values['status'] != 'cancelled' and 'cancellation' not in data:
             values['cancellation'] = None
-        # BENCH-157: a stored blocker was validated when it was set and may carry fields only the sweep writes.
         stored_blocker = None if 'blocker' in data else old['blocker']
         values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
@@ -2404,7 +2297,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def _update_transition_rules(
         self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome, authority: tuple[str, str, str]
     ) -> None:
-        """Rules for moving a task into or out of a terminal, started or finished state."""
         old, values, data = change.old, change.values, change.data
         key = old['id']
         if values['status'] in TERMINAL:
@@ -2427,8 +2319,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.require_completion_authority(db,key,*authority)
 
     def _require_reopen_allowed(self, db: sqlite3.Connection, values: dict) -> None:
-        # BENCH-128: only a real reopen needs open ancestors; finishing a child (review/done)
-        # under a done parent is allowed and leaves the parent done.
         ancestor=values.get('parent_id')
         while ancestor:
             parent=self.task(db,ancestor)
@@ -2495,8 +2385,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if values['status'] == 'in_progress':
             return
         if values['status'] == 'done':
-            # Retain the last owner as historical attribution while dropping
-            # the active lease and its fencing token.
             db.execute('UPDATE tasks SET claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
         else:
             db.execute('UPDATE tasks SET claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
@@ -2551,8 +2439,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return result_task
 
     def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
-        """BENCH-110: in a project that requires Proof, planned and experimental tickets reach review or done only
-        with a valid block."""
         if (
             values['status'] not in ('review', 'done')
             or old['status'] == values['status']
@@ -2574,13 +2460,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     def check_review_exit(
             self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool = False
     ) -> str | None:
-        """BENCH-115: how a task may leave review through update_task. Humans decide with review_task instead.
-
-        Returns 'withdrawn' (back to ready or blocked, with a reason), 'auto_done' (the server verified the Proof,
-        documents, labels and delivery itself), 'proposal_done' (an investigation whose document is submitted,
-        BENCH-145), 'superseded' (any agent, naming the live superseding ticket, BENCH-145) or None when the task is
-        not leaving review.
-        """
         old,values,data=change.old,change.values,change.data
         if old['status']!='review' or values['status']=='review':
             return None
@@ -2620,8 +2499,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     def require_review_exit_authority(
             self, db: sqlite3.Connection, old: dict, actor: str, authenticated: bool
     ) -> None:
-        """The submitter or a human moves a task out of review. BENCH-145: so does any authenticated agent once the
-        submitter is unknown or has been inactive for 24 hours, except on a security_close ticket."""
         if actor==HUMAN_ACTOR:
             return
         held=held_labels(old)
@@ -2643,7 +2520,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         )
 
     def review_completion(self, db: sqlite3.Connection, old: dict, values: dict) -> str:
-        """An agent completing a task in review: an investigation on its submitted document, else verified work."""
         changed=[key for key in ('title','work_type','labels','result') if values[key]!=old[key]]
         require(
             not changed,
@@ -2666,13 +2542,11 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     def review_submission(
             self, db: sqlite3.Connection, change: TaskChange, actor: str, reason: str | None
     ) -> tuple[str, list[str] | None]:
-        """BENCH-145: a task entering review. Returns how it auto-completed ('' when it waits) and, for a
-        submission from in_progress that waits, the problems that kept it in review."""
         old,values,data=change.old,change.values,change.data
         if reason is None:
             return self.reasonless_submission(db,old,values,actor)
         question=string(data,'reason',limit=10000) if data.get('reason') is not None else ''
-        require_reason_fits(old,reason,question)  # judged on the stored task, never on this request's edits
+        require_reason_fits(old,reason,question)
         if reason!=PROPOSAL_REVIEW:
             return '', [f'review_reason {reason} waits for a human']
         changed=[key for key in ('title','work_type','labels') if values[key]!=old[key]]
@@ -2690,8 +2564,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     def reasonless_submission(
             self, db: sqlite3.Connection, old: dict, values: dict, actor: str
     ) -> tuple[str, list[str] | None]:
-        """Before BENCH-145 a submission needed no reason. From an agent it is still accepted when the server verifies
-        it for done (BENCH-123); otherwise it is refused with the exits that fit. A human's submission waits."""
         if actor==HUMAN_ACTOR:
             return '', (self.submit_auto_done_problems(db,old,values,actor) if old['status']=='in_progress' else None)
         if old['status']!='in_progress':
@@ -2703,7 +2575,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return 'submit', []
 
     def store_review_reason(self, db: sqlite3.Connection, key: str, change: TaskChange, reason: str | None) -> None:
-        """BENCH-145: keep why a task waits in review while it is there; leaving review clears it."""
         old,values,data=change.old,change.values,change.data
         if values['status']!='review':
             db.execute('UPDATE tasks SET review_reason=NULL,review_question=NULL WHERE id=?',(key,))
@@ -2714,7 +2585,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         db.execute('UPDATE tasks SET review_reason=?,review_question=? WHERE id=?',(reason,question or None,key))
 
     def require_valid_superseding(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> None:
-        """BENCH-145: an agent cancelling a ticket as superseded names the live ticket that replaces it."""
         outcome=values['cancellation']
         if actor==HUMAN_ACTOR or not outcome or outcome['resolution']!='superseded' or old['status']=='cancelled':
             return
@@ -2722,14 +2592,10 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         require(not problem,'Cancelling as superseded: '+problem)
 
     def review_load(self) -> dict:
-        """BENCH-145: how many tasks wait in review across projects, with a warning past the limit."""
         with self.connect() as db:
             return review_load(db)
 
     def your_actions(self, filters: dict | None = None) -> dict:
-        """BENCH-145: blocked tasks waiting on the user's hands, oldest first, with the steps to take. BENCH-148:
-        requeued_last_day counts orphaned claims the lease sweep returned to ready in the last 24 hours. BENCH-185:
-        paused and archived projects are left out unless project_id names one or include_paused is set."""
         project=(filters or {}).get('project_id')
         owners=','.join('?' * len(USER_OWNERS))
         with self.connect() as db:
@@ -2747,8 +2613,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return {'items': items, 'count': len(items), 'requeued_last_day': requeued}
 
     def probably_finished(self, filters: dict | None = None) -> dict:
-        """BENCH-159: open, unclaimed tickets whose work looks finished (healthy delivery, approved document or
-        all subtasks done), with the evidence for each rule. Read-only: it never changes a ticket."""
         project=(filters or {}).get('project_id') or None
         with self.connect() as db:
             self.require_project(db,project)
@@ -2757,8 +2621,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return {'items': items, 'count': len(items), 'checked_at': now}
 
     def stuck_chains(self, filters: dict | None = None) -> dict:
-        """BENCH-174: blocked tickets whose wait chain (depends_on, blocked_by and blocker.resolution.task_id) is
-        circular or runs into a cancelled resolution ticket, so it can never reach done. Read-only."""
         project=(filters or {}).get('project_id') or None
         with self.connect() as db:
             self.require_project(db,project)
@@ -2766,7 +2628,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return {'items': items, 'count': len(items)}
 
     def complete_user_action(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
-        """BENCH-145: the user did the manual step, so the ticket returns to ready for its agent."""
         require(human,'Only Kevin, signed in to the web UI, can mark a manual action done',403)
         note=string(data,'note',limit=2000)
         with self.transaction() as db:
@@ -2789,8 +2650,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return self.task(db,key)
 
     def review_submitter(self, db: sqlite3.Connection, key: str) -> str:
-        """The actor whose change last moved this task into review, read from its audit trail. Only the latest
-        status change counts (BENCH-145), so the submitter of an earlier review cycle never does."""
         for event in db.execute(
             "SELECT kind,actor,body FROM events WHERE task_id=? AND kind IN ('updated','review_decided') "
             'ORDER BY id DESC',
@@ -2808,7 +2667,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return ''
 
     def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:
-        """Only a human removes a human-only label, or retypes a task that is waiting in review."""
         if actor==HUMAN_ACTOR:
             return
         kept=label_keys(values['labels'])
@@ -2821,8 +2679,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         )
 
     def submit_auto_done_problems(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> list[str]:
-        """BENCH-123: why a submission cannot skip review (empty when it can). Judged on the stored work_type and
-        labels, plus the result being submitted."""
         if actor==HUMAN_ACTOR:
             return ['a human submission always waits for a human decision']
         if values['work_type']!=old['work_type'] or values['labels']!=old['labels']:
@@ -2830,8 +2686,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         return verification_problems(db,values)
 
     def validate_proof(self, key: str, data: dict) -> dict:
-        """BENCH-123: dry-run the auto-done gate on a task's stored result, or on a result supplied to check before
-        submitting."""
         with self.connect() as db:
             task=self.task(db,key)
             result=data.get('result',task['result'])
@@ -2840,7 +2694,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return {'id':task['id'],'would_auto_done':not problems,'problems':problems,'proof_format':PROOF_FORMAT}
 
     def recently_auto_done(self, project: str | None = None, days: int = 14, limit: int = 20) -> list[dict]:
-        """BENCH-115: tasks the server closed without review, newest first, so a human can reopen any of them."""
         since=time.time()-days*86400
         with self.connect() as db:
             rows = db.execute(
@@ -2857,8 +2710,6 @@ ORDER BY e.id DESC LIMIT ?""",
             return items
 
     def reevaluate_reviews(self, actor: str, dry_run: bool = False) -> list[str]:
-        """BENCH-115: close tasks waiting in review that already meet the auto-done rule. Idempotent; returns their
-        ids."""
         with self.transaction() as db:
             return self.reevaluate_reviews_in(db,actor,dry_run)
 
@@ -2882,11 +2733,6 @@ ORDER BY e.id DESC LIMIT ?""",
         return moved
 
     def migrate_reevaluate_reviews(self, db: sqlite3.Connection) -> None:
-        """BENCH-115: run the re-evaluation once, at the first start of the release that introduces the rule.
-
-        The marker table is additive, so the previous release still starts on this database. A later start never
-        repeats it, so a task a human reopened is not closed again.
-        """
         db.execute(
             'CREATE TABLE IF NOT EXISTS one_off_migrations (name TEXT PRIMARY KEY, ran_at REAL NOT NULL, detail TEXT '
             'NOT NULL)'
@@ -2902,12 +2748,6 @@ ORDER BY e.id DESC LIMIT ?""",
         LOG.info('BENCH-115: auto-done %d reviewed tasks: %s',len(moved),', '.join(moved))
 
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
-        """BENCH-118: when a task finishes or is cancelled, ready every dependant that was only waiting on it.
-
-        A dependant moves when its blocker cause is 'dependency' and every dependency (and any task its
-        resolution names) is finished. Blocks for other causes stay blocked, even when their resolution
-        names this task (BENCH-156); task() flags them as dependencies_resolved.
-        """
         rows = db.execute(
             "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
             "dependencies WHERE depends_on=?) OR blocker LIKE ?)",
@@ -2954,7 +2794,6 @@ ORDER BY e.id DESC LIMIT ?""",
         )
 
     def review_task(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
-        """Apply an explicit human decision to a task submitted for review."""
         require(human,'Task review decisions require a signed-in human in the web UI',403)
         action=string(data,'action',required=True)
         require(action in ('approve','reject','request_changes'),'Invalid task review action')
@@ -3019,12 +2858,10 @@ ORDER BY e.id DESC LIMIT ?""",
             return self.task(db,key)
 
     def record_recovery(self, db: sqlite3.Connection, task: dict, actor: str, reason: str) -> None:
-        """BENCH-119: log a takeover of another agent's expired or stalled claim, with the previous owner and reason."""
         self.event(db,task['id'],task['project_id'],'claim',actor,'recovered')
         self.event(db,task['id'],task['project_id'],'claim_recovered',actor,json.dumps({'old_owner':task['claim_owner'],'new_owner':actor,'reason':reason}))
 
     def record_next_task_claim(self, db: sqlite3.Connection, previous: dict, actor: str) -> None:
-        """BENCH-119: next_task logs a plain claim, a resume by the same owner, or a recovery from another owner."""
         if previous['status'] != 'in_progress':
             self.event(db,previous['id'],previous['project_id'],'claim',actor,'claim')
         elif previous['claim_owner'] == actor:
@@ -3064,7 +2901,6 @@ ORDER BY e.id DESC LIMIT ?""",
             return result
 
     def _claim_next_key(self, db: sqlite3.Connection, req: ClaimRequest, work_type: str | None) -> str:
-        """The next ready (or recoverable) task in the requested project."""
         data = req.data
         require(req.action=='claim', 'Task ID required')
         require(
@@ -3094,7 +2930,6 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         return row[0]
 
     def _claim_authorize(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
-        """Check the caller may take this action; returns the claim reason and whether it resumes a lease."""
         if req.action in ('heartbeat','release','transfer'):
             resumed=req.action=='heartbeat' and not task['claim_active']
             if req.action=='heartbeat':
@@ -3120,7 +2955,6 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         if task['status']=='in_progress':
             return self._claim_recovery(db, task, req)
         if unblocking:
-            # BENCH-137: the agent that parked its own claim in blocked takes it back once the blocker clears.
             return string(req.data, 'reason', required=True, limit=2000), True
         require(not task['claim_active'],'Task already has an active claim',409)
         return '', False
@@ -3146,7 +2980,6 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         return reason, resumed
 
     def _claim_write(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> None:
-        """Write the new lease state; sets ``req.token`` to the token the caller now holds."""
         key = task['id']
         if req.action=='release':
             self._claim_release(db, key, req)
@@ -3162,7 +2995,6 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             )
         else:
             req.token = req.token if req.action=='heartbeat' else secrets.token_urlsafe(32)
-            # BENCH-120: a heartbeat only renews the lease, so it must not invalidate a concurrent human edit.
             version_step = 0 if req.action=='heartbeat' else 1
             db.execute(
                 "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
@@ -3369,8 +3201,6 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             return self.task(db,key)
 
     def ready_queue(self, filters: dict | None = None) -> dict:
-        """Truly actionable tasks: ready, unclaimed, no unfinished dependencies or open subtickets, in an active
-        project unless include_paused is set (BENCH-185)."""
         filters=filters or {}
         try:
             limit=max(1,min(500,int(filters.get('limit',100))))
@@ -3473,9 +3303,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def requeue_expired_claims(
             self, now: float | None = None, grace_seconds: float = LEASE_REQUEUE_GRACE_SECONDS
     ) -> list[dict]:
-        """BENCH-148: return orphaned in_progress tasks to ready once their lease ended more than grace_seconds ago
-        and nothing (no event, no edit) has touched them since. The claim is cleared, the checkpoint kept, and a
-        claim_expired_requeued event names the old owner, the lease end and the last activity."""
         now = time.time() if now is None else float(now)
         requeued = []
         with self.transaction() as db:
@@ -3506,10 +3333,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return requeued
 
     def expire_blocks(self, now: float | None = None) -> list[dict]:
-        """BENCH-157: return agent-owned blocked tickets whose check_after has passed to ready, clearing the blocker,
-        with a block_expired event. The third expiry of the same reason leaves the ticket blocked, without a date and
-        marked keeps_coming_back. Blocks owned by anyone else, and tickets still waiting on an unfinished
-        dependency, are left alone."""
         now = time.time() if now is None else float(now)
         expired = []
         with self.transaction() as db:
@@ -3555,7 +3378,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return expired
 
     def detail(self, key: str, events: str = 'full') -> dict:
-        """Read one ticket; ``events='summary'`` keeps comments whole and shortens other events (BENCH-154)."""
         require(events in ('full', 'summary'), 'events must be full or summary')
         with self.connect() as db:
             task = self.task(db,key)
@@ -3589,7 +3411,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
-        # A coordinator reports a launch it performed. Workbench never starts agents.
         metadata={k:string(data,k,required=True,limit=200) for k in ('machine','coordinator','model')}
         metadata['effort']=string(data,'effort',required=True,limit=30)
         require(metadata['effort']=='medium','Dispatch effort must be medium')
@@ -3597,7 +3418,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             phase=string(data,'phase',required=True,limit=30)
             require(phase in ('planning','implementation'),'Dispatch phase must be planning or implementation')
             metadata['phase']=phase
-        # BENCH-114: optional run context, and a failed start recorded as its own audit kind.
         for field in ('run_id','directive'):
             if data.get(field):
                 metadata[field]=string(data,field,limit=200)
@@ -3622,7 +3442,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def require_delivery_author(self, db: sqlite3.Connection, task: dict, actor: str, token: str) -> None:
-        """Allow the active claim holder, or after the claim ended the agent that last held a done or review task."""
         claim = db.execute(
             'SELECT claim_owner,claim_token,claim_until FROM tasks WHERE id=?', (task['id'],)
         ).fetchone()
@@ -3644,17 +3463,12 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         raise Problem(409, 'Active claim and its token required to record delivery')
 
     def last_claim_holder(self, db: sqlite3.Connection, task_id: str, claim_owner: str | None) -> str | None:
-        """Name the agent that last held the claim: the kept owner, else the owner set by the last claim event.
-
-        A claim_transferred event is written by the old owner, so its owner is body.new_owner, not the actor.
-        """
         if claim_owner:
             return claim_owner
         last_claim = last_claim_event(db, task_id)
         return claim_event_owner(last_claim) if last_claim else None
 
     def parked_by(self, db: sqlite3.Connection, task_id: str, actor: str) -> bool:
-        """BENCH-137: the actor held the last claim and made every status change since, so it parked the task."""
         last_claim = last_claim_event(db, task_id)
         if not last_claim or claim_event_owner(last_claim) != actor:
             return False
@@ -3666,7 +3480,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchone() is None
 
     def record_delivery(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
-        """Append a structured, auditable release receipt to a task; earlier receipts stay in the audit log."""
         allowed={'commit_sha','branch','worktree','keg_job_id','release_id','live_url','health_status','summary','evidence','non_default_branch_reason'}
         require(isinstance(data,dict),'Delivery receipt must be a JSON object')
         unknown=sorted(set(data).difference(allowed))
@@ -3730,7 +3543,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             }
 
     def record_slate(self, data: dict, actor: str) -> dict:
-        """Announce an implementer or coordinator work slate for a working period."""
         require(isinstance(data, dict), 'Slate payload must be a JSON object')
         task_ids = data.get('task_ids')
         require(isinstance(task_ids, list) and task_ids, 'task_ids must be a non-empty list of task IDs')
@@ -3858,7 +3670,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             metadata={}
         if not isinstance(metadata,dict):
             metadata={}
-        # Only expose explicit coordination fields, never arbitrary private payloads.
         item['metadata'] = {k: metadata[k] for k in AUDIT_METADATA_FIELDS if k in metadata}
         if item['kind']=='comment':
             item['metadata']['summary']=(item['body'] or '')[:ACTIVITY_SUMMARY_CHARS]
@@ -3873,7 +3684,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         item.pop('body')
         item['elapsed_seconds']=None
         if item['kind']=='updated' and metadata.get('status')=='done':
-            # Latest claim in this completion cycle. No claim means unknown duration.
             start = db.execute(
                 """SELECT created_at FROM events WHERE task_id=? AND id<? AND kind IN \
 ('claim','claim_recovered','claim_resumed','claim_transferred')
@@ -3927,7 +3737,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             }
 
     def dashboard(self, filters: dict | None = None) -> dict:
-        """BENCH-151: homepage chart aggregates, cached until the next event or a short expiry."""
         filters = filters or {}
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
         offset = dashboard.offset_minutes(filters.get('tz'))
@@ -3958,7 +3767,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
 
     @staticmethod
     def _stats_turnaround(db: sqlite3.Connection, project_id: str | None, params: tuple, now: float) -> dict:
-        """Completion durations and recent throughput."""
         done_where = "WHERE status='done'" + (' AND project_id=?' if project_id else '')
         done_rows = db.execute(
             f'SELECT id, created_at, completed_at, updated_at FROM tasks {done_where}', params
@@ -4005,7 +3813,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
 
     @staticmethod
     def _stats_blocker_causes(db: sqlite3.Connection, project_id: str | None, params: tuple) -> dict:
-        """Blocker breakdown by cause category."""
         blocked_where = "WHERE status='blocked'" + (' AND project_id=?' if project_id else '')
         blocked_rows = db.execute(f'SELECT id, blocker FROM tasks {blocked_where}', params).fetchall()
         blocker_by_cause = {}
@@ -4029,7 +3836,6 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
 
     @staticmethod
     def _stats_dispatches(db: sqlite3.Connection, project_id: str | None, params: tuple) -> dict:
-        """Dispatch usage breakdown."""
         dispatch_where = "WHERE kind='dispatch'" + (' AND project_id=?' if project_id else '')
         dispatch_rows = db.execute(f'SELECT body FROM events {dispatch_where}', params).fetchall()
         by_model = {}

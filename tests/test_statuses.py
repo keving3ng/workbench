@@ -1,4 +1,3 @@
-"""BENCH-91: needs_spec replaces backlog, and new tasks default to ready."""
 import json
 import sqlite3
 import tempfile
@@ -9,7 +8,7 @@ from workbench import mcp
 from workbench.store import Problem, Store
 
 
-class StatusTests(unittest.TestCase):
+class StatusTestsBench91(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

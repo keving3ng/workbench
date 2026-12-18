@@ -1,10 +1,3 @@
-"""BENCH-178: each Boardroom role has a profile document and a memory document, both Workbench documents.
-
-The role's document ids live in their own table, so a lookup never depends on a document title. Titles with the
-role prefixes are reserved: the generic document path refuses them, so only this module writes these documents.
-The profile is written when the role is created. The memory is written only by the role itself.
-"""
-
 import sqlite3
 
 from workbench.errors import require
@@ -40,7 +33,6 @@ def role_ids(db: sqlite3.Connection, role: str) -> dict | None:
 
 
 def ensure_role_documents(store: object, role: str, actor: str) -> dict:
-    """Create the profile and memory documents for a role once. Returns their ids."""
     require(role.strip() != '', 'A role needs a name')
     with store.connect() as db:
         existing = role_ids(db, role)
@@ -57,7 +49,6 @@ def ensure_role_documents(store: object, role: str, actor: str) -> dict:
 
 
 def write_role_memory(store: object, role: str, content: str, actor: str) -> dict:
-    """Replace a role's memory. Only the role itself may write it."""
     require(actor == role, 'Only the role can write its own memory', 403)
     with store.connect() as db:
         ids = role_ids(db, role)

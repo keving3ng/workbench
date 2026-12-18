@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""BENCH-107: write the API payloads the web UI renders, produced by the real HTTP handlers.
-
-A temp Store is seeded with a fixed clock and fixed ids, then each endpoint is called through the
-same in-memory socket stub the HTTP tests use. The JSON lands in tests/fixtures/api/. Node tests
-render those payloads, so a field the API does not send fails a test instead of a browser.
-
-Regenerate:  python3 scripts/ui_fixtures.py        Check only:  python3 scripts/ui_fixtures.py --check
-"""
 import io
 import itertools
 import json
@@ -19,10 +11,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from workbench.server import Handler  # noqa: E402
-from workbench.store import Store  # noqa: E402
+from workbench.server import Handler
+from workbench.store import Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 HTTP_OK = 200
@@ -33,7 +24,7 @@ CLOCK_START = 1_800_000_000.0
 ENDPOINTS = {
     'reviews.json': '/api/reviews',
     'tasks.json': '/api/tasks?limit=100',
-    'task.json': '/api/tasks/APP-1?events=full',  # the web ticket page reads full events (BENCH-154)
+    'task.json': '/api/tasks/APP-1?events=full',
     'projects.json': '/api/projects',
     'audit.json': '/api/audit?limit=50',
     'stats.json': '/api/stats',
@@ -69,7 +60,6 @@ def get_json(server: SimpleNamespace, path: str) -> object:
 
 
 def seed(store: Store) -> None:
-    """A project with a task awaiting review, a proposal with a submitted document and a draft, and a blocked parent."""
     store.save_project(
         {'id': 'app', 'name': 'App', 'repo_url': 'https://github.com/acme/app', 'locations': {'mac': '/code/app'}},
         'human',
@@ -127,7 +117,6 @@ def seed(store: Store) -> None:
 
 
 def generate() -> dict[str, str]:
-    """Fixture file name -> JSON text, from a fixed clock and fixed random ids."""
     clock = itertools.count()
     counter = itertools.count(1)
     with tempfile.TemporaryDirectory() as directory:
@@ -144,7 +133,6 @@ def generate() -> dict[str, str]:
 
 
 def stale_fixtures() -> list[str]:
-    """Names of fixture files that differ from what the API produces now."""
     expected = generate()
     stale = []
     for name, text in expected.items():

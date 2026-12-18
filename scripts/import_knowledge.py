@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Import project docs/artifacts/task lists with provenance; default is a preview.
-
-This does not change other repositories. cutover_sources.py handles verified,
-explicit source cutovers after the Workbench service is available.
-"""
-
 import argparse
 import base64
 import hashlib
@@ -96,8 +90,6 @@ def candidates(root: Path) -> list[Path]:
 
 @dataclass
 class FileImport:
-    """One candidate file in a project, with the provenance shared by every record derived from it."""
-
     project: dict
     root: Path
     rel: Path
@@ -113,7 +105,6 @@ class FileImport:
 
 
 def cutover_eligible(rel: Path) -> bool:
-    """Machine bootstrap/consumer READMEs remain local; other prose can become pointers after verification."""
     return (
         rel.name not in ROOT_MEMORY
         and rel.name.lower() not in ('readme.md', 'license.md', 'changelog.md')
@@ -135,7 +126,6 @@ def task_description(fi: FileImport, doc: dict | None, line_number: int, line: s
 
 
 def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Match[str]) -> dict | None:
-    """Build the ticket for one checklist line, or None when the item has no title."""
     done = item[1].lower() == 'x'
     title = re.sub(r'[*`]+', '', item[2]).strip()[:280]
     if not title:
@@ -212,7 +202,6 @@ class Importer:
         return FileImport(project, root, rel, raw, digest, source, record, source_key)
 
     def sync_document(self, fi: FileImport, payload: dict) -> dict | None:
-        """Save the document unless Workbench holds an independent edit (then None, recorded as skipped)."""
         with self.store.connect() as db:
             existing = db.execute(
                 'SELECT id,version,content,title,kind,source FROM documents WHERE source_key=?',
@@ -226,7 +215,6 @@ class Importer:
             and existing['kind'] == payload['kind']
         ):
             return self.store.document_detail(existing['id'])
-        # Do not overwrite a document edited in Workbench after import.
         old_source = json.loads(existing['source'])
         if hashlib.sha256(existing['content'].encode()).hexdigest() != old_source.get('sha256'):
             self.skip(fi.record, 'Workbench document changed independently; resolve conflict manually.')
@@ -308,8 +296,15 @@ class Importer:
                 self.import_artifact(fi)
 
 
+DESCRIPTION = """Import project docs/artifacts/task lists with provenance; default is a preview.
+
+This does not change other repositories. cutover_sources.py handles verified,
+explicit source cutovers after the Workbench service is available.
+"""
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--database', type=Path, default=Path('data/workbench.db'))
     parser.add_argument(
         '--inventory',

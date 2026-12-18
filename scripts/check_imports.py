@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Import-boundary check for workbench/; runs first in `npm test`.
-
-Enforces (no baseline): imports only at module top level, and no module that store.py imports
-(directly or transitively) may import store. Ruff findings are ratcheted by
-`python3 tools/slopkit/slop.py check` against slop-baseline.json.
-"""
 import ast
 import sys
 from pathlib import Path
@@ -14,7 +8,6 @@ PACKAGE = ROOT / 'workbench'
 IMPORT_GUIDANCE = "import errors from workbench/errors.py; store's submodules must not depend on store"
 
 def nested_imports(tree: ast.AST) -> list[int]:
-    """Line numbers of import statements inside a function or class body."""
     lines = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -26,7 +19,6 @@ def nested_imports(tree: ast.AST) -> list[int]:
 
 
 def package_imports(tree: ast.AST) -> set[str]:
-    """Sibling workbench modules a module imports with `from workbench.x import` or `from workbench import x`."""
     names = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or node.level != 0:
@@ -39,7 +31,6 @@ def package_imports(tree: ast.AST) -> set[str]:
 
 
 def store_dependencies(trees: dict[str, ast.AST]) -> set[str]:
-    """Every workbench module store.py imports, directly or through another module."""
     seen, pending = set(), list(package_imports(trees['store']))
     while pending:
         name = pending.pop()

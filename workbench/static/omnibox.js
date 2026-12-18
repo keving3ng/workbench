@@ -305,16 +305,11 @@
     return /Mac|iPhone|iPad|iPod/i.test(platform);
   }
 
-  // The only timer in this module: debounce remote search while the reader types.
   function scheduleRemoteSearch(pending, run) {
     clearTimeout(pending);
     return setTimeout(run, SEARCH_DELAY_MS);
   }
 
-  // deps: $, el, api, toast, document, window, labels, storage, platform(),
-  // sources() -> {projects, tasks, documents, milestones},
-  // openTask(id), openDocument(id), openMilestone(id), openProject(id), navigateView(view).
-  // Binds the omnibox dialog, input and Cmd/Ctrl+K listeners.
   function mount(deps) {
     const { $, el, labels } = deps;
     const state = { invoker: null, navigating: false, index: 0, results: [], remoteTasks: [], remoteDocs: [], timer: null, sequence: 0 };

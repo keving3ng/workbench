@@ -1,15 +1,10 @@
 'use strict';
 (function (root) {
-  // Heading count for a status group in the task list (BENCH-117). The list only holds the rows
-  // loaded so far, so the heading uses the server's exact per-status count when it has one.
   function headingCount(state, loadedRows, serverCounts) {
     const exact = serverCounts?.[state];
     return typeof exact === 'number' ? exact : loadedRows.length;
   }
 
-  // BENCH-142: only the task view shows the task list, so other views skip the request; the list asks
-  // for the short row fields (view=list) and the detail dialog loads the long text when a task opens.
-  // Fetches limit+1 rows in pages of up to 500 so the caller can tell whether more remain.
   async function fetchPage(api, view, query, limit) {
     if (view !== 'tasks') return { items: [], more: false };
     const items = [];

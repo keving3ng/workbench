@@ -1,4 +1,3 @@
-"""BENCH-71: agents cannot be attributed to the human web UI actor."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +7,6 @@ import test_http
 from workbench.local import dispatch
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these park it there for a decision.
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 
 BROWSER = test_http.BROWSER
@@ -17,7 +15,7 @@ CROSS_SITE = {'X-Workbench-Request': '1', 'Sec-Fetch-Site': 'cross-site'}
 CURL_ANONYMOUS = {'X-Workbench-Request': '1'}
 
 
-class ActorAttribution(unittest.TestCase):
+class ActorAttributionBench71(unittest.TestCase):
     setUp = test_http.HTTP.setUp
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
@@ -70,7 +68,7 @@ class ActorAttribution(unittest.TestCase):
         self.assertEqual(approved['status'], 'done')
 
 
-class LocalDispatchAttribution(unittest.TestCase):
+class LocalDispatchAttributionBench71(unittest.TestCase):
     def test_local_cli_refuses_human_agent_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / 'db.sqlite'

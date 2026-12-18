@@ -1,4 +1,3 @@
-"""BENCH-92: unknown project IDs are rejected with a closest-match hint, and projects can be listed compactly."""
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -11,7 +10,7 @@ from workbench.store import Problem, Store
 from workbench.waiting import wait_for_work
 
 
-class UnknownProject(unittest.TestCase):
+class UnknownProjectBench92(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'unknown.db'
@@ -95,7 +94,6 @@ class UnknownProject(unittest.TestCase):
                 {'id': 'bench', 'name': 'Workbench', 'active_tasks': 1, 'status': 'active'},
             ],
         )
-        # Existing HTTP callers keep the full default.
         self.assertIn('instructions', dispatch(self.path, 'GET', '/api/projects', None, 'agent')['items'][0])
         self.assertEqual(dispatch(self.path, 'GET', '/api/projects?compact=true', None, 'agent')['items'], compact)
 

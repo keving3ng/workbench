@@ -1,4 +1,3 @@
-"""BENCH-153/BENCH-164: burndown projections, progress totals and fun stats on the homepage dashboard."""
 import calendar
 import json
 import tempfile
@@ -9,13 +8,12 @@ from workbench import burndown, dashboard
 from workbench.store import Store
 
 DAY = 86400
-# 2026-12-15 12:00 UTC; with tz=-300 the local day began at 05:00 UTC.
 NOW = calendar.timegm((2026, 12, 15, 12, 0, 0))
 TZ = -300
 LOCAL_MIDNIGHT = calendar.timegm((2026, 12, 15, 5, 0, 0))
 
 
-class Burndown(unittest.TestCase):
+class BurndownBench153(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'burndown.db')
@@ -26,8 +24,6 @@ class Burndown(unittest.TestCase):
         self.directory.cleanup()
 
     def add(self, *rows: dict) -> list[str]:
-        """Insert tickets with explicit history: project, status, priority, created, done, complexity, claim, parent,
-        blocker."""
         ids = []
         with self.store.transaction() as db:
             for row in rows:
@@ -61,7 +57,6 @@ class Burndown(unittest.TestCase):
             db.close()
 
     def history(self, days: int = 20, complexity: int = 2) -> None:
-        """One claimed ticket finished at local noon on each of the last ``days`` days."""
         self.add(*[
             {'done': LOCAL_MIDNIGHT - d * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - d * DAY + DAY / 2 - 3600,
              'complexity': complexity, 'created': LOCAL_MIDNIGHT - days * DAY + 1800}
@@ -74,7 +69,6 @@ class Burndown(unittest.TestCase):
                          {'q': {'alone': [5, 5], 'arrivals': [5, 5]}, 'none': {'alone': [0, 0], 'arrivals': [0, 0]}})
         self.assertEqual(burndown.simulate([(2.0, 1.0)] * 10, {'q': 10}, runs=20, seed=1)['q']['arrivals'], [10, 10])
         self.assertEqual(burndown.simulate([(0.01, 0.0)] * 5, {'q': 10}, runs=5, seed=1)['q']['alone'], [None, None])
-        # Idle days are resampled too: half the days finish 4 points, so 12 points take about 6 days.
         lumpy = [(0.0, 0.0), (4.0, 0.0)] * 14
         self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=153)['q']['alone'], [6, 8])
         self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=7)['q']['alone'],
@@ -82,7 +76,6 @@ class Burndown(unittest.TestCase):
         self.assertEqual((burndown.weights(15)[0], burndown.weights(15)[-1]), (0.5, 1.0))
 
     def test_done_periods_split_on_local_midnight(self) -> None:
-        """Today, 7 and 30 days start at local midnight for the caller's offset; each compares with the one before."""
         week_start = LOCAL_MIDNIGHT - 6 * DAY
         month_start = LOCAL_MIDNIGHT - 29 * DAY
         self.add(*[{'done': at, 'complexity': 3} for at in (
@@ -132,22 +125,18 @@ class Burndown(unittest.TestCase):
                  {'status': 'blocked', 'complexity': 2,
                   'blocker': {'cause': 'x', 'reason': 'y', 'resolution': {'owner': 'user', 'action': 'z'}}})
         sized = self.build()['queues']
-        # Unsized ops ticket: the ops finished median (6). Unsized app ticket: the app finished median (2).
         ready = sized['ready']
         self.assertEqual((ready['tickets'], ready['points'], ready['estimated']), (3, 12.0, 2))
         self.assertEqual((sized['blocked_user']['tickets'], sized['blocked_other']['tickets']), (1, 0))
-        # The blocked ticket waits on a person, so it is not work agents can start.
         self.assertEqual((sized['all']['points'], sized['blocked']['points']), (12.0, 2.0))
 
         self.add(*[{'status': 'ready', 'complexity': 10, 'created': NOW - d * DAY} for d in range(1, 9)])
         growing = self.build()['queues']['ready']
-        # BENCH-164: a growing queue gives the two speeds and no finish date.
         self.assertEqual(growing['state'], 'growing')
         self.assertGreater(growing['arrivals_per_day'], growing['points_per_day'])
         self.assertNotIn('date', growing)
 
-    def test_one_record_day_does_not_set_the_headline(self) -> None:
-        """BENCH-164: one 200-point day among 2-point days barely moves the headline; a plain average would."""
+    def test_bench_164_one_record_day_does_not_set_the_headline(self) -> None:
         self.history(days=40, complexity=2)
         record = LOCAL_MIDNIGHT - 5 * DAY
         self.add(*[{'done': record + 3600 + i, 'complexity': 10, 'claim': record, 'created': record - 30 * DAY}
@@ -157,8 +146,7 @@ class Burndown(unittest.TestCase):
         mean = next(m for m in burndown.METHODS if m.key == 'mean')
         self.assertEqual(self.build(method=mean)['queues']['ready']['days'], 1)
 
-    def test_urgent_work_first_p3_and_waiting_work_left_out_of_headlines(self) -> None:
-        """BENCH-164: P0-P1 has its own queue; P3 is in no headline; waiting work is not startable."""
+    def test_bench_164_urgent_work_first_p3_and_waiting_work_left_out_of_headlines(self) -> None:
         self.history(days=40, complexity=2)
         person = {'cause': 'user_input', 'resolution': {'owner': 'user'}}
         later = {'cause': 'resource', 'check_after': NOW + DAY, 'resolution': {'owner': 'agent'}}
@@ -179,8 +167,7 @@ class Burndown(unittest.TestCase):
         self.assertEqual(data['left_out'], {'p3': 2, 'person': 1, 'date': 1})
         self.assertEqual([data['queues'][k]['days'] for k in ('urgent', 'ready', 'all')], [2, 4, 5])
 
-    def test_replay_scores_each_past_day_against_what_happened(self) -> None:
-        """BENCH-164: steady work is forecast exactly; an urgent ticket nobody finishes counts as late."""
+    def test_bench_164_replay_scores_each_past_day_against_what_happened(self) -> None:
         self.history(days=40, complexity=2)
         self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 6 * DAY + 3600})
         data = self.build()

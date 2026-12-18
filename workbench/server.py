@@ -1,5 +1,3 @@
-"""Dependency-free HTTP API and human interface."""
-
 import argparse
 import hashlib
 import json
@@ -30,10 +28,9 @@ from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
 
 REVOKE_PATH_PARTS = 5
 LISTEN_BACKLOG = 128
-FINISHED_CHECK_SECONDS = 86400.0  # BENCH-159: how often the sweeper logs the probably-finished count
+FINISHED_CHECK_SECONDS = 86400.0
 
 LOG = logging.getLogger('workbench.server')
-# Exception messages can carry request data, so tracebacks are logged only when explicitly enabled.
 LOG_TRACEBACKS = os.getenv('WORKBENCH_LOG_TRACEBACKS', '').strip().lower() in ('1', 'true', 'yes')
 LOG_FIELD_LIMIT = 160
 STATIC = Path(__file__).parent / 'static'
@@ -84,19 +81,15 @@ class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
 
     def log_message(self, fmt: str, *args: object) -> None:
-        # Only this class's own lines arrive here: log_request and log_error below keep the raw request line out.
         print(fmt % args, flush=True)
 
     def log_request(self, code: object = '-', size: object = '-') -> None:
-        """Silence the base class's per-response line; handle_request writes one line per finished request."""
+        pass
 
     def log_error(self, fmt: str, *args: object) -> None:
-        # The base class passes the raw request line (with any query string) here for malformed requests.
         self.log_message('%s %s', self.address_string(), 'rejected malformed request')
 
     def log_finished(self, started: float) -> None:
-        """BENCH-155: method, route template, status, milliseconds, response bytes and actor; never credentials,
-        query strings or bodies."""
         identity = getattr(self, 'identity', None)
         actor = log_field(identity.actor) if identity else '-'
         if identity and not identity.authenticated:
@@ -147,11 +140,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, 'Body must be a JSON object') from parse_error
 
     def auth_settings(self) -> AuthSettings:
-        # Tests build the server without settings; they get the legacy-compatible default (mode off, no login).
         return getattr(self.server, 'auth_settings', None) or AuthSettings()
 
     def authorize(self, path: str) -> None:
-        """Set self.identity from the request's credential (BENCH-85) and record unauthenticated writes in warn mode."""
         settings = self.auth_settings()
         auth = AuthStore(self.server.store)
         self.identity = identify(self.headers, self.command, settings, auth)
@@ -160,7 +151,6 @@ class Handler(BaseHTTPRequestHandler):
             auth.record_unauthenticated_write(self.identity.actor, self.command, route_template(path))
 
     def handle_auth(self, path: str, method: str) -> bool:
-        """Login, logout, session status and token administration. Returns True when the request was answered."""
         auth = AuthStore(self.server.store)
         if self.handle_auth_public(path, method, auth):
             return True
@@ -168,7 +158,6 @@ class Handler(BaseHTTPRequestHandler):
             return False
         self.authorize(path)
         if self.capabilities() is not None:
-            # BENCH-183: a restricted token has no business with login, sessions or token administration.
             raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
         if self.handle_auth_identity(path, method, auth):
             return True
@@ -179,7 +168,6 @@ class Handler(BaseHTTPRequestHandler):
         raise Problem(404, 'Endpoint not found')
 
     def handle_auth_public(self, path: str, method: str, auth: AuthStore) -> bool:
-        """Endpoints answered before any credential is evaluated."""
         settings = self.auth_settings()
         if path == '/api/auth/login' and method == 'POST':
             if not settings.login_configured:
@@ -206,7 +194,6 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def handle_auth_identity(self, path: str, method: str, auth: AuthStore) -> bool:
-        """Read-only endpoints that run after the credential is identified but need no human session."""
         settings = self.auth_settings()
         if path == '/api/auth/session' and method == 'GET':
             identity = self.identity
@@ -222,14 +209,11 @@ class Handler(BaseHTTPRequestHandler):
             )
             return True
         if path == '/api/auth/tokens' and method == 'GET':
-            # Migration status: metadata only. Kevin's session and his own MCP identities see every client;
-            # any other token sees only its own rows (see token_status_for). Changes need the session.
             self.send(200, token_status_for(self.identity, auth.list_tokens(), auth.unauthenticated_writes()))
             return True
         return False
 
     def handle_auth_admin(self, path: str, method: str, auth: AuthStore) -> bool:
-        """Token administration; the caller has already required a human session."""
         settings = self.auth_settings()
         parts = path.strip('/').split('/')
         if path == '/api/auth/sign-out-everywhere' and method == 'POST':
@@ -299,13 +283,11 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(404, 'Not found')
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
         if mime == 'application/json':
-            # Bare 'application/json' means the body is a Python object to encode; static files are raw bytes.
             mime = 'application/json; charset=utf-8'
         body = (STATIC / name).read_bytes()
         if name in STATIC_TYPES:
             self.send(200, body, mime, {'Cache-Control': 'public, max-age=86400'})
             return
-        # BENCH-144: revalidate on every load; an unchanged file costs a 304 and a deploy shows at once.
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         headers = {'Cache-Control': 'no-cache', 'ETag': etag}
         if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
@@ -341,7 +323,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def log_route(method: str, path: str) -> str:
-    """The matched route's template (/api/tasks/{id}/claim), so ids and free text stay out of the request log."""
     path = path.rstrip('/') or '/'
     parts = path.strip('/').split('/')
     found = routes.resolve(method, parts)
@@ -355,14 +336,11 @@ def log_route(method: str, path: str) -> str:
 
 
 def log_field(value: str) -> str:
-    """One printable token per field, so a crafted header or path cannot forge or split log lines."""
     cleaned = ''.join(c if c.isprintable() and not c.isspace() else '?' for c in value or '-')
     return cleaned[:LOG_FIELD_LIMIT]
 
 
 class ScheduleTicker:
-    """Lightweight background timer invoking store.tick_schedules periodically."""
-
     name = 'workbench-scheduler'
 
     def __init__(self, store: Store, interval: float = 30.0) -> None:
@@ -392,15 +370,10 @@ class ScheduleTicker:
 
     def tick(self) -> None:
         self.store.tick_schedules()
-        # BENCH-212: requests are counted in memory; one write per tick keeps reads off the write lock.
         AuthStore(self.store).flush_request_counts()
 
 
 class LeaseSweeper(ScheduleTicker):
-    """BENCH-148: periodically return in_progress tasks whose lease expired long ago, untouched since, to ready.
-    BENCH-157: the same tick returns agent-owned blocks past their check_after to ready.
-    BENCH-159: once a day it logs how many open tickets look finished; the list itself is read on the Blocked page."""
-
     name = 'workbench-lease-sweep'
 
     def __init__(
@@ -436,12 +409,6 @@ def start_lease_sweeper(store: Store) -> LeaseSweeper:
 
 
 class WorkbenchServer(ThreadingHTTPServer):
-    """Threaded server with a listen backlog sized for a browser's burst of requests.
-
-    BENCH-141: the default backlog of 5 dropped connections when one page load
-    opened about 20 at once, and each dropped connection retried a second later.
-    """
-
     request_queue_size = LISTEN_BACKLOG
 
 

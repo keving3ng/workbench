@@ -1,7 +1,3 @@
-"""Seeded-random property tests for recurrence parsing (BENCH-127, learning L9).
-
-Each test draws CASES recurrences from a fixed seed, so a failure reproduces exactly.
-"""
 import random
 import unittest
 from datetime import datetime, timezone
@@ -47,7 +43,7 @@ def random_recurrence(rng: random.Random) -> dict:
     return rng.choice((random_interval, random_daily, random_cron))(rng)
 
 
-class RecurrencePropertyTests(unittest.TestCase):
+class RecurrencePropertyTestsBench127(unittest.TestCase):
     def test_normalizing_twice_changes_nothing(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):

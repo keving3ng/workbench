@@ -1,4 +1,3 @@
-"""BENCH-123: the auto-done gate says why a ticket stayed in review, and offers a dry run."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,7 +23,7 @@ BAD_PROOF = GOOD_PROOF.replace('abc1234 on main, pushed to origin/main', 'merged
 )
 
 
-class GateExplains(unittest.TestCase):
+class GateExplainsBench123(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'gate.db')

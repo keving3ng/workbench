@@ -1,7 +1,3 @@
-"""Local repository discovery and idempotent Keg migration ticket preparation.
-
-Reads source metadata only; never runs project scripts or deployment commands.
-"""
 import hashlib
 import json
 import os
@@ -29,11 +25,6 @@ EMPTY_CONFIG = {'keys':{},'active':[],'also_current':[],'non_service':[],'archiv
 
 
 def load_config(path: str | Path | None = None) -> dict:
-    """Read the private, git-ignored discovery config; a missing file means no special cases.
-
-    Path precedence: argument, then WORKBENCH_DISCOVERY_CONFIG, then data/discovery-config.json.
-    See docs/discovery-config.example.json for the shape.
-    """
     chosen=Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG_PATH)
     config={key:(type(value)() if not isinstance(value,str) else value) for key,value in EMPTY_CONFIG.items()}
     if not chosen.is_file():
@@ -101,7 +92,6 @@ def evidence(path: Path, repository_roots: set[Path]) -> list[str]:
                 or name in ('netlify.toml', 'vercel.json', 'fly.toml')
             ):
                 files.append(str(rel))
-        # GitHub workflows are useful deployment evidence, without reading secrets or values.
     workflows=path/'.github/workflows'
     if workflows.is_dir():
         files.extend(
@@ -136,7 +126,6 @@ def _find_git_roots(root: Path) -> set[Path]:
 
 
 def _find_nongit_projects(root: Path, git_roots: set[Path]) -> set[Path]:
-    # Nongit projects are included only outside an existing repository; nested packages stay with their repository.
     found = set()
     for current,dirs,_names in os.walk(root,followlinks=False):
         path=Path(current)
@@ -149,7 +138,6 @@ def _find_nongit_projects(root: Path, git_roots: set[Path]) -> set[Path]:
 
 
 def _package_descriptions(path: Path, files: list[str]) -> list[str]:
-    # Extract descriptions, never scripts, dependencies or environment/config values.
     metadata=[]
     for name in [f for f in files if Path(f).name=='package.json'][:8]:
         try:
@@ -197,7 +185,6 @@ def _phase_for(rel: str, config: dict) -> str:
 
 
 def _project_record(root: Path, paths: list[Path], git_roots: set[Path], config: dict) -> dict:
-    # The main checkout normally owns its .git directory; linked worktrees use a .git file.
     path=sorted(paths,key=lambda p:(not (p/'.git').is_dir(),len(p.parts),str(p)))[0]
     rel=str(path.relative_to(root))
     files=evidence(path,git_roots-{path})

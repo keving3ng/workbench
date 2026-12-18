@@ -1,6 +1,5 @@
 'use strict';
 (function (root) {
-  // A click on the dialog element itself, outside its box, is a click on the backdrop.
   function isBackdropClick(dialog, event) {
     if (!dialog || !dialog.open || event.target !== dialog || dialog.dataset?.submitting === 'true') return false;
     if (dialog.querySelector?.('button[type="submit"]:disabled')) return false;

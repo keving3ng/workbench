@@ -1,4 +1,3 @@
-"""BENCH-114: the audit shows run context, failed starts and the latest progress per task."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +7,7 @@ from workbench.store import Problem, Store
 DISPATCH = {'machine': 'jonas', 'coordinator': 'bullpen', 'model': 'opus', 'effort': 'medium'}
 
 
-class AuditActivity(unittest.TestCase):
+class AuditActivityBench114(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'audit.db')

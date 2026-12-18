@@ -1,10 +1,3 @@
-"""The one API route table, shared by the HTTP server and local (WORKBENCH_DB) mode.
-
-Each route maps (method, path pattern) to a handler(context) -> Response. server.py wraps the
-table with origin checks, auth, static files and the /api/auth/* endpoints; local.py calls it
-directly. Routes marked server_only (binary downloads, human review and UI-only views) are not
-offered in local mode.
-"""
 import hmac
 import os
 from collections.abc import Callable, Sequence
@@ -110,7 +103,6 @@ class Response:
 
 @dataclass
 class RouteContext:
-    """Everything a handler may use. read_body(maximum) parses the request body on demand."""
     store: object
     actor: str
     query: dict
@@ -139,7 +131,6 @@ class Route:
     capability: str | None = None
 
     def match(self, method: str, parts: Sequence[str]) -> dict | None:
-        """Path parameters when this route serves the request, else None."""
         if method != self.method or len(parts) != len(self.pattern):
             return None
         params = {}
@@ -161,8 +152,6 @@ def ok(data: object) -> Response:
 def created(data: object) -> Response:
     return Response(201, data)
 
-
-# --- meta -------------------------------------------------------------------------------------
 
 def api_meta(c: RouteContext) -> Response:
     return ok(
@@ -202,8 +191,6 @@ def api_index(c: RouteContext) -> Response:
     return ok(API_INDEX)
 
 
-# --- projects ---------------------------------------------------------------------------------
-
 def list_projects(c: RouteContext) -> Response:
     return ok({'items': c.store.projects(compact=is_truthy(c.query.get('compact')))})
 
@@ -220,8 +207,6 @@ def project_context(c: RouteContext) -> Response:
     sections = c.query.get('sections')
     return ok(c.store.project_context(c.params['id'], sections.split(',') if sections is not None else None))
 
-
-# --- artifacts --------------------------------------------------------------------------------
 
 def list_artifacts(c: RouteContext) -> Response:
     return ok({'items': c.store.list_artifacts(c.query)})
@@ -242,7 +227,6 @@ def download_artifact(c: RouteContext) -> Response:
 
 
 def view_artifact(c: RouteContext) -> Response:
-    """Show a picture in a page; the type comes from the bytes, never from the upload (BENCH-152)."""
     item = c.store.artifact_detail(c.params['id'], True)
     mime = picture_type(item['content'])
     if mime is None:
@@ -255,8 +239,6 @@ def view_artifact(c: RouteContext) -> Response:
         {'Content-Disposition': disposition, 'Cache-Control': 'private, max-age=86400'},
     )
 
-
-# --- milestones -------------------------------------------------------------------------------
 
 def list_milestones(c: RouteContext) -> Response:
     return ok({'items': c.store.milestones(c.query)})
@@ -273,8 +255,6 @@ def milestone_detail(c: RouteContext) -> Response:
 def update_milestone(c: RouteContext) -> Response:
     return ok(c.store.save_milestone(c.body(), c.actor, c.params['id']))
 
-
-# --- schedules --------------------------------------------------------------------------------
 
 def list_schedules(c: RouteContext) -> Response:
     return ok({'items': c.store.list_schedules(c.query)})
@@ -297,8 +277,6 @@ def trigger_schedule(c: RouteContext) -> Response:
     changes = {k: v for k, v in payload.items() if k != 'now'}
     return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now'), changes=changes))
 
-
-# --- review queue and UI views ----------------------------------------------------------------
 
 def review_count(c: RouteContext) -> Response:
     return ok({'count': c.store.review_count()})
@@ -362,10 +340,8 @@ def search(c: RouteContext) -> Response:
     return ok(c.store.search_content(c.query))
 
 
-# --- tasks ------------------------------------------------------------------------------------
-
 def list_tasks(c: RouteContext) -> Response:
-    page = c.store.listing_page(c.query)  # validates limit/offset first, so bad values are a 400, not a 500
+    page = c.store.listing_page(c.query)
     items = page['items']
     limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
     offset = max(0, int(c.query.get('offset', 0)))
@@ -418,7 +394,6 @@ def record_agent_run(c: RouteContext) -> Response:
 
 
 def agent_run_summary(c: RouteContext) -> Response:
-    # Run metrics are Kevin's to read; an anonymous caller gets nothing, not an empty list.
     require(c.human_session, 'Only Kevin can read run metrics', 403)
     return ok({'items': c.store.run_summary()})
 
@@ -438,8 +413,6 @@ def close_boardroom_thread(c: RouteContext) -> Response:
 
 
 def sync_changes(c: RouteContext) -> Response:
-    # BENCH-222: the feed carries run metrics, which are Kevin's, so an unrestricted agent token is not enough:
-    # only a login session or a token minted with boardroom_sync (Boardroom's scheduled pull) reads it.
     synced = c.capabilities is not None and 'boardroom_sync' in c.capabilities
     require(c.human_session or synced, 'Only Kevin or the Boardroom sync token can read the change feed', 403)
     return ok(c.store.sync_changes(c.query.get('cursor'), c.query.get('limit')))
@@ -450,7 +423,6 @@ def boardroom_summary(c: RouteContext) -> Response:
 
 
 def list_open_asks(c: RouteContext) -> Response:
-    # The approve-only token reads open Asks too, since it has no other way to show them.
     return ok({'items': c.store.list_open_asks(human=c.human_session or can_approve_asks(c))})
 
 
@@ -468,7 +440,6 @@ def telegram_user_of(body: dict) -> str | None:
 
 
 def is_kevin_telegram(telegram_user_id: str) -> bool:
-    # Fail closed: with no configured id, the approve-only token approves nothing.
     configured = os.environ.get(KEVIN_TELEGRAM_ENV, '').strip()
     return configured != '' and hmac.compare_digest(configured, telegram_user_id)
 
@@ -478,7 +449,6 @@ def resolve_ask(c: RouteContext) -> Response:
     ask_id, version, outcome = c.params['id'], body.get('version'), body.get('outcome')
     if c.human_session:
         return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=True))
-    # The approve-only token (Bullpen) approves only for a press from Kevin's Telegram id, which is logged.
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
     approvable = telegram_user_id is not None and outcome == 'approved' and is_kevin_telegram(telegram_user_id)
     if not approvable:
@@ -517,8 +487,6 @@ def record_slate(c: RouteContext) -> Response:
     return created(c.store.record_slate(c.body(), c.actor))
 
 
-# --- documents --------------------------------------------------------------------------------
-
 def list_documents(c: RouteContext) -> Response:
     return ok({'items': c.store.list_documents(c.query)})
 
@@ -542,8 +510,6 @@ def diff_document(c: RouteContext) -> Response:
 def review_document(c: RouteContext) -> Response:
     return ok(c.store.review_document(c.params['id'], c.body(), c.actor, c.token, human=c.human))
 
-
-# --- history ----------------------------------------------------------------------------------
 
 def audit(c: RouteContext) -> Response:
     return ok(c.store.audit(c.query))
@@ -641,7 +607,6 @@ ROUTES = (
 
 
 def resolve(method: str, parts: Sequence[str], local: bool = False) -> tuple[Route, dict] | None:
-    """The most specific route serving method and path parts (literal segments beat {id}), or None."""
     best, best_params = None, None
     for candidate in ROUTES:
         if local and candidate.server_only:
@@ -658,7 +623,6 @@ def resolve(method: str, parts: Sequence[str], local: bool = False) -> tuple[Rou
 
 def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool = False,
            not_found: str = 'Endpoint not found') -> Response:
-    """Run the matching handler, or raise a 404 Problem."""
     found = resolve(method, parts, local)
     if found is None:
         raise Problem(404, not_found)
@@ -669,11 +633,6 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
 
 
 def require_capability(selected: Route, context: RouteContext) -> None:
-    """Capability routes (BENCH-183) need a signed-in caller or an agent token whose capabilities name them.
-
-    A missing capability list means an unrestricted token or a login session, so only a request with no
-    credential at all is refused outright.
-    """
     if context.capabilities is not None:
         if selected.capability in context.capabilities:
             return

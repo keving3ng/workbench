@@ -70,7 +70,6 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   const context={...Forms.create({el,labels:L,blockers:B}),cancellationLabel:L.cancellationLabel,
     isBackdropClick:require('../workbench/static/dialogs.js').isBackdropClick,isOmniboxShortcut:omnibox.isOmniboxShortcut};
 
-  // BENCH-37: cancellation label & form fields
   assert.equal(context.cancellationLabel({status:'cancelled',cancellation:{resolution:'wont_do'}}),"Won't do");
   assert.equal(context.cancellationLabel({status:'cancelled',cancellation:null}),'Cancelled');
   const form=new Node('form'),state=new Node('select');state.value='ready';
@@ -87,7 +86,6 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   assert.equal(payload.cancellation.reason,'Meta API does not expose metric');
   assert.equal('cancellation_resolution' in payload,false);
 
-  // BENCH-34: backdrop click outside closes dialog, inner click does not
   const dialog={open:true,dataset:{},getBoundingClientRect:()=>({left:100,right:500,top:80,bottom:400,width:400,height:320}),querySelector:()=>null};
   assert.equal(context.isBackdropClick(dialog,{target:dialog,clientX:50,clientY:200}),true);
   assert.equal(context.isBackdropClick(dialog,{target:dialog,clientX:250,clientY:200}),false);
@@ -95,7 +93,6 @@ test('BENCH-37, BENCH-34, BENCH-28, BENCH-29, BENCH-30: UI helpers for cancellat
   dialog.dataset.submitting='true';
   assert.equal(context.isBackdropClick(dialog,{target:dialog,clientX:50,clientY:200}),false);
 
-  // BENCH-28: Cmd/Ctrl+K shortcut & omnibox search ranking
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:true,ctrlKey:false,target:{tagName:'DIV'}},'MacIntel'),true);
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:false,ctrlKey:true,target:{tagName:'INPUT'}},'MacIntel'),false);
   assert.equal(context.isOmniboxShortcut({key:'k',metaKey:false,ctrlKey:true,target:{tagName:'INPUT'}},'Linux x86_64'),true);
@@ -118,7 +115,7 @@ test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
   const main=innerRow.children.find(c=>c.className==='task-main');
   const badge=main.children.find(c=>c.className==='complexity-badge');
   assert.equal(badge?.textContent,'[C: 5]');
-  const order=c=>main.children.findIndex(n=>n.className.split(' ')[0]===c);// BENCH-150: tags follow the title so they wrap under it
+  const order=c=>main.children.findIndex(n=>n.className.split(' ')[0]===c);
   assert.ok(order('task-name')<order('work-type-badge')&&order('task-name')<order('complexity-badge'));
   const disclosure=row.children.find(c=>c.className==='delivery-list-popover');
   assert.equal(disclosure?.children[0].textContent,'Delivery · healthy');

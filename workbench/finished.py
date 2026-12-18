@@ -1,14 +1,6 @@
-"""BENCH-159: open, unclaimed tickets whose work looks finished.
-
-Three rules, each with its evidence: the newest delivery receipt reports health `healthy`, a document
-linked to the ticket is approved, or every subtask is finished with at least one done. The check only
-reads; closing a ticket stays a human or agent decision.
-"""
 import json
 import sqlite3
 
-# Every open state except in_progress, which belongs to its agent. Review stays in: submitting a document
-# moves its ticket to review, so an approved document usually sits on a review ticket.
 CANDIDATE_STATES = ('needs_spec', 'ready', 'blocked', 'review')
 
 
@@ -66,7 +58,6 @@ def _subtasks(db: sqlite3.Connection, wanted: str) -> dict:
 
 
 def find(db: sqlite3.Connection, project: str | None, now: float) -> list[dict]:
-    """Each matching ticket once, with every rule it matched and that rule's evidence."""
     tasks = _candidates(db, project, now)
     wanted = json.dumps(sorted(tasks))
     matches = [_deliveries(db, wanted), _documents(db, wanted), _subtasks(db, wanted)]

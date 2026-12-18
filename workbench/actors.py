@@ -1,4 +1,3 @@
-"""Actor attribution rules shared by the HTTP server and the local CLI dispatcher."""
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -12,12 +11,10 @@ DEFAULT_PORTS = {'http': 80, 'https': 443}
 
 
 class Headers(Protocol):
-    """Request headers as http.server provides them."""
     def get(self, name: str, default: str | None = None) -> str | None: ...
 
 
 def agent_actor(raw_name: str | None) -> str:
-    """Return the agent name from X-Agent/WORKBENCH_AGENT, refusing names reserved for the web UI."""
     name = (raw_name or '').strip()
     if name.lower() in RESERVED_AGENT_NAMES:
         raise Problem(400, f"X-Agent '{name}' is reserved for the Workbench web UI; send a unique agent name")
@@ -25,7 +22,6 @@ def agent_actor(raw_name: str | None) -> str:
 
 
 def require_browser_origin(headers: Headers) -> None:
-    """Browser (human) writes must carry the same-origin fetch metadata that browsers set and page scripts cannot."""
     if headers.get('X-Workbench-Request') != '1':
         raise Problem(403, 'X-Workbench-Request header required for browser writes')
     if headers.get('Sec-Fetch-Site', '').strip().lower() not in BROWSER_FETCH_SITES:
@@ -37,11 +33,6 @@ def require_browser_origin(headers: Headers) -> None:
 
 
 def require_own_origin(headers: Headers, method: str) -> None:
-    """Refuse writes and WebSocket upgrades sent by another origin's page (BENCH-96).
-
-    Sibling hosts on the same parent domain are same-site, so SameSite cookies do not keep them out. Browsers always
-    send Origin on these requests; agents and the CLI send none and are not affected.
-    """
     origin = headers.get('Origin')
     if origin is None:
         return
@@ -52,7 +43,6 @@ def require_own_origin(headers: Headers, method: str) -> None:
 
 
 def _is_own_origin(origin: str, host: str) -> bool:
-    """True when Origin names the host and port this request was addressed to (proxies keep Host)."""
     try:
         source = urlsplit(origin.strip())
         default_port = DEFAULT_PORTS.get(source.scheme)

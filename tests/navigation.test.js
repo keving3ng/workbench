@@ -84,10 +84,8 @@ test('BENCH-45: project sort options parse and build correctly', () => {
     assert.equal(url, `/?sort=${sortMode}`);
     assert.equal(navigation.parse(url).sort, sortMode);
   }
-  // 'updated' is the default and omitted from URL query
   assert.equal(navigation.build({ view: 'tasks', sort: 'updated' }), '/');
   assert.equal(navigation.parse('/?sort=updated').sort, 'updated');
-  // invalid sort param is discarded
   assert.equal(navigation.parse('/?sort=unknown').sort, null);
 });
 

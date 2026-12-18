@@ -1,5 +1,3 @@
-// Regression: the asks page showed only its title because the server's
-// Content-Security-Policy (script-src/style-src 'self') blocked inline script and style.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

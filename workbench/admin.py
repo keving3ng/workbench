@@ -1,15 +1,3 @@
-"""Administrator CLI for credentials (BENCH-85).
-
-  python3 -m workbench.admin hash-password            password on stdin -> pbkdf2 hash on stdout
-  python3 -m workbench.admin list   --db PATH
-  python3 -m workbench.admin mint   --db PATH --agent NAME [--scope exact|prefix] [--label TEXT]
-  python3 -m workbench.admin revoke --db PATH --id TOKEN_ID
-  python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]   (BENCH-115, idempotent)
-
-`mint` prints the raw token once on stdout and nothing else, so a script can pipe it straight to its
-destination. The deployed service is normally administered over HTTP (POST /api/auth/tokens with a
-signed-in session); `--db` works on a database file directly, for local development and recovery.
-"""
 import argparse
 import json
 import sys
@@ -48,8 +36,22 @@ def command_reevaluate_reviews(args: argparse.Namespace) -> None:
     print(json.dumps({'dry_run': args.dry_run, 'moved_to_done': moved}, indent=2))
 
 
+DESCRIPTION = """Administrator CLI for credentials (BENCH-85).
+
+  python3 -m workbench.admin hash-password            password on stdin -> pbkdf2 hash on stdout
+  python3 -m workbench.admin list   --db PATH
+  python3 -m workbench.admin mint   --db PATH --agent NAME [--scope exact|prefix] [--label TEXT]
+  python3 -m workbench.admin revoke --db PATH --id TOKEN_ID
+  python3 -m workbench.admin reevaluate-reviews --db PATH [--dry-run]   (BENCH-115, idempotent)
+
+`mint` prints the raw token once on stdout and nothing else, so a script can pipe it straight to its
+destination. The deployed service is normally administered over HTTP (POST /api/auth/tokens with a
+signed-in session); `--db` works on a database file directly, for local development and recovery.
+"""
+
+
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    root = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = root.add_subparsers(dest='command', required=True)
     commands.add_parser('hash-password').set_defaults(run=command_hash_password)
     for name, run in (('list', command_list), ('mint', command_mint), ('revoke', command_revoke)):

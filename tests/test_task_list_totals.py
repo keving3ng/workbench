@@ -1,4 +1,3 @@
-"""BENCH-117: list responses carry totals, and a long active list cannot hide in-progress work."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +9,7 @@ ACTIVE_COUNT = 120
 PAGE = 100
 
 
-class TaskListTotals(unittest.TestCase):
+class TaskListTotalsBench117(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'list.db')

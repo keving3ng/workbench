@@ -1,12 +1,9 @@
 "use strict";
 (function (root) {
-	// BENCH-145: the "Your actions" lane: blocked tickets waiting on your hands, each with numbered steps.
-	// Kept out of app.js so a node test can check the step splitting and the rendered lane.
 	const STEP_MARKER = /^\s*\d+[.)]\s+/;
 	const INLINE_MARKER = /(?:^|\s)(?=\d+[.)]\s)/;
 	const BULLET = /^[-*]\s+/;
 
-	// Steps from user_action: numbered markers ("1. ", "2) ") when there are several, otherwise one step per line.
 	function splitSteps(text) {
 		const source = String(text || "").trim();
 		if (!source) return [];
@@ -21,7 +18,6 @@
 			.filter(Boolean);
 	}
 
-	// Only http(s) links render: a stored javascript: or data: URL must never become a clickable href.
 	function httpUrl(value) {
 		if (!value) return null;
 		try {
@@ -34,7 +30,6 @@
 		}
 	}
 
-	// deps: el(tag, text, className), empty(title, text), openTask(id), markDone(item, button).
 	function create(deps) {
 		const { el } = deps;
 
@@ -67,7 +62,6 @@
 
 		function render(list, payload) {
 			list.replaceChildren();
-			// BENCH-148: orphaned claims the server's lease sweep put back in ready in the last day.
 			const requeued = payload.requeued_last_day || 0;
 			if (requeued)
 				list.append(

@@ -1,4 +1,3 @@
-"""Recurring task schedules, recurrence evaluation, and atomic task spawning."""
 import json
 import re
 import sqlite3
@@ -73,7 +72,6 @@ def _parse_cron_field(field: str, minimum: int, maximum: int, is_dow: bool = Fal
 
 
 def parse_cron(expression: str) -> dict:
-    """Validate and parse a 5-field cron expression (or standard @alias)."""
     require(isinstance(expression, str) and bool(expression.strip()), 'Cron expression must be a non-empty string')
     raw = expression.strip()
     normalized = CRON_ALIASES.get(raw.lower(), raw)
@@ -190,7 +188,6 @@ def _normalize_interval(raw: dict) -> dict:
 
 
 def normalize_recurrence(raw: str | dict) -> dict:
-    """Normalize flexible recurrence input (dict or string) into a canonical dictionary."""
     if isinstance(raw, str):
         raw = _recurrence_from_string(raw)
     require(isinstance(raw, dict), 'recurrence must be an object or recurrence string')
@@ -234,7 +231,6 @@ def _cron_day_matches(parsed: dict, dt: datetime) -> bool:
 
 
 def _advance_cron_candidate(parsed: dict, dt: datetime) -> datetime | None:
-    """Return the next candidate to try, or None when dt already matches."""
     if dt.month not in parsed['months']:
         if dt.month == DECEMBER:
             return dt.replace(year=dt.year + 1, month=1, day=1, hour=0, minute=0)
@@ -261,7 +257,6 @@ def _next_cron_run(spec: dict, now_ts: float) -> float:
 
 
 def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
-    """Calculate the next execution timestamp strictly after `now`."""
     now_ts = time.time() if now is None else float(now)
     spec = normalize_recurrence(recurrence)
     if spec['kind'] == 'interval':
@@ -302,7 +297,6 @@ LEGACY_RECURRENCE_FIELDS = {
 
 
 def _legacy_recurrence(values: dict) -> dict | None:
-    """Recurrence from the first flat field (interval_hours, interval_minutes, cron, daily_time) that is set."""
     for key, build in LEGACY_RECURRENCE_FIELDS.items():
         if values.get(key) is not None:
             return build(values[key])
@@ -636,7 +630,6 @@ class Schedules:
         return self.task(db, task_id), True
 
     def tick_schedules(self, now: float | None = None, actor: str = 'scheduler') -> list[dict]:
-        """Evaluate all enabled schedules due at or before `now` and atomically spawn `ready` tasks."""
         now_ts = time.time() if now is None else float(now)
         spawned = []
         with self.transaction() as db:
@@ -656,10 +649,6 @@ class Schedules:
 
     def trigger_schedule(self, key: str, actor: str = 'human', now: float | None = None,
                          changes: dict | None = None) -> dict:
-        """Manually trigger an immediate out-of-band task creation from a schedule.
-
-        Optional `changes` are applied first in the same transaction, so a rejected change triggers nothing.
-        """
         now_ts = time.time() if now is None else float(now)
         with self.transaction() as db:
             if changes:

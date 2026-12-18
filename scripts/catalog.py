@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Discover all local projects; optionally register them and file Keg migration work."""
 import argparse
 import hashlib
 import json
@@ -14,9 +13,11 @@ from workbench.client import request
 from workbench.discovery import discover, migration_task
 from workbench.store import Store
 
+DESCRIPTION = """Discover all local projects; optionally register them and file Keg migration work."""
+
 
 def parse_args() -> argparse.Namespace:
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--root',type=Path,default=Path.home()/'code')
     parser.add_argument('--machine',default=socket.gethostname())
     parser.add_argument('--apply',action='store_true')
@@ -44,7 +45,6 @@ def parse_args() -> argparse.Namespace:
 
 
 def apply_policy(catalog: dict, policy: dict) -> dict:
-    """Keep only allowlisted projects, attaching each one's policy rule; returns the allowlist."""
     if (
         policy.get('schema_version') != 1
         or policy.get('default') != 'exclude'
@@ -70,13 +70,11 @@ def apply_policy(catalog: dict, policy: dict) -> dict:
 
 
 def resolve_key(project: dict, existing: list[dict], by_key: dict) -> dict | None:
-    """Pick the project's key (reusing a registered match); returns the registered project with that key."""
     match=next((p for p in existing if project['path'] in p['locations'].values()),None)
     if match:
         project['key']=match['id']
     old=by_key.get(project['key'])
     if old and not match and project['path'] not in old['locations'].values():
-        # Never silently route a different repository to an existing key.
         project['key']=project['key'][:11]+'_'+hashlib.sha256(project['relative_path'].encode()).hexdigest()[:4]
         old=by_key.get(project['key'])
         if old and project['path'] not in old['locations'].values():
@@ -107,7 +105,6 @@ def project_data(project: dict, machine: str) -> dict:
 
 
 def sync_project(project: dict, args: argparse.Namespace, store: Store | None, existing: list[dict]) -> None:
-    """Register the project and file its migration task as requested; mutates project and existing."""
     by_key={p['id']:p for p in existing}
     old=resolve_key(project, existing, by_key)
     if args.apply and not old:

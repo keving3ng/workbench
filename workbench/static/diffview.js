@@ -1,5 +1,4 @@
 (function(root){
-  // Classify unified-diff lines for rendering; content is always set via textContent by callers.
   function classify(line){
     if(line.startsWith('@@'))return 'hunk';
     if(line.startsWith('+++')||line.startsWith('---'))return 'file';

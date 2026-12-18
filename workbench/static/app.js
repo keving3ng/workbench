@@ -39,10 +39,8 @@ async function api(path,method='GET',body) {
 const audit=WorkbenchAudit.create({$,el,empty,api,toast,document,labels:WorkbenchLabels,time,duration,load,openTask,
   selectedProject:()=>selected,currentSequence:()=>loadSequence,currentView:()=>view,onTypeChange:reloadAuditType});
 audit.state.type=initialRoute.auditType||'';
-// BENCH-85: web sign-in. The session cookie is HttpOnly; the page only learns whether it is signed in.
 async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
 function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
-// BENCH-106: the single refresh scheduler. It polls one change marker and redraws only when it moved.
 const refresher=WorkbenchRefresh.createRefresher({
   fetchMarker:async()=>(await api('/change-marker')).marker,
   redraw:()=>load(),
@@ -50,7 +48,6 @@ const refresher=WorkbenchRefresh.createRefresher({
   onFailure:(error,first)=>{showConnectionProblem(true,error.message);if(first)toast('Refresh failed: '+error.message);},
   onRecovered:()=>showConnectionProblem(false),
 });
-// BENCH-162: bring the filtered list (with its column heading) to the top and give its first heading keyboard focus.
 function focusTaskList(){
   const list=$('#task-list');
   const head=$('.table-head');
@@ -60,7 +57,6 @@ function focusTaskList(){
   target.focus({preventScroll:true});
 }
 function showWorkspace(){ $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>refresher.tick(),15000); }
-// BENCH-120: a failed background refresh shows a banner instead of vanishing.
 function showConnectionProblem(failed,message){
   const banner=$('#connection-banner');
   banner.textContent=failed?message+'. Retrying every 15 seconds.':'';
@@ -690,7 +686,6 @@ const reviewCard=WorkbenchReviewCard.create({el,time,workTypes,markdown,collapsi
   decisionForm:reviewDecisionForm,openTask,selectDocument:selectReviewDocument,submitDraft:submitDraftDocument,
   openDocument:doc=>{documentRevision=doc.revision;openDocument(doc.id);},loadContent:loadReviewContent});
 async function loadReviewContent(doc,host){
-  // Show the exact submitted revision the decision is bound to, not whatever is newest.
   const key=doc.id+'@'+doc.revision;
   try{
     if(!reviewContentCache.has(key)){const full=await api('/documents/'+encodeURIComponent(doc.id));const revision=full.revisions.find(r=>r.revision===doc.revision);if(!revision)throw Error('Submitted revision is no longer available; refresh the queue.');reviewContentCache.set(key,revision.content);}
@@ -768,7 +763,6 @@ function renderDocument(revisionNumber){
   const head=el('div',undefined,'dialog-heading');head.append(el('span',`${doc.task_id||doc.project_id} / ${doc.kind||'document'} / ${doc.id}`,'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close document');close.onclick=()=>$('#document-dialog').close();head.append(close);root.append(head,el('h1',revision.title));
   const meta=el('div',undefined,'document-toolbar');meta.append(el('span',latest?documentStates[doc.status]:'Historical revision','document-status '+(latest?doc.status:'draft')));const select=el('select');select.setAttribute('aria-label','Document revision');doc.revisions.forEach(r=>{const option=el('option',`Revision ${r.revision} · ${r.actor} · ${date(r.created_at)}`);option.value=r.revision;select.append(option);});select.value=revisionNumber;select.onchange=()=>{documentRevision=Number(select.value);writeRoute('push');renderDocument(documentRevision);};meta.append(select);const task=el('button','Open '+doc.task_id,'secondary');task.onclick=()=>{$('#document-dialog').close();openTask(doc.task_id);};if(doc.task_id)meta.append(task);const refresh=el('button','Refresh','secondary');refresh.onclick=()=>openDocument(doc.id);meta.append(refresh);root.append(meta);
   const closed=['done','cancelled'].includes(doc.task_status),busy=doc.task_status==='in_progress';
-  // BENCH-184: a decision on a submitted revision waits on neither the task's status nor an agent's claim.
   if(latest&&doc.status==='in_review'){
     root.append(WorkbenchReview.form(document,{effects:WorkbenchReview.effects({kind:'document',document:doc}),request:doc.review_request,onDecide:(action,feedback,answers)=>documentDecision(action,feedback,answers)}));
   }
@@ -795,7 +789,6 @@ function renderDocument(revisionNumber){
 async function refreshDocument(){
   currentDocument=await api('/documents/'+currentDocument.id);documentRevision=null;writeRoute('replace');renderDocument(currentDocument.revision);await load();if($('#task-dialog').open&&detail?.id===currentDocument.task_id){detail=await api('/tasks/'+detail.id+'?events=full');renderDetail();}
 }
-// BENCH-94: answers are shown as plain text alongside the question that asked for them.
 function askedBefore(reviews,review){return reviews.filter(item=>item.action==='submit'&&item.revision===review.revision&&item.id<review.id).pop()?.request||null;}
 function answerList(request,answers){
   const list=el('dl',undefined,'review-answers');
@@ -1194,14 +1187,12 @@ function renderStatsDashboard(){
 
   const panels=el('div',undefined,'stats-panels-grid');
 
-  // Panel 1: Tasks by Status
   const statusPanel=el('section',undefined,'stats-panel');
   statusPanel.append(el('h2','Tasks by status'));
   const statusEntries=states.map(st=>[names[st]||st,data.by_status?.[st]||0,'status-'+st]);
   statusPanel.append(renderStatsBreakdownList(statusEntries,data.total_tasks||0,'No tasks recorded yet.'));
   panels.append(statusPanel);
 
-  // Panel 2: Priority Distribution (P0-P3) & Work Type
   const priorityPanel=el('section',undefined,'stats-panel');
   priorityPanel.append(el('h2','Priority distribution (P0–P3)'));
   const priorityEntries=priorities.map((p,idx)=>[`${p} · ${priorityHelp[idx]}`,data.by_priority?.[p]||0,'priority-'+p.toLowerCase()]);
@@ -1213,7 +1204,6 @@ function renderStatsDashboard(){
   }
   panels.append(priorityPanel);
 
-  // Panel 3: Blocker Breakdown by Cause Category
   const blockerPanel=el('section',undefined,'stats-panel');
   blockerPanel.append(el('h2','Blocker breakdown by cause'));
   const causeEntries=Object.entries(data.blockers?.by_cause||{})
@@ -1222,7 +1212,6 @@ function renderStatsDashboard(){
   blockerPanel.append(renderStatsBreakdownList(causeEntries,data.blockers?.total_blocked||0,'No blocked tasks in this scope.'));
   panels.append(blockerPanel);
 
-  // Panel 4: Agent & Model Dispatch Breakdown
   const dispatchPanel=el('section',undefined,'stats-panel');
   dispatchPanel.append(el('h2','Agent & model dispatch breakdown'));
   const modelEntries=Object.entries(data.dispatches?.by_model||{})

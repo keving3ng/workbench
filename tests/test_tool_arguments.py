@@ -1,4 +1,3 @@
-"""BENCH-73: field-named argument errors, stale-adapter detection and pass-through."""
 import base64
 import io
 import json
@@ -27,7 +26,7 @@ def failing_probe() -> ServerSchemaProbe:
     return ServerSchemaProbe(unreachable)
 
 
-class ToolArguments(unittest.TestCase):
+class ToolArgumentsBench73(unittest.TestCase):
     def setUp(self) -> None:
         self.calls = []
         self.original_call = mcp.call
@@ -100,7 +99,7 @@ class ToolArguments(unittest.TestCase):
         self.assertEqual(len(fetches), 1)
 
 
-class AdapterKeepsPace(unittest.TestCase):
+class AdapterKeepsPaceBench73(unittest.TestCase):
     NEWER_TOOLS = ('save_artifact', 'validate_proof', 'record_delivery')
 
     def test_bench_138_adapter_five_versions_behind_adopts_server_tools_and_keeps_claim_cache(self) -> None:
@@ -146,7 +145,7 @@ class AdapterKeepsPace(unittest.TestCase):
         self.assertEqual(len(store.list_artifacts({'task_id': ticket['id']})), 1)
 
 
-class MetaReportsSchemaVersion(unittest.TestCase):
+class MetaReportsSchemaVersionBench73(unittest.TestCase):
     def test_meta_includes_mcp_schema_version(self) -> None:
         import test_http
         harness = test_http.HTTP('setUp')

@@ -1,4 +1,3 @@
-"""BENCH-159: open, unclaimed tickets whose work looks finished are listed with the evidence; nothing is closed."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +8,7 @@ RECEIPT = {'commit_sha': 'abc1234def', 'branch': 'main', 'release_id': 'rel-9', 
            'health_status': 'healthy'}
 
 
-class ProbablyFinished(unittest.TestCase):
+class ProbablyFinishedBench159(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'db')
@@ -71,7 +70,6 @@ class ProbablyFinished(unittest.TestCase):
                     self.assertTrue(evidence['document_id'].startswith('DOC-'))
                 else:
                     self.assertEqual(len(evidence['subtask_ids']), 2)
-        # A parent whose subtasks were all cancelled has no finished work to show.
         self.assertNotIn(self.parent(('cancelled',))['id'], self.listed())
 
     def test_bench_159_claimed_and_cancelled_tickets_never_appear_and_the_check_changes_nothing(self) -> None:

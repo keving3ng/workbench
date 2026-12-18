@@ -1,9 +1,3 @@
-"""Per-agent claim-token cache shared by the MCP adapter and scripts/wb.py, so agents never copy claim tokens.
-
-Tokens are kept in memory and in a 0600 JSON file keyed by task id. The file survives
-adapter restarts and conversation compaction; the server remains the authority, so a
-stale cached token is simply rejected.
-"""
 import fcntl
 import json
 import os
@@ -20,7 +14,6 @@ HTTP_CONFLICT_PREFIX = 'HTTP 409: '
 
 
 def is_stale_token_error(error: Exception) -> bool:
-    """True when the server says the claim token we sent belongs to no current claim."""
     message = str(error)
     if not message.startswith(HTTP_CONFLICT_PREFIX):
         return False
@@ -32,7 +25,6 @@ def is_stale_token_error(error: Exception) -> bool:
 
 
 def cache_path_for(agent: str) -> Path:
-    """Return the cache file for one agent identity (WORKBENCH_CLAIM_CACHE overrides it)."""
     override = os.getenv('WORKBENCH_CLAIM_CACHE')
     if override:
         return Path(override).expanduser()
@@ -41,11 +33,6 @@ def cache_path_for(agent: str) -> Path:
 
 
 def hand_over(own_cache: Path, to_owner: str, task_id: str, token: str | None) -> None:
-    """After a transfer, file the recipient's new token in the recipient's cache (BENCH-139).
-
-    A parent that takes a ticket back from one of its named lanes can then heartbeat, release or finish it
-    under its own name. Skipped when WORKBENCH_CLAIM_CACHE pins every identity to the same file.
-    """
     recipient = cache_path_for(to_owner)
     if token and to_owner and recipient != Path(own_cache):
         ClaimCache(recipient).remember(task_id, token)
@@ -79,7 +66,6 @@ class ClaimCache:
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        """Hold an exclusive lock so adapters sharing one agent name cannot overwrite each other (BENCH-120)."""
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
         descriptor = os.open(self.path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT, FILE_MODE)
         try:

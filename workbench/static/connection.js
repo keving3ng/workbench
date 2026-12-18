@@ -2,7 +2,6 @@
 (function (root) {
   const UNREACHABLE_MESSAGE = "Can't reach Workbench";
 
-  // Parse an API response. A proxy error page is not JSON; report it as unreachable, not as a parse error (BENCH-120).
   async function readJson(response) {
     const text = await response.text();
     try {

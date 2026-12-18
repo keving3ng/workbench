@@ -277,8 +277,7 @@ class MCP(unittest.TestCase):
             mcp.call('ready_queue',{})
             request.assert_called_with('GET','/api/tasks/ready-queue')
 
-    def test_tool_surface_matches_snapshot_for_schema_version(self) -> None:
-        """BENCH-101: any tool/argument change must bump MCP_SCHEMA_VERSION so adapters tell agents to reload."""
+    def test_bench_101_tool_surface_matches_snapshot_for_schema_version(self) -> None:
         problem=surface_problem(load_snapshot(),live_surface(),MCP_SCHEMA_VERSION)
         if problem:
             self.fail(problem)

@@ -45,7 +45,6 @@ const ROWS = [
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
 
-// BENCH-211: 7-day total, then one line per day, e.g. "2026-12-17: 14.2% (30.5 of 214.8 min)".
 function shareDays(s) {
   const days = s.jonas_minutes_share_by_day.map((d) => {
     const total = d.jonas_minutes + d.github_hosted_minutes + d.other_self_hosted_minutes;
@@ -55,7 +54,6 @@ function shareDays(s) {
   return [`7 days: ${s.jonas_minutes_share_pct}%`, ...days].join('\n');
 }
 
-// BENCH-214: 7-day figure, then one line per day, e.g. "2026-12-17: median 6.5 min · p90 21.0 min (4 PRs)".
 function ciDays(s) {
   const days = s.ci_per_pr_by_day.map((d) => (d.prs
     ? `${d.day}: median ${d.median_minutes} min · p90 ${d.p90_minutes} min (${d.prs} PR${d.prs === 1 ? '' : 's'})`
@@ -67,7 +65,6 @@ function ciDays(s) {
   return [total, ...days].join('\n');
 }
 
-// BENCH-210: one line per day, e.g. "2026-12-17: 96.0% (24 ok, 1 runner failure, 3 code failures left out)".
 function runnerDays(days) {
   if (!days.length) return 'no jonas jobs finished in the window';
   return days.map((d) => {
@@ -78,7 +75,6 @@ function runnerDays(days) {
   }).join('\n');
 }
 
-// BENCH-212: one line per day, newest first, e.g. "2026-12-18: 82.5% (165 of 200 requests)".
 function coverageDays(days) {
   if (!days.length) return 'no requests counted yet';
   return days.slice().reverse().map((d) => {
@@ -102,7 +98,6 @@ function renderRows(snapshot, coverage) {
   }
 }
 
-// Standalone page: app.js is not loaded here. It reads the static GitHub snapshot and Workbench's own counts.
 async function api(path) {
   const response = await fetch(path, { cache: 'no-store' });
   return response.ok ? response.json() : null;

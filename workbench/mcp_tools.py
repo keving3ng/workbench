@@ -1,10 +1,3 @@
-"""The MCP tool catalog: tool definitions, and the REST route each plain tool maps to.
-
-The server publishes this catalog at GET /api/mcp/tools, so an adapter started before a server release can list and
-call tools added since (BENCH-138). Tools with a ROUTES entry need no adapter code: arguments in the path template are
-substituted, GET sends the rest as a query string, other methods send them as the JSON body, and `claim_token` names the
-argument whose cached claim token the adapter supplies.
-"""
 from collections.abc import Sequence
 
 from workbench.schema_version import MCP_SCHEMA_VERSION
@@ -771,12 +764,10 @@ TOOLS = [
     ),
 ]
 
-# This tool can write to GitHub only when explicitly called with operation=import.
 next(t for t in TOOLS if t['name']=='process_intake')['annotations']['openWorldHint']=True
 
 
 def route(method: str, path: str, claim_token: str | None = None) -> dict:
-    """REST mapping for a plain tool; claim_token names the argument keying the adapter's claim-token cache."""
     spec = {'method': method, 'path': path}
     if claim_token:
         spec['claim_token'] = claim_token
@@ -812,5 +803,4 @@ ROUTES = {
 
 
 def catalog() -> dict:
-    """The tool catalog the server publishes for adapters older than it (BENCH-138)."""
     return {'mcp_schema_version': MCP_SCHEMA_VERSION, 'tools': TOOLS, 'routes': ROUTES}

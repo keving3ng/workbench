@@ -1,8 +1,3 @@
-"""BENCH-212 follow-up: daily history of platform OKR values, read by Boardroom.
-
-Thin by design: the collector (a Workbench job on Jonas) posts rows, and Boardroom reads them.
-One row per (day, metric); posting the same day again replaces that row.
-"""
 import json
 import re
 import sqlite3

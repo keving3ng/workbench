@@ -1,4 +1,3 @@
-"""Manual, coordinator-triggered import of private GitHub idea issues."""
 import json
 import os
 import re
@@ -16,10 +15,8 @@ CLARIFICATION_LABEL = 'needs-clarification'
 WORK_TYPES = {'planned', 'experimental', 'research', 'proposal'}
 MAX_ISSUE_NUMBER = 2**31 - 1
 
-# request(method, path, body=None): the Workbench API call that process_intake receives from its caller.
 Request = Callable[..., object]
 
-# Screen for common credentials/identifiers without returning the matching text.
 _SECRET_PATTERNS = (
     re.compile(r'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----', re.I),
     re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
@@ -43,11 +40,10 @@ _RECEIPT_TIME = re.compile(r'^filed_at:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s*$'
 
 
 class IntakeError(RuntimeError):
-    """A safe error string suitable for MCP output; never contains issue text."""
+    pass
 
 
 def has_secret(value: object) -> bool:
-    """Return True for likely secrets; never return or log a matched snippet."""
     if not isinstance(value, str):
         return False
     if any(pattern.search(value) for pattern in _SECRET_PATTERNS):
@@ -64,7 +60,6 @@ def has_secret(value: object) -> bool:
             ):
                 return True
         except ValueError:
-            # A malformed URL is still untrusted input, but not evidence of a secret.
             continue
     return False
 
@@ -78,7 +73,6 @@ def _section(body: str | None, wanted: set[str]) -> str:
         start = heading.end()
         end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
         text = _HTML_COMMENT.sub('', body[start:end])
-        # Keep the submitted text intact, removing only the template's separator lines.
         return text.strip('\r\n')
     return ''
 
@@ -87,20 +81,18 @@ def _clean_value(value: object) -> str:
     return value.strip() if isinstance(value, str) else ''
 
 
-HINT_PRIORITY_FLOOR = 1  # a submitter hint never creates a P0
+HINT_PRIORITY_FLOOR = 1
 HINT_PRIORITY_CEILING = 3
 DEFAULT_PRIORITY = 2
 
 
 def priority_from_hint(hint: int | str | None) -> int:
-    """Map an advisory priority_hint (0-3) to a ticket priority bounded to P1-P3."""
     if hint is None:
         return DEFAULT_PRIORITY
     return max(HINT_PRIORITY_FLOOR, min(HINT_PRIORITY_CEILING, int(hint)))
 
 
 def work_type_for(hint: str | None, acceptance_criteria: str | None) -> str:
-    """Use the submitter's work_type hint; with no hint and no acceptance criteria, file a proposal."""
     if hint:
         return hint
     return 'planned' if (acceptance_criteria or '').strip() else 'proposal'
@@ -132,7 +124,6 @@ def _hints(context: str | None) -> tuple[dict, list[str]]:
 
 
 def parse_issue(issue: dict) -> dict:
-    """Extract template fields and classify validation without altering request text."""
     if not isinstance(issue, dict):
         raise IntakeError('GitHub returned an invalid issue record.')
     body = issue.get('body') or ''
@@ -168,7 +159,6 @@ def parse_issue(issue: dict) -> dict:
 
 
 class GitHubCLI:
-    """Small allowlisted wrapper around the host's already-configured `gh` CLI."""
     def __init__(self, runner: Callable[..., subprocess.CompletedProcess] | None = None) -> None:
         self.runner = runner or subprocess.run
 
@@ -178,7 +168,6 @@ class GitHubCLI:
         except (OSError, subprocess.TimeoutExpired):
             raise IntakeError('GitHub CLI is unavailable or timed out; no issue change was confirmed.') from None
         if result.returncode:
-            # stderr can echo user-controlled issue data; do not pass it through.
             raise IntakeError('GitHub operation failed; reconcile the issue state before retrying.')
         if not json_output:
             return None
@@ -236,7 +225,6 @@ def _ask_for_clarification(github: GitHubCLI, issue: dict, field: str, question:
     marker = _clarification_marker(number, field)
     if not any(marker in body for body in issue.get('clarifications', [])):
         github.add_comment(number, question + '\n\n' + marker)
-    # Keep the intake label so list_open still finds the issue once the submitter answers.
     github.edit_labels(number, add=[CLARIFICATION_LABEL])
     return {
         'status': 'needs_clarification',
@@ -252,8 +240,6 @@ def _project_context(request: Request, project_id: str) -> dict | None:
     project = next((item for item in items if item.get('id') == project_id), None)
     if not project:
         return None
-    # Resolve the catalog's current project record before filing. Instructions are
-    # informational and are never interpreted as commands from issue content.
     context = request('GET', '/api/projects/' + quote(project_id, safe='') + '/context?sections=project')
     return context.get('project') if isinstance(context, dict) else None
 
@@ -281,9 +267,6 @@ def _normalized(text: str | None) -> str:
 
 
 def _duplicates(request: Request, project_id: str, parsed: dict, key: str) -> tuple[list[dict], list[dict]]:
-    # Intake keys are globally unique. Search across projects for a prior filing
-    # before applying project-scoped semantic matching, so a misrouted earlier
-    # attempt cannot be hidden by the selected project filter.
     all_tasks = _tasks(request)
     exact = [task for task in all_tasks if (task.get('source') or {}).get('intake_key') == key]
     if exact:
@@ -311,13 +294,11 @@ def _workbench_base_url() -> str:
 
 
 def _task_url(task: dict) -> str:
-    # The frontend opens a task with ?project=<id>#<task-id>; the base is the configured Workbench URL.
     query = urlencode({'project': task['project_id']})
     return f'{_workbench_base_url()}/?{query}#{quote(task["id"], safe="")}'
 
 
 class _Filing(NamedTuple):
-    """The Workbench ticket an intake issue is expected to map to."""
     project_id: str
     key: str
     issue_number: int
@@ -385,7 +366,6 @@ def _list_issues(github: GitHubCLI) -> dict:
     result = []
     for issue in github.list_open():
         parsed = parse_issue(issue)
-        # Don't return any user-controlled strings when a secret is suspected.
         result.append(
             {
                 'issue_number': parsed['number'],
@@ -418,7 +398,6 @@ def _check_operation_allowed(operation: str, issue: _Issue, receipt_state: str) 
 
 
 def _secret_detected_response(github: GitHubCLI, operation: str, issue: _Issue) -> dict:
-    # Never echo, copy, comment on, or file suspected secret material.
     if operation == 'import' and (INTAKE_LABEL in issue.labels or CLARIFICATION_LABEL in issue.labels):
         github.edit_labels(issue.number, add=[CLARIFICATION_LABEL], remove=[INTAKE_LABEL])
     return {
@@ -452,7 +431,6 @@ def _refile_receipted_issue(request: Request, github: GitHubCLI, issue: _Issue, 
             or source.get('issue_url') != issue.parsed['url']
             or _task_url(task) != existing_receipt['url']):
         raise IntakeError('Existing receipt could not be reconciled to the verified Workbench task.')
-    # Keep the intake label on filed (closed) issues so they stay discoverable.
     github.edit_labels(number, remove=[CLARIFICATION_LABEL])
     if _is_open(github.get_issue(number)):
         github.close(number)
@@ -467,7 +445,6 @@ def _refile_receipted_issue(request: Request, github: GitHubCLI, issue: _Issue, 
 def _require_project(request: Request, args: dict) -> str:
     project_id = args.get('project_id')
     if not isinstance(project_id, str) or not project_id.strip():
-        # Choosing the project is the coordinator's job; never ask the submitter.
         raise IntakeError(
             'project_id is required for import: resolve the owning Workbench project yourself (projects tool) and pass '
             'it. Nothing was posted to GitHub.'
@@ -543,7 +520,6 @@ def _possible_duplicate_response(number: int, candidates: list) -> dict:
 
 
 def _resolve_task(request: Request, args: dict, issue: _Issue, project_id: str) -> _Resolved | dict:
-    """Find, reuse or create the Workbench ticket; returns a response dict when the caller must decide first."""
     parsed = issue.parsed
     number = issue.number
     key = f'github:{REPOSITORY}#{number}'
@@ -581,11 +557,8 @@ def _receipt_matches(receipt: dict, key: str, task: dict, expected_url: str) -> 
 def _post_receipt(
     github: GitHubCLI, number: int, task: dict, filing: _Filing, outcome: str
 ) -> tuple[dict | None, dict | None]:
-    """Post the receipt comment. Returns (pending response, verified receipt); at most one is set."""
     key = filing.key
     expected_url = _task_url(task)
-    # Re-read immediately before the external mutation. A second coordinator
-    # may have posted or changed a receipt while this invocation was working.
     current_issue = github.get_issue(number)
     if current_issue.get('number') != number or not _is_open(current_issue):
         message = 'Workbench filing is verified; issue state changed before the receipt could be posted.'
@@ -603,8 +576,6 @@ def _post_receipt(
         return None, None
     if latest_state in {'conflict', 'invalid'}:
         raise IntakeError('A partial or conflicting receipt appeared during import; no issue was closed.')
-    # Clear a resolved clarification label only after the Workbench write
-    # is verified; the receipt/close operation is safely retryable.
     github.add_comment(number, _receipt_comment(task, outcome, key))
     verified_state, verified_receipt = _read_receipt(parse_issue(github.get_issue(number)))
     if verified_state != 'valid' or not _receipt_matches(verified_receipt, key, task, expected_url):
@@ -614,7 +585,6 @@ def _post_receipt(
 
 
 def _close_if_open(github: GitHubCLI, issue: _Issue, task: dict) -> dict | None:
-    """Close the issue once the receipt is verified; returns a pending response if closure is unconfirmed."""
     number = issue.number
     if issue.state != 'OPEN':
         return None
@@ -645,9 +615,7 @@ def _file_and_receipt(github: GitHubCLI, issue: _Issue, resolved: _Resolved, fil
         pending, receipt = _post_receipt(github, number, task, filing, resolved.filing_outcome)
         if pending:
             return pending
-    # Labels are cleared only after the receipt has been read back. If this or
-    # closing fails, the receipt branch above safely resumes the same ticket.
-    github.edit_labels(number, remove=[CLARIFICATION_LABEL])  # keep intake label for discoverability
+    github.edit_labels(number, remove=[CLARIFICATION_LABEL])
     pending = _close_if_open(github, issue, task)
     if pending:
         return pending
@@ -696,7 +664,6 @@ def _import_issue(
 
 
 def process_intake(args: dict, request: Request, github: GitHubCLI | None = None) -> dict:
-    """Run list/inspect/import operations. External mutations require operation=import."""
     github = github or GitHubCLI()
     operation = args.get('operation')
     if operation == 'list':

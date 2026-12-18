@@ -1,4 +1,3 @@
-"""BENCH-222: the change feed Boardroom pulls on a schedule."""
 import tempfile
 import time
 import unittest
@@ -20,7 +19,7 @@ def pull(store: Store, cursor: str | None = None, capabilities: tuple | None = (
     return handle('GET', ['api', 'boardroom', 'sync'], context).data
 
 
-class BoardroomSyncTests(unittest.TestCase):
+class BoardroomSyncTestsBench222(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'workbench.db')

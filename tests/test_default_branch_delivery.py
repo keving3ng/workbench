@@ -1,4 +1,3 @@
-"""BENCH-82: delivery receipts must name the default branch or explain why not."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +7,7 @@ from workbench.store import Problem, Store, is_default_branch
 RECEIPT = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy'}
 
 
-class DefaultBranchDelivery(unittest.TestCase):
+class DefaultBranchDeliveryBench82(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'delivery.db')

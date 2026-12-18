@@ -1,4 +1,3 @@
-"""Bounded binary artifacts stored and backed up with the SQLite database."""
 import base64
 import binascii
 import hashlib
@@ -19,10 +18,6 @@ WEBP_HEADER_BYTES = 12
 
 
 def picture_type(content: bytes) -> str | None:
-    """The image type read from the file's own bytes (png, jpeg, webp, gif), or None (BENCH-152).
-
-    The stored mime_type and filename are ignored: they come from the uploader.
-    """
     if content.startswith(b'\x89PNG\r\n\x1a\n'):
         return 'image/png'
     if content.startswith(b'\xff\xd8\xff'):
@@ -165,7 +160,7 @@ class Artifacts:
             if 'project' in sections:
                 result['project']=self.project(db,key)
             else:
-                self.project(db,key)  # validate project key even for a focused request
+                self.project(db,key)
             if 'milestones' in sections:
                 result['milestones']=self.milestones({'project_id':key})
             if 'memories' in sections:

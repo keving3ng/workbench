@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Snapshot of the MCP tool surface, checked by tests/test_mcp.py.
-
-The surface is every tool's input schema without descriptions: argument names, types, accepted
-values, required arguments and size limits. Running adapters compare MCP_SCHEMA_VERSION with the server to tell agents
-to reload,
-so any surface change needs a version bump.
-
-    python3 scripts/mcp_schema_snapshot.py --write
-
-regenerates tests/mcp_schema_snapshot.json. It refuses to write a changed surface while
-MCP_SCHEMA_VERSION still equals the version recorded in the snapshot.
-"""
 import json
 import sys
 from pathlib import Path
@@ -48,7 +36,6 @@ def load_snapshot() -> dict:
 
 
 def surface_problem(snapshot: dict, surface: dict, version: int) -> str | None:
-    """Return the failure message for a stale snapshot, or None when it is current."""
     if snapshot['tools'] == surface and snapshot['mcp_schema_version'] == version:
         return None
     if snapshot['tools'] != surface and snapshot['mcp_schema_version'] == version:

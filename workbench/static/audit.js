@@ -26,8 +26,6 @@
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey;
   }
 
-  // deps: $, el, empty, api, toast, document, labels, time, duration, load(reset), openTask(id),
-  // selectedProject(), currentSequence(), currentView(), onTypeChange() (writes the route and reloads).
   function create(deps) {
     const { $, el, document, labels } = deps;
     const state = { type: '', items: [], before: null };

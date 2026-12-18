@@ -1,15 +1,13 @@
-"""BENCH-74: only review-kind documents gate done; done needs a claim, the human UI or a retroactive reason."""
 import tempfile
 import unittest
 from pathlib import Path
 
 from workbench.store import Problem, Store
 
-# BENCH-145: a ticket waits in review only with a reason; these tests park it there for a decision.
 DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
 
 
-class CompletionGates(unittest.TestCase):
+class CompletionGatesBench74(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'gates.db')
@@ -80,8 +78,7 @@ class CompletionGates(unittest.TestCase):
             self.assertIn(expected, raised.exception.message)
         self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
 
-    def test_bench_128_child_finishes_after_its_parent_is_done(self) -> None:
-        """BULLPEN-135 got 409 'Reopen the parent hierarchy' moving to review/done because BULLPEN-67 was done."""
+    def test_bullpen_135_bench_128_child_finishes_after_its_parent_is_done(self) -> None:
         parent = self.store.create_task({'project_id': 'app', 'title': 'Survey', 'work_type': 'research'}, 'human')
         review_child = self.store.create_task(
             {'project_id': 'app', 'title': 'Follow-up A', 'parent_id': parent['id']}, 'human')

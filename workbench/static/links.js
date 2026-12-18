@@ -1,6 +1,5 @@
 'use strict';
 (function (root) {
-  // Turn a stored repo URL (https, git@host:path or ssh://) into a GitHub web URL (BENCH-120).
   const GITHUB_REPO = /^(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/;
 
   function repoWebUrl(repoUrl) {
@@ -11,7 +10,6 @@
     return '';
   }
 
-  // Commit page for a GitHub repo; empty when the repo is not on GitHub.
   function commitUrl(repoUrl, sha) {
     const match = String(repoUrl || '').trim().match(GITHUB_REPO);
     if (!match || !sha) return '';

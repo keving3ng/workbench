@@ -1,4 +1,3 @@
-"""Boardroom records: typed, append-only company records (decisions, initiatives, asks) in Workbench's database."""
 import json
 import secrets
 import sqlite3
@@ -7,13 +6,11 @@ import time
 from workbench.errors import Problem, require
 
 BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', 'thread_close')
-# Kinds with dedicated write paths; the generic record path refuses them.
 DEDICATED_KINDS = ('ask', 'thread_close')
 RECORD_STATUSES = ('live', 'superseded')
 
 
 def ensure_boardroom_table(db: sqlite3.Connection) -> None:
-    """Additive and idempotent: safe to run on every start."""
     db.execute('''CREATE TABLE IF NOT EXISTS boardroom_records (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -49,7 +46,6 @@ def live_decision_for(db: sqlite3.Connection, subject_key: str) -> str | None:
 
 
 def retire_superseded(db: sqlite3.Connection, old_id: str) -> None:
-    """Mark the replaced record as no longer live, before the insert, so the live-decision index allows the new row."""
     updated = db.execute(
         "UPDATE boardroom_records SET status = 'superseded' WHERE id = ? AND status = 'live'",
         (old_id,),
@@ -58,12 +54,10 @@ def retire_superseded(db: sqlite3.Connection, old_id: str) -> None:
 
 
 def link_superseded(db: sqlite3.Connection, old_id: str, new_id: str) -> None:
-    """Point the replaced record at its replacement. Runs after the insert so the foreign key resolves."""
     db.execute('UPDATE boardroom_records SET superseded_by = ? WHERE id = ?', (new_id, old_id))
 
 
 def check_decision_slot(db: sqlite3.Connection, kind: str, subject_key: str | None, supersedes: str | None) -> None:
-    """A second live Decision on the same subject_key is refused unless it supersedes the first."""
     if kind != 'decision' or subject_key is None:
         return
     live_id = live_decision_for(db, subject_key)
@@ -78,7 +72,6 @@ def check_decision_slot(db: sqlite3.Connection, kind: str, subject_key: str | No
 
 
 def insert_record(db: sqlite3.Connection, kind: str, subject_key: str | None, body: dict, actor: str) -> str:
-    """Insert a live record. Callers check the decision slot and handle supersession around this call."""
     record_id = f'BR-{secrets.token_hex(4).upper()}'
     db.execute(
         'INSERT INTO boardroom_records(id,kind,subject_key,status,superseded_by,body,created_by,created_at) '
@@ -128,7 +121,6 @@ ASK_OUTCOMES = ('approved', 'rejected')
 
 
 def ensure_resolution_index(db: sqlite3.Connection) -> None:
-    """One resolution per Ask version: a second resolution must match the first or is refused."""
     db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS boardroom_one_resolution_per_ask_version
         ON boardroom_records(subject_key) WHERE kind = 'ask_resolution' ''')
 
@@ -152,9 +144,6 @@ def live_ask_row(db: sqlite3.Connection, ask_id: str) -> sqlite3.Row:
 
 
 def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str, approver: str) -> dict:
-    """Compare-and-set: only the live version, before its deadline, resolves.
-
-    The same outcome again is idempotent."""
     require(outcome in ASK_OUTCOMES, f'outcome must be one of {", ".join(ASK_OUTCOMES)}')
     ask = live_ask_row(db, ask_id)
     body = json.loads(ask['body'])
@@ -176,7 +165,6 @@ def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str,
 
 
 def require_same_kind(db: sqlite3.Connection, superseded_id: str, kind: str) -> None:
-    """A record may only replace one of its own kind, so a generic write cannot retire an Ask or another type."""
     row = db.execute('SELECT kind FROM boardroom_records WHERE id = ?', (superseded_id,)).fetchone()
     require(row is not None, f'Record {superseded_id} not found', 404)
     require(row['kind'] == kind,
@@ -184,7 +172,6 @@ def require_same_kind(db: sqlite3.Connection, superseded_id: str, kind: str) -> 
 
 
 def initiative_summary(db: sqlite3.Connection) -> dict:
-    """Initiatives with explicit ticket links. Links are ids, not tags, so retagging a ticket never drops it."""
     tickets = db.execute('SELECT id, status, labels FROM tasks').fetchall()
     known = {row['id']: row for row in tickets}
     rows: list[dict] = []
@@ -212,7 +199,6 @@ def initiative_summary(db: sqlite3.Connection) -> dict:
 
 
 def open_asks(db: sqlite3.Connection) -> list[dict]:
-    """Live Asks that have no resolution for their current version and have not passed their deadline."""
     now = time.time()
     rows = db.execute("SELECT * FROM boardroom_records WHERE kind = 'ask' AND status = 'live'").fetchall()
     asks: list[dict] = []
@@ -231,7 +217,6 @@ def open_asks(db: sqlite3.Connection) -> list[dict]:
 
 
 def thread_close_body(thread: str, memory_diff: list[str], no_changes: bool) -> dict:
-    """A thread that closes with no memory diff and without saying nothing changed is flagged for the Chief of Staff."""
     require(isinstance(thread, str) and thread.strip() != '', 'thread must be a non-empty string')
     require(isinstance(memory_diff, list) and all(isinstance(item, str) for item in memory_diff),
             'memory_diff must be a list of record ids')

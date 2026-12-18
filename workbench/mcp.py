@@ -1,4 +1,3 @@
-"""Small stdio MCP adapter (2025-11-25 protocol); REST remains the source of truth."""
 import json
 import os
 import socket
@@ -26,7 +25,6 @@ AGENT_LOOP_MAX_BYTES = 64 * 1024
 
 
 def route_request(spec: dict, data: dict) -> object:
-    """Call a tool through its catalog route (see workbench/mcp_tools.py)."""
     args = dict(data)
     token = args.pop('claim_token',None)
     path = spec['path']
@@ -40,7 +38,6 @@ def route_request(spec: dict, data: dict) -> object:
 
 
 class ToolCall(NamedTuple):
-    """A local-adapter tool invocation: arguments left after popping claim_token and id, plus the originals."""
     args: dict
     key: str
     token: str | None
@@ -198,7 +195,6 @@ CLAIM_CACHE = None
 
 
 def inject_cached_token(data: dict, spec: dict | None) -> dict:
-    """Fill claim_token from the adapter cache when the agent did not pass one and the route names its task."""
     key = (spec or {}).get('claim_token')
     if CLAIM_CACHE is None or not key or data.get('claim_token') or not data.get(key):
         return data
@@ -207,7 +203,6 @@ def inject_cached_token(data: dict, spec: dict | None) -> dict:
 
 
 def remember_claim_tokens(name: str, data: dict, result: object) -> None:
-    """Keep the cache in step with claims this agent holds."""
     if CLAIM_CACHE is None or not isinstance(result, dict):
         return
     if name in ('claim','heartbeat') and result.get('claim_token') and result.get('id'):
@@ -228,7 +223,6 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
 
 
 def call(name: str, data: dict, spec: dict | None = None) -> object:
-    """Run a tool; spec is its catalog route (defaults to this adapter's own ROUTES)."""
     spec = spec or ROUTES.get(name)
     prepared = inject_cached_token(data, spec)
     token_was_injected = prepared is not data
@@ -237,8 +231,6 @@ def call(name: str, data: dict, spec: dict | None = None) -> object:
     except RuntimeError as error:
         if not (token_was_injected and is_stale_token_error(error)):
             raise
-        # The cached token outlived its claim (lapsed or replaced). Drop it and retry
-        # once exactly as the agent sent it, so unclaimed edits are not fenced by it.
         CLAIM_CACHE.forget(data[spec['claim_token']])
         prepared = data
         result = dispatch_tool(name, prepared, spec)
@@ -247,8 +239,6 @@ def call(name: str, data: dict, spec: dict | None = None) -> object:
 
 
 def default_agent_name() -> str:
-    """Stable per-host identity; set WORKBENCH_AGENT per client (codex-<host>, antigravity-<host>) to keep clients
-    distinct."""
     return f'mcp-{socket.gethostname()}'
 
 
@@ -265,11 +255,9 @@ CATALOG = ToolCatalog(TOOLS, ROUTES, fetch_tool_catalog)
 
 
 def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | None = None) -> dict:
-    """Validate a tools/call request and run it. Unknown arguments pass through only when the server is newer than
-    this adapter and its catalog could not be fetched."""
     catalog = catalog or ToolCatalog(TOOLS, ROUTES)
     name = params.get('name')
-    if name != 'agent_loop':  # answered locally; must not trigger the version probe's HTTP request
+    if name != 'agent_loop':
         catalog.sync(probe)
     definition = catalog.definition(name)
     if not definition:
@@ -288,7 +276,6 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
         notes.append(
             'Forwarded argument(s) this adapter does not know: ' + ', '.join(unknown) + '. ' + probe.stale_message()
         )
-    # agent_loop is answered locally and must not trigger the version probe's HTTP request
     outdated = None if name == 'agent_loop' else probe.outdated_warning()
     if outdated:
         notes.append(json.dumps(outdated))
@@ -323,8 +310,6 @@ def emit(payload: dict) -> None:
 
 
 class Session:
-    """Protocol state for one stdio MCP connection."""
-
     def __init__(self) -> None:
         self.initialized = False
         self.ready = False
@@ -346,7 +331,6 @@ class Session:
         }
 
     def result_for(self, method: object, params: dict) -> dict | None:
-        """The JSON-RPC result, or None when the method is unknown."""
         if method == 'initialize':
             return self.initialize(params)
         if method == 'ping':
@@ -375,7 +359,6 @@ class Session:
             return
         emit({'jsonrpc': '2.0', 'id': identifier, 'result': result})
         if self.ready and CATALOG.version != self.listed_version:
-            # BENCH-138: the server's newer catalog was adopted mid-session; ask the client to list tools again
             self.listed_version = CATALOG.version
             emit({'jsonrpc': '2.0', 'method': 'notifications/tools/list_changed'})
 

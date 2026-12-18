@@ -1,4 +1,3 @@
-"""BENCH-72: claims survive restarts and handoffs, and 409s say which check failed."""
 import json
 import os
 import subprocess
@@ -17,7 +16,7 @@ from workbench.store import Problem, Store
 EXPIRED = 1.0
 
 
-class ClaimIdentity(unittest.TestCase):
+class ClaimIdentityBench72(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'workbench.db')
@@ -121,7 +120,7 @@ class ClaimIdentity(unittest.TestCase):
         self.assertEqual(raised.exception.status, 400)
 
 
-class AdapterTokenCache(unittest.TestCase):
+class AdapterTokenCacheBench72(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.cache_file = Path(self.directory.name) / 'claims' / 'agent.json'
@@ -162,8 +161,7 @@ class AdapterTokenCache(unittest.TestCase):
         mcp.call('heartbeat', {'id': 'APP-1', 'claim_token': 'explicit'})
         self.assertEqual(self.calls[-1][2], 'explicit')
 
-    def test_release_and_transfer_forget_token(self) -> None:
-        """BENCH-139: a transfer also files the new token in the recipient's cache."""
+    def test_bench_139_release_and_transfer_forget_token(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         with mock.patch.dict(os.environ, {'HOME': self.directory.name}):
             os.environ.pop('WORKBENCH_CLAIM_CACHE', None)
@@ -222,7 +220,7 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class HttpConflictBody(unittest.TestCase):
+class HttpConflictBodyBench72(unittest.TestCase):
     def test_409_body_carries_code_and_owner(self) -> None:
         import test_http
         harness = test_http.HTTP('setUp')
@@ -248,9 +246,7 @@ class HttpConflictBody(unittest.TestCase):
 WB = Path(__file__).resolve().parents[1] / 'scripts' / 'wb.py'
 
 
-class WbClaimCache(unittest.TestCase):
-    """BENCH-139: wb.py keeps claim tokens in the adapter's cache, across processes, and never prints them."""
-
+class WbClaimCacheBench139(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.home = self.directory.name

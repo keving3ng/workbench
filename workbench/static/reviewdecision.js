@@ -1,23 +1,15 @@
 (function(root){
-  // Shared human review decision form (BENCH-93): used by the review queue and the document page.
-  // Shows only the decision buttons; Request changes / Reject open a focused text box with Send and Cancel.
-  // Approve needs no text; "Add a note" optionally opens the box for an approval note.
-  // BENCH-94: a submitted document may choose its buttons and ask single-choice or multi-select questions.
-  // Agent-written question text is set as plain text; nothing is preselected and a recommendation is only labelled.
   const labels={approve:'Approve',answer:'Send answers',request_changes:'Request changes',reject:'Reject'};
   const prompts={approve:'Note for the record (optional)',answer:'Note for the record (optional)',request_changes:'What should change?',reject:'Why are you rejecting this?'};
   const sends={approve:'Approve with note',answer:'Send answers with note',request_changes:'Send: request changes',reject:'Send: reject'};
   const DEFAULT=['approve','request_changes','reject'];
-  // BENCH-106: what a reader has typed or chosen, kept by item key so a redraw puts it back.
   const drafts=new Map();
-  // Buttons a submitted revision offers; mirrors allowed_actions in workbench/documents.py.
   function actionsFor(request){
     if(!request)return DEFAULT;
     const list=DEFAULT.filter(action=>request.actions.includes(action));
     if(request.questions.length&&!list.includes('approve'))list.unshift('answer');
     return list;
   }
-  // Readable lines for stored answers: [{prompt, choices:[labels], note}].
   function describeAnswers(request,answers){
     const questions=new Map((request?.questions||[]).map(question=>[question.id,question]));
     return (answers||[]).map(answer=>{
@@ -26,14 +18,12 @@
     });
   }
 
-  // Plain-language outcome of each decision. item: {kind:'task',task} or {kind:'document',document}.
   function effects(item){
     if(item.kind==='task'){
       const id=item.task?.id||'this task';
       return {approve:`Approve marks ${id} done and closes it.`,request_changes:`Request changes sends ${id} back to Ready so an agent can revise it.`,reject:`Reject cancels ${id}.`};
     }
     const doc=item.document||{},rev=`revision ${doc.revision}`;
-    // BENCH-184: a decision leaves a cancelled task, or one an agent is working on, as it is.
     const task=doc.task_id,keeps=`The agent working on ${task} keeps it`;
     if(task&&doc.task_status==='cancelled')return {
       approve:`Approve records your approval of ${rev}. ${task} stays cancelled.`,
@@ -51,8 +41,6 @@
     return {...outcome,answer:`Send answers records your choices on revision ${doc.revision}. It starts no work${doc.task_id?`; ${doc.task_id} still needs its own decision`:''}.`};
   }
 
-  // onDecide(action,feedback,answers) must return a promise; buttons stay disabled while it runs.
-  // request is the document's review_request (null for the default three buttons).
   function form(doc,{effects:outcome,onDecide,disabled=false,notice='',request=null,draftKey=''}){
     const make=(tag,text,className)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
     const button=(text,className)=>{const node=make('button',text,className);node.type='button';return node;};
