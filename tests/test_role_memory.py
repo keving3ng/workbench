@@ -53,6 +53,14 @@ class RoleMemoryTests(unittest.TestCase):
             )
         self.assertEqual(refused.exception.status, 403)
 
+    def test_the_generic_path_cannot_plant_a_role_title_with_different_case_or_spacing(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.store.save_document(
+                {'project_id': 'bench', 'title': '  role MEMORY: leon ', 'kind': 'memory', 'content': 'Planted.'},
+                'leon',
+            )
+        self.assertEqual(refused.exception.status, 403)
+
     def test_the_generic_path_cannot_edit_a_role_memory(self) -> None:
         ids = self.store.role_documents('chief-of-staff', 'kevin')
         memory = self.store.document(self.store.connect(), ids['memory'])

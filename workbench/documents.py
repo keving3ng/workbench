@@ -445,6 +445,9 @@ t ON t.id=d.task_id WHERE 1=1'''
                 )
             values={**(old or {}),**data}
             title=string(values,'title',required=True,limit=300)
+            # BENCH-178: role documents are written only by the role module, never by a generic write.
+            reserved=is_reserved_title(title) or bool(old and is_reserved_title(old['title']))
+            require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
             string(values,'content',required=True,limit=1000000)
             content=values['content'] # preserve imported text exactly, including trailing newlines
             kind=values.get('kind','document')

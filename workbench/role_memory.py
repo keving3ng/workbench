@@ -28,7 +28,10 @@ def ensure_role_table(db: sqlite3.Connection) -> None:
 
 
 def is_reserved_title(title: object) -> bool:
-    return isinstance(title, str) and title.startswith(RESERVED_PREFIXES)
+    if not isinstance(title, str):
+        return False
+    folded = title.strip().casefold()
+    return any(folded.startswith(prefix.casefold()) for prefix in RESERVED_PREFIXES)
 
 
 def role_ids(db: sqlite3.Connection, role: str) -> dict | None:
