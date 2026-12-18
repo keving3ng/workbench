@@ -19,18 +19,22 @@ from workbench import burndown, dashboard, finished
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
+    DEDICATED_KINDS,
     check_decision_slot,
     ensure_boardroom_table,
+    flagged_thread_closes,
     initiative_summary,
     insert_record,
     link_superseded,
     live_ask_row,
+    missing_record_ids,
     open_asks,
     record_view,
     require_same_kind,
     resolve_ask,
     retire_superseded,
     search_records,
+    thread_close_body,
     validate_ask,
     validate_record,
 )
@@ -986,7 +990,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
     ) -> dict:
-        require(kind != 'ask', 'Asks are created with create_ask, not the generic record path', 400)
+        require(kind not in DEDICATED_KINDS,
+                f'{kind} records are written by their own methods, not the generic record path', 400)
         with self.transaction() as db:
             validate_record(kind, subject_key, body)
             check_decision_slot(db, kind, subject_key, supersedes)
@@ -1028,6 +1033,21 @@ e.kind='completed_at_unknown')""").fetchall():
             self.event(db, None, None, 'ask_resolved', actor,
                        json.dumps({'ask': ask_id, 'version': version, 'outcome': outcome}, sort_keys=True))
             return record
+
+    def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:
+        """Record that a Boardroom thread closed, with the records it wrote. Flags threads that wrote nothing."""
+        body = thread_close_body(thread, memory_diff, no_changes)
+        with self.transaction() as db:
+            missing = missing_record_ids(db, memory_diff)
+            require(not missing, f'memory_diff names records that do not exist: {", ".join(missing)}', 400)
+            record_id = insert_record(db, 'thread_close', None, body, actor)
+            self.event(db, None, None, 'thread_closed', actor,
+                       json.dumps({'id': record_id, 'flagged': body['flagged']}, sort_keys=True))
+            return record_view(db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone())
+
+    def flagged_closes(self) -> list[dict]:
+        with self.connect() as db:
+            return flagged_thread_closes(db)
 
     def boardroom_summary(self) -> dict:
         with self.connect() as db:

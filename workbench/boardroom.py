@@ -6,7 +6,9 @@ import time
 
 from workbench.errors import Problem, require
 
-BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask')
+BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', 'thread_close')
+# Kinds with dedicated write paths; the generic record path refuses them.
+DEDICATED_KINDS = ('ask', 'thread_close')
 RECORD_STATUSES = ('live', 'superseded')
 
 
@@ -226,3 +228,30 @@ def open_asks(db: sqlite3.Connection) -> list[dict]:
         if resolved is None:
             asks.append(view)
     return asks
+
+
+def thread_close_body(thread: str, memory_diff: list[str], no_changes: bool) -> dict:
+    """A thread that closes with no memory diff and without saying nothing changed is flagged for the Chief of Staff."""
+    require(isinstance(thread, str) and thread.strip() != '', 'thread must be a non-empty string')
+    require(isinstance(memory_diff, list) and all(isinstance(item, str) for item in memory_diff),
+            'memory_diff must be a list of record ids')
+    require(isinstance(no_changes, bool), 'no_changes must be true or false')
+    return {
+        'thread': thread,
+        'memory_diff': memory_diff,
+        'no_changes': no_changes,
+        'flagged': not memory_diff and not no_changes,
+    }
+
+
+def missing_record_ids(db: sqlite3.Connection, record_ids: list[str]) -> list[str]:
+    return [record_id for record_id in record_ids if db.execute(
+        'SELECT 1 FROM boardroom_records WHERE id = ?', (record_id,),
+    ).fetchone() is None]
+
+
+def flagged_thread_closes(db: sqlite3.Connection) -> list[dict]:
+    rows = db.execute(
+        "SELECT * FROM boardroom_records WHERE kind = 'thread_close' AND status = 'live' ORDER BY created_at, id",
+    ).fetchall()
+    return [view for view in (record_view(row) for row in rows) if view['body']['flagged']]
