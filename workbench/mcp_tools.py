@@ -225,7 +225,9 @@ TOOLS = [
         'save_project',
         'Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set '
         'update=true to update. status active, paused or archived puts a project on hold (agents and dispatch skip it,'
-        ' claims return 409 project_paused); give status_reason and an optional resume_on date (YYYY-MM-DD). '
+        ' claims return 409 project_paused, and its ready and blocked tickets are parked as needs_spec with label '
+        'paused-project until it is active again, when they return to ready); give status_reason and an optional '
+        'resume_on date (YYYY-MM-DD). '
         'require_proof=true makes planned and experimental tickets need a valid `## Proof` block to move to review or '
         'done.',
         {

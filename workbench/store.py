@@ -40,7 +40,15 @@ from workbench.boardroom import (
 )
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
-from workbench.paused import COUNT_VISIBLE_SQL, hides_paused, include_paused, visible_task_sql
+from workbench.paused import (
+    COUNT_VISIBLE_SQL,
+    hides_paused,
+    include_paused,
+    park_new_task,
+    park_open_tasks,
+    resume_parked_tasks,
+    visible_task_sql,
+)
 from workbench.planning import Planning, listed_ids, progress
 from workbench.review_reasons import (
     PROPOSAL_REVIEW,
@@ -1518,6 +1526,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                         {'from': previous['status'], 'to': status, 'reason': status_reason, 'resume_on': resume_on}
                     ),
                 )
+                # BENCH-186: pausing parks the project's open tickets; resuming returns them to ready.
+                if status == 'active':
+                    resume_parked_tasks(db, key, actor, self.event)
+                else:
+                    park_open_tasks(db, key, actor, self.event)
             return self.project(db, key)
 
     def listing(self, filters: dict) -> list[dict]:
@@ -1845,6 +1858,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             }
             self.validate_task(values)
             self.require_blocker_to_block(values)
+            park_new_task(db, project, values)
             source=data.get('source',{})
             require(
                 isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
@@ -1975,6 +1989,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             # Insert tasks first without parent_id so forward parent references in the same batch succeed,
             # then apply task_scope and dependencies and validate_work_graph across the entire batch.
             for entry in entries:
+                park_new_task(db, entry.prepared['project'], entry.values)
                 self._batch_insert(db, entry, actor, now, authenticated)
             for entry in entries:
                 self.task_scope(db, entry.prepared['key'], entry.prepared['project'], entry.scope, actor, entry.token)

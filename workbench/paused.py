@@ -4,7 +4,17 @@ The manual queue (your_actions), the blocked and review lists and counts, the re
 them by default, as they skip a blocked ticket that waits on a paused project's ticket (blocker resolution.task_id or
 an unfinished dependency). Their status never changes: a direct id read, a project_id filter naming the project, or
 include_paused=true still reaches them, and they come back on their own once the project is active again.
+
+BENCH-186: pausing also parks the project's unclaimed ready and blocked tickets (needs_spec, label paused-project),
+filing a ready or blocked ticket into a paused project parks it, and resuming returns parked tickets to ready.
 """
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable
+
+from workbench.statuses import NEEDS_SPEC
 
 ACTIVE_PROJECTS = "(SELECT id FROM projects WHERE status='active')"
 # Append to a WHERE clause on documents (or any table with project_id).
@@ -40,3 +50,64 @@ def visible_task_sql(filters: dict | None) -> str:
 
 def visible_document_sql(filters: dict | None) -> str:
     return ACTIVE_PROJECT_SQL if hides_paused(filters) else ''
+
+
+# BENCH-186: open tickets of a paused or archived project are parked as needs_spec with this label, so they leave
+# the ready, blocked and manual queues; resuming the project returns the labelled tickets to ready.
+PAUSED_LABEL = 'paused-project'
+PARKED_STATES = ('ready', 'blocked')
+
+
+def project_is_active(db: sqlite3.Connection, project: str) -> bool:
+    row = db.execute('SELECT status FROM projects WHERE id=?', (project,)).fetchone()
+    return row is None or row[0] == 'active'
+
+
+def park_new_task(db: sqlite3.Connection, project: str, values: dict) -> None:
+    """A ticket filed as ready or blocked into a paused or archived project is parked on creation."""
+    if values['status'] not in PARKED_STATES or project_is_active(db, project):
+        return
+    values['status'] = NEEDS_SPEC
+    values['blocker'] = None
+    values['labels'] = with_label(values['labels'])
+
+
+def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, record: Callable[..., int]) -> None:
+    """Park the project's ready and blocked tickets. The cleared blocker stays in the audit event."""
+    rows = db.execute(
+        "SELECT id,status,labels,blocker FROM tasks WHERE project_id=? AND status IN ('ready','blocked')",
+        (project,),
+    ).fetchall()
+    for row in rows:
+        labels = with_label(json.loads(row['labels']))
+        change = {'status': NEEDS_SPEC, 'labels': labels, 'blocker': None, 'previous_status': row['status'],
+                  'previous_blocker': json.loads(row['blocker']) if row['blocker'] else None,
+                  'reason': 'project paused'}
+        write(db, row['id'], change, actor)
+        record(db, row['id'], project, 'updated', actor, json.dumps(change))
+
+
+def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, record: Callable[..., int]) -> None:
+    """Return the project's parked tickets to ready. Tickets from external sources keep waiting for triage."""
+    rows = db.execute(
+        'SELECT id,labels FROM tasks WHERE project_id=? AND status=? AND EXISTS (SELECT 1 FROM json_each(labels) '
+        "WHERE value=?) AND coalesce(json_extract(source,'$.external'),0) NOT IN (1,'true')",
+        (project, NEEDS_SPEC, PAUSED_LABEL),
+    ).fetchall()
+    for row in rows:
+        labels = [label for label in json.loads(row['labels']) if label != PAUSED_LABEL]
+        change = {'status': 'ready', 'labels': labels, 'blocker': None, 'previous_status': NEEDS_SPEC,
+                  'reason': 'project resumed'}
+        write(db, row['id'], change, actor)
+        record(db, row['id'], project, 'updated', actor, json.dumps(change))
+
+
+def with_label(labels: list) -> list:
+    return labels if PAUSED_LABEL in labels else [*labels, PAUSED_LABEL]
+
+
+def write(db: sqlite3.Connection, key: str, change: dict, actor: str) -> None:
+    db.execute(
+        'UPDATE tasks SET status=?,labels=?,blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?',
+        (change['status'], json.dumps(change['labels']), time.time(), actor, key),
+    )

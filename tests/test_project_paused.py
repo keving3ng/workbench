@@ -1,4 +1,5 @@
-"""BENCH-124: a paused project is left alone by every way an agent finds or claims work."""
+"""BENCH-124: a paused project is left alone by every way an agent finds or claims work. BENCH-186: it parks its
+open tickets until it resumes."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,15 +94,48 @@ class ProjectPaused(unittest.TestCase):
         ready = [self.live['id'], self.idle['id']]
         everywhere = expected(ready, [live[0], idle[0], *waits_on_idle], [live[1], idle[1]])
         self.pause()
+        # BENCH-186 parked idle[0]; block it again, as an agent might while the project is paused.
+        blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
+        self.store.update_task(idle[0], {'version': 2, 'status': 'blocked', 'blocker': blocker}, 'human', '')
         self.assertEqual(queues(), expected([self.live['id']], live[:1], live[1:]))
         self.assertEqual(self.store.review_count(), 1)
-        self.assertEqual(queues(include_paused='true'), everywhere)
+        # The re-blocked idle[0] is now the newest manual action, and BENCH-186 parked the ready IDLE-1.
+        everywhere['actions'] = [live[0], *waits_on_idle, idle[0]]
+        self.assertEqual(queues(include_paused='true'), {**everywhere, 'ready': [self.live['id']]})
         named = queues(project_id='idle')
         self.assertEqual([named['blocked'], named['actions'], named['review']], [idle[:1], idle[:1], idle[1:]])
         self.assertEqual([self.store.detail(key)['status'] for key in idle], ['blocked', 'review'])
         self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual(queues(), everywhere)
         self.assertEqual(self.store.review_count(), 2)
+
+    def test_bench_186_pausing_parks_open_tickets_filing_parks_and_resuming_returns_them_to_ready(self) -> None:
+        blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
+        blocked = self.store.create_task({'project_id': 'idle', 'title': 'Manual', 'status': 'blocked',
+                                          'blocker': blocker}, 'human')['id']
+        spec = self.store.create_task({'project_id': 'idle', 'title': 'Spec', 'status': 'needs_spec'}, 'human')['id']
+        claimed = self.store.create_task({'project_id': 'idle', 'title': 'Busy', 'status': 'ready'}, 'human')['id']
+        self.store.claim({}, 'agent', claimed)
+        self.pause()
+        filed = [self.store.create_task({'project_id': 'idle', 'title': 'Late', 'status': 'blocked',
+                                         'blocker': blocker}, 'human')['id'],
+                 self.store.batch_create_tasks({'project_id': 'idle', 'tasks': [{'title': 'Batch'}]}, 'agent')[
+                     'items'][0]['id']]
+        external = self.store.create_task({'project_id': 'idle', 'title': 'Ext', 'status': 'ready',
+                                           'labels': ['paused-project'], 'source': {'external': True}}, 'human')['id']
+        parked = [self.idle['id'], blocked, *filed]
+
+        def state(keys: list) -> list:
+            return [(self.store.detail(k)['status'], self.store.detail(k)['labels']) for k in keys]
+
+        self.assertEqual(state(parked), [('needs_spec', ['paused-project'])] * 4)
+        self.assertEqual(self.store.detail(blocked)['blocker'], None)
+        self.assertEqual(self.store.your_actions({'include_paused': 'true'})['items'], [])
+        self.assertEqual(self.store.listing({'project_id': 'idle', 'status': 'blocked'}), [])
+        self.assertEqual(state([spec, claimed]), [('needs_spec', []), ('in_progress', [])])
+        self.store.save_project({'status': 'active'}, 'human', 'idle')
+        self.assertEqual(state(parked), [('ready', [])] * 4)
+        self.assertEqual(state([spec, external]), [('needs_spec', []), ('needs_spec', ['paused-project'])])
 
     def test_save_project_tool_accepts_the_status_fields(self) -> None:
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
