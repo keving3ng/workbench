@@ -422,7 +422,8 @@ def boardroom_summary(c: RouteContext) -> Response:
 
 
 def list_open_asks(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_open_asks(human=c.human_session)})
+    # The approve-only token reads open Asks too, since it has no other way to show them.
+    return ok({'items': c.store.list_open_asks(human=c.human_session or can_approve_asks(c))})
 
 
 def can_approve_asks(c: RouteContext) -> bool:
@@ -585,7 +586,7 @@ ROUTES = (
         'POST', '/api/boardroom/threads/{id}/close', close_boardroom_thread,
         server_only=True, capability='boardroom_write',
     ),
-    route('GET', '/api/boardroom/asks', list_open_asks, server_only=True),
+    route('GET', '/api/boardroom/asks', list_open_asks, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),

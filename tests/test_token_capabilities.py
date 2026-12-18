@@ -141,6 +141,17 @@ class TokenCapabilityTests(unittest.TestCase):
                            {'version': 1, 'outcome': 'approved', 'telegram_user_id': 'kevin'}))
         self.assertEqual(refused.exception.status, 400)
 
+    def test_an_approve_token_can_list_open_asks(self) -> None:
+        self.open_ask()
+        response = handle('GET', ['api', 'boardroom', 'asks'], context(self.store, ('boardroom_approve',)))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(response.data['items']), 1)
+
+    def test_a_boardroom_write_token_cannot_list_open_asks(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            handle('GET', ['api', 'boardroom', 'asks'], context(self.store, ('boardroom_write',)))
+        self.assertEqual(refused.exception.status, 403)
+
     def test_a_boardroom_write_token_cannot_claim_a_ticket(self) -> None:
         with self.assertRaises(Problem) as refused:
             handle('POST', ['api', 'tasks', 'BENCH-1', 'claim'], context(self.store, ('boardroom_write',), {}))
