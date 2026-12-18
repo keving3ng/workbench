@@ -16,6 +16,7 @@ from workbench.review_reasons import (
     is_security_ticket,
     proposal_close_problems,
 )
+from workbench.role_memory import is_reserved_title
 from workbench.statuses import TERMINAL
 from workbench.verified_done import AUTO_DONE_NOTE
 
@@ -412,9 +413,14 @@ t ON t.id=d.task_id WHERE 1=1'''
             items.sort(key=lambda item:(item['updated_at'],item['key']))
             return items
 
-    def save_document(self, data: dict, actor: str, key: str | None = None, token: str = '') -> dict:
+    def save_document(
+            self, data: dict, actor: str, key: str | None = None, token: str = '', reserved_ok: bool = False,
+    ) -> dict:
         with self.transaction() as db:
             old=self.document(db,key) if key else None
+            # BENCH-178: role documents are written only by the role module, never by a generic write.
+            reserved=is_reserved_title(data.get('title')) or bool(old and is_reserved_title(old['title']))
+            require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
             source_key=string(data,'source_key',limit=500) or None
             prior = self.imported_duplicate(db, data, source_key) if not old else None
             if prior:

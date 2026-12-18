@@ -57,7 +57,7 @@ from workbench.review_reasons import (
     submitter_is_stale,
     superseding_task_problem,
 )
-from workbench.role_memory import ensure_role_documents, write_role_memory
+from workbench.role_memory import ensure_role_documents, ensure_role_table, write_role_memory
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
@@ -592,6 +592,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_schedules(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
+            ensure_role_table(db)
             ensure_boardroom_table(db)
             ensure_run_metrics_table(db)
             self.migrate_backlog_status(db)

@@ -1,53 +1,83 @@
 """BENCH-178: each Boardroom role has a profile document and a memory document, both Workbench documents.
 
-The profile is written by whoever creates the role. The memory is written only by the role itself.
+The role's document ids live in their own table, so a lookup never depends on a document title. Titles with the
+role prefixes are reserved: the generic document path refuses them, so only this module writes these documents.
+The profile is written when the role is created. The memory is written only by the role itself.
 """
+
+import sqlite3
 
 from workbench.errors import require
 
 ROLE_PROJECT = 'bench'
 PROFILE_KIND = 'document'
 MEMORY_KIND = 'memory'
+PROFILE_PREFIX = 'Role profile: '
+MEMORY_PREFIX = 'Role memory: '
+RESERVED_PREFIXES = (PROFILE_PREFIX, MEMORY_PREFIX)
 
 
-def profile_title(role: str) -> str:
-    return f'Role profile: {role}'
+def ensure_role_table(db: sqlite3.Connection) -> None:
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS role_documents (
+            role TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            memory_id TEXT NOT NULL
+        )
+    ''')
 
 
-def memory_title(role: str) -> str:
-    return f'Role memory: {role}'
+def is_reserved_title(title: object) -> bool:
+    return isinstance(title, str) and title.startswith(RESERVED_PREFIXES)
 
 
-def role_rows(store: object) -> dict[str, dict]:
-    """Role documents keyed by title, so a repeated ensure finds the documents it made before."""
-    rows = store.list_documents({'project_id': ROLE_PROJECT})
-    return {row['title']: row for row in rows}
+def role_ids(db: sqlite3.Connection, role: str) -> dict | None:
+    row = db.execute('SELECT profile_id, memory_id FROM role_documents WHERE role=?', (role,)).fetchone()
+    return dict(row) if row else None
 
 
 def ensure_role_documents(store: object, role: str, actor: str) -> dict:
-    """Create the profile and memory documents for a role if they are missing. Returns their ids."""
+    """Create the profile and memory documents for a role once. Returns their ids."""
     require(role.strip() != '', 'A role needs a name')
-    existing = role_rows(store)
-    for title, kind, content in (
-        (profile_title(role), PROFILE_KIND, f'Profile for the {role} role.\n'),
-        (memory_title(role), MEMORY_KIND, f'Memory for the {role} role.\n'),
-    ):
-        if title not in existing:
-            data = {'project_id': ROLE_PROJECT, 'title': title, 'kind': kind, 'content': content}
-            existing[title] = store.save_document(data, actor)
-    return {'profile': existing[profile_title(role)]['id'], 'memory': existing[memory_title(role)]['id']}
+    with store.connect() as db:
+        existing = role_ids(db, role)
+    if existing:
+        return _ids_view(existing)
+    profile = store.save_document(_document(PROFILE_PREFIX, role, PROFILE_KIND, 'Profile'), actor, reserved_ok=True)
+    memory = store.save_document(_document(MEMORY_PREFIX, role, MEMORY_KIND, 'Memory'), actor, reserved_ok=True)
+    with store.transaction() as db:
+        db.execute(
+            'INSERT OR IGNORE INTO role_documents(role, profile_id, memory_id) VALUES (?,?,?)',
+            (role, profile['id'], memory['id']),
+        )
+        return _ids_view(role_ids(db, role))
 
 
 def write_role_memory(store: object, role: str, content: str, actor: str) -> dict:
     """Replace a role's memory. Only the role itself may write it."""
     require(actor == role, 'Only the role can write its own memory', 403)
-    memory = role_rows(store).get(memory_title(role))
-    require(memory is not None, 'Ensure the role documents before writing its memory', 409)
+    with store.connect() as db:
+        ids = role_ids(db, role)
+        require(ids is not None, 'Ensure the role documents before writing its memory', 409)
+        current = store.document(db, ids['memory_id'])
     data = {
         'project_id': ROLE_PROJECT,
-        'title': memory_title(role),
+        'title': current['title'],
         'kind': MEMORY_KIND,
         'content': content,
-        'version': memory['version'],
+        'version': current['version'],
     }
-    return store.save_document(data, actor, key=memory['id'])
+    return store.save_document(data, actor, key=ids['memory_id'], reserved_ok=True)
+
+
+def _ids_view(ids: dict) -> dict:
+    return {'profile': ids['profile_id'], 'memory': ids['memory_id']}
+
+
+def _document(prefix: str, role: str, kind: str, label: str) -> dict:
+    return {
+        'project_id': ROLE_PROJECT,
+        'title': f'{prefix}{role}',
+        'kind': kind,
+        'content': f'{label} for the {role} role.\n',
+    }

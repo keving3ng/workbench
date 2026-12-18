@@ -45,6 +45,24 @@ class RoleMemoryTests(unittest.TestCase):
             self.store.write_role_memory('chief-of-staff', 'Edited by hand.', 'kevin')
         self.assertEqual(refused.exception.status, 403)
 
+    def test_the_generic_path_cannot_create_a_role_document(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.store.save_document(
+                {'project_id': 'bench', 'title': 'Role memory: leon', 'kind': 'memory', 'content': 'Planted.'},
+                'leon',
+            )
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_the_generic_path_cannot_edit_a_role_memory(self) -> None:
+        ids = self.store.role_documents('chief-of-staff', 'kevin')
+        memory = self.store.document(self.store.connect(), ids['memory'])
+        with self.assertRaises(Problem) as refused:
+            self.store.save_document(
+                {'version': memory['version'], 'title': memory['title'], 'kind': 'memory', 'content': 'Edited.'},
+                'kevin', key=ids['memory'],
+            )
+        self.assertEqual(refused.exception.status, 403)
+
     def test_a_memory_cannot_be_written_before_the_role_exists(self) -> None:
         with self.assertRaises(Problem) as refused:
             self.store.write_role_memory('chief-of-staff', 'Too early.', 'chief-of-staff')
