@@ -57,6 +57,7 @@ from workbench.review_reasons import (
     submitter_is_stale,
     superseding_task_problem,
 )
+from workbench.role_memory import ensure_role_documents, write_role_memory
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
@@ -1055,6 +1056,12 @@ e.kind='completed_at_unknown')""").fetchall():
     def flagged_closes(self) -> list[dict]:
         with self.connect() as db:
             return flagged_thread_closes(db)
+
+    def role_documents(self, role: str, actor: str) -> dict:
+        return ensure_role_documents(self, role, actor)
+
+    def write_role_memory(self, role: str, content: str, actor: str) -> dict:
+        return write_role_memory(self, role, content, actor)
 
     def record_run(self, data: dict, actor: str) -> dict:
         row = validate_run(data, actor)
