@@ -1,4 +1,6 @@
+import bisect
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -192,6 +194,78 @@ def ci_per_pr_by_day(prs: dict[str, dict], today: datetime) -> list[dict]:
     return rows
 
 
+MAX_RUNNERS = int(os.environ.get("MAX_RUNNERS", "16"))
+PEAK_RULE = (
+    "Peak: every runner slot is busy, i.e. jonas-label jobs in progress (GitHub started_at to completed_at) "
+    "number at least MAX_RUNNERS while at least one jonas job is queued. A job counts when it was waiting "
+    "(created_at to started_at) at some moment of peak; its queue wait is started_at minus created_at. "
+    "p90 per UTC day the job started. Busy slots come from GitHub job timestamps in the 12 runner repos, "
+    "standing in for the controller's runner count. Proposed definition, awaiting Kevin's approval."
+)
+
+
+def add_jonas_interval(job: dict, intervals: list[tuple[str, str | None, str | None]]) -> None:
+    if JONAS_LABEL in job.get("labels", []) and job.get("created_at"):
+        intervals.append((job["created_at"], job.get("started_at"), job.get("completed_at")))
+
+
+def peak_windows(intervals: list[tuple], now: datetime) -> list[tuple[datetime, datetime]]:
+    changes: dict[datetime, list[int]] = {}
+    for created, started, completed in intervals:
+        stopped = parse(completed) if completed else now
+        queue_end = parse(started) if started else stopped
+        steps = [(parse(created), 0, 1), (queue_end, 0, -1)]
+        if started:
+            steps += [(parse(started), 1, 0), (stopped, -1, 0)]
+        for moment, busy, queued in steps:
+            change = changes.setdefault(moment, [0, 0])
+            change[0] += busy
+            change[1] += queued
+    windows, busy, queued, opened = [], 0, 0, None
+    for moment in sorted(changes):
+        busy, queued = busy + changes[moment][0], queued + changes[moment][1]
+        at_peak = busy >= MAX_RUNNERS and queued > 0
+        if at_peak and opened is None:
+            opened = moment
+        elif not at_peak and opened is not None:
+            windows.append((opened, moment))
+            opened = None
+    if opened is not None and now > opened:
+        windows.append((opened, now))
+    return windows
+
+
+def queued_at_peak(created: datetime, started: datetime, windows: list[tuple[datetime, datetime]]) -> bool:
+    index = bisect.bisect_left([window[0] for window in windows], started) - 1
+    return index >= 0 and windows[index][1] > created
+
+
+def peak_minutes_on(day: str, windows: list[tuple[datetime, datetime]]) -> float:
+    start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    seconds = sum(max(0.0, (min(close, end) - max(open_, start)).total_seconds()) for open_, close in windows)
+    return round(seconds / 60, 1)
+
+
+def peak_queue_by_day(intervals: list[tuple], now: datetime) -> list[dict]:
+    windows = peak_windows(intervals, now)
+    waits: dict[str, list[float]] = {}
+    for created, started, _ in intervals:
+        if started and parse(started) > parse(created) and queued_at_peak(parse(created), parse(started), windows):
+            waits.setdefault(started[:10], []).append((parse(started) - parse(created)).total_seconds())
+    rows = []
+    for back in range(WINDOW_DAYS - 1, -1, -1):
+        day = (now - timedelta(days=back)).strftime("%Y-%m-%d")
+        seconds = waits.get(day, [])
+        rows.append({
+            "day": day,
+            "p90_seconds": round(p90(seconds), 1) if seconds else None,
+            "jobs": len(seconds),
+            "peak_minutes": peak_minutes_on(day, windows),
+        })
+    return rows
+
+
 def compute_snapshot() -> dict:
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
@@ -199,12 +273,14 @@ def compute_snapshot() -> dict:
     prs: dict[str, dict] = {}
     runner_days: dict[str, dict] = {}
     minute_days: dict[str, dict] = {}
+    jonas_intervals: list[tuple] = []
     for repo in REPOS:
         for run in runs_for(repo, since):
             for job in jobs_for(repo, run["id"]):
                 add_job(job, tally)
                 add_runner_outcome(repo, job, runner_days)
                 add_minutes_by_day(job, minute_days)
+                add_jonas_interval(job, jonas_intervals)
             if run.get("event") == "pull_request":
                 add_pr_run(repo, run, prs)
     pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
@@ -227,6 +303,9 @@ def compute_snapshot() -> dict:
         "ci_per_pr_rule": CI_PER_PR_RULE,
         "runner_success_by_day": runner_success_by_day(runner_days),
         "runner_failure_rule": RUNNER_FAILURE_RULE,
+        "max_runners": MAX_RUNNERS,
+        "peak_queue_by_day": peak_queue_by_day(jonas_intervals, now),
+        "peak_rule": PEAK_RULE,
     }
 
 

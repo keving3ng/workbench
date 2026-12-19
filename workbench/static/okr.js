@@ -48,7 +48,14 @@ const ROWS = [
       + 'own restarts; other services post theirs to /api/okr/restarts',
   },
   { title: 'Workbench MCP call success rate', ticket: 'BENCH-197', value: () => NOT_INSTRUMENTED, note: 'Needs call outcome recording' },
-  { title: 'Runner queue time at peak (16 runners busy)', ticket: 'BENCH-215', value: () => NOT_INSTRUMENTED, note: 'Needs peak window definition' },
+  {
+    title: 'Runner queue time at peak (all runners busy), p90',
+    ticket: 'BENCH-215',
+    value: (s) => (s.peak_queue_by_day ? peakDays(s) : NOT_IN_SNAPSHOT),
+    note: 'Proposed rule, awaiting approval. Peak: jonas jobs in progress reach MAX_RUNNERS (default 16) while '
+      + 'a jonas job is queued. Wait = started minus queued, for jobs that waited during peak. p90 by UTC day the '
+      + 'job started, last 7 days (today is partial). Busy slots from GitHub job timestamps, 12 runner repos',
+  },
   { title: 'Agent task completion rate (no retry or manual fix)', ticket: 'BENCH-216', value: () => NOT_INSTRUMENTED, note: 'Needs manual-fix definition' },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
@@ -71,6 +78,14 @@ function ciDays(s) {
       + `(${s.ci_minutes_per_pr_sample} PRs)`
     : '7 days: no PRs went green';
   return [total, ...days].join('\n');
+}
+
+function peakDays(s) {
+  return s.peak_queue_by_day.map((d) => {
+    const peak = `${d.peak_minutes} min at ${s.max_runners} busy`;
+    if (!d.jobs) return `${d.day}: no jobs waited at peak (${peak})`;
+    return `${d.day}: p90 ${d.p90_seconds}s (${d.jobs} job${d.jobs === 1 ? '' : 's'}, ${peak})`;
+  }).join('\n');
 }
 
 function runnerDays(days) {
