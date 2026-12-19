@@ -435,10 +435,14 @@ TOOLS = [
         'ready_queue',
         'List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. '
         'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue. '
-        'Paused and archived projects are left out unless include_paused=true (their tickets cannot be claimed).',
+        'Paused and archived projects are left out unless include_paused=true (their tickets cannot be claimed). '
+        'claimable=true returns only tasks claim accepts right now: it ignores include_paused and empties '
+        'dependencies_resolved, whose blocked tickets are not claimable. A refused claim answers 409 with code '
+        'unfinished_dependencies and blocking [{id, status}], or task_not_ready.',
         {
             'project_id': TEXT,
             'include_paused': INCLUDE_PAUSED,
+            'claimable': {'type': 'boolean'},
             'milestone_id': TEXT,
             'work_type': FIELDS['work_type'],
             'limit': {'type': 'integer'},

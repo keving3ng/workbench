@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 536
+MAX_TEST_CASES = 537
 MAX_TEST_LINES = 10700
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'

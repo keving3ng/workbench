@@ -108,6 +108,27 @@ class DependencyReleaseBench118(unittest.TestCase):
         self.assertTrue(after['dependencies_resolved'])
         self.assertEqual([t['id'] for t in self.store.ready_queue({})['dependencies_resolved']], [waiting['id']])
 
+    def test_bench_190_refused_claim_names_blocking_tasks_and_claimable_queue_leaves_them_out(self) -> None:
+        busy = self.make('Busy')
+        self.store.claim({}, 'agent', busy['id'])
+        dependant = self.make('Dependant', depends_on=[self.first['id'], busy['id']])
+        with self.assertRaises(Problem) as raised:
+            self.store.claim({}, 'agent', dependant['id'])
+        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'unfinished_dependencies'))
+        self.assertEqual(raised.exception.details['blocking'], [
+            {'id': self.first['id'], 'status': 'ready'}, {'id': busy['id'], 'status': 'in_progress'},
+        ])
+        waiting = self.waiting('user_input', [self.second['id']])
+        self.finish(self.second)
+        with self.assertRaises(Problem) as raised:
+            self.store.claim({}, 'agent', waiting['id'])
+        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'task_not_ready'))
+        everything = self.store.ready_queue({})
+        claimable = self.store.ready_queue({'claimable': 'true', 'include_paused': 'true'})
+        self.assertEqual([t['id'] for t in everything['dependencies_resolved']], [waiting['id']])
+        self.assertEqual(claimable['dependencies_resolved'], [])
+        self.assertEqual([t['id'] for t in claimable['items']], [self.first['id']])
+
     def test_cancelled_dependency_counts_as_satisfied(self) -> None:
         dependant = self.make('Dependant', depends_on=[self.first['id']])
         self.assertEqual(self.store.detail(dependant['id'])['blocked_by'], [self.first['id']])
@@ -128,3 +149,4 @@ class DependencyReleaseBench118(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

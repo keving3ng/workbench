@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 23,
+  "mcp_schema_version": 24,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1024,6 +1024,9 @@
     "ready_queue": {
       "additionalProperties": false,
       "properties": {
+        "claimable": {
+          "type": "boolean"
+        },
         "include_paused": {
           "type": "boolean"
         },

@@ -112,7 +112,7 @@ Claim-next accepts an optional `work_type` filter for agents doing only research
 
 Default lease: 30 minutes. Renew at least every 10 minutes during long work. An expired in-progress claim can be picked up by another agent. A worker whose lease expires must stop and reacquire ownership before updating the task; it should inspect any changes made by a replacement worker before continuing. Claims coordinate tickets, not files: agents should still use isolated worktrees and respect repository locks and instructions.
 
-`review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
+`review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable; `GET /api/tasks/ready-queue?claimable=true` (MCP `ready_queue` with `claimable: true`) lists only tickets a claim accepts now, leaving out paused projects and the `dependencies_resolved` blocked tickets. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
 
 ### The four exits from work (BENCH-145)
 
@@ -199,7 +199,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | GET, POST | `/api/tasks` | Search/list or file tickets; `GET ?compact=true` returns summary fields, `GET ?view=list` the short row fields the web task list shows (no description, acceptance, result or checkpoint; trimmed blocker, receipt and subtask progress). `/api/tasks/{id}` and the list without these options return every field |
 | GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version`. Comments come in full; every other event is a short line (`id`, `kind`, `actor`, `created_at`, changed `fields`). `?events=full` (MCP `task` with `events: "full"`) returns every event with its body, including old and new text of edits (BENCH-154) |
 | POST | `/api/claim-next` | Claim next eligible ticket in `project_id` |
-| POST | `/api/tasks/{id}/claim` | Claim a chosen ticket |
+| POST | `/api/tasks/{id}/claim` | Claim a chosen ticket. A ticket waiting on unfinished dependencies returns 409 `unfinished_dependencies` with `task_status` and `blocking` (`[{id, status}]`); any other non-ready ticket returns 409 `task_not_ready` (BENCH-190) |
 | POST | `/api/tasks/{id}/heartbeat` | Renew ownership |
 | POST | `/api/tasks/{id}/checkpoint` | Save a fenced recovery checkpoint without renewing the lease |
 | POST | `/api/tasks/{id}/release` | Return work to ready |

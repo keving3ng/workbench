@@ -2947,11 +2947,29 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         unblocking = (
             task['status'] == 'blocked' and not task['blocked_by'] and self.parked_by(db, key, req.actor)
         )
-        require(
-            (task['status'] in ('ready', 'in_progress') or unblocking) and not task['blocked_by'],
-            'Task is not ready or has unfinished dependencies',
-            409,
-        )
+        if task['blocked_by']:
+            blocking = [
+                {'id': r[0], 'status': r[1]}
+                for r in db.execute(
+                    f"SELECT id,status FROM tasks WHERE id IN ({','.join('?' * len(task['blocked_by']))}) ORDER BY id",
+                    task['blocked_by'],
+                )
+            ]
+            raise Problem(
+                409,
+                f"Task {key} waits on unfinished dependencies: "
+                + ', '.join(f"{b['id']} ({b['status']})" for b in blocking)
+                + '. Finish them first or pick a task from ready_queue with claimable=true.',
+                'unfinished_dependencies',
+                {'task_status': task['status'], 'blocking': blocking},
+            )
+        if not (task['status'] in ('ready', 'in_progress') or unblocking):
+            raise Problem(
+                409,
+                f"Task {key} is {task['status']}, not ready. Pick a task from ready_queue with claimable=true.",
+                'task_not_ready',
+                {'task_status': task['status']},
+            )
         if task['status']=='in_progress':
             return self._claim_recovery(db, task, req)
         if unblocking:
@@ -3216,7 +3234,8 @@ AND dep.status NOT IN ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
-        if not include_paused(filters):
+        claimable_only=is_truthy(filters.get('claimable'))
+        if claimable_only or not include_paused(filters):
             sql+=" AND t.project_id IN (SELECT id FROM projects WHERE status='active')"
         args=[time.time(),project,project,work_type,work_type]
         if filters.get('milestone_id'):
@@ -3240,7 +3259,7 @@ AND dep.status NOT IN ('done','cancelled'))
                     sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset]
                 )
             ]
-            resolved = [
+            resolved = [] if claimable_only else [
                 task_summary(self.task(db, r['id']))
                 for r in db.execute(resolved_sql, [project, project, work_type, work_type])
             ]
