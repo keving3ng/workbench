@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 
 from workbench.blockers import BLOCKER_SHAPE
+from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.result_waits import WAITING_SHAPE, WAITING_STATUS
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.verified_done import PROOF_FORMAT
@@ -712,7 +713,8 @@ TOOLS = [
         'Attach structured commit, release and health evidence to a task. Requires the active claim token; a human '
         'browser session may also record a receipt. On a done or review task the agent that last held the claim may '
         'send a corrected receipt without a token: it is appended with amends_event_id and earlier receipts stay in '
-        'the audit log.',
+        'the audit log. Required: id, '
+        f"{', '.join(DELIVERY_REQUIRED)}; health_status is one of {', '.join(HEALTH_STATUSES)}.",
         {
             'id': TEXT,
             'claim_token': TEXT,
@@ -722,12 +724,16 @@ TOOLS = [
             'keg_job_id': TEXT,
             'release_id': TEXT,
             'live_url': TEXT,
-            'health_status': {'type': 'string', 'enum': ['healthy', 'unhealthy', 'unknown']},
+            'health_status': {
+                'type': 'string',
+                'enum': list(HEALTH_STATUSES),
+                'description': f"Live health of the release: {', '.join(HEALTH_STATUSES)}",
+            },
             'summary': TEXT,
             'evidence': TEXT,
             'non_default_branch_reason': TEXT,
         },
-        ['id', 'commit_sha', 'branch', 'health_status'],
+        ['id', *DELIVERY_REQUIRED],
     ),
     tool(
         'record_slate',

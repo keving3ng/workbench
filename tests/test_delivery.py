@@ -50,6 +50,20 @@ class Delivery(unittest.TestCase):
         event=self.store.record_delivery(self.task['id'],self.receipt,'human',human=True)
         self.assertEqual(event['metadata']['release_id'],'release-1')
 
+    def test_bench_193_schema_publishes_required_fields_and_errors_name_all_missing(self) -> None:
+        tool=next(t for t in mcp.TOOLS if t['name']=='record_delivery')
+        for name in ('commit_sha','branch','health_status','healthy','unhealthy','unknown'):
+            self.assertIn(name,tool['description'])
+        self.assertEqual(tool['inputSchema']['required'],['id','commit_sha','branch','health_status'])
+        client = test_http.HTTP()
+        client.server = type('Server', (), {'store': self.store})()
+        claim=self.store.claim({},'agent-one',self.task['id'])
+        status,_,body=client.call('POST','/api/tasks/'+self.task['id']+'/delivery',{'summary':'shipped'},
+                                  extra={'X-Claim-Token':claim['claim_token']})
+        self.assertEqual(status,400)
+        for name in ('commit_sha','branch','health_status'):
+            self.assertIn(name,body['error'])
+
     def test_http_route_and_mcp_tool_contract(self) -> None:
         client = test_http.HTTP()
         client.server = type('Server', (), {'store': self.store})()

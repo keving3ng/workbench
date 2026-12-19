@@ -42,6 +42,7 @@ from workbench.boardroom import (
     validate_record,
 )
 from workbench.completion_rate import completion_report
+from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.heartbeats import ensure_heartbeat_table
@@ -3637,6 +3638,12 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             not unknown,
             f"Unknown delivery receipt fields: {', '.join(unknown)}. Accepted: {', '.join(sorted(allowed))}",
         )
+        missing=[field for field in DELIVERY_REQUIRED if not str(data.get(field) or '').strip()]
+        require(
+            not missing,
+            f"Missing required delivery receipt field(s): {', '.join(missing)}. "
+            f"health_status must be one of {', '.join(HEALTH_STATUSES)}.",
+        )
         receipt={}
         for field in (
             'commit_sha',
@@ -3650,7 +3657,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'evidence',
         ):
             value=data.get(field)
-            if field in ('commit_sha','branch','health_status'):
+            if field in DELIVERY_REQUIRED:
                 receipt[field]=string(data,field,required=True,limit=500)
             elif field=='live_url' and value:
                 receipt[field]=string(data,field,limit=2000)
@@ -3660,8 +3667,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             else:
                 receipt[field]=string(data,field,limit=5000 if field in ('summary','evidence') else 2000) or None
         require(
-            receipt['health_status'] in ('healthy', 'unhealthy', 'unknown'),
-            'health_status must be healthy, unhealthy or unknown',
+            receipt['health_status'] in HEALTH_STATUSES,
+            f"health_status '{receipt['health_status']}' is not valid: use one of {', '.join(HEALTH_STATUSES)}",
         )
         receipt['default_branch']=is_default_branch(receipt['branch'])
         receipt['non_default_branch_reason']=string(data,'non_default_branch_reason',limit=2000) or None
