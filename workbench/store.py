@@ -1230,8 +1230,9 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             if project_id:
                 self.project(db, project_id)
-            sql, args = self._search_sql(fts_query, project_id, selected_kinds, limit, offset)
-            items = [self._search_item(db, row) for row in db.execute(sql, args).fetchall()]
+            sql, args = self._search_sql(fts_query, project_id, selected_kinds, limit + 1, offset)
+            rows = db.execute(sql, args).fetchall()
+            items = [self._search_item(db, row) for row in rows[:limit]]
             return {
                 'query': q,
                 'project_id': project_id,
@@ -1239,6 +1240,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 'items': items,
                 'limit': limit,
                 'offset': offset,
+                'next_offset': offset + limit if len(rows) > limit else None,
             }
 
     @staticmethod
@@ -3880,7 +3882,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             'by_phase': by_phase,
         }
 
-    def events(self, after: int | str, project: str | None = None) -> list[dict]:
+    def events(self, after: int | str, project: str | None = None, limit: int = 500) -> list[dict]:
         try:
             after = int(after)
         except (TypeError,ValueError) as parse_error:
@@ -3890,8 +3892,8 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             return [
                 dict(r)
                 for r in db.execute(
-                    'SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT 500',
-                    (after, project, project),
+                    'SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT ?',
+                    (after, project, project, limit),
                 )
             ]
 

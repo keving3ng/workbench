@@ -1,9 +1,14 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from test_http import QuietHandler, Socket
+
 from workbench import mcp
+from workbench.mcp_tools import LIST_TOOLS, MCP_LIST_LIMIT
 from workbench.store import TASK_LIST_FIELDS, TASK_SUMMARY_FIELDS, Problem, Store, task_summary
 
 
@@ -85,13 +90,34 @@ class CompactResponsesBench76(unittest.TestCase):
         )
         self.assertEqual(updated['title'], 'Ship it')
 
-    def test_mcp_tasks_default_compact_and_opt_out(self) -> None:
-        with patch('workbench.mcp.request', return_value={}) as request:
-            mcp.call('tasks', {'project_id': 'app'})
-            request.assert_called_with('GET', '/api/tasks?project_id=app&compact=true')
-            mcp.call('tasks', {'project_id': 'app', 'compact': False})
-            request.assert_called_with('GET', '/api/tasks?project_id=app&compact=false')
+    def http(self, method: str, path: str, *_rest: object, **_options: object) -> object:
+        request = f'{method} {path} HTTP/1.0\r\nHost: localhost\r\nX-Agent: agent-one\r\n\r\n'.encode()
+        socket = Socket(request)
+        QuietHandler(socket, ('127.0.0.1', 1), SimpleNamespace(store=self.store))
+        return json.loads(bytes(socket.output).split(b'\r\n\r\n', 1)[1])
 
+    def test_bench_192_list_tools_default_to_short_pages(self) -> None:
+        for number in range(11):
+            task = self.store.create_task(
+                {'project_id': 'app', 'title': f'Deploy {number}', 'status': 'ready', 'description': 'deploy ' * 400},
+                'human',
+            )
+            self.store.comment(task['id'], {'body': 'deploy ' * 400}, 'agent')
+        with patch('workbench.mcp.request', self.http):
+            for name in LIST_TOOLS:
+                with self.subTest(tool=name):
+                    result = mcp.call(name, {'q': 'deploy'} if name == 'search_content' else {})
+                    self.assertLess(len(json.dumps(result)), 10000)
+                    self.assertLessEqual(len(result['items']), MCP_LIST_LIMIT)
+            first = mcp.call('events', {})
+            second = mcp.call('events', {'after': first['next_cursor'], 'limit': 50})
+            full = mcp.call('tasks', {'project_id': 'app', 'compact': False})
+        self.assertEqual((len(first['items']), first['more'], second['more']), (MCP_LIST_LIMIT, True, False))
+        self.assertEqual([e['id'] for e in first['items'] + second['items']],
+                         [e['id'] for e in self.store.events(0)])
+        comment = next(e for e in first['items'] if e['kind'] == 'comment')
+        self.assertEqual((len(comment['summary']), 'body' in comment), (200, False))
+        self.assertEqual(full['items'][0]['description'], 'x' * 5000)
 
 if __name__ == '__main__':
     unittest.main()

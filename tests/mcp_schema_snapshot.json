@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 25,
+  "mcp_schema_version": 26,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -10,6 +10,9 @@
     "artifacts": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "document_id": {
           "type": "string"
         },
@@ -37,6 +40,9 @@
       "properties": {
         "before": {
           "type": "integer"
+        },
+        "compact": {
+          "type": "boolean"
         },
         "event_type": {
           "enum": [
@@ -756,6 +762,9 @@
     "documents": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "kind": {
           "enum": [
             "document",
@@ -803,6 +812,12 @@
         "after": {
           "type": "integer"
         },
+        "compact": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer"
+        },
         "project_id": {
           "type": "string"
         }
@@ -831,6 +846,9 @@
     "interrupted_tasks": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "limit": {
           "type": "integer"
         },
@@ -859,6 +877,9 @@
     "milestones": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "limit": {
           "type": "integer"
         },
@@ -1025,6 +1046,9 @@
       "additionalProperties": false,
       "properties": {
         "claimable": {
+          "type": "boolean"
+        },
+        "compact": {
           "type": "boolean"
         },
         "include_paused": {
@@ -1478,6 +1502,9 @@
     "schedules": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1511,6 +1538,9 @@
     "search_content": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "kind": {
           "type": [
             "string",
@@ -2082,8 +2112,17 @@
     "your_actions": {
       "additionalProperties": false,
       "properties": {
+        "compact": {
+          "type": "boolean"
+        },
         "include_paused": {
           "type": "boolean"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
         },
         "project_id": {
           "type": "string"

@@ -44,7 +44,7 @@ def requested_routes() -> list[tuple[str, str]]:
 class RouteParityBench104(unittest.TestCase):
     def test_every_mcp_request_resolves_in_server_and_local_mode(self) -> None:
         calls = requested_routes()
-        self.assertIn(('GET', '/api/schedules'), calls)
+        self.assertIn(('GET', '/api/schedules?limit=10&compact=true'), calls)
         self.assertIn(('GET', '/api/meta'), calls)
         self.assertIn(('GET', '/api/mcp/tools'), calls)
         for method, path in calls:

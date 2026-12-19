@@ -6,6 +6,15 @@ from workbench.verified_done import PROOF_FORMAT
 
 TEXT = {'type':'string'}
 OBJECT = {'type':'object'}
+MCP_LIST_LIMIT = 10
+LIST_TOOLS = (
+    'tasks', 'ready_queue', 'your_actions', 'interrupted_tasks', 'milestones', 'documents', 'artifacts', 'schedules',
+    'audit', 'search_content', 'events',
+)
+LIST_PAGE = {
+    'compact': {'type': 'boolean', 'description': 'BENCH-192: short rows by default; compact=false returns full rows'},
+    'limit': {'type': 'integer', 'minimum': 1, 'description': f'BENCH-192: rows per page, default {MCP_LIST_LIMIT}'},
+}
 INCLUDE_PAUSED = {'type': 'boolean', 'description': 'BENCH-185: also list tickets held by paused and archived projects'}
 BLOCKER = {
     'type': ['object', 'null'],
@@ -455,7 +464,7 @@ TOOLS = [
         'List blocked tickets waiting on the user\'s own hands (blocker resolution owner user or shared), oldest '
         'first, with user_action as the exact steps and a count. Read-only; only the user marks one done, in the web '
         'UI. Paused and archived projects are left out unless project_id names one or include_paused=true.',
-        {'project_id': TEXT, 'include_paused': INCLUDE_PAUSED},
+        {'project_id': TEXT, 'include_paused': INCLUDE_PAUSED, 'offset': {'type': 'integer'}},
         read=True,
     ),
     tool(
@@ -764,14 +773,18 @@ TOOLS = [
     ),
     tool(
         'events',
-        'Poll the event stream for agent coordination. Use next_cursor as after on the next request; empty results '
-        'preserve the cursor.',
+        'Poll the event stream for agent coordination. Use next_cursor as after on the next request; more=true means '
+        'another page is waiting. Empty results preserve the cursor. Compact rows name the changed fields and the '
+        'first 200 characters of a comment; read one ticket with task for whole bodies.',
         {'after': {'type': 'integer'}, 'project_id': TEXT},
         read=True,
     ),
 ]
 
 next(t for t in TOOLS if t['name']=='process_intake')['annotations']['openWorldHint']=True
+for listed in TOOLS:
+    if listed['name'] in LIST_TOOLS:
+        listed['inputSchema']['properties'].update(LIST_PAGE)
 
 
 def route(method: str, path: str, claim_token: str | None = None) -> dict:

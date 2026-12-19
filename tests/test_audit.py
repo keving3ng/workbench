@@ -67,7 +67,7 @@ class Audit(unittest.TestCase):
             mcp.call('record_dispatch',{'id':self.task['id'],'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium'})
             self.assertEqual(request.call_args.args[1],'/api/tasks/'+self.task['id']+'/dispatches')
             mcp.call('audit',{'event_type':'review','project_id':'app','before':123,'limit':2})
-            self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2')
+            self.assertEqual(request.call_args.args[1],'/api/audit?event_type=review&project_id=app&before=123&limit=2&compact=true')
         schema=next(tool for tool in mcp.TOOLS if tool['name']=='audit')['inputSchema']
         self.assertEqual(set(schema['properties']['event_type']['enum']),{'dispatch','activity','claim','release','created','status','completed','review','delivery','slate','schedule'})
 

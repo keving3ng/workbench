@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
-from workbench.mcp_tools import ROUTES, TOOLS
+from workbench.mcp_tools import LIST_TOOLS, MCP_LIST_LIMIT, ROUTES, TOOLS
 from workbench.tool_arguments import (
     RELOAD_HINT,
     ServerSchemaProbe,
@@ -69,9 +69,7 @@ def tool_save_project(call: ToolCall) -> object:
 
 
 def tool_tasks(call: ToolCall) -> object:
-    args = call.args
-    args['compact'] = 'false' if args.get('compact') is False else 'true'
-    return request('GET', '/api/tasks?' + urlencode(args))
+    return request('GET', '/api/tasks?' + urlencode(call.args))
 
 
 def tool_search_content(call: ToolCall) -> object:
@@ -174,7 +172,15 @@ LOCAL_TOOLS = {
 }
 
 
+def list_defaults(name: str, data: dict) -> dict:
+    if name not in LIST_TOOLS or (name == 'schedules' and data.get('id')):
+        return data
+    compact = 'false' if data.get('compact') is False else 'true'
+    return {**data, 'limit': data.get('limit', MCP_LIST_LIMIT), 'compact': compact}
+
+
 def dispatch_tool(name: str, data: dict, spec: dict | None = None) -> object:
+    data = list_defaults(name, data)
     spec = spec or ROUTES.get(name)
     if spec:
         return route_request(spec, data)

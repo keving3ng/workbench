@@ -39,7 +39,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(replies[0]['result']['protocolVersion'],'2025-11-25')
         self.assertTrue(any(t['name']=='claim' for t in replies[1]['result']['tools']))
         self.assertFalse(replies[2]['result']['isError'])
-        request.assert_called_once_with('GET','/api/tasks?project_id=app&q=offline+cache&compact=true')
+        request.assert_called_once_with('GET','/api/tasks?project_id=app&q=offline+cache&limit=10&compact=true')
 
     def test_claim_and_update_map_to_fenced_api(self) -> None:
         with patch('workbench.mcp.request',return_value={}) as request:
@@ -70,7 +70,7 @@ class MCP(unittest.TestCase):
     def test_interrupted_and_checkpoint_tools_map_to_api(self) -> None:
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('interrupted_tasks',{'project_id':'app','limit':25})
-            request.assert_called_with('GET','/api/tasks/interrupted?project_id=app&limit=25')
+            request.assert_called_with('GET','/api/tasks/interrupted?project_id=app&limit=25&compact=true')
             mcp.call('checkpoint',{'id':'APP-1','claim_token':'private','step':'Resume here'})
             request.assert_called_with('POST','/api/tasks/APP-1/checkpoint',{'step':'Resume here'},'private')
         names={t['name']:t for t in mcp.TOOLS}
@@ -145,7 +145,7 @@ class MCP(unittest.TestCase):
             mcp.call('save_milestone', {'title': 'Model factory'})
             request.assert_called_with('POST', '/api/milestones', {'title': 'Model factory'})
             mcp.call('milestones', {'scope': 'workspace'})
-            request.assert_called_with('GET', '/api/milestones?scope=workspace')
+            request.assert_called_with('GET', '/api/milestones?scope=workspace&limit=10&compact=true')
 
     def test_next_task_tool_definition_and_dispatch(self) -> None:
         next_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'next_task')
@@ -196,7 +196,7 @@ class MCP(unittest.TestCase):
 
         with patch('workbench.mcp.request', return_value={}) as request:
             mcp.call('schedules', {'project_id': 'app', 'enabled': True})
-            request.assert_called_with('GET', '/api/schedules?project_id=app&enabled=true')
+            request.assert_called_with('GET', '/api/schedules?project_id=app&enabled=true&limit=10&compact=true')
 
             mcp.call('schedules', {'id': 'APP-S1'})
             request.assert_called_with('GET', '/api/schedules/APP-S1')
@@ -234,10 +234,12 @@ class MCP(unittest.TestCase):
 
         with patch('workbench.mcp.request', return_value={'items': []}) as request:
             mcp.call('search_content', {'q': 'starvation', 'project_id': 'app', 'kind': 'comments'})
-            request.assert_called_with('GET', '/api/search?q=starvation&project_id=app&kind=comments')
+            request.assert_called_with(
+                'GET', '/api/search?q=starvation&project_id=app&kind=comments&limit=10&compact=true')
 
             mcp.call('search_content', {'q': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
-            request.assert_called_with('GET', '/api/search?q=busy_timeout&kind=documents%2Ccomments&limit=10')
+            request.assert_called_with(
+                'GET', '/api/search?q=busy_timeout&kind=documents%2Ccomments&limit=10&compact=true')
 
     def test_batch_create_tasks_mcp_tool_definition_and_dispatch(self) -> None:
         names = {t['name']: t for t in mcp.TOOLS}
@@ -273,9 +275,9 @@ class MCP(unittest.TestCase):
         self.assertTrue(names['ready_queue']['annotations']['readOnlyHint'])
         with patch('workbench.mcp.request',return_value={'items':[]}) as request:
             mcp.call('ready_queue',{'project_id':'app','work_type':'planned','limit':5})
-            request.assert_called_with('GET','/api/tasks/ready-queue?project_id=app&work_type=planned&limit=5')
+            request.assert_called_with('GET','/api/tasks/ready-queue?project_id=app&work_type=planned&limit=5&compact=true')
             mcp.call('ready_queue',{})
-            request.assert_called_with('GET','/api/tasks/ready-queue')
+            request.assert_called_with('GET','/api/tasks/ready-queue?limit=10&compact=true')
 
     def test_bench_101_tool_surface_matches_snapshot_for_schema_version(self) -> None:
         problem=surface_problem(load_snapshot(),live_surface(),MCP_SCHEMA_VERSION)

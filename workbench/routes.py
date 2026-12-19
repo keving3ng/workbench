@@ -7,6 +7,15 @@ from urllib.parse import quote
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.errors import Problem, require
+from workbench.list_views import (
+    DEFAULT_EVENT_LIMIT,
+    MAX_EVENT_LIMIT,
+    actions_page,
+    compact_ready_queue,
+    compact_view,
+    events_page,
+    page_numbers,
+)
 from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
@@ -71,7 +80,7 @@ API_INDEX = {
         'GET/PATCH /api/documents/{id}',
         'GET /api/documents/{id}/diff?from_revision=&to_revision=',
         'POST /api/documents/{id}/reviews',
-        'GET /api/events?after=0&project_id=...',
+        'GET /api/events?after=0&project_id=...&limit=100&compact=true (more=true means another page)',
         'GET /api/export',
     ],
     'auth': [
@@ -209,7 +218,7 @@ def project_context(c: RouteContext) -> Response:
 
 
 def list_artifacts(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_artifacts(c.query)})
+    return ok(compact_view(c.query, {'items': c.store.list_artifacts(c.query)}, 'artifacts'))
 
 
 def save_artifact(c: RouteContext) -> Response:
@@ -241,7 +250,7 @@ def view_artifact(c: RouteContext) -> Response:
 
 
 def list_milestones(c: RouteContext) -> Response:
-    return ok({'items': c.store.milestones(c.query)})
+    return ok(compact_view(c.query, {'items': c.store.milestones(c.query)}, 'milestones'))
 
 
 def create_milestone(c: RouteContext) -> Response:
@@ -257,7 +266,7 @@ def update_milestone(c: RouteContext) -> Response:
 
 
 def list_schedules(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_schedules(c.query)})
+    return ok(compact_view(c.query, {'items': c.store.list_schedules(c.query)}, 'schedules'))
 
 
 def create_schedule(c: RouteContext) -> Response:
@@ -297,7 +306,7 @@ def review_queue(c: RouteContext) -> Response:
 
 
 def your_actions(c: RouteContext) -> Response:
-    return ok(c.store.your_actions(c.query))
+    return ok(actions_page(c.query, c.store.your_actions(c.query)))
 
 
 def probably_finished(c: RouteContext) -> Response:
@@ -337,7 +346,7 @@ def dashboard(c: RouteContext) -> Response:
 
 
 def search(c: RouteContext) -> Response:
-    return ok(c.store.search_content(c.query))
+    return ok(compact_view(c.query, c.store.search_content(c.query), 'search'))
 
 
 def list_tasks(c: RouteContext) -> Response:
@@ -370,11 +379,11 @@ def wait_for_tasks(c: RouteContext) -> Response:
 
 
 def ready_queue(c: RouteContext) -> Response:
-    return ok(c.store.ready_queue(c.query))
+    return ok(compact_ready_queue(c.query, c.store.ready_queue(c.query)))
 
 
 def interrupted_tasks(c: RouteContext) -> Response:
-    return ok(c.store.interrupted_tasks(c.query))
+    return ok(compact_view(c.query, c.store.interrupted_tasks(c.query), 'interrupted'))
 
 
 def task_detail(c: RouteContext) -> Response:
@@ -488,7 +497,7 @@ def record_slate(c: RouteContext) -> Response:
 
 
 def list_documents(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_documents(c.query)})
+    return ok(compact_view(c.query, {'items': c.store.list_documents(c.query)}, 'documents'))
 
 
 def create_document(c: RouteContext) -> Response:
@@ -512,12 +521,13 @@ def review_document(c: RouteContext) -> Response:
 
 
 def audit(c: RouteContext) -> Response:
-    return ok(c.store.audit(c.query))
+    return ok(compact_view(c.query, c.store.audit(c.query), 'audit'))
 
 
 def events(c: RouteContext) -> Response:
-    items = c.store.events(c.query.get('after', 0), c.query.get('project_id'))
-    return ok({'items': items, 'next_cursor': items[-1]['id'] if items else int(c.query.get('after', 0))})
+    limit, _offset = page_numbers(c.query, DEFAULT_EVENT_LIMIT, MAX_EVENT_LIMIT)
+    rows = c.store.events(c.query.get('after', 0), c.query.get('project_id'), limit + 1)
+    return ok(events_page(c.query, rows, limit))
 
 
 def export(c: RouteContext) -> Response:
