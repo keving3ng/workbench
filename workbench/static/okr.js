@@ -56,7 +56,17 @@ const ROWS = [
       + 'a jonas job is queued. Wait = started minus queued, for jobs that waited during peak. p90 by UTC day the '
       + 'job started, last 7 days (today is partial). Busy slots from GitHub job timestamps, 12 runner repos',
   },
-  { title: 'Agent task completion rate (no retry or manual fix)', ticket: 'BENCH-216', value: () => NOT_INSTRUMENTED, note: 'Needs manual-fix definition' },
+  {
+    title: 'Agent task completion rate (no retry or manual fix)',
+    ticket: 'BENCH-216',
+    live: '/api/okr/agent-completion',
+    value: (report) => (report ? completionDays(report) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench task events, last 30 days, by UTC day the task reached done. Proposed rule, '
+      + 'awaiting approval. Manual fix: a human edit to the task or its result (any field, status included) from '
+      + 'done until 24 hours later; comments and review approvals are not edits. Retry: claimed more than once '
+      + '(after a release, block, expired lease, takeover or changes requested). Rate = clean / tasks an agent '
+      + 'claimed that reached done. Days under 24 hours old are provisional',
+  },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
 
@@ -105,6 +115,14 @@ function coverageDays(days) {
     return `${d.day}: ${d.coverage_pct === null ? 'no requests' : `${d.coverage_pct}%`} `
       + `(${d.authenticated} of ${total} requests)`;
   }).join('\n');
+}
+
+function completionDays(report) {
+  const total = report.done ? `30 days: ${report.rate_pct}% (${report.clean} of ${report.done} clean)` : '30 days: no agent tasks done';
+  const days = report.daily.filter((d) => d.done).reverse().map((d) => `${d.day}: ${d.rate_pct}% `
+    + `(${d.clean} of ${d.done} clean; ${d.retried} retried, ${d.manually_fixed} fixed by hand)`
+    + (d.provisional ? ', provisional' : ''));
+  return [total, ...days].join('\n');
 }
 
 function clock(seconds) {

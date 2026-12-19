@@ -41,6 +41,7 @@ from workbench.boardroom import (
     validate_ask,
     validate_record,
 )
+from workbench.completion_rate import completion_report
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.heartbeats import ensure_heartbeat_table
@@ -987,6 +988,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def restarts(self, days: int, now: float | None = None) -> dict:
         with self.connect() as db:
             return restart_report(db, time.time() if now is None else now, days)
+
+    def agent_completion(self, days: int, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return completion_report(db, time.time() if now is None else now, days, HUMAN_ACTOR)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

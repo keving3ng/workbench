@@ -76,6 +76,7 @@ API_INDEX = {
         'GET /api/okr/auth-coverage (daily authenticated vs unauthenticated API request counts, coverage_pct)',
         'GET /api/okr/history?metric=... (daily platform OKR values)',
         'GET /api/okr/restarts?days=30 (restart to first health check or first job; mean recovery seconds)',
+        'GET /api/okr/agent-completion?days=30 (daily clean agent completion rate: no retry, no manual fix; rule)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         (
@@ -356,6 +357,10 @@ def read_okr_history(c: RouteContext) -> Response:
     return ok(c.store.read_okr_history(c.query.get('metric')))
 
 
+def agent_completion(c: RouteContext) -> Response:
+    return ok(c.store.agent_completion(days_of(c.query)))
+
+
 def read_restarts(c: RouteContext) -> Response:
     return ok(c.store.restarts(days_of(c.query)))
 
@@ -623,6 +628,7 @@ ROUTES = (
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
     route('GET', '/api/okr/restarts', read_restarts, server_only=True),
+    route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
     route('POST', '/api/okr/restarts', record_restart, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
