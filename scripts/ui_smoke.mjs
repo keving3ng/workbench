@@ -168,6 +168,19 @@ const BLOCKER_ORDER_CHECK = `(() => {
   return { applies: true, ok: before };
 })()`;
 
+const FILTER_MENU_BOUNDS_CHECK = `(() => {
+  const root = document.documentElement;
+  const width = root.clientWidth;
+  const menus = [['#work-type-trigger', '#work-type-menu'], ['#milestone-trigger', '#milestone-menu']].map(([trigger, menu]) => {
+    document.querySelector(trigger)?.click();
+    const box = document.querySelector(menu)?.getBoundingClientRect();
+    const result = { menu, left: box?.left, right: box?.right, scrollWidth: root.scrollWidth };
+    document.querySelector(trigger)?.click();
+    return result;
+  });
+  return { width, menus, ok: menus.every(entry => entry.left >= 0 && entry.right <= width && entry.scrollWidth <= width) };
+})()`;
+
 async function discover(base) {
   const projects = (await (await fetch(base + '/api/projects?compact=true')).json()).items;
   const project = projects.find(entry => entry.active_tasks > 0) || projects[0];
@@ -179,7 +192,7 @@ async function discover(base) {
 function viewsFor(base, found) {
   const views = [
     { name: 'dashboard', url: base + '/', expect: ".stat, .task-row, .empty" },
-    { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])' },
+    { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])', extra: page => page.evaluate(FILTER_MENU_BOUNDS_CHECK) },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
     { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions' },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
