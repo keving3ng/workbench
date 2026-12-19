@@ -169,7 +169,9 @@ SCHEDULE_FIELDS = {
     'complexity': FIELDS['complexity'],
     'recurrence': {
         'type': ['object', 'string'],
-        'description': 'Recurrence rule object (interval, daily, or cron) or shorthand string.',
+        'description': 'Recurrence rule object (interval, daily, or cron) or shorthand string. Daily and cron '
+        'rules take an IANA timezone (for example America/Toronto) so runs keep their wall-clock time across DST; '
+        'the default is UTC.',
     },
     'interval_hours': {'type': 'number'},
     'interval_minutes': {'type': 'number'},

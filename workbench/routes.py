@@ -7,6 +7,7 @@ from urllib.parse import quote
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.errors import Problem, require
+from workbench.heartbeats import grace_of
 from workbench.list_views import (
     DEFAULT_EVENT_LIMIT,
     MAX_EVENT_LIMIT,
@@ -38,6 +39,8 @@ API_INDEX = {
         'GET/POST /api/schedules',
         'GET/PATCH /api/schedules/{id}',
         'POST /api/schedules/{id}/trigger',
+        'GET /api/heartbeats?grace_seconds=300 (schedule runs and job heartbeats; late lists missed runs)',
+        'POST /api/heartbeats {name, next_due_at | every_seconds, detail?} (a job reports a finished run)',
         'GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)',
         'PATCH /api/projects/{id}',
         'GET/POST /api/tasks (GET ?view=list: short web list rows; ?compact=true: summaries)',
@@ -287,6 +290,14 @@ def trigger_schedule(c: RouteContext) -> Response:
     payload = c.body() if c.has_body() else {}
     changes = {k: v for k, v in payload.items() if k != 'now'}
     return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now'), changes=changes))
+
+
+def list_heartbeats(c: RouteContext) -> Response:
+    return ok(c.store.heartbeats(grace_of(c.query)))
+
+
+def record_heartbeat(c: RouteContext) -> Response:
+    return ok(c.store.record_heartbeat(c.body(), c.actor))
 
 
 def review_count(c: RouteContext) -> Response:
@@ -571,6 +582,8 @@ ROUTES = (
     route('GET', '/api/schedules/{id}', schedule_detail),
     route('PATCH', '/api/schedules/{id}', update_schedule),
     route('POST', '/api/schedules/{id}/trigger', trigger_schedule),
+    route('GET', '/api/heartbeats', list_heartbeats, capability='heartbeat_check'),
+    route('POST', '/api/heartbeats', record_heartbeat),
     route('GET', '/api/review-count', review_count, server_only=True),
     route('GET', '/api/change-marker', change_marker, server_only=True),
     route('GET', '/api/reviews', review_queue, server_only=True),

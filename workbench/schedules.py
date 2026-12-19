@@ -2,10 +2,12 @@ import json
 import re
 import sqlite3
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import NamedTuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from workbench.errors import Problem, require, string
+from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.work_types import WORK_TYPES
 
 CRON_FIELD_COUNT = 5
@@ -187,6 +189,27 @@ def _normalize_interval(raw: dict) -> dict:
     return result
 
 
+def _zone_name(raw: dict) -> str:
+    name = raw.get('timezone', 'UTC')
+    require(isinstance(name, str) and name.strip() != '', 'recurrence.timezone must be an IANA zone name')
+    name = name.strip()
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise Problem(400, f'Unknown recurrence.timezone {name!r}; use an IANA zone such as America/Toronto') from error
+    return name
+
+
+def _with_zone(spec: dict, zone: str) -> dict:
+    if zone == 'UTC':
+        return spec
+    return {**spec, 'timezone': zone, 'label': f"{spec['label']} {zone}"}
+
+
+def _zone_of(spec: dict) -> ZoneInfo:
+    return ZoneInfo(spec.get('timezone', 'UTC'))
+
+
 def normalize_recurrence(raw: str | dict) -> dict:
     if isinstance(raw, str):
         raw = _recurrence_from_string(raw)
@@ -197,24 +220,26 @@ def normalize_recurrence(raw: str | dict) -> dict:
         return _normalize_interval(raw)
     if kind == 'daily':
         hhmm, _, _ = _parse_hhmm(raw.get('time') or raw.get('at'))
-        return {'kind': 'daily', 'time': hhmm, 'label': f'Daily at {hhmm}'}
+        return _with_zone({'kind': 'daily', 'time': hhmm, 'label': f'Daily at {hhmm}'}, _zone_name(raw))
     expr = (raw.get('cron') or raw.get('expression') or '').strip()
     parse_cron(expr)
-    return {
+    return _with_zone({
         'kind': 'cron',
         'cron': expr,
         'expression': expr,
         'label': f'Cron ({expr})',
-    }
+    }, _zone_name(raw))
 
 
 def _next_daily_run(spec: dict, now_ts: float) -> float:
     _, hour, minute = _parse_hhmm(spec['time'])
-    current_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-    candidate = current_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if candidate.timestamp() <= now_ts:
-        candidate += timedelta(days=1)
-    return candidate.timestamp()
+    zone = _zone_of(spec)
+    day = datetime.fromtimestamp(now_ts, tz=zone).date()
+    while True:
+        candidate = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone).timestamp()
+        if candidate > now_ts:
+            return candidate
+        day += timedelta(days=1)
 
 
 def _cron_day_matches(parsed: dict, dt: datetime) -> bool:
@@ -246,12 +271,17 @@ def _advance_cron_candidate(parsed: dict, dt: datetime) -> datetime | None:
 
 def _next_cron_run(spec: dict, now_ts: float) -> float:
     parsed = parse_cron(spec['cron'])
-    dt = datetime.fromtimestamp(now_ts, tz=timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    zone = _zone_of(spec)
+    local = datetime.fromtimestamp(now_ts, tz=zone).replace(second=0, microsecond=0, tzinfo=None)
+    dt = local + timedelta(minutes=1)
     max_year = dt.year + 5
     while dt.year <= max_year:
         advanced = _advance_cron_candidate(parsed, dt)
         if advanced is None:
-            return dt.timestamp()
+            run_at = dt.replace(tzinfo=zone).timestamp()
+            if run_at > now_ts:
+                return run_at
+            advanced = dt + timedelta(minutes=1)
         dt = advanced
     raise Problem(400, 'Cron expression does not match any date within the next 5 years')
 
@@ -579,6 +609,19 @@ class Schedules:
             'scheduled_for': run.scheduled_for,
             'next_run_at': run.next_run,
         }))
+        write_heartbeat(db, {'name': SCHEDULE_PREFIX + sched['id'], 'next_due_at': run.next_run,
+                             'detail': f"{run.trigger} run created {task['id']}"}, actor, run.now)
+
+    def record_heartbeat(self, data: dict, actor: str, now: float | None = None) -> dict:
+        now_ts = time.time() if now is None else float(now)
+        beat = validate_heartbeat(data, now_ts)
+        with self.transaction() as db:
+            write_heartbeat(db, beat, actor, now_ts)
+            return heartbeat_report(db, now_ts, 0.0)
+
+    def heartbeats(self, grace: float, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return heartbeat_report(db, time.time() if now is None else float(now), grace)
 
     def _spawn_scheduled_task(
         self, db: sqlite3.Connection, sched: dict, now: float, actor: str, spawn: _Spawn | None = None

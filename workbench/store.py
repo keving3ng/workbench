@@ -39,6 +39,7 @@ from workbench.boardroom import (
 )
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
+from workbench.heartbeats import ensure_heartbeat_table
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
@@ -575,6 +576,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_completed_at(db)
             self._migrate_task_extras(db)
             self._migrate_schedules(db)
+            ensure_heartbeat_table(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
             ensure_role_table(db)
