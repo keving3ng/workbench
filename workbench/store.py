@@ -51,7 +51,9 @@ from workbench.paused import (
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.review_reasons import (
+    LEAVE_FOR_KEVIN,
     PROPOSAL_REVIEW,
+    REVIEW_EXIT_ACTIONS,
     SECURITY_CLOSE,
     USER_OWNERS,
     TaskChange,
@@ -2150,28 +2152,31 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         details = {'claim_owner': row['claim_owner'], 'claim_until': row['claim_until']}
         if not row['claim_owner']:
             raise Problem(
-                409, 'Active claim and its token required; this task is not claimed. Claim it first.', 'not_claimed'
+                409,
+                'Active claim and its token required; this task is not claimed. Claim it first.',
+                'not_claimed',
+                {'next_action': f'claim {key}, then retry'},
             )
         if row['claim_owner'] != actor:
             raise Problem(
                 409,
                 f"Active claim and its token required; another worker ({row['claim_owner']}) owns this task",
                 'owner_mismatch',
-                details,
+                {**details, 'next_action': f"stop: {row['claim_owner']} owns {key}; comment on it instead"},
             )
         if not token_matches:
             raise Problem(
                 409,
                 'Active claim and its token required; the claim token does not match your claim',
                 'token_mismatch',
-                details,
+                {**details, 'next_action': f'claim {key} again for a fresh token, then retry'},
             )
         if not active and not (allow_expired_owner and row['status'] == 'in_progress'):
             raise Problem(
                 409,
                 'Active claim and its token required; your lease expired. Heartbeat or claim again to resume it.',
                 'lease_expired',
-                details,
+                {**details, 'next_action': f'heartbeat {key} (or claim it again), then retry'},
             )
 
     def require_completion_authority(
@@ -2188,7 +2193,11 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'finished elsewhere, send retroactive_reason explaining why it is being closed without a claim. '
                 + error.message,
                 error.code or 'claim_required_for_done',
-                error.details,
+                {
+                    **error.details,
+                    'next_action': error.details.get('next_action', f'claim {key}, then retry')
+                    + '; or complete with retroactive_reason if the work was finished without a claim',
+                },
             ) from error
 
     def require_no_draft_documents(self, db: sqlite3.Connection, key: str) -> None:
@@ -2202,6 +2211,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'on '
             + ', '.join(drafts),
             409,
+            'submit_document ' + ', '.join(drafts) + ', then retry',
         )
 
     def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
@@ -2262,6 +2272,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'Only a human turns a ticket into an investigation (work_type research or proposal, or a title '
             'starting "Investigate:")',
             403,
+            'keep work_type and title as they are; comment on the ticket to ask Kevin',
         )
         self.require_proof_block(db,old,values)
         self.require_valid_superseding(db,old,values,actor)
@@ -2292,7 +2303,12 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             required=bool(token)
             or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
         )
-        require(values['status'] != 'in_progress' or old['claim_active'], 'Claim this task before starting it', 409)
+        require(
+            values['status'] != 'in_progress' or old['claim_active'],
+            'Claim this task before starting it',
+            409,
+            f'claim {key}',
+        )
         if any(k in data and data[k]!=old[k] for k in ('parent_id','milestone_id')):
             self.task_scope(db,key,old['project_id'],values,actor,token)
 
@@ -2303,19 +2319,26 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         key = old['id']
         if values['status'] in TERMINAL:
             require(not self.gating_children(db,values),
-                    'Finish or cancel all subtickets before closing the parent',409)
+                    'Finish or cancel all subtickets before closing the parent',409,
+                    f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
             self.dependencies(db,key,old['project_id'],data['depends_on'],validate_graph=False)
         if values['status'] in ('in_progress','review','done'):
-            require(not self.task(db,key)['blocked_by'], 'Unfinished dependencies block this transition', 409)
+            require(
+                not self.task(db,key)['blocked_by'],
+                'Unfinished dependencies block this transition',
+                409,
+                'finish the tasks in blocked_by first, or release with to_status=blocked and a dependency blocker',
+            )
         if values['status']=='done' and outcome.auto_done_via!=PROPOSAL_REVIEW:
             require(
                 not has_unreviewed_review_documents(db, key),
                 'Finish document reviews before completing this task (proposal, research and decision documents '
                 'need a review decision)',
                 409,
+                'submit_for_review with review_reason proposal_review or decision so Kevin decides on the documents',
             )
             if old['status']!='done' and not outcome.auto_done_via:
                 self.require_completion_authority(db,key,*authority)
@@ -2470,6 +2493,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             actor != HUMAN_ACTOR or target in ('ready', 'blocked'),
             'Use the explicit human review decision actions to approve, reject or request changes',
             403,
+            f'POST /api/tasks/{old["id"]}/review with action approve, reject or request_changes',
         )
         self.require_review_exit_authority(db,old,actor,authenticated)
         if target=='cancelled' and (values['cancellation'] or {}).get('resolution')=='superseded':
@@ -2477,8 +2501,14 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 authenticated,
                 'Cancelling a task in review as superseded needs an authenticated agent (a bearer token)',
                 403,
+                'retry with your agent token (WORKBENCH_TOKEN_FILE), or leave the ticket in review',
             )
-            require(old['review_reason']!=SECURITY_CLOSE,'A security_close ticket is closed by the human',403)
+            require(
+                old['review_reason']!=SECURITY_CLOSE,
+                'A security_close ticket is closed by the human',
+                403,
+                LEAVE_FOR_KEVIN,
+            )
             return 'superseded'
         if target in ('ready','blocked'):
             require(
@@ -2486,6 +2516,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 'Withdrawing a task from review needs a reason (what is missing, for example the PR is not merged '
                 'yet). If your update_task tool has no reason field, reconnect your Workbench MCP: the adapter is out '
                 'of date',
+                400,
+                'resend with reason saying what is missing',
             )
             return 'withdrawn'
         if target=='done':
@@ -2496,6 +2528,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             'or cancel it as superseded naming the superseding ticket. Approving, rejecting or requesting changes is '
             'a human decision',
             None,
+            {'next_action': REVIEW_EXIT_ACTIONS},
         )
 
     def require_review_exit_authority(
@@ -2508,6 +2541,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             not held,
             f"Label {', '.join(held)} keeps this ticket with a human: only Kevin moves it out of review",
             403,
+            LEAVE_FOR_KEVIN,
         )
         submitter=self.review_submitter(db,old['id'])
         if actor==submitter:
@@ -2519,6 +2553,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             'out of review. Any authenticated agent may once the submitter is unknown or has had no Workbench '
             'activity for 24 hours; a security_close ticket stays with the human',
             403,
+            f'leave it to {submitter or "the submitter"} or Kevin; comment on the ticket if something is missing',
         )
 
     def review_completion(self, db: sqlite3.Connection, old: dict, values: dict) -> str:
@@ -2528,6 +2563,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             "Auto-done is judged on the stored task; this request also changes "
             f"{', '.join(changed)}. Save those first, then complete.",
             403,
+            f"withdraw to ready with a reason, claim, update {', '.join(changed)}, then complete",
         )
         if not proposal_close_problems(db,old):
             return 'proposal_done'
@@ -2537,7 +2573,11 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 403,
                 'Not verified for auto-done, so a human must approve it: ' + '; '.join(problems),
                 'not_verified',
-                {'problems': problems},
+                {
+                    'problems': problems,
+                    'next_action': 'leave it in review for Kevin, or withdraw to ready with a reason, claim, fix the '
+                    'result (check it with validate_proof) and complete again',
+                },
             )
         return 'auto_done'
 
@@ -2557,9 +2597,15 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             f"proposal_review is judged on the stored task; this request also changes {', '.join(changed)}. "
             'Save those first, then submit.',
             403,
+            f"update_task {', '.join(changed)} first, then submit_for_review",
         )
         problems=proposal_close_problems(db,old)
-        require(not problems,'This investigation cannot close on its document yet: '+'; '.join(problems),409)
+        require(
+            not problems,
+            'This investigation cannot close on its document yet: '+'; '.join(problems),
+            409,
+            'fix the problems listed (submit_document for the ticket\'s document), then submit_for_review again',
+        )
         values['status']='done'
         return PROPOSAL_REVIEW, None
 
@@ -2673,11 +2719,12 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return
         kept=label_keys(values['labels'])
         removed=sorted((label_keys(old['labels'])&HUMAN_ONLY_LABELS)-kept)
-        require(not removed,f"Only a human can remove the label {', '.join(removed)}",403)
+        require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],
             'A task waiting in review cannot be retyped by an agent',
             403,
+            'keep work_type; withdraw to ready with a reason first if the type is wrong',
         )
 
     def submit_auto_done_problems(self, db: sqlite3.Connection, old: dict, values: dict, actor: str) -> list[str]:

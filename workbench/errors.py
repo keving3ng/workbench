@@ -4,9 +4,9 @@ class Problem(Exception):
         self.code, self.details = code, details or {}
 
 
-def require(ok: object, message: str, status: int = 400) -> None:
+def require(ok: object, message: str, status: int = 400, next_action: str = '') -> None:
     if not ok:
-        raise Problem(status, message)
+        raise Problem(status, message, None, {'next_action': next_action} if next_action else None)
 
 
 def string(data: dict, key: str, default: str = '', required: bool = False, limit: int = 50000) -> str:

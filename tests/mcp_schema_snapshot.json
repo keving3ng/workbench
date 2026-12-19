@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 26,
+  "mcp_schema_version": 27,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -411,6 +411,27 @@
       "required": [
         "id",
         "body"
+      ],
+      "type": "object"
+    },
+    "complete": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "retroactive_reason": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -1655,6 +1676,36 @@
         "id",
         "version",
         "revision"
+      ],
+      "type": "object"
+    },
+    "submit_for_review": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "review_reason": {
+          "enum": [
+            "decision",
+            "security_close",
+            "proposal_review"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "result"
       ],
       "type": "object"
     },

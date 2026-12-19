@@ -17,7 +17,7 @@ DEFAULT_TIMEOUT_SECONDS=30
 TOKEN_PREFIX='wbt_'
 DEFAULT_TOKEN_DIRECTORY=Path('~/.config/workbench/tokens')
 TASK_ROUTE=re.compile(r'^/api/tasks/([^/?#]+)(?:/([a-z-]+))?/?(?:[?#].*)?$')
-FENCED_ACTIONS=('heartbeat','release','transfer','checkpoint','delivery')
+FENCED_ACTIONS=('heartbeat','release','transfer','checkpoint','delivery','submit','complete')
 TOKEN_ROUTES=('claim','heartbeat')
 HIDDEN_TOKEN='(kept in the claim cache)'
 CREATE_ROUTES=('/api/tasks','/api/tasks/batch')
@@ -140,7 +140,9 @@ def remember_tokens(cache: ClaimCache, method: str, path: str, data: dict | None
         cache.forget(match[1])
         if action == 'transfer':
             hand_over(cache.path, str(body.get('to_owner') or ''), match[1].upper(), result.get('claim_token'))
-    elif match and not action and method == 'PATCH' and result.get('status') != 'in_progress':
+    elif match and (action in ('submit', 'complete') or (not action and method == 'PATCH')) and (
+            result.get('status') != 'in_progress'
+    ):
         cache.forget(match[1])
 
 

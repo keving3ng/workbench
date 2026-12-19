@@ -30,6 +30,11 @@ REVIEW_EXITS = (
     '(4) a human decision: status review with review_reason decision (put the question and options in reason), '
     'security_close (security-labelled tickets) or proposal_review (the ticket\'s document is submitted).'
 )
+LEAVE_FOR_KEVIN = 'leave it in review for Kevin; comment on the ticket if something is missing'
+REVIEW_EXIT_ACTIONS = (
+    'leave it in review for Kevin to approve; or update_task status ready or blocked with reason to withdraw; or '
+    'complete to close it once the server verifies it; or cancel with resolution superseded'
+)
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,11 @@ def refuse_reasonless_submission(problems: list[str]) -> Problem:
         'Review is only for human decisions, so this submission needs a review_reason. It could not complete on its '
         'own because: ' + '; '.join(problems) + '. ' + REVIEW_EXITS,
         'review_reason_required',
-        {'problems': problems},
+        {
+            'problems': problems,
+            'next_action': 'fix the result (check it with validate_proof) and submit_for_review again, or resend with '
+            'a review_reason, or use status blocked or done',
+        },
     )
 
 

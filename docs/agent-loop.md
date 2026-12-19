@@ -113,9 +113,11 @@ capture, not approval to implement.
    A deploy-only or ops close writes `n/a: <reason>` (naming the merged PR that
    carried its own proof) for the `slop:`, `red/green:` and `ui:` Proof lines;
    `live:` is never `n/a` once a delivery is recorded.
-   `result` must be one text string. Send it in the same `update_task` that sets
-   `status=done` (or `review`) with the claim token; there is no separate save
-   step. A child ticket may finish (`review` or `done`) after its parent is done
+   `result` must be one text string. Send it in the same call that finishes the
+   ticket: `complete` (done) or `submit_for_review` (review, auto-done when
+   verified), which send the cached claim token for you (BENCH-195); there is no
+   separate save step. Every 403 or 409 names `next_action`: do that, do not
+   guess another path. Agents never approve. A child ticket may finish (`review` or `done`) after its parent is done
    and the parent stays done; only reopening a closed child needs an open parent.
 
 ## Interrupted-agent sweep and resume

@@ -99,7 +99,7 @@ python3 scripts/wb.py POST /api/tasks/MAP-1/claim '{}'
 
 The claim returns the task, its project, a `claim_token`, a `claim_until` timestamp, and the current `version`. Preserve the token privately. List/detail/export responses and the activity feed never include it. No ready work returns HTTP 404. A claim conflict returns HTTP 409.
 
-Use the token with subsequent writes. `wb.py` and the MCP adapter keep it for you in the same per-agent claim-token cache (`~/.config/keg/workbench-claims/<agent>.json`, 0600, locked; `WORKBENCH_CLAIM_CACHE` overrides the path) and send it on `PATCH /api/tasks/{id}`, `heartbeat`, `release`, `transfer`, `checkpoint`, `delivery`, `POST /api/artifacts` (by `task_id`) and `POST /api/tasks/next` (`complete_current`), across separate processes and after compaction (BENCH-139). `wb.py` prints `claim_token` as `(kept in the claim cache)`; pass `--show-claim-token` only when you must hand it to something else. `WORKBENCH_CLAIM_TOKEN` still overrides the cache; with HTTP use `X-Claim-Token`. Agents may post comments without owning the claim.
+Use the token with subsequent writes. `wb.py` and the MCP adapter keep it for you in the same per-agent claim-token cache (`~/.config/keg/workbench-claims/<agent>.json`, 0600, locked; `WORKBENCH_CLAIM_CACHE` overrides the path) and send it on `PATCH /api/tasks/{id}`, `submit`, `complete`, `heartbeat`, `release`, `transfer`, `checkpoint`, `delivery`, `POST /api/artifacts` (by `task_id`) and `POST /api/tasks/next` (`complete_current`), across separate processes and after compaction (BENCH-139). `wb.py` prints `claim_token` as `(kept in the claim cache)`; pass `--show-claim-token` only when you must hand it to something else. `WORKBENCH_CLAIM_TOKEN` still overrides the cache; with HTTP use `X-Claim-Token`. Agents may post comments without owning the claim.
 
 ```sh
 python3 scripts/wb.py POST /api/tasks/MAP-1/heartbeat '{"lease_seconds":1800}'
@@ -115,6 +115,30 @@ Claim-next accepts an optional `work_type` filter for agents doing only research
 Default lease: 30 minutes. Renew at least every 10 minutes during long work. An expired in-progress claim can be picked up by another agent. A worker whose lease expires must stop and reacquire ownership before updating the task; it should inspect any changes made by a replacement worker before continuing. Claims coordinate tickets, not files: agents should still use isolated worktrees and respect repository locks and instructions.
 
 `review`, `blocked`, `done`, `cancelled`, `ready`, and `needs_spec` release the claim. `done` requires a nonempty `result`. A ready ticket with unfinished dependencies remains unclaimable; `GET /api/tasks/ready-queue?claimable=true` (MCP `ready_queue` with `claimable: true`) lists only tickets a claim accepts now, leaving out paused projects and the `dependencies_resolved` blocked tickets. A cancelled dependency is unresolved until the dependency is removed or completed. Only `ready` tasks and expired `in_progress` tasks are eligible for pickup.
+
+### Submit and complete: one path (BENCH-195)
+
+Finish a claimed ticket with one of two calls; both send the cached claim token and take the result in the same call:
+
+| Goal | MCP tool | HTTP | Body |
+| --- | --- | --- | --- |
+| Hand over finished work (auto-done when the server verifies the Proof, otherwise waits for Kevin) | `submit_for_review` | `POST /api/tasks/{id}/submit` | `version`, `result` (required), `review_reason` and `reason` when it needs Kevin |
+| Mark done | `complete` | `POST /api/tasks/{id}/complete` | `version`, `result`; `retroactive_reason` instead of a claim for work finished elsewhere |
+
+Both are `update_task` with the status set (`review` or `done`), so every rule below still applies: optimistic version
+(without `version` the 409 names `current_version`), claim-token fencing, the Proof gate and review authority. On a task
+you submitted that waits in review, call `complete` without `result`: the server verifies the stored result. Agents
+never approve; approving, rejecting and requesting changes are Kevin's actions in the web UI.
+
+Every 403 and 409 on these transitions (and on `update_task`, `heartbeat`, `release` and other claim-fenced calls)
+carries `next_action`, the call that moves the ticket forward, for example `claim MAP-1, then retry; or complete with
+retroactive_reason if the work was finished without a claim`, `heartbeat MAP-1 (or claim it again), then retry`, or
+`leave it in review for Kevin`. The `review_reason_required` 400 carries one too.
+
+```sh
+python3 scripts/wb.py POST /api/tasks/MAP-1/submit '{"version":4,"result":"Implemented ... ## Proof ..."}'
+python3 scripts/wb.py POST /api/tasks/MAP-1/complete '{"version":4,"result":"Shipped ..."}'
+```
 
 ### The four exits from work (BENCH-145)
 
@@ -205,6 +229,8 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | POST | `/api/claim-next` | Claim next eligible ticket in `project_id` |
 | POST | `/api/tasks/{id}/claim` | Claim a chosen ticket. A ticket waiting on unfinished dependencies returns 409 `unfinished_dependencies` with `task_status` and `blocking` (`[{id, status}]`); any other non-ready ticket returns 409 `task_not_ready` (BENCH-190) |
 | POST | `/api/tasks/{id}/heartbeat` | Renew ownership |
+| POST | `/api/tasks/{id}/submit` | Move claimed work to review with `result` (auto-done when verified); see BENCH-195 above |
+| POST | `/api/tasks/{id}/complete` | Mark done with your claim and `result`, or `retroactive_reason` |
 | POST | `/api/tasks/{id}/checkpoint` | Save a fenced recovery checkpoint without renewing the lease |
 | POST | `/api/tasks/{id}/release` | Return work to ready |
 | GET | `/api/tasks/interrupted` | Find expired or stalled in-progress claims |
@@ -282,7 +308,7 @@ A running MCP adapter keeps pace with server releases without a session restart 
 server's `mcp_schema_version` (`GET /api/meta`, cached for a minute); when the server is newer, the adapter fetches
 `GET /api/mcp/tools`, adopts the server's tool definitions, argument schemas and REST routes, and sends
 `notifications/tools/list_changed` so the client lists tools again. Calls still go through the ordinary REST API with
-the agent's own credentials, and the claim-token cache keeps filling `claim_token` for routed tools (`update_task`,
+the agent's own credentials, and the claim-token cache keeps filling `claim_token` for routed tools (`update_task`, `submit_for_review`, `complete`,
 `heartbeat`, `release`, `checkpoint`, `record_delivery`, `transfer_claim`, and `save_artifact` by `task_id`).
 
 The adapter fetches the catalog rather than passing unknown tools and arguments through because the server owns the

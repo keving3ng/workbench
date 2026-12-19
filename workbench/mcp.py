@@ -213,7 +213,9 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
         CLAIM_CACHE.forget(data['id'])
         if name=='transfer_claim':
             hand_over(CLAIM_CACHE.path, str(data.get('to_owner') or ''), data['id'], result.get('claim_token'))
-    elif name=='update_task' and result.get('id') and result.get('status')!='in_progress':
+    elif name in ('update_task','submit_for_review','complete') and result.get('id') and (
+            result.get('status')!='in_progress'
+    ):
         CLAIM_CACHE.forget(result['id'])
     elif name=='next_task':
         completed = result.get('completed_task') or {}

@@ -373,7 +373,8 @@ TOOLS = [
         'update_task',
         'Edit a task with its current version. Without version the call is refused with a 409 whose current_version '
         'field holds the version to send; a stale version gets the same 409. Include claim_token for claimed tasks. '
-        'done requires result with evidence. review or blocked releases the claim. Submitting to review with a valid '
+        'done requires result with evidence (prefer complete and submit_for_review). review or blocked releases the '
+        'claim. Submitting to review with a valid '
         '`## Proof` result (see '
         'docs/agents.md) on a planned or experimental ticket is verified by the server and lands in done (auto-done). '
         'Review is only for human decisions: a submission that does not auto-complete needs review_reason (decision, '
@@ -391,6 +392,37 @@ TOOLS = [
             'retroactive_reason': TEXT,
             'reason': TEXT,
             'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
+        },
+        ['id'],
+    ),
+    tool(
+        'submit_for_review',
+        'BENCH-195: hand finished work over. Moves your claimed in_progress task to review with result in one call; '
+        'the cached claim token is sent for you. A planned or experimental ticket whose result holds a valid Proof '
+        'is verified by the server and lands in done (auto-done). Otherwise send review_reason (decision with the '
+        'question and options in reason, security_close, or proposal_review once the document is submitted). '
+        'Without version the 409 names current_version. Every refusal names next_action.',
+        {
+            'id': TEXT,
+            'version': FIELDS['version'],
+            'result': TEXT,
+            'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
+            'reason': TEXT,
+        },
+        ['id', 'result'],
+    ),
+    tool(
+        'complete',
+        'BENCH-195: mark a task done. Needs your active claim (the cached claim token is sent for you) and result '
+        'with evidence; for work finished without a claim send retroactive_reason instead. On a task you submitted '
+        'that waits in review, omit result: it completes once the server verifies the stored result. Agents never '
+        'approve; that is Kevin\'s decision. Without version the 409 names current_version. Every 403 or 409 names '
+        'next_action.',
+        {
+            'id': TEXT,
+            'version': FIELDS['version'],
+            'result': TEXT,
+            'retroactive_reason': TEXT,
         },
         ['id'],
     ),
@@ -799,6 +831,7 @@ ROUTES = {
     'audit': route('GET', '/api/audit'),
     'batch_create_tasks': route('POST', '/api/tasks/batch'),
     'checkpoint': route('POST', '/api/tasks/{id}/checkpoint', 'id'),
+    'complete': route('POST', '/api/tasks/{id}/complete', 'id'),
     'comment': route('POST', '/api/tasks/{id}/comments'),
     'create_schedule': route('POST', '/api/schedules'),
     'create_task': route('POST', '/api/tasks'),
@@ -814,6 +847,7 @@ ROUTES = {
     'record_slate': route('POST', '/api/slates'),
     'release': route('POST', '/api/tasks/{id}/release', 'id'),
     'save_artifact': route('POST', '/api/artifacts', 'task_id'),
+    'submit_for_review': route('POST', '/api/tasks/{id}/submit', 'id'),
     'task': route('GET', '/api/tasks/{id}'),
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),

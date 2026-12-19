@@ -46,6 +46,8 @@ API_INDEX = {
         'POST /api/claim-next',
         'POST /api/tasks/next',
         'POST /api/tasks/{id}/claim',
+        'POST /api/tasks/{id}/submit {version, result, review_reason?, reason?} (review; auto-done when verified)',
+        'POST /api/tasks/{id}/complete {version, result?, retroactive_reason?} (status done)',
         'GET /api/tasks/interrupted',
         'GET /api/tasks/probably-finished?project_id=... (open tickets whose work looks finished; read-only)',
         'GET /api/tasks/wait?project_id=...&timeout_s=60',
@@ -394,6 +396,14 @@ def update_task(c: RouteContext) -> Response:
     return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token, authenticated=c.authenticated))
 
 
+def transition_task(status: str) -> Callable[[RouteContext], Response]:
+    def handler(c: RouteContext) -> Response:
+        body = {**c.body(), 'status': status}
+        return ok(c.store.update_task(c.params['id'], body, c.actor, c.token, authenticated=c.authenticated))
+    handler.__name__ = f'{status}_transition'
+    return handler
+
+
 def validate_proof(c: RouteContext) -> Response:
     return ok(c.store.validate_proof(c.params['id'], c.body()))
 
@@ -584,6 +594,8 @@ ROUTES = (
     route('GET', '/api/tasks/stuck-chains', stuck_chains),
     route('GET', '/api/tasks/{id}', task_detail),
     route('PATCH', '/api/tasks/{id}', update_task),
+    route('POST', '/api/tasks/{id}/submit', transition_task('review')),
+    route('POST', '/api/tasks/{id}/complete', transition_task('done')),
     route('POST', '/api/tasks/{id}/validate-proof', validate_proof),
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
     route('POST', '/api/agent-runs', record_agent_run, server_only=True),
