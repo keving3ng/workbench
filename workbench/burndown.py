@@ -5,7 +5,7 @@ import random
 import sqlite3
 import statistics
 from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import accumulate, islice
 
 from workbench.dashboard import CLAIM_KINDS, DAY, blocked_owner, day_index, day_label
@@ -33,6 +33,8 @@ MIN_SCORED = 3
 MIN_MATCHES = 3
 CAP_QUANTILE = 0.9
 CAP_MULTIPLE = 3
+OUTLIER_MULTIPLE = 4
+OUTLIER_MIN_DAYS = 5
 URGENT = (0, 1)
 WANTED = (0, 1, 2)
 QUEUE_CLASSES = {'urgent': URGENT, 'ready': WANTED, 'blocked': WANTED, 'blocked_user': WANTED,
@@ -224,17 +226,20 @@ class Clock:
         return int((timestamp + self.offset) % DAY // 3600)
 
 
-def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = None) -> list[tuple[float, float, float]]:
+def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = None,
+            skip: frozenset[int] = frozenset()) -> list[tuple[float, float, float]]:
     counted = [t for t in facts.tickets if t.counted]
     if not counted:
         return []
     first = max(clock.today - HISTORY_DAYS, min(clock.day(t.created_at) for t in counted))
-    days = range(first, clock.today)
+    days = [day for day in range(first, clock.today) if day not in skip]
     done = dict.fromkeys(days, 0.0)
     arrived = dict.fromkeys(days, 0.0)
     finished = dict.fromkeys(days, 0.0)
     for ticket in counted:
         if priorities is not None and ticket.priority not in priorities:
+            continue
+        if ticket.status == 'done' and ticket.completed_at is not None and clock.day(ticket.completed_at) in skip:
             continue
         if ticket.status == 'done' and ticket.completed_at is not None and clock.day(ticket.completed_at) in done:
             done[clock.day(ticket.completed_at)] += ticket.size
@@ -321,6 +326,7 @@ class Method:
     class_speed: bool = False
     startable: bool = False
     unit: str = 'complexity'
+    keep_outliers: bool = False
 
 
 TODAY = Method('today', 'BENCH-153 (today): simulated futures, one median size', simulated=True)
@@ -423,9 +429,23 @@ def pace(past: list[tuple[float, float, float]], rule: str | None) -> Pace:
     return Pace(weighted_mean([d[0] for d in days], weight), weighted_mean([d[1] for d in days], weight), days)
 
 
+def outlier_days(past: list[tuple[float, float, float]], clock: Clock, method: Method) -> frozenset[int]:
+    busy = [d[2] for d in past if d[2] > 0]
+    if method.keep_outliers or len(busy) < OUTLIER_MIN_DAYS:
+        return frozenset()
+    limit = OUTLIER_MULTIPLE * statistics.median(busy)
+    first = clock.today - len(past)
+    return frozenset(first + index for index, day in enumerate(past) if day[2] > limit)
+
+
 def class_pace(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> Pace:
-    own = history(facts, clock, priorities)
-    every = own if method.class_speed else history(facts, clock)
+    every = history(facts, clock)
+    skip = outlier_days(every, clock, method)
+    if skip:
+        every = history(facts, clock, skip=skip)
+    own = history(facts, clock, priorities, skip)
+    if method.class_speed:
+        every = own
     return pace([(e[0], o[1], e[2]) for e, o in zip(every, own, strict=True)], method.cap)
 
 
@@ -469,8 +489,11 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
                 safe = safe_days(queue.points, speed)
                 item.update({'date': date_of(clock, days), 'safe_days': safe, 'safe_date': date_of(clock, safe)})
         out[key] = item
-    past = history(facts, clock)
+    every = history(facts, clock)
+    skip = outlier_days(every, clock, method)
+    past = history(facts, clock, skip=skip) if skip else every
     weight = weights(len(past))
+    first = clock.today - len(every)
     return {
         'queues': out,
         'left_out': left,
@@ -480,6 +503,7 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
             'tickets_per_day': round(weighted_mean([d[2] for d in past], weight), 2) if past else 0.0,
             'history_days': len(past),
             'active_days': sum(1 for d in past if d[0]),
+            'outlier_days': [{'day': day_label(day), 'tickets': int(every[day - first][2])} for day in sorted(skip)],
         },
     }
 
@@ -579,6 +603,7 @@ def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_min
                 'usage_tickets': sum(1 for t in facts.tickets if t.usage),
                 'learned': method.learned,
                 'cap': method.cap,
+                'outlier_multiple': None if method.keep_outliers else OUTLIER_MULTIPLE,
                 'history_days': HISTORY_DAYS,
                 'half_life_days': HALF_LIFE_DAYS,
                 'replay_days': REPLAY_DAYS,
@@ -736,8 +761,10 @@ def compare(db: sqlite3.Connection, project_id: str | None, now: float, offset_m
     rows = []
     for method in METHODS:
         row = {'key': method.key, 'label': method.label}
-        for name, priorities in (('urgent', URGENT), ('wanted', WANTED)):
-            records = replay(facts, clock, method, priorities, days)
+        unfiltered = replace(method, keep_outliers=True)
+        for name, priorities, variant in (('urgent', URGENT, method), ('wanted', WANTED, method),
+                                          ('wanted_unfiltered', WANTED, unfiltered)):
+            records = replay(facts, clock, variant, priorities, days)
             scored = [r for r in records if r['error'] is not None]
             row[name] = {
                 'typical_error': typical_error(records),

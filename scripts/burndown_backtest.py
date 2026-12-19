@@ -40,9 +40,12 @@ def main() -> int:
         rows = burndown.compare(db, args.project, now, args.tz, args.days)
     finally:
         db.close()
-    out = ['| Method | P0-P1: typical / mean error, days | P0-P2: typical / mean error, days |', '|---|---|---|']
+    out = ['| Method | P0-P1: typical / mean error, days | P0-P2: typical / mean error, days '
+           '| P0-P2 with outlier days kept |', '|---|---|---|---|']
     out += [f"| {row['label']}{' (shipped)' if row['key'] == burndown.SHIPPED.key else ''} | "
-            f"{cell(row['urgent'])} | {cell(row['wanted'])} |" for row in rows]
+            f"{cell(row['urgent'])} | {cell(row['wanted'])} | {cell(row['wanted_unfiltered'])} |" for row in rows]
+    out += ['', f'Outlier days: more than {burndown.OUTLIER_MULTIPLE}x the median busy day\'s finished tickets, '
+            f'once there are {burndown.OUTLIER_MIN_DAYS} busy days; left out of the speed unless kept.']
     by_key = {row['key']: row['wanted']['typical_error'] for row in rows}
     unit_scores = {unit: by_key[method.key] for unit, method in burndown.BY_UNIT.items()}
     out += ['', f"Unit the dashboard picks (smallest P0-P2 typical error): {burndown.most_accurate(unit_scores).unit}"]

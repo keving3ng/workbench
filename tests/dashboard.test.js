@@ -30,10 +30,11 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/dashboard\.js.*app\.js/);
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/dashboard\.js'/);
 });
-test('BENCH-164: one headline day and date per queue, urgent first, growing without a date, P3 count and measured error',()=>{
+test('BENCH-164, BENCH-203: one headline day and date per queue, urgent first, growing without a date, P3 count, measured error, record days named',()=>{
   const empty={state:'empty',tickets:0,points:0,estimated:0};
   const burndown={
-    speed:{points_per_day:2.5,arrivals_per_day:1,tickets_per_day:1,history_days:42,active_days:30},
+    speed:{points_per_day:2.5,arrivals_per_day:1,tickets_per_day:1,history_days:42,active_days:30,
+      outlier_days:[{day:'2026-12-09',tickets:150},{day:'2026-12-10',tickets:200}]},
     queues:{
       urgent:{state:'ok',tickets:2,points:5,estimated:0,days:2,date:'2026-12-17',safe_days:3,safe_date:'2026-12-18',error_days:1.4},
       ready:{state:'growing',tickets:4,points:10,estimated:1,days:4,points_per_day:2.5,arrivals_per_day:3.25,error_days:null},
@@ -43,7 +44,7 @@ test('BENCH-164: one headline day and date per queue, urgent first, growing with
     left_out:{p3:3,person:1,date:0},
     done:[{key:'today',tickets:2,points:5,previous_tickets:3,previous_points:6},{key:'all',tickets:40,points:90,previous_tickets:30,previous_points:70}],
     fun:[{key:'slowest',value:90000,detail:'<b>Big</b>',task_id:'APP-1'},{key:'hot_project',value:3,detail:'app'},{key:'unknown',value:1}],
-    method:{half_life_days:14,history_days:42,replay_days:30,runs:500,bulk_size:5,excluded:{bulk:5,cancelled:0},estimated_open:1,inactive_projects_left_out:true},
+    method:{outlier_multiple:3,half_life_days:14,history_days:42,replay_days:30,runs:500,bulk_size:5,excluded:{bulk:5,cancelled:0},estimated_open:1,inactive_projects_left_out:true},
   };
   const html=D.render({burndown},id=>id==='app'?'App':id);
   const values=[...html.matchAll(/dash-forecast"><span class="dash-tile-label">([^<]*)<\/span><span class="dash-tile-value">([^<]*)</g)].map(m=>[m[1],m[2]]);
@@ -60,6 +61,7 @@ test('BENCH-164: one headline day and date per queue, urgent first, growing with
   assert.match(html,/href="\/#APP-1">&lt;b&gt;Big&lt;\/b&gt;/);
   assert.match(html,/Project on a hot streak<\/span><b>App/);
   assert.match(html,/here: 5 bulk\)/);
+  assert.match(html,/record days, over 3× a usual busy day: Dec 9 \(150 tickets\), Dec 10 \(200 tickets\)/);
   assert.equal((html.match(/class="dash-fun"><li>/g)||[]).length,1);
   assert.equal((html.match(/<li><span class="dash-tile-label">/g)||[]).length,2);
   assert.deepEqual([{days:1,date:'2026-12-16'},{days:null},{days:3}].map(D.headline),['about 1 day, Dec 16','More than a year','about 3 days']);
@@ -70,7 +72,7 @@ test('BENCH-202: sizes read in the chosen unit and the note names each unit\'s r
   const html=D.render({burndown:{speed:{points_per_day:20},queues:{ready:queue},method}},id=>id);
   assert.match(html,/1 ticket · 40 turns/);
   assert.match(html,/complexity off by 2 days, agent usage off by 1 day, ticket count not measured/);
-  assert.doesNotMatch(D.render({burndown:{queues:{ready:queue},method:{}}},id=>id),/\d turns|Unit:/);
+  assert.doesNotMatch(D.render({burndown:{queues:{ready:queue},method:{}}},id=>id),/\d turns|Unit:|Record days:|as record days/);
 });
 test('BENCH-165: tight round scales, short dates, labelled six-month grid with a spread key, agent families, tap readout',()=>{
   for(const peak of [1,2,3,4,5,7,9,13,26,49,51,99,101,267,499,999,0.4,2.6,26.5]){

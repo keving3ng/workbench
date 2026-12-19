@@ -1,4 +1,5 @@
 import calendar
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -137,15 +138,27 @@ class BurndownBench153(unittest.TestCase):
         self.assertGreater(growing['arrivals_per_day'], growing['points_per_day'])
         self.assertNotIn('date', growing)
 
-    def test_bench_164_one_record_day_does_not_set_the_headline(self) -> None:
+    def test_bench_164_bench_203_record_days_stay_out_of_the_speed_but_on_the_dashboard(self) -> None:
         self.history(days=40, complexity=2)
         record = LOCAL_MIDNIGHT - 5 * DAY
         self.add(*[{'done': record + 3600 + i, 'complexity': 10, 'claim': record, 'created': record - 30 * DAY}
                    for i in range(20)], {'status': 'ready', 'complexity': 10, 'created': record - 30 * DAY})
-        ready = self.build()['queues']['ready']
-        self.assertEqual((ready['days'], ready['date']), (5, '2026-12-19'))
+        data = self.build()
+        ready, speed = data['queues']['ready'], data['speed']
+        self.assertEqual((ready['days'], ready['date'], speed['points_per_day'], speed['outlier_days']),
+                         (5, '2026-12-19', 2.0, [{'day': '2026-12-10', 'tickets': 21}]))
+        self.assertEqual(next(s['value'] for s in data['fun'] if s['key'] == 'best_day'), 21)
         mean = next(m for m in burndown.METHODS if m.key == 'mean')
-        self.assertEqual(self.build(method=mean)['queues']['ready']['days'], 1)
+        kept = dataclasses.replace(mean, keep_outliers=True)
+        self.assertEqual([self.build(method=m)['queues']['ready']['days'] for m in (mean, kept)], [5, 1])
+        db = self.store.connect()
+        try:
+            row = next(r for r in burndown.compare(db, None, NOW, TZ) if r['key'] == 'mean')
+        finally:
+            db.close()
+        last = [[r['forecast'] for r in row[name]['records'][-4:]] for name in ('wanted', 'wanted_unfiltered')]
+        self.assertEqual(last, [[9, 8, 7, 6], [2, 2, 2, 2]])
+        self.assertEqual((row['wanted']['scored'], row['wanted_unfiltered']['typical_error']), (0, 2.0))
 
     def test_bench_164_urgent_work_first_p3_and_waiting_work_left_out_of_headlines(self) -> None:
         self.history(days=40, complexity=2)

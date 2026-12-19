@@ -406,7 +406,9 @@
         (up to ${m.history_days}), idle days included; ${speed.active_days || 0} had finished work.
         New P0–P2 work: ${points(speed.arrivals_per_day || 0)} a day. When it arrives as fast as work is finished,
         no date is shown.`,
-      'Also tried: capping one-off record days, sizes learned from similar finished tickets (project, work type, ' +
+      m.outlier_multiple ? `Record days: a day finishing more than ${m.outlier_multiple}× the tickets of the median busy
+        day is left out of the speed, so a one-off sprint does not pull every date in.` : '',
+      'Also tried: capping record days instead of leaving them out, sizes learned from similar finished tickets (project, work type, ' +
         'priority), speed from the same priorities only, and counting only work agents can start. None was more ' +
         'accurate on the 30-day replay they were checked on, so this method stays.',
       'Not counted toward speed: cancelled tickets, retroactive closes, bulk closes (' +
@@ -430,11 +432,19 @@
     return parts.length ? `<p class="dash-note">${parts.join(' ')}</p>` : '';
   }
 
+  function outlierNote(days, multiple) {
+    if (!days || !days.length) return '';
+    const list = days.map(day => `${shortDate(day.day)} (${plural(day.tickets, 'ticket')})`).join(', ');
+    return ` Left out of that speed as record days, over ${multiple}× a usual busy day: ${esc(list)}.` +
+      ' They still count everywhere else on this page.';
+  }
+
   function forecast(data) {
     const queues = data.queues;
     if (!queues) return '<p class="dash-empty">No projection yet.</p>';
     const speed = data.speed || {};
-    const note = `<p class="dash-note">Days of work left at the recent speed of ${points(speed.points_per_day || 0)} a day.</p>`;
+    const note = `<p class="dash-note">Days of work left at the recent speed of ${points(speed.points_per_day || 0)} a day.` +
+      `${outlierNote(speed.outlier_days, (data.method || {}).outlier_multiple)}</p>`;
     return note + '<div class="dash-tiles dash-tiles-4 dash-forecasts">' +
       queueCard('Urgent: P0 and P1 ready', queues.urgent, 'urgent') +
       queueCard('Ready queue', queues.ready, 'ready') +
