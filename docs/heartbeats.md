@@ -1,4 +1,4 @@
-# Schedule time zones, heartbeats and the outside alert (BENCH-172)
+# Schedule time zones, heartbeats and the outside alert (BENCH-172, BENCH-180)
 
 ## Time zones
 
@@ -36,10 +36,27 @@ capability. That capability can read heartbeats and nothing else.
 ## Outside alert from the Mac
 
 `scripts/heartbeat_check.py` runs on Kevin's Mac, outside Workbench and its host. It reads
-`/api/heartbeats` and sends a Telegram message straight to the Bot API when a run is late or Workbench does
-not answer at all (killed process, host down, network). It messages once when a problem appears and once
-when everything is back, and keeps what it has reported in a small state file. If Telegram cannot be reached
-it exits 1 and tries again on the next run.
+`/api/heartbeats` and alerts when a run is late or Workbench does not answer at all (killed process, host
+down, network). It has two channels, and each works on its own:
+
+- Telegram: a message straight to the Bot API (`--chat-id`).
+- Push, outside Telegram (BENCH-180): a plain-text `POST` to the URL saved in `--push-url-file`, with
+  `Title` and `Priority: high` headers. This fits an [ntfy](https://ntfy.sh) topic
+  (`https://ntfy.sh/<long random topic>`) and other services that take a plain-text webhook. Because Asks are
+  posted to Telegram, a broken bot or a Telegram outage cannot hide a missed Ask window: the push still goes out.
+
+Each channel messages once when a problem appears and once when everything is back, and the state file keeps
+what each channel has been told. A channel that cannot be reached is retried on the next run (exit 1) without
+repeating the alert on the channel that worked.
+
+## The Ask window
+
+The Ask window, when open Asks are posted and reviewed, is an ordinary Workbench schedule, for
+example `{"kind": "daily", "time": "09:00", "timezone": "America/Toronto"}`. Each run writes the heartbeat
+`schedule:<ID>`; a window that passes without a run (Workbench down, the ticker stopped) shows as late and the
+checker alerts through both channels. If the job that posts the Asks runs outside Workbench, it also reports
+`POST /api/heartbeats {"name": "ask-window", "every_seconds": 86400}` after each window so a stopped poster is
+caught too.
 
 Setup (Kevin):
 
@@ -47,9 +64,12 @@ Setup (Kevin):
    `{"agent": "heartbeat-check", "capabilities": ["heartbeat_check"]}` (see `docs/agents.md`, Authentication),
    and save it to `~/.config/workbench/tokens/heartbeat-check` (mode 0600).
 2. Save the Telegram bot token to `~/.config/workbench/telegram-bot-token` (mode 0600).
-3. Run it every five minutes from launchd (`StartInterval` 300) with
-   `python3 scripts/heartbeat_check.py --url https://<workbench host> --chat-id <chat id>`.
-   `WORKBENCH_URL` and `WORKBENCH_ALERT_CHAT_ID` can replace the two flags.
+3. Install the ntfy app on the phone, subscribe to a long random topic, and save its URL to
+   `~/.config/workbench/alert-push-url` (mode 0600; the topic name is the secret).
+4. Run it every five minutes from launchd (`StartInterval` 300) with
+   `python3 scripts/heartbeat_check.py --url https://<workbench host> --chat-id <chat id>
+   --push-url-file ~/.config/workbench/alert-push-url`.
+   `WORKBENCH_URL`, `WORKBENCH_ALERT_CHAT_ID` and `WORKBENCH_ALERT_PUSH_URL_FILE` can replace the flags.
 
 With a five-minute check and a five-minute grace, a stopped digest job is reported within about ten minutes
-of the window it missed. Exit codes: 0 all on time, 2 problems found, 1 Telegram send failed.
+of the window it missed. Exit codes: 0 all on time, 2 problems found, 1 a channel could not be reached.

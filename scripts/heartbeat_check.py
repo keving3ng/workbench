@@ -10,13 +10,16 @@ from datetime import datetime
 from pathlib import Path
 
 DESCRIPTION = (
-    'Check Workbench heartbeats from outside the server and message Telegram directly when a scheduled run '
-    'is missed or Workbench does not answer. Run it every few minutes from launchd on the Mac.'
+    'Check Workbench heartbeats from outside the server and alert Kevin through Telegram and a push channel '
+    'outside Telegram when a scheduled run is missed or Workbench does not answer. Run it every few minutes '
+    'from launchd on the Mac.'
 )
 TIMEOUT_SECONDS = 20
 EXIT_PROBLEMS = 2
 EXIT_SEND_FAILED = 1
 WORKBENCH_PROBLEM = 'workbench'
+TELEGRAM = 'telegram'
+PUSH = 'push'
 
 
 def read_secret(path: str) -> str:
@@ -57,16 +60,19 @@ def find_problems(args: argparse.Namespace) -> dict[str, str]:
     }
 
 
-def load_state(path: Path) -> set[str]:
+def load_state(path: Path) -> dict[str, set[str]]:
     try:
-        return set(json.loads(path.read_text(encoding='utf-8')).get('open', []))
+        saved = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return set()
+        return {}
+    if 'open' in saved:
+        return {TELEGRAM: set(saved['open'])}
+    return {channel: set(names) for channel, names in saved.items()}
 
 
-def save_state(path: Path, names: set[str]) -> None:
+def save_state(path: Path, state: dict[str, set[str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({'open': sorted(names)}), encoding='utf-8')
+    path.write_text(json.dumps({channel: sorted(names) for channel, names in state.items()}), encoding='utf-8')
 
 
 def send_telegram(args: argparse.Namespace, text: str) -> None:
@@ -76,6 +82,24 @@ def send_telegram(args: argparse.Namespace, text: str) -> None:
         reply = json.load(response)
     if not reply.get('ok'):
         raise ValueError('Telegram did not accept the message')
+
+
+def send_push(args: argparse.Namespace, text: str) -> None:
+    request = urllib.request.Request(
+        read_secret(args.push_url_file), data=text.encode(),
+        headers={'Title': 'Workbench heartbeat', 'Priority': 'high', 'Content-Type': 'text/plain; charset=utf-8'},
+    )
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):
+        return
+
+
+def channels(args: argparse.Namespace) -> dict:
+    found = {}
+    if args.chat_id:
+        found[TELEGRAM] = send_telegram
+    if args.push_url_file:
+        found[PUSH] = send_push
+    return found
 
 
 def message(problems: dict[str, str], previous: set[str]) -> str | None:
@@ -94,6 +118,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument('--token-file', default=str(home / '.config/workbench/tokens/heartbeat-check'))
     result.add_argument('--telegram-token-file', default=str(home / '.config/workbench/telegram-bot-token'))
     result.add_argument('--chat-id', default=os.environ.get('WORKBENCH_ALERT_CHAT_ID', ''))
+    result.add_argument('--push-url-file', default=os.environ.get('WORKBENCH_ALERT_PUSH_URL_FILE', ''))
     result.add_argument('--state-file', default=str(home / '.local/state/workbench/heartbeat-check.json'))
     result.add_argument('--grace-seconds', type=float, default=300.0)
     result.add_argument('--telegram-api', default=os.environ.get('WORKBENCH_TELEGRAM_API', 'https://api.telegram.org'))
@@ -102,20 +127,28 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    if not args.url or not args.chat_id:
-        parser().error('--url (or WORKBENCH_URL) and --chat-id (or WORKBENCH_ALERT_CHAT_ID) are required')
+    senders = channels(args)
+    if not args.url or not senders:
+        parser().error('--url (or WORKBENCH_URL) and --chat-id or --push-url-file are required')
     state_path = Path(args.state_file).expanduser()
     problems = find_problems(args)
-    previous = load_state(state_path)
-    text = message(problems, previous)
-    if text is not None:
+    state = load_state(state_path)
+    failed = []
+    for channel, send in senders.items():
+        text = message(problems, state.get(channel, set()))
+        if text is None:
+            continue
         try:
-            send_telegram(args, text)
+            send(args, text)
         except (urllib.error.URLError, OSError, ValueError) as error:
-            print(f'heartbeat-check: Telegram send failed ({type(error).__name__}); will retry next run', flush=True)
-            return EXIT_SEND_FAILED
-        save_state(state_path, set(problems))
+            print(f'heartbeat-check: {channel} send failed ({type(error).__name__}); will retry next run', flush=True)
+            failed.append(channel)
+            continue
+        state[channel] = set(problems)
+    save_state(state_path, state)
     print(f'heartbeat-check: {len(problems)} problem(s): ' + (', '.join(sorted(problems)) or 'none'), flush=True)
+    if failed:
+        return EXIT_SEND_FAILED
     return EXIT_PROBLEMS if problems else 0
 
 

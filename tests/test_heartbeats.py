@@ -46,6 +46,22 @@ class FakeTelegram(BaseHTTPRequestHandler):
         return
 
 
+PUSHED: list[dict] = []
+
+
+class FakePush(BaseHTTPRequestHandler):
+
+    def do_POST(self) -> None:
+        PUSHED.append({'path': self.path, 'title': self.headers['Title'],
+                       'text': self.rfile.read(int(self.headers['Content-Length'])).decode()})
+        self.send_response(200)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def log_message(self, *_args: object) -> None:
+        return
+
+
 class HeartbeatBench172(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -106,18 +122,21 @@ class HeartbeatBench172(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server
 
-    def check(self, port: int, telegram: ThreadingHTTPServer) -> int:
+    def check(self, port: int, telegram: ThreadingHTTPServer, *extra: str) -> int:
         command = [sys.executable, str(ROOT / 'scripts/heartbeat_check.py'), '--url', f'http://127.0.0.1:{port}',
                    '--token-file', str(self.root / 'token'), '--telegram-token-file', str(self.root / 'bot'),
                    '--chat-id', '42', '--state-file', str(self.root / 'state.json'),
-                   '--telegram-api', f'http://127.0.0.1:{telegram.server_address[1]}']
+                   '--telegram-api', f'http://127.0.0.1:{telegram.server_address[1]}', *extra]
         return subprocess.run(command, capture_output=True, check=False, timeout=60).returncode
 
-    def test_bench_172_outside_check_messages_telegram_when_the_digest_job_stops(self) -> None:
+    def mint_check_token(self) -> None:
         minted = AuthStore(self.store).mint_token({'agent': 'heartbeat-check', 'capabilities': ['heartbeat_check']},
                                                   'kevin')
         (self.root / 'token').write_text(minted['token'])
         (self.root / 'bot').write_text('123:abc')
+
+    def test_bench_172_outside_check_messages_telegram_when_the_digest_job_stops(self) -> None:
+        self.mint_check_token()
         self.schedule('Morning digest', {'kind': 'daily', 'time': '08:00', 'timezone': 'America/Toronto'},
                       next_run_at=time.time() - GRACE - 60)
         SENT.clear()
@@ -139,6 +158,33 @@ class HeartbeatBench172(unittest.TestCase):
         self.assertEqual(self.check(self.serve(QuietHandler, self.store).server_address[1], telegram), 0)
         self.assertIn('recovered', SENT[2]['text'])
         self.assertEqual(len(SENT), 3)
+
+
+    def test_bench_180_skipped_ask_window_alerts_outside_telegram(self) -> None:
+        self.mint_check_token()
+        (self.root / 'push-url').write_text(f'http://127.0.0.1:{self.serve(FakePush).server_address[1]}/asks-topic')
+        window = self.schedule('Ask window', {'kind': 'daily', 'time': '09:00', 'timezone': 'America/Toronto'},
+                               next_run_at=time.time() - GRACE - 60)
+        unreachable_telegram = self.serve(FakeTelegram)
+        unreachable_telegram.shutdown()
+        unreachable_telegram.server_close()
+        port = self.serve(QuietHandler, self.store).server_address[1]
+        PUSHED.clear()
+        push = ('--push-url-file', str(self.root / 'push-url'))
+        self.assertEqual(self.check(port, unreachable_telegram, *push), 1)
+        self.assertEqual(len(PUSHED), 1)
+        self.assertEqual(PUSHED[0]['path'], '/asks-topic')
+        self.assertIn('Ask window', PUSHED[0]['text'])
+        self.assertIn('did not happen', PUSHED[0]['text'])
+        self.assertEqual(self.check(port, unreachable_telegram, *push), 1)
+        self.assertEqual(len(PUSHED), 1)
+        ran_at = time.time()
+        self.store.tick_schedules(now=ran_at)
+        beat = self.store.heartbeats(GRACE)['items'][0]
+        self.assertEqual((beat['name'], beat['beat_at'], beat['late']), ('schedule:' + window['id'], ran_at, False))
+        self.assertEqual(self.check(port, unreachable_telegram, *push), 0)
+        self.assertIn('recovered', PUSHED[1]['text'])
+        self.assertEqual(len(PUSHED), 2)
 
 
 if __name__ == '__main__':
