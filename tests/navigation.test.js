@@ -89,8 +89,8 @@ test('BENCH-45: project sort options parse and build correctly', () => {
   assert.equal(navigation.parse('/?sort=unknown').sort, null);
 });
 
-test('schedules and stats views parse and build with optional project scope', () => {
-  for (const view of ['schedules', 'stats']) {
+test('schedules, stats and tokens views parse and build with optional project scope', () => {
+  for (const view of ['schedules', 'stats', 'tokens']) {
     const parsed = navigation.parse(`http://workbench.local/?view=${view}&project=bench`);
     assert.equal(parsed.view, view);
     assert.equal(parsed.project, 'bench');

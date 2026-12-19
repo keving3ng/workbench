@@ -63,6 +63,7 @@ STATIC_FILES = {
     '/taskrow.js': 'taskrow.js',
     '/projectlist.js': 'projectlist.js',
     '/audit.js': 'audit.js',
+    '/tokenstatus.js': 'tokenstatus.js',
     '/omnibox.js': 'omnibox.js',
     '/links.js': 'links.js',
     '/pictures.js': 'pictures.js',

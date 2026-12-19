@@ -42,7 +42,9 @@ async function api(path,method='GET',body) {
 const audit=WorkbenchAudit.create({$,el,empty,api,toast,document,labels:WorkbenchLabels,time,duration,load,openTask,
   selectedProject:()=>selected,currentSequence:()=>loadSequence,currentView:()=>view,onTypeChange:reloadAuditType});
 audit.state.type=initialRoute.auditType||'';
-async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';}catch{button.hidden=true;}}
+const tokenView=WorkbenchTokenStatus.create({el,time,empty});
+let tokenStatus={items:[],unauthenticated_writes:[]};
+async function refreshAuth(){const button=$('#auth-button');try{const state=await api('/auth/session');button.hidden=!state.login_configured;button.textContent=state.signed_in?'Sign out':'Sign in';button.dataset.signedIn=state.signed_in?'1':'';$('#tokens-view-link').hidden=WorkbenchTokenStatus.linkHidden(state);}catch{button.hidden=true;$('#tokens-view-link').hidden=true;}}
 function openLogin(){const dialog=$('#login-dialog');if(!dialog.open)dialog.showModal();$('#login-password').focus();}
 const refresher=WorkbenchRefresh.createRefresher({
   fetchMarker:async()=>(await api('/change-marker')).marker,
@@ -134,9 +136,10 @@ async function load(reset=false){
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
   if(view==='schedules'){const schedQuery=new URLSearchParams({limit:'500'});if(selected)schedQuery.set('project_id',selected);if(search)schedQuery.set('q',search);schedules=(await api('/schedules?'+schedQuery)).items;}
+  if(view==='tokens')tokenStatus=await WorkbenchTokenStatus.fetchStatus(api);
   if(view==='stats'){const statsQuery=new URLSearchParams();if(selected)statsQuery.set('project_id',selected);statsData=await api('/stats'+(statsQuery.toString()?'?'+statsQuery:''));}
   if(sequence!==loadSequence)return;
-  more=view==='tasks'?t.more:(view==='schedules'||view==='stats')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
+  more=view==='tasks'?t.more:(view==='schedules'||view==='stats'||view==='tokens')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
   refresher.remember(seenMarker);
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
@@ -319,7 +322,13 @@ function render(){
   $('#home-dashboard').hidden=true;
   renderHomeTabs();
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
-  $('#new-task').hidden=view==='audit'||view==='reviews'||view==='stats';$('.kind-filter').hidden=view==='audit'||view==='reviews'||view==='stats';$('.toolbar').hidden=view==='audit'||view==='reviews'||view==='stats';$('.list-footer').hidden=view==='audit'||view==='reviews'||view==='stats';
+  $('#tokens-view-link').classList.toggle('active',view==='tokens');
+  $('#tokens-view-link').removeAttribute('aria-current');
+  const plainView=['audit','reviews','stats','tokens'].includes(view);
+  $('#new-task').hidden=plainView;
+  $('.kind-filter').hidden=plainView;
+  $('.toolbar').hidden=plainView;
+  $('.list-footer').hidden=plainView;
   $('#boardroom-view').classList.toggle('active',view==='boardroom');
   $('#tasks-view').classList.toggle('active',view==='tasks');$('#milestones-view').classList.toggle('active',view==='milestones');$('#schedules-view')?.classList.toggle('active',view==='schedules');
   $('#milestone-task-filter').hidden=view!=='tasks';updateFilterDropdownUI();$('#documents-view').classList.toggle('active',view==='documents'&&!docKind);$('#memories-view').classList.toggle('active',view==='documents'&&docKind==='memory');$('#artifacts-view').classList.toggle('active',view==='artifacts');
@@ -375,6 +384,7 @@ function render(){
   }
   if(view==='audit'){$('#audit-view').setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode('Audit log'),el('span','.','title-dot'));audit.render();return;}
   if(view==='stats'){$('#stats-view-link')?.setAttribute('aria-current','page');$('#page-title')?.replaceChildren(document.createTextNode(project?`${project.name} · Stats`:'Workspace stats'),el('span','.','title-dot'));renderStatsDashboard();return;}
+  if(view==='tokens'){renderTokenStatus();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='actions'){
     renderYourActions();
@@ -1133,6 +1143,18 @@ $('#home-dashboard').addEventListener('click',event=>{
   chooseHomeTab('tasks');
   changeTaskTab(tile.dataset.state);
   $('#task-list')?.scrollIntoView({block:'nearest'});
+});
+function renderTokenStatus(){
+  $('#tokens-view-link').setAttribute('aria-current','page');
+  $('#page-title')?.replaceChildren(document.createTextNode('Token status'),el('span','.','title-dot'));
+  $('#load-more').hidden=true;
+  $('#task-list').replaceChildren(...tokenView.render(tokenStatus));
+}
+$('#tokens-view-link').addEventListener('click',event=>{
+  if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
+    event.preventDefault();
+    navigateView('tokens');
+  }
 });
 $('#stats-view-link')?.addEventListener('click',event=>{
   if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){

@@ -1,6 +1,8 @@
 'use strict';
 (function (root) {
-  const views = new Set(['tasks', 'milestones', 'boardroom', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'actions', 'stats']);
+  const views = new Set([
+    'tasks', 'milestones', 'boardroom', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'actions', 'stats', 'tokens'
+  ]);
   const statuses = new Set([
     'active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done',
     'cancelled'
