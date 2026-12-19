@@ -17,7 +17,8 @@
     "in_progress": 0,
     "needs_spec": 0,
     "ready": 2,
-    "review": 3
+    "review": 3,
+    "waiting_for_results": 0
   },
   "by_work_type": {
     "experimental": 0,

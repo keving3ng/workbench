@@ -50,6 +50,7 @@ from workbench.paused import (
     visible_task_sql,
 )
 from workbench.planning import Planning, listed_ids, progress
+from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
     LEAVE_FOR_KEVIN,
     PROPOSAL_REVIEW,
@@ -118,8 +119,8 @@ SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD = 5
 SEARCH_INDEX_SCHEMA_VERSION = 12
 
 STATUS_RANK_ORDER = (
-    "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'blocked' THEN 3 WHEN "
-    "'needs_spec' THEN 4 ELSE 5 END"
+    "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'waiting_for_results' THEN 3 "
+    "WHEN 'blocked' THEN 4 WHEN 'needs_spec' THEN 5 ELSE 6 END"
 )
 LOG = logging.getLogger('workbench.store')
 SLOW_WRITE_SECONDS = 2.0
@@ -262,6 +263,7 @@ TASK_LIST_FIELDS = (
     'dependencies_resolved',
     'blocker',
     'cancellation',
+    'waiting',
     'child_ids',
     'subtask_progress',
     'delivery_receipt',
@@ -459,6 +461,7 @@ UPDATE_FIELDS = (
     'model_selection',
     'cancellation',
     'complexity',
+    'waiting',
 )
 
 
@@ -725,6 +728,8 @@ idempotency_key FROM milestones''')
             db.execute('ALTER TABLE tasks ADD COLUMN model_selection TEXT')
         if 'cancellation' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN cancellation TEXT')
+        if 'waiting' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN waiting TEXT')
 
     @staticmethod
     def _migrate_block_dates(db: sqlite3.Connection) -> None:
@@ -1357,6 +1362,7 @@ e.kind='completed_at_unknown')""").fetchall():
         item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
         item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
         item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
+        item['waiting'] = json.loads(item['waiting']) if item.get('waiting') else None
         item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
         dependencies = db.execute(
             'SELECT d.depends_on,t.status FROM dependencies d LEFT JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? '
@@ -1610,7 +1616,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             task = rows[key]
             task['labels'] = json.loads(task['labels'])
             task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
-            for field in ('blocker', 'cancellation'):
+            for field in ('blocker', 'cancellation', 'waiting'):
                 task[field] = json.loads(task[field]) if task.get(field) else None
             task['depends_on'], task['blocked_by'] = depends[key], blocked[key]
             task['dependencies_resolved'] = task['status'] == 'blocked' and bool(depends[key]) and not blocked[key]
@@ -1843,7 +1849,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
             require(
-                values['status'] not in ('in_progress', 'review'),
+                values['status'] not in ('in_progress', 'review', WAITING_STATUS),
                 'New tasks must be ready, needs_spec, blocked, done or cancelled',
             )
             body_text = '\n'.join(
@@ -2028,7 +2034,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         self.validate_task(values)
         self.require_blocker_to_block(values)
         require(
-            values['status'] not in ('in_progress', 'review'),
+            values['status'] not in ('in_progress', 'review', WAITING_STATUS),
             'New tasks must be ready, needs_spec, blocked, done or cancelled',
         )
         source = item.get('source', {})
@@ -2253,7 +2259,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         stored_blocker = None if 'blocker' in data else old['blocker']
         values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
-        values['blocker'] = stored_blocker or values['blocker']
+        values['blocker'] = None if values['status'] == WAITING_STATUS else stored_blocker or values['blocker']
+        values['waiting'] = waiting_for_update(old, data, values['status'], actor)
         self.require_blocker_to_block(values,old)
         require(
             values['status'] != 'review' or old['status'] == 'review' or bool(values['result'].strip()),
@@ -2404,6 +2411,9 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
         )
         db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+        db.execute(
+            'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
+        )
 
     @staticmethod
     def _update_release_claim(db: sqlite3.Connection, key: str, values: dict) -> None:
@@ -3444,6 +3454,30 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
                 expired.append({'id': row['id'], **body})
         return expired
+
+    def return_due_results(self, now: float | None = None) -> list[dict]:
+        now = time.time() if now is None else float(now)
+        returned = []
+        with self.transaction() as db:
+            rows = db.execute(
+                "SELECT id, project_id, waiting FROM tasks WHERE status=? AND json_valid(waiting) "
+                "AND json_extract(waiting,'$.check_after')<=? ORDER BY id",
+                (WAITING_STATUS, now),
+            ).fetchall()
+            for row in rows:
+                waiting = json.loads(row['waiting'])
+                status, blocker = due_handoff(waiting)
+                db.execute(
+                    'UPDATE tasks SET status=?,blocker=?,waiting=?,version=version+1,updated_at=?,updated_by=? '
+                    'WHERE id=?',
+                    (status, json.dumps(blocker) if blocker else None, json.dumps({**waiting, 'due_at': now}), now,
+                     SWEEP_ACTOR, row['id']),
+                )
+                body = {'owner': waiting['owner'], 'check_after': waiting['check_after'], 'metric': waiting['metric'],
+                        'from': WAITING_STATUS, 'to': status}
+                self.event(db, row['id'], row['project_id'], RESULTS_DUE, SWEEP_ACTOR, json.dumps(body))
+                returned.append({'id': row['id'], **body})
+        return returned
 
     def detail(self, key: str, events: str = 'full') -> dict:
         require(events in ('full', 'summary'), 'events must be full or summary')

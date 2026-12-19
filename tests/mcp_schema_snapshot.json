@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 27,
+  "mcp_schema_version": 28,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -2107,7 +2107,8 @@
             "blocked",
             "review",
             "done",
-            "cancelled"
+            "cancelled",
+            "waiting_for_results"
           ],
           "type": "string"
         },
@@ -2116,6 +2117,35 @@
         },
         "version": {
           "type": "integer"
+        },
+        "waiting": {
+          "additionalProperties": false,
+          "properties": {
+            "check_after": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "closes_when": {
+              "type": "string"
+            },
+            "metric": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "check_after",
+            "reason",
+            "metric"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
         },
         "work_type": {
           "enum": [

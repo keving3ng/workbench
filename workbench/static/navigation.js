@@ -1,7 +1,10 @@
 'use strict';
 (function (root) {
   const views = new Set(['tasks', 'milestones', 'boardroom', 'schedules', 'documents', 'memories', 'artifacts', 'audit', 'reviews', 'actions', 'stats']);
-  const statuses = new Set(['active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled']);
+  const statuses = new Set([
+    'active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done',
+    'cancelled'
+  ]);
 
   function canonicalStatus(status) {
     if (status === 'backlog') return 'needs_spec';

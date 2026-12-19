@@ -1,5 +1,5 @@
 NEEDS_SPEC = 'needs_spec'
-STATES = (NEEDS_SPEC, 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled')
+STATES = (NEEDS_SPEC, 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done', 'cancelled')
 TERMINAL = ('done', 'cancelled')
 DEFAULT_NEW_STATUS = 'ready'
 LEGACY_NEEDS_SPEC = 'backlog'

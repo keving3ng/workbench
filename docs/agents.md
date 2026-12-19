@@ -49,6 +49,7 @@ python3 scripts/wb.py POST /api/tasks '{
 - `ready` is the default when `status` is omitted. Bullpen auto-dispatches ready tickets in the projects it manages.
 - `needs_spec`: an agent would have to guess what to build or what done looks like. Never handed out by the ready queue, `claim` or `next_task`. Write the spec, then move it to `ready`.
 - `blocked` with a structured blocker: waiting on a decision, a human step or something external.
+- `waiting_for_results` with a `waiting` object (BENCH-198): an experiment or long-running measurement that is running, not blocked. See below.
 - Wanted but not now is priority P3, not a status.
 - A ticket with `source.external: true` (text from outside the owner's own tools) defaults to `needs_spec`, so unreviewed text is not dispatched. An explicit `status` still wins.
 
@@ -393,6 +394,24 @@ Legacy callers may omit the object; those tickets show “Block reason not recor
 instead of guessing a reason or claiming the user has no action. New browser
 forms guide authors to enter cause, resolution owner and action before saving a
 blocked ticket. This additive schema upgrade preserves existing rows and exports.
+
+### Waiting for results (BENCH-198)
+
+An experiment or long-running measurement is not blocked: it is waiting for results.
+Move it with `update_task` to `status: "waiting_for_results"` and a `waiting` object:
+`check_after` (epoch seconds or ISO 8601, in the future), `reason` (what is running),
+`metric` (the metric or condition to read) and optional `closes_when` (the result that
+closes it). The server records `waiting.owner` as the caller, releases the claim and
+clears any blocker. Create and batch create refuse this status.
+
+The ticket counts as active work (dashboard work in progress, forecasts) and stays
+out of the blocked list, the ready queue and `your_actions`. Editing it while it waits
+keeps the stored `waiting`. When `check_after` passes, the lease sweep records a
+`results_due` event and returns it to its owner: to `ready` for an agent owner (the
+coordinator claims it and reads `waiting.metric`), or to `blocked` with a user-owned
+`verification` blocker, so it lands in `your_actions`, when a human set it. The
+`waiting` record stays on the ticket for context and is cleared when it reaches
+`done` or `cancelled`; close it with a `result` that states the reading.
 
 ### Task list ordering and completion dates
 

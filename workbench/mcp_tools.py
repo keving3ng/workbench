@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 
 from workbench.blockers import BLOCKER_SHAPE
+from workbench.result_waits import WAITING_SHAPE, WAITING_STATUS
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.verified_done import PROOF_FORMAT
 
@@ -64,6 +65,17 @@ MODEL_SELECTION = {'type':['object','null'],'additionalProperties':False,'proper
 CANCELLATION = {'type':['object','null'],'additionalProperties':False,'required':['resolution'],'properties':{
     'resolution':{'type':'string','enum':['wont_do','cancelled','duplicate','superseded','requester_withdrew']},
     'reason':TEXT}}
+WAITING = {
+    'type': ['object', 'null'],
+    'additionalProperties': False,
+    'required': ['check_after', 'reason', 'metric'],
+    'description': (
+        f'Required with status {WAITING_STATUS}: an experiment or measurement that is running, not blocked. '
+        + WAITING_SHAPE + ' It stays out of the blocked, ready and your_actions queues; at check_after it returns '
+        'to ready (to you to evaluate) or, when a human set it, to their your_actions list.'
+    ),
+    'properties': {'check_after': {'type': ['number', 'string']}, 'reason': TEXT, 'metric': TEXT, 'closes_when': TEXT},
+}
 DECISION = {
     'type': 'object',
     'description': 'Decision this revision asks for. Omit for Approve, Request changes and Reject.',
@@ -387,6 +399,8 @@ TOOLS = [
         + PROOF_FORMAT,
         {
             **{k: v for k, v in FIELDS.items() if k not in ('idempotency_key', 'project_id')},
+            'status': {'type': 'string', 'enum': [*FIELDS['status']['enum'], WAITING_STATUS]},
+            'waiting': WAITING,
             'id': TEXT,
             'claim_token': TEXT,
             'retroactive_reason': TEXT,

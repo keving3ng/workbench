@@ -389,6 +389,8 @@ class LeaseSweeper(ScheduleTicker):
         for item in self.store.expire_blocks():
             LOG.info('Block on %s expired (%s, expiry %s)', item['id'], 'kept blocked' if item['keeps_coming_back']
                      else 'back to ready', item['expiry'])
+        for item in self.store.return_due_results():
+            LOG.info('Results due on %s: back to %s for %s', item['id'], item['to'], item['owner'])
         if time.time() - self.finished_checked_at >= FINISHED_CHECK_SECONDS:
             found = self.store.probably_finished()
             self.finished_checked_at = found['checked_at']

@@ -42,7 +42,8 @@
           "in_progress": 0,
           "needs_spec": 0,
           "ready": 0,
-          "review": 0
+          "review": 0,
+          "waiting_for_results": 0
         },
         "cancelled": 0,
         "done": 0,
@@ -55,6 +56,7 @@
       "updated_at": 1800000000.011,
       "updated_by": "agent-one",
       "version": 3,
+      "waiting": null,
       "work_type": "planned"
     },
     {
@@ -99,7 +101,8 @@
           "in_progress": 0,
           "needs_spec": 0,
           "ready": 0,
-          "review": 0
+          "review": 0,
+          "waiting_for_results": 0
         },
         "cancelled": 0,
         "done": 0,
@@ -112,6 +115,7 @@
       "updated_at": 1800000000.029,
       "updated_by": "agent-two",
       "version": 3,
+      "waiting": null,
       "work_type": "planned"
     },
     {
@@ -158,7 +162,8 @@
           "in_progress": 0,
           "needs_spec": 0,
           "ready": 1,
-          "review": 0
+          "review": 0,
+          "waiting_for_results": 0
         },
         "cancelled": 0,
         "done": 0,
@@ -171,6 +176,7 @@
       "updated_at": 1800000000.04,
       "updated_by": "agent-one",
       "version": 3,
+      "waiting": null,
       "work_type": "planned"
     },
     {
@@ -215,7 +221,8 @@
           "in_progress": 0,
           "needs_spec": 0,
           "ready": 0,
-          "review": 0
+          "review": 0,
+          "waiting_for_results": 0
         },
         "cancelled": 0,
         "done": 0,
@@ -228,6 +235,7 @@
       "updated_at": 1800000000.044,
       "updated_by": "human",
       "version": 1,
+      "waiting": null,
       "work_type": "planned"
     },
     {
@@ -272,7 +280,8 @@
           "in_progress": 0,
           "needs_spec": 0,
           "ready": 0,
-          "review": 0
+          "review": 0,
+          "waiting_for_results": 0
         },
         "cancelled": 0,
         "done": 0,
@@ -285,6 +294,7 @@
       "updated_at": 1800000000.042,
       "updated_by": "human",
       "version": 1,
+      "waiting": null,
       "work_type": "planned"
     }
   ],

@@ -1,10 +1,11 @@
 'use strict';
 (function (root) {
-  const states = ['needs_spec', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled'];
+  const states = ['needs_spec', 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done', 'cancelled'];
   const names = {
     needs_spec: 'Needs spec',
     ready: 'Ready',
     in_progress: 'In progress',
+    waiting_for_results: 'Waiting for results',
     blocked: 'Blocked',
     review: 'In review',
     done: 'Done',

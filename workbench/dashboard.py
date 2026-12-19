@@ -13,7 +13,7 @@ HEATMAP_DAYS = 182
 ACTIVITY_DAYS = 7
 TOP_SERIES = 7
 CLAIM_KINDS = ('claim', 'claim_recovered', 'claim_resumed', 'claim_transferred')
-WIP_STATES = ('in_progress', 'blocked', 'review', 'ready', 'needs_spec')
+WIP_STATES = ('in_progress', 'waiting_for_results', 'blocked', 'review', 'ready', 'needs_spec')
 CYCLE_BUCKETS = (
     ('< 1h', 3600),
     ('1–4h', 4 * 3600),

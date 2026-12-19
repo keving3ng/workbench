@@ -7,6 +7,7 @@
   const SERIES_SLOTS = 7;
   const WIP = [
     ['in_progress', 'In progress'],
+    ['waiting_for_results', 'Waiting for results'],
     ['blocked', 'Blocked'],
     ['review', 'In review'],
     ['ready', 'Ready'],
