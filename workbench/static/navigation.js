@@ -79,7 +79,12 @@
     return route.view === 'tasks' && !route.resource && new URL(urlLike, 'http://workbench.local').searchParams.has('status');
   }
 
-  const api = { parse, build, commit, opensAtList };
+  function homeTab(urlLike, navigationType, stored) {
+    if (opensAtList(urlLike, navigationType)) return 'tasks';
+    return stored === 'tasks' ? 'tasks' : 'stats';
+  }
+
+  const api = { parse, build, commit, opensAtList, homeTab };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

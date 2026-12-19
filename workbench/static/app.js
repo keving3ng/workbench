@@ -5,6 +5,8 @@ const {states,names,cancellationResolutions,cancellationChoices,cancellationLabe
 const {workTypes,documentStates,milestoneNames,priorities,priorityHelp}=WorkbenchLabels;
 let loadSequence=0;
 const initialRoute=WorkbenchNavigation.parse(location.href);
+const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.type;
+let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,localStorage.getItem('workbench-home-tab'));
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
@@ -283,6 +285,20 @@ function updateFilterDropdownUI(){
     });
   }
 }
+function renderHomeTabs(){
+  const onHome=view==='tasks'&&!selected;
+  $('.content').dataset.homeTab=onHome?homeTab:'';
+  $('#home-tabs').hidden=!onHome;
+  [['stats',$('#home-tab-stats')],['tasks',$('#home-tab-tasks')]].forEach(([name,button])=>{
+    button.classList.toggle('active',homeTab===name);
+    button.setAttribute('aria-selected',String(homeTab===name));
+  });
+}
+function chooseHomeTab(next){
+  homeTab=next;
+  localStorage.setItem('workbench-home-tab',next);
+  renderHomeTabs();
+}
 function renderHomeDashboard(){
   const home=$('#home-dashboard');
   home.hidden=!dashboardData;
@@ -293,6 +309,7 @@ function renderHomeDashboard(){
 function render(){
   const project=projects.find(p=>p.id===selected);
   $('#home-dashboard').hidden=true;
+  renderHomeTabs();
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
   $('#new-task').hidden=view==='audit'||view==='reviews'||view==='stats';$('.kind-filter').hidden=view==='audit'||view==='reviews'||view==='stats';$('.toolbar').hidden=view==='audit'||view==='reviews'||view==='stats';$('.list-footer').hidden=view==='audit'||view==='reviews'||view==='stats';
   $('#boardroom-view').classList.toggle('active',view==='boardroom');
@@ -1099,10 +1116,13 @@ $('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&reso
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
 async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}
 WorkbenchDashboard.attach($('#home-dashboard'));
+$('#home-tab-stats').addEventListener('click',()=>chooseHomeTab('stats'));
+$('#home-tab-tasks').addEventListener('click',()=>chooseHomeTab('tasks'));
 $('#home-dashboard').addEventListener('click',event=>{
   const tile=event.target.closest('a[data-state]');
   if(!tile||event.metaKey||event.ctrlKey||event.shiftKey)return;
   event.preventDefault();
+  chooseHomeTab('tasks');
   changeTaskTab(tile.dataset.state);
   $('#task-list')?.scrollIntoView({block:'nearest'});
 });

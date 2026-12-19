@@ -111,3 +111,14 @@ test('BENCH-162: only a fresh load of a status-filtered task link opens at the l
     ['/?view=documents&status=blocked', 'navigate', false],
   ]) assert.equal(navigation.opensAtList(url, type), expected, `${url} ${type}`);
 });
+
+test('bench 199 homepage tab survives a reload and status links open Tasks', () => {
+  for (const [url, type, stored, expected] of [
+    ['/', 'navigate', null, 'stats'],
+    ['/', 'reload', 'tasks', 'tasks'],
+    ['/', 'reload', 'stats', 'stats'],
+    ['/', 'navigate', 'bogus', 'stats'],
+    ['/?status=blocked', 'navigate', 'stats', 'tasks'],
+    ['/?status=blocked', 'reload', 'stats', 'stats']
+  ]) assert.equal(navigation.homeTab(url, type, stored), expected, `${url} ${type} ${stored}`);
+});
