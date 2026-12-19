@@ -122,3 +122,16 @@ test('bench 199 homepage tab survives a reload and status links open Tasks', () 
     ['/?status=blocked', 'reload', 'stats', 'stats']
   ]) assert.equal(navigation.homeTab(url, type, stored), expected, `${url} ${type} ${stored}`);
 });
+
+test('bench 200 project pages open on Tasks and keep their own Stats choice', () => {
+  const choices = { app: 'stats', ops: 'bogus' };
+  for (const [project, home, expected] of [
+    [null, 'stats', 'stats'],
+    [null, 'tasks', 'tasks'],
+    ['new', 'stats', 'tasks'],
+    ['ops', 'stats', 'tasks'],
+    ['app', 'tasks', 'stats']
+  ]) assert.equal(navigation.pageTab(project, home, choices), expected, `${project} ${home}`);
+  const html = require('../workbench/static/dashboard.js').render({ project_id: 'a&b', wip: { counts: { ready: 1 } } }, id => id);
+  assert.match(html, /href="\/\?project=a%26b&amp;status=ready" data-state="ready"/);
+});

@@ -84,7 +84,12 @@
     return stored === 'tasks' ? 'tasks' : 'stats';
   }
 
-  const api = { parse, build, commit, opensAtList, homeTab };
+  function pageTab(project, homeChoice, projectChoices) {
+    if (!project) return homeChoice;
+    return projectChoices[project] === 'stats' ? 'stats' : 'tasks';
+  }
+
+  const api = { parse, build, commit, opensAtList, homeTab, pageTab };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -9,6 +9,7 @@ const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.typ
 let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,localStorage.getItem('workbench-home-tab'));
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
+const projectTabs={};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
 let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
@@ -112,7 +113,9 @@ async function load(reset=false){
   if(view==='tasks'&&milestoneFilter)query.set('milestone_id',milestoneFilter);
   if(view==='tasks'){query.set('status',tab==='attention'?'review':tab);const order=taskOrder();if(order.column){query.set('sort_by',order.column);query.set('sort_direction',order.direction);}}
   const countQuery=new URLSearchParams(query);countQuery.delete('limit');countQuery.delete('offset');countQuery.delete('status');
-  const dashboardRequest=view==='tasks'&&!selected?api('/dashboard?tz='+(-new Date().getTimezoneOffset())):Promise.resolve(null);
+  const dashboardQuery=new URLSearchParams({tz:String(-new Date().getTimezoneOffset())});
+  if(selected)dashboardQuery.set('project_id',selected);
+  const dashboardRequest=view==='tasks'?api('/dashboard?'+dashboardQuery):Promise.resolve(null);
   const [dash,p,t,counts,reviews]=await Promise.all([dashboardRequest,api('/projects'),WorkbenchTaskGroups.fetchPage(api,view,query,(page+1)*100),api('/task-counts?'+countQuery),view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
   if(sequence!==loadSequence)return;
   taskCounts=counts.counts||{};
@@ -286,17 +289,22 @@ function updateFilterDropdownUI(){
   }
 }
 function renderHomeTabs(){
-  const onHome=view==='tasks'&&!selected;
-  $('.content').dataset.homeTab=onHome?homeTab:'';
-  $('#home-tabs').hidden=!onHome;
+  const onTasks=view==='tasks';
+  const current=WorkbenchNavigation.pageTab(selected,homeTab,projectTabs);
+  $('.content').dataset.homeTab=onTasks?current:'';
+  $('#home-tabs').hidden=!onTasks;
+  $('#home-tabs').setAttribute('aria-label',selected?'Project':'Homepage');
   [['stats',$('#home-tab-stats')],['tasks',$('#home-tab-tasks')]].forEach(([name,button])=>{
-    button.classList.toggle('active',homeTab===name);
-    button.setAttribute('aria-selected',String(homeTab===name));
+    button.classList.toggle('active',current===name);
+    button.setAttribute('aria-selected',String(current===name));
   });
 }
 function chooseHomeTab(next){
-  homeTab=next;
-  localStorage.setItem('workbench-home-tab',next);
+  if(selected)projectTabs[selected]=next;
+  else{
+    homeTab=next;
+    localStorage.setItem('workbench-home-tab',next);
+  }
   renderHomeTabs();
 }
 function renderHomeDashboard(){

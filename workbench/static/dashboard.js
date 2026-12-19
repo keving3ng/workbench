@@ -204,14 +204,15 @@
       `<ul class="dash-bars">${rows.join('')}</ul>`;
   }
 
-  function wipTiles(wip) {
+  function wipTiles(wip, projectId) {
+    const scope = projectId ? `project=${encodeURIComponent(projectId)}&amp;` : '';
     const counts = wip.counts || {};
     const owners = wip.blocked_by_owner || {};
     const tiles = WIP.map(([state, label]) => {
       const extra = state === 'blocked' && counts.blocked
         ? `<span class="dash-tile-sub">${owners.user || 0} on you · ${owners.agent || 0} on agents · ${owners.other || 0} other</span>`
         : '';
-      return `<a class="dash-tile" href="/?status=${state}" data-state="${state}"><span class="dash-tile-label">${label}</span>` +
+      return `<a class="dash-tile" href="/?${scope}status=${state}" data-state="${state}"><span class="dash-tile-label">${label}</span>` +
         `<span class="dash-tile-value">${counts[state] || 0}</span>${extra}</a>`;
     });
     return `<div class="dash-tiles">${tiles.join('')}</div>`;
@@ -486,7 +487,7 @@
     const agentName = key => AGENT_NAMES[key] || key;
     const burndown = data.burndown || {};
     return '<div class="dash-grid">' +
-      panel('Work in progress', wipTiles(data.wip || {}), true) +
+      panel('Work in progress', wipTiles(data.wip || {}, data.project_id), true) +
       panel('Work left', forecast(burndown), true) +
       panel('Done so far', doneTiles(burndown.done), true) +
       panel('Throughput · done per day', stackedBars(data.throughput || {}, 'Tickets done per day by project', name)) +
