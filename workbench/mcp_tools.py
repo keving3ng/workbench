@@ -752,7 +752,6 @@ TOOLS = [
         'with context, parent task/document ID, title, author, and timestamp.',
         {
             'q': TEXT,
-            'query': TEXT,
             'project_id': TEXT,
             'kind': {
                 'type': ['string', 'array'],

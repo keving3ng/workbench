@@ -18,6 +18,8 @@ Set `WORKBENCH_URL` and `WORKBENCH_AGENT`. Writes are attributed from your agent
 
 The read-only MCP tool `agent_loop` returns the repository-maintained [agent-ticket loop](agent-loop.md). It is the single normative loop: other instruction files (this one, `config/agent-instructions.md`, the Codex `workbench-ticket-loop` skill, workspace CLAUDE.md/AGENTS.md) only point to it and add client-specific notes. Call it for the current workflow; it is local to the stdio adapter and does not issue an HTTP request. Other MCP tools expose Workbench project, task, claim, document, and audit operations over the API.
 
+MCP argument names (BENCH-191): each concept has one documented name. The record a tool acts on is `id` (the task for `task`, `claim`, `comment`, `heartbeat`, `release` and the other per-task tools; the project for `project_context`), a project filter is `project_id`, a text search is `q`, and an optimistic check is `version`. The adapter also accepts `task_id` for `id`, `query` for `q`, `project` for `project_id`, `project` or `project_id` for `id` on `project_context`, and `expected_version` for `version`, but only on tools whose schema lacks the alias as a real argument (`save_document` and `save_artifact` keep their own `task_id`). When the canonical name is also given, the alias is reported as unknown and the error names the argument to use, for example `unknown argument(s) query (use q)`.
+
 ## Instructions for any agent
 
 Copy or link this paragraph in the workspace's agent instructions after connecting the tool:

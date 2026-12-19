@@ -236,8 +236,8 @@ class MCP(unittest.TestCase):
             mcp.call('search_content', {'q': 'starvation', 'project_id': 'app', 'kind': 'comments'})
             request.assert_called_with('GET', '/api/search?q=starvation&project_id=app&kind=comments')
 
-            mcp.call('search_content', {'query': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
-            request.assert_called_with('GET', '/api/search?kind=documents%2Ccomments&limit=10&q=busy_timeout')
+            mcp.call('search_content', {'q': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
+            request.assert_called_with('GET', '/api/search?q=busy_timeout&kind=documents%2Ccomments&limit=10')
 
     def test_batch_create_tasks_mcp_tool_definition_and_dispatch(self) -> None:
         names = {t['name']: t for t in mcp.TOOLS}

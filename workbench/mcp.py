@@ -76,10 +76,6 @@ def tool_tasks(call: ToolCall) -> object:
 
 def tool_search_content(call: ToolCall) -> object:
     args = call.args
-    if 'query' in args and 'q' not in args:
-        args['q'] = args.pop('query')
-    else:
-        args.pop('query', None)
     if 'kind' in args and isinstance(args['kind'], list):
         args['kind'] = ','.join(str(k) for k in args['kind'])
     return request('GET', '/api/search?' + urlencode(args))

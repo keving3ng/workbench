@@ -44,9 +44,33 @@ class ToolArgumentsBench73(unittest.TestCase):
         text = self.error_text(
             {'name': 'heartbeat', 'arguments': {'id': 'A-1', 'task_id': 'A-1'}}, probe_reporting(MCP_SCHEMA_VERSION)
         )
-        self.assertIn('unknown argument(s) task_id', text)
+        self.assertIn('unknown argument(s) task_id (use id)', text)
         self.assertIn('Accepted arguments: claim_token, id, lease_seconds', text)
         self.assertNotIn('reload', text)
+        for name, given, expected in (
+            ('tasks', {'q': 'a', 'query': 'b'}, 'query (use q)'),
+            ('project_context', {'id': 'app', 'project': 'app'}, 'project (use id)'),
+        ):
+            with self.subTest(bench_191=name):
+                text = self.error_text({'name': name, 'arguments': given}, probe_reporting(MCP_SCHEMA_VERSION))
+                self.assertIn('unknown argument(s) ' + expected, text)
+
+    def test_bench_191_alias_reaches_tool_under_its_canonical_name(self) -> None:
+        cases = (
+            ('tasks', {'query': 'cache'}, {'q': 'cache'}),
+            ('search_content', {'query': 'cache'}, {'q': 'cache'}),
+            ('project_context', {'project': 'app'}, {'id': 'app'}),
+            ('project_context', {'project_id': 'app'}, {'id': 'app'}),
+            ('tasks', {'project': 'app'}, {'project_id': 'app'}),
+            ('claim', {'task_id': 'A-1'}, {'id': 'A-1'}),
+            ('comment', {'task_id': 'A-1', 'body': 'hi'}, {'id': 'A-1', 'body': 'hi'}),
+            ('heartbeat', {'task_id': 'A-1'}, {'id': 'A-1'}),
+        )
+        for name, given, forwarded in cases:
+            with self.subTest(tool=name, given=given):
+                result = mcp.call_tool({'name': name, 'arguments': given}, probe_reporting(MCP_SCHEMA_VERSION))
+                self.assertFalse(result['isError'], result['content'])
+                self.assertEqual(self.calls[-1], (name, forwarded))
 
     def test_missing_argument_is_named(self) -> None:
         text = self.error_text({'name': 'task', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION))

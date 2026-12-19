@@ -100,15 +100,18 @@ class ToolCatalog:
         return True
 
 
-ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version'}
-TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id'}}
+ARGUMENT_ALIASES = {'task_id': 'id', 'expected_version': 'version', 'query': 'q', 'project': 'project_id'}
+TOOL_ARGUMENT_ALIASES = {'project_context': {'project_id': 'id', 'project': 'id'}}
+
+
+def argument_aliases(tool_name: str) -> dict[str, str]:
+    return {**ARGUMENT_ALIASES, **TOOL_ARGUMENT_ALIASES.get(tool_name, {})}
 
 
 def apply_argument_aliases(tool_name: str, schema: dict, args: dict) -> dict:
     properties = schema['properties']
     mapped = dict(args)
-    aliases = {**ARGUMENT_ALIASES, **TOOL_ARGUMENT_ALIASES.get(tool_name, {})}
-    for alias, target in aliases.items():
+    for alias, target in argument_aliases(tool_name).items():
         if alias in mapped and alias not in properties and target in properties and target not in mapped:
             mapped[target] = mapped.pop(alias)
     return mapped
@@ -122,12 +125,15 @@ def argument_problems(schema: dict, args: dict) -> tuple[list[str], list[str]]:
 
 
 def describe_argument_problems(tool_name: str, schema: dict, unknown: list[str], missing: list[str]) -> str:
+    properties = schema['properties']
+    aliases = argument_aliases(tool_name)
+    named = [f'{name} (use {aliases[name]})' if aliases.get(name) in properties else name for name in unknown]
     parts = []
     if unknown:
-        parts.append(f"unknown argument(s) {', '.join(unknown)}")
+        parts.append(f"unknown argument(s) {', '.join(named)}")
     if missing:
         parts.append(f"missing required argument(s) {', '.join(missing)}")
-    accepted = ', '.join(sorted(schema['properties'])) or '(none)'
+    accepted = ', '.join(sorted(properties)) or '(none)'
     return f"Tool {tool_name}: {'; '.join(parts)}. Accepted arguments: {accepted}."
 
 
