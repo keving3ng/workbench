@@ -442,6 +442,21 @@ def close_boardroom_thread(c: RouteContext) -> Response:
     return created(c.store.close_thread(c.params['id'], memory_diff, no_changes, c.actor))
 
 
+def open_boardroom_thread(c: RouteContext) -> Response:
+    body = c.body()
+    return created(c.store.open_thread(body.get('thread'), body.get('title'), c.actor))
+
+
+def post_to_boardroom_thread(c: RouteContext) -> Response:
+    return created(c.store.post_to_thread(c.params['id'], c.body(), c.actor))
+
+
+def read_boardroom_thread(c: RouteContext) -> Response:
+    synced = c.capabilities is not None and 'boardroom_sync' in c.capabilities
+    require(c.human_session or synced, 'Only Kevin or the Boardroom sync token can read a thread', 403)
+    return ok(c.store.read_thread(c.params['id']))
+
+
 def sync_changes(c: RouteContext) -> Response:
     synced = c.capabilities is not None and 'boardroom_sync' in c.capabilities
     require(c.human_session or synced, 'Only Kevin or the Boardroom sync token can read the change feed', 403)
@@ -616,6 +631,12 @@ ROUTES = (
     route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
     route('GET', '/api/boardroom/sync', sync_changes, server_only=True, capability='boardroom_sync'),
     route('POST', '/api/boardroom/records', record_boardroom_record, server_only=True, capability='boardroom_write'),
+    route('POST', '/api/boardroom/threads', open_boardroom_thread, server_only=True, capability='boardroom_write'),
+    route('GET', '/api/boardroom/threads/{id}', read_boardroom_thread, server_only=True, capability='boardroom_sync'),
+    route(
+        'POST', '/api/boardroom/threads/{id}/posts', post_to_boardroom_thread,
+        server_only=True, capability='boardroom_write',
+    ),
     route(
         'POST', '/api/boardroom/threads/{id}/close', close_boardroom_thread,
         server_only=True, capability='boardroom_write',

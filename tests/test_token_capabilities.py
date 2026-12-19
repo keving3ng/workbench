@@ -48,8 +48,14 @@ class TokenCapabilityTests(unittest.TestCase):
             self.auth.mint_token({'agent': 'chief-of-staff', 'capabilities': ['approve_asks']}, 'kevin')
         self.assertEqual(refused.exception.status, 400)
 
-    def test_a_boardroom_write_token_can_write_a_decision_and_close_a_thread(self) -> None:
+    def test_a_boardroom_write_token_can_open_post_write_a_decision_and_close_a_thread(self) -> None:
         capabilities = ('boardroom_write',)
+        opened = handle('POST', ['api', 'boardroom', 'threads'],
+                        context(self.store, capabilities, {'thread': 'thread-1', 'title': 'Pricing'}))
+        self.assertEqual(opened.status, 201)
+        posted = handle('POST', ['api', 'boardroom', 'threads', 'thread-1', 'posts'],
+                        context(self.store, capabilities, {'author': 'leon', 'text': 'Raise it?'}))
+        self.assertEqual(posted.status, 201)
         decision = handle(
             'POST', ['api', 'boardroom', 'records'],
             context(self.store, capabilities, {'kind': 'decision', 'subject_key': 'pricing', 'body': {'text': 'v1'}}),
@@ -60,6 +66,13 @@ class TokenCapabilityTests(unittest.TestCase):
             context(self.store, capabilities, {'memory_diff': [decision.data['id']], 'no_changes': False}),
         )
         self.assertEqual(closed.status, 201)
+        thread = ['api', 'boardroom', 'threads', 'thread-1']
+        for capabilities, human in ((('boardroom_sync',), False), (None, True)):
+            with self.subTest(capabilities=capabilities):
+                read = handle('GET', thread, context(self.store, capabilities, human_session=human))
+                self.assertIn('Leon: Raise it?', read.data['telegram'][0])
+        with self.assertRaises(Problem):
+            handle('GET', thread, context(self.store, None))
 
     def test_a_boardroom_write_token_is_refused_on_other_writes(self) -> None:
         capabilities = ('boardroom_write',)

@@ -5,8 +5,11 @@ import time
 
 from workbench.errors import Problem, require
 
-BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', 'thread_close')
-DEDICATED_KINDS = ('ask', 'thread_close')
+THREAD_KINDS = ('thread_open', 'thread_post', 'thread_close')
+BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', *THREAD_KINDS)
+DEDICATED_KINDS = ('ask', *THREAD_KINDS)
+THREAD_AUTHORS = {'leon': 'Leon', 'chief-of-staff': 'Chief of Staff'}
+TELEGRAM_MESSAGE_LIMIT = 4096
 RECORD_STATUSES = ('live', 'superseded')
 
 
@@ -240,3 +243,96 @@ def flagged_thread_closes(db: sqlite3.Connection) -> list[dict]:
         "SELECT * FROM boardroom_records WHERE kind = 'thread_close' AND status = 'live' ORDER BY created_at, id",
     ).fetchall()
     return [view for view in (record_view(row) for row in rows) if view['body']['flagged']]
+
+
+def non_empty_text(value: object, field: str) -> str:
+    require(isinstance(value, str) and value.strip() != '', f'{field} must be a non-empty string')
+    return value
+
+
+def thread_rows(db: sqlite3.Connection, thread: str) -> list[dict]:
+    rows = db.execute(
+        'SELECT * FROM boardroom_records WHERE subject_key = ? AND kind IN (?,?,?) ORDER BY created_at, id',
+        (thread, *THREAD_KINDS),
+    ).fetchall()
+    return [record_view(row) for row in rows]
+
+
+def require_open_thread(db: sqlite3.Connection, thread: str) -> None:
+    kinds = {row['kind'] for row in thread_rows(db, thread)}
+    require('thread_open' in kinds, f'Thread {thread} has not been opened', 404)
+    require('thread_close' not in kinds, f'Thread {thread} is closed', 409)
+
+
+def open_thread_record(db: sqlite3.Connection, thread: str, title: str, actor: str) -> str:
+    non_empty_text(thread, 'thread')
+    non_empty_text(title, 'title')
+    require(not thread_rows(db, thread), f'Thread {thread} already exists', 409)
+    return insert_record(db, 'thread_open', thread, {'thread': thread, 'title': title}, actor)
+
+
+def post_record(db: sqlite3.Connection, thread: str, body: dict, actor: str) -> str:
+    author = body.get('author')
+    require(author in THREAD_AUTHORS, f'author must be one of {", ".join(THREAD_AUTHORS)}')
+    text = non_empty_text(body.get('text'), 'text')
+    records = body.get('records', [])
+    require(isinstance(records, list) and all(isinstance(item, str) for item in records),
+            'records must be a list of record ids')
+    missing = missing_record_ids(db, records)
+    require(not missing, f'records names records that do not exist: {", ".join(missing)}', 400)
+    require_open_thread(db, thread)
+    return insert_record(db, 'thread_post', thread, {'author': author, 'text': text, 'records': records}, actor)
+
+
+def thread_view(db: sqlite3.Connection, thread: str) -> dict:
+    rows = thread_rows(db, thread)
+    opened = next((row for row in rows if row['kind'] == 'thread_open'), None)
+    require(opened is not None, f'Thread {thread} has not been opened', 404)
+    closed = next((row for row in rows if row['kind'] == 'thread_close'), None)
+    posts = [row for row in rows if row['kind'] == 'thread_post']
+    return {
+        'thread': thread,
+        'title': opened['body']['title'],
+        'status': 'closed' if closed else 'open',
+        'opened': opened,
+        'posts': posts,
+        'close': closed,
+        'telegram': telegram_messages(opened, posts, closed),
+    }
+
+
+def post_line(post: dict) -> str:
+    body = post['body']
+    line = f"{THREAD_AUTHORS[body['author']]}: {body['text']}"
+    if body['records']:
+        line += f"\nRecorded: {', '.join(body['records'])}"
+    return line
+
+
+def close_line(close: dict | None) -> str | None:
+    if close is None:
+        return None
+    body = close['body']
+    if body['memory_diff']:
+        return f"Closed. Memory diff: {', '.join(body['memory_diff'])}"
+    if body['no_changes']:
+        return 'Closed. Nothing to remember.'
+    return 'Closed with no memory diff. Flagged for review.'
+
+
+def split_long(text: str) -> list[str]:
+    return [text[start:start + TELEGRAM_MESSAGE_LIMIT] for start in range(0, len(text), TELEGRAM_MESSAGE_LIMIT)]
+
+
+def telegram_messages(opened: dict, posts: list[dict], close: dict | None) -> list[str]:
+    parts = [f"Boardroom thread: {opened['body']['title']}", *(post_line(post) for post in posts)]
+    ending = close_line(close)
+    if ending is not None:
+        parts.append(ending)
+    messages: list[str] = []
+    for part in (piece for item in parts for piece in split_long(item)):
+        if messages and len(messages[-1]) + 2 + len(part) <= TELEGRAM_MESSAGE_LIMIT:
+            messages[-1] += '\n\n' + part
+        else:
+            messages.append(part)
+    return messages

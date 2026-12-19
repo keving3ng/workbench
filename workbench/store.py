@@ -28,12 +28,16 @@ from workbench.boardroom import (
     live_ask_row,
     missing_record_ids,
     open_asks,
+    open_thread_record,
+    post_record,
     record_view,
+    require_open_thread,
     require_same_kind,
     resolve_ask,
     retire_superseded,
     search_records,
     thread_close_body,
+    thread_view,
     validate_ask,
     validate_record,
 )
@@ -1029,10 +1033,30 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             missing = missing_record_ids(db, memory_diff)
             require(not missing, f'memory_diff names records that do not exist: {", ".join(missing)}', 400)
-            record_id = insert_record(db, 'thread_close', None, body, actor)
+            require_open_thread(db, thread)
+            record_id = insert_record(db, 'thread_close', thread, body, actor)
             self.event(db, None, None, 'thread_closed', actor,
-                       json.dumps({'id': record_id, 'flagged': body['flagged']}, sort_keys=True))
+                       json.dumps({'id': record_id, 'thread': thread, 'flagged': body['flagged']}, sort_keys=True))
             return record_view(db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone())
+
+    def open_thread(self, thread: str, title: str, actor: str) -> dict:
+        with self.transaction() as db:
+            record_id = open_thread_record(db, thread, title, actor)
+            self.event(db, None, None, 'thread_opened', actor,
+                       json.dumps({'id': record_id, 'thread': thread}, sort_keys=True))
+            return thread_view(db, thread)
+
+    def post_to_thread(self, thread: str, body: dict, actor: str) -> dict:
+        require(isinstance(body, dict), 'body must be an object')
+        with self.transaction() as db:
+            record_id = post_record(db, thread, body, actor)
+            self.event(db, None, None, 'thread_posted', actor,
+                       json.dumps({'id': record_id, 'thread': thread}, sort_keys=True))
+            return record_view(db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone())
+
+    def read_thread(self, thread: str) -> dict:
+        with self.connect() as db:
+            return thread_view(db, thread)
 
     def flagged_closes(self) -> list[dict]:
         with self.connect() as db:
