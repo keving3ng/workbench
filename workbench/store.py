@@ -3868,16 +3868,18 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         filters = filters or {}
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
         offset = dashboard.offset_minutes(filters.get('tz'))
+        unit = filters.get('unit') or None
+        require(unit is None or unit in burndown.UNITS, 'unit must be one of ' + ', '.join(burndown.UNITS))
         now = time.time()
         with self.connect() as db:
             self.require_project(db, project_id)
             marker = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
-            key = (project_id, offset)
+            key = (project_id, offset, unit)
             cached = self.dashboard_cache.get(key, marker, now)
             if cached is not None:
                 return cached
             value = dashboard.build(db, project_id, now, offset)
-            value['burndown'] = burndown.build(db, project_id, now, offset)
+            value['burndown'] = burndown.build(db, project_id, now, offset, burndown.BY_UNIT.get(unit))
         self.dashboard_cache.put(key, marker, now, value)
         return value
 

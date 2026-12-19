@@ -38,6 +38,8 @@ WANTED = (0, 1, 2)
 QUEUE_CLASSES = {'urgent': URGENT, 'ready': WANTED, 'blocked': WANTED, 'blocked_user': WANTED,
                  'blocked_other': WANTED, 'all': WANTED}
 GROWING_QUEUES = ('urgent', 'ready', 'all')
+UNITS = ('complexity', 'usage', 'count')
+USAGE_TABLE = 'agent_run_loop'
 SIZE_GROUPS = (('project_id', 'work_type', 'priority'), ('project_id', 'work_type'), ('project_id',),
                ('work_type', 'priority'))
 
@@ -60,6 +62,7 @@ class Ticket:
     claimed_by: str | None = None
     priority: int = 2
     work_type: str = 'planned'
+    usage: float | None = None
 
 
 @dataclass
@@ -73,9 +76,31 @@ def median_or_none(values: list[int]) -> float | None:
     return float(statistics.median(values)) if values else None
 
 
-def size_tickets(tickets: list[Ticket], learned: bool = True, before: float | None = None) -> None:
-    finished = [t for t in tickets if t.status == 'done' and t.complexity is not None
-                and (before is None or (t.completed_at is not None and t.completed_at < before))]
+def finished_before(ticket: Ticket, before: float | None) -> bool:
+    return ticket.status == 'done' and (before is None or (ticket.completed_at is not None
+                                                            and ticket.completed_at < before))
+
+
+def size_tickets(tickets: list[Ticket], method: 'Method', before: float | None = None) -> str:
+    if method.unit == 'count':
+        for ticket in tickets:
+            ticket.size, ticket.estimated = 1.0, False
+        return 'count'
+    size_by_complexity(tickets, method.learned, before)
+    if method.unit != 'usage':
+        return 'complexity'
+    measured = [t for t in tickets if t.usage and finished_before(t, before)]
+    if len(measured) < MIN_MATCHES:
+        return 'complexity'
+    per_point = sum(t.usage for t in measured) / sum(t.size for t in measured)
+    known = {t.id for t in measured}
+    for ticket in tickets:
+        ticket.size = ticket.usage if ticket.id in known else ticket.size * per_point
+    return 'usage'
+
+
+def size_by_complexity(tickets: list[Ticket], learned: bool, before: float | None) -> None:
+    finished = [t for t in tickets if t.complexity is not None and finished_before(t, before)]
     overall = median_or_none([t.complexity for t in finished]) or DEFAULT_POINTS
     groups = SIZE_GROUPS if learned else (('project_id',),)
     tables = []
@@ -125,6 +150,16 @@ def attach_claims(db: sqlite3.Connection, tickets: dict[str, Ticket]) -> None:
         ticket.claimed_at, ticket.claimed_by = created_at, actor
 
 
+def attach_usage(db: sqlite3.Connection, tickets: dict[str, Ticket]) -> None:
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (USAGE_TABLE,)).fetchone():
+        return
+    rows = db.execute(f'SELECT task_id, sum(turns) FROM {USAGE_TABLE} WHERE task_id IS NOT NULL GROUP BY task_id')
+    for task_id, turns in rows:
+        ticket = tickets.get(task_id)
+        if ticket is not None and ticket.status == 'done' and turns:
+            ticket.usage = float(turns)
+
+
 def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
     clause, params = ('AND t.project_id=?', (project_id,)) if project_id else ('', ())
     rows = db.execute(
@@ -135,6 +170,7 @@ def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
     ).fetchall()
     tickets = {row[0]: Ticket(*row[:8], active=bool(row[8]), priority=row[9], work_type=row[10]) for row in rows}
     attach_claims(db, tickets)
+    attach_usage(db, tickets)
     retroactive = task_ids_with(db, "SELECT task_id FROM events WHERE kind='completed_retroactively'")
     reevaluated = task_ids_with(
         db, "SELECT task_id FROM events WHERE kind='auto_done' AND json_extract(body,'$.via')='reevaluation'"
@@ -148,7 +184,7 @@ def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
         if reason:
             ticket.counted = False
             excluded[reason] += 1
-    size_tickets(values, SHIPPED.learned)
+    size_tickets(values, SHIPPED)
     blocked = dict(
         db.execute(
             """SELECT task_id, count(*) FROM events WHERE kind='updated' AND json_extract(body,'$.status')='blocked'
@@ -284,11 +320,18 @@ class Method:
     cap: str | None = None
     class_speed: bool = False
     startable: bool = False
+    unit: str = 'complexity'
 
 
 TODAY = Method('today', 'BENCH-153 (today): simulated futures, one median size', simulated=True)
+BY_UNIT = {
+    'complexity': TODAY,
+    'usage': Method('usage', 'Simulated, sized by recorded agent turns (complexity until calibrated)', simulated=True,
+                    unit='usage'),
+    'count': Method('count', 'Simulated, every ticket counts as one', simulated=True, unit='count'),
+}
 METHODS = (
-    TODAY,
+    *BY_UNIT.values(),
     Method('mean', 'Points / recency-weighted speed, no simulation'),
     Method('cap_p90', 'Simulated, record days capped at the 90th percentile', simulated=True, cap='p90'),
     Method('cap_x3', 'Simulated, record days capped at 3x the median busy day', simulated=True, cap='x3'),
@@ -447,7 +490,7 @@ def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ..
     for back in range(days, 0, -1):
         day = clock.today - back
         as_of = day * DAY - clock.offset
-        size_tickets(facts.tickets, method.learned, before=as_of)
+        size_tickets(facts.tickets, method, before=as_of)
         then = Clock(as_of, clock.offset)
         known = Facts([t for t in facts.tickets if t.created_at < as_of])
         queue = [t for t in known.tickets if t.counted and t.active and t.priority in priorities
@@ -503,12 +546,26 @@ def done_totals(facts: Facts, clock: Clock) -> list[dict]:
     return periods
 
 
+def unit_errors(facts: Facts, clock: Clock) -> dict[str, float | None]:
+    calibrated = size_tickets(facts.tickets, BY_UNIT['usage']) == 'usage'
+    return {unit: typical_error(replay(facts, clock, BY_UNIT[unit], WANTED)) if unit != 'usage' or calibrated
+            else None for unit in UNITS}
+
+
+def most_accurate(errors: dict[str, float | None]) -> Method:
+    scored = [unit for unit in UNITS if errors[unit] is not None]
+    return BY_UNIT[min(scored, key=lambda unit: errors[unit])] if scored else SHIPPED
+
+
 def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
-          method: Method = SHIPPED) -> dict:
+          method: Method | None = None) -> dict:
     clock = Clock(now, offset_minutes * 60)
     facts = load(db, project_id)
-    errors = {key: typical_error(replay(facts, clock, method, key)) for key in (URGENT, WANTED)}
-    size_tickets(facts.tickets, method.learned)
+    scores = unit_errors(facts, clock) if method is None else {}
+    method = method or most_accurate(scores)
+    errors = {URGENT: typical_error(replay(facts, clock, method, URGENT)),
+              WANTED: scores[method.unit] if scores else typical_error(replay(facts, clock, method, WANTED))}
+    unit = size_tickets(facts.tickets, method)
     result = projection(clock, facts, method, errors)
     estimated = sum(1 for t in facts.tickets if t.active and t.status in OPEN_STATES and t.estimated)
     result.update(
@@ -517,6 +574,9 @@ def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_min
             'fun': fun_stats(facts, clock, result['speed']),
             'method': {
                 'key': method.key,
+                'unit': unit,
+                'unit_errors': scores,
+                'usage_tickets': sum(1 for t in facts.tickets if t.usage),
                 'learned': method.learned,
                 'cap': method.cap,
                 'history_days': HISTORY_DAYS,
@@ -529,7 +589,6 @@ def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_min
                 'excluded': facts.excluded,
                 'estimated_open': estimated,
                 'inactive_projects_left_out': not project_id,
-                'usage': 'none',
             },
         }
     )

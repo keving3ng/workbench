@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from workbench import burndown, dashboard
+from workbench.errors import Problem
 from workbench.store import Store
 
 DAY = 86400
@@ -49,7 +50,7 @@ class BurndownBench153(unittest.TestCase):
         return ids
 
     def build(self, project_id: str | None = None, tz: int = TZ, now: float = NOW,
-              method: burndown.Method = burndown.SHIPPED) -> dict:
+              method: burndown.Method | None = None) -> dict:
         db = self.store.connect()
         try:
             return burndown.build(db, project_id, now, tz, method)
@@ -182,6 +183,25 @@ class BurndownBench153(unittest.TestCase):
         self.assertEqual((today['wanted']['typical_error'], today['wanted']['scored']), (0.0, 25))
         late = [r for r in today['urgent']['records'] if r['error'] is not None]
         self.assertEqual([(r['forecast'], r['error'], r['late']) for r in late[:2]], [(2, 4, True), (2, 3, True)])
+
+    def test_bench_202_forecast_in_usage_complexity_or_count_picks_the_smallest_replay_error(self) -> None:
+        self.history(days=40, complexity=2)
+        self.add({'status': 'ready', 'complexity': 4, 'created': NOW - 2 * DAY})
+        self.assertEqual(self.build()['method']['unit_errors']['usage'], None)
+        with self.store.transaction() as db:
+            done = db.execute("SELECT id, complexity FROM tasks WHERE status='done'").fetchall()
+            db.executemany("INSERT INTO agent_run_loop VALUES('agent-one',?,?,?,0,'succeeded',60,?,'2026-12-01',?)",
+                           [(key, key, 10 * size, NOW, NOW) for key, size in done])
+        sizes = {unit: self.store.dashboard({'unit': unit, 'tz': str(TZ)})['burndown'] for unit in burndown.UNITS}
+        self.assertEqual({unit: (b['method']['unit'], b['queues']['ready']['points']) for unit, b in sizes.items()},
+                         {'complexity': ('complexity', 4.0), 'usage': ('usage', 40.0), 'count': ('count', 1.0)})
+        self.assertEqual(sizes['usage']['method']['usage_tickets'], 40)
+        chosen = self.build()['method']
+        scores = chosen['unit_errors']
+        self.assertTrue(all(scores[unit] is not None for unit in burndown.UNITS))
+        self.assertEqual(scores[chosen['unit']], min(scores.values()))
+        with self.assertRaises(Problem):
+            self.store.dashboard({'unit': 'tokens'})
 
     def test_fun_stats_come_from_real_history(self) -> None:
         self.history(days=3, complexity=2)

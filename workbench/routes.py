@@ -75,7 +75,10 @@ API_INDEX = {
         'GET /api/okr/auth-coverage (daily authenticated vs unauthenticated API request counts, coverage_pct)',
         'GET /api/okr/history?metric=... (daily platform OKR values)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
-        'GET /api/dashboard?project_id=...&tz=<minutes east of UTC> (homepage chart aggregates)',
+        (
+            'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
+            '(homepage chart aggregates)'
+        ),
         'GET /api/search?q=...&project_id=...&kind=...',
         'GET /api/projects/{id}/context',
         'GET/POST /api/artifacts',

@@ -305,8 +305,11 @@
     return `${count} ${word}${count === 1 ? '' : 's'}`;
   }
 
+  const UNIT_WORDS = { complexity: 'pts', usage: 'turns', count: 'tickets' };
+  let unitWord = UNIT_WORDS.complexity;
+
   function points(value) {
-    return `${Number.isInteger(value) ? value : value.toFixed(1)} pts`;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} ${unitWord}`;
   }
 
   function headline(queue) {
@@ -342,7 +345,7 @@
         sub('No finished work in recent history yet, so there is no speed to project from.');
     } else if (queue.state === 'growing') {
       body = value('Growing') + sub(esc(queueSize(queue))) +
-        sub(`New work arrives faster than it is finished: ${perDay(queue.arrivals_per_day)} pts a day in, ` +
+        sub(`New work arrives faster than it is finished: ${points(queue.arrivals_per_day)} a day in, ` +
           `${perDay(queue.points_per_day)} done.`);
     } else {
       const safe = queue.safe_date && queue.safe_date !== queue.date
@@ -367,6 +370,21 @@
     return days ? `usually off by about ${plural(days, 'day')}` : 'usually right to the day';
   }
 
+  const SIZES = {
+    complexity: "Size: each ticket's complexity points (1–10).",
+    usage: 'Size: agent turns recorded on finished tickets; other tickets are their complexity times the turns per ' +
+      'complexity point of the finished ones.',
+    count: 'Size: every ticket counts as one.',
+  };
+
+  function unitChoice(errors) {
+    if (!errors || !Object.keys(errors).length) return '';
+    const names = { complexity: 'complexity', usage: 'agent usage', count: 'ticket count' };
+    const scored = Object.entries(names).map(([key, name]) => errors[key] === null || errors[key] === undefined
+      ? `${name} not measured` : `${name} off by ${plural(errors[key], 'day')}`);
+    return `Unit: the one with the smallest typical P0–P2 error on the replay (${scored.join(', ')}).`;
+  }
+
   function method(data) {
     const speed = data.speed || {};
     const m = data.method || {};
@@ -380,8 +398,10 @@
         P0 and P1 work ${offBy((queues.urgent || {}).error_days)}; P0–P2 work ${offBy((queues.ready || {}).error_days)}.`,
       'Which work: Urgent is ready P0 and P1. Ready is ready P0–P2. Everything agents can start adds blocked P0–P2 ' +
         'work that is not waiting on a person or a later check-again date. P3 is in none of them.',
-      `Size: each ticket's complexity points (1–10). Without one, the median of finished tickets in the same project,
-        then of all finished tickets. ${plural(m.estimated_open || 0, 'open ticket')} sized this way.`,
+      SIZES[m.unit] || SIZES.complexity,
+      m.unit === 'count' ? '' : `Complexity missing: the median of finished tickets in the same project, then of all
+        finished tickets. ${plural(m.estimated_open || 0, 'open ticket')} sized this way.`,
+      unitChoice(m.unit_errors),
       `Speed: ${points(speed.points_per_day || 0)} a day over ${plural(speed.history_days || 0, 'past day')}
         (up to ${m.history_days}), idle days included; ${speed.active_days || 0} had finished work.
         New P0–P2 work: ${points(speed.arrivals_per_day || 0)} a day. When it arrives as fast as work is finished,
@@ -393,7 +413,8 @@
         `${m.bulk_size}+ unclaimed closes, each within ${m.bulk_minutes} minutes of the last) and umbrella tickets with subtickets` +
         (left.length ? ` (here: ${left.join(', ')})` : '') + '. They still count in the totals below.',
       m.inactive_projects_left_out ? 'Paused and archived projects are left out of the queues.' : '',
-      'Usage: Workbench records no token, cost or usage-limit data, so limits are not modelled; days they cost show up as idle days.',
+      m.usage_tickets ? `Usage: ${plural(m.usage_tickets, 'finished ticket')} with recorded agent turns.`
+        : 'Usage: no finished ticket has recorded agent turns yet, so usage is not used; limit days show up as idle days.',
     ];
     return '<details class="dash-method"><summary>How this is worked out</summary><ul>' +
       items.filter(Boolean).map(item => `<li>${esc(item.replace(/\s+/g, ' '))}</li>`).join('') + '</ul></details>';
@@ -486,6 +507,7 @@
     const name = key => (key === 'other' ? 'Other' : projectName(key));
     const agentName = key => AGENT_NAMES[key] || key;
     const burndown = data.burndown || {};
+    unitWord = UNIT_WORDS[(burndown.method || {}).unit] || UNIT_WORDS.complexity;
     return '<div class="dash-grid">' +
       panel('Work in progress', wipTiles(data.wip || {}, data.project_id), true) +
       panel('Work left', forecast(burndown), true) +

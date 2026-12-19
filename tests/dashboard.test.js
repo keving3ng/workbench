@@ -64,6 +64,14 @@ test('BENCH-164: one headline day and date per queue, urgent first, growing with
   assert.equal((html.match(/<li><span class="dash-tile-label">/g)||[]).length,2);
   assert.deepEqual([{days:1,date:'2026-12-16'},{days:null},{days:3}].map(D.headline),['about 1 day, Dec 16','More than a year','about 3 days']);
 });
+test('BENCH-202: sizes read in the chosen unit and the note names each unit\'s replay error',()=>{
+  const queue={state:'ok',tickets:1,points:40,estimated:0,days:2,date:'2026-12-17'};
+  const method={unit:'usage',unit_errors:{complexity:2,usage:1,count:null},usage_tickets:3,excluded:{}};
+  const html=D.render({burndown:{speed:{points_per_day:20},queues:{ready:queue},method}},id=>id);
+  assert.match(html,/1 ticket · 40 turns/);
+  assert.match(html,/complexity off by 2 days, agent usage off by 1 day, ticket count not measured/);
+  assert.doesNotMatch(D.render({burndown:{queues:{ready:queue},method:{}}},id=>id),/\d turns|Unit:/);
+});
 test('BENCH-165: tight round scales, short dates, labelled six-month grid with a spread key, agent families, tap readout',()=>{
   for(const peak of [1,2,3,4,5,7,9,13,26,49,51,99,101,267,499,999,0.4,2.6,26.5]){
     const sc=D.scale(peak,Number.isInteger(peak));
