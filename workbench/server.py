@@ -24,6 +24,7 @@ from workbench.auth import (
     token_status_for,
 )
 from workbench.errors import Problem, string
+from workbench.restarts import RestartWatch, host_boot_time
 from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
 
 REVOKE_PATH_PARTS = 5
@@ -276,6 +277,9 @@ class Handler(BaseHTTPRequestHandler):
     def send_health(self) -> None:
         with self.server.store.connect() as db:
             db.execute('SELECT 1').fetchone()
+        restart_watch = getattr(self.server, 'restart_watch', None)
+        if restart_watch is not None:
+            restart_watch.healthy(time.time())
         self.send(200, {'status': 'ok', 'service': 'workbench', 'version': 1})
 
     def send_static(self, path: str) -> None:
@@ -416,6 +420,7 @@ class WorkbenchServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    process_started_at = time.time()
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default=os.getenv('HOST', '127.0.0.1'))
     parser.add_argument('--port', type=int, default=int(os.getenv('PORT', '8402')))
@@ -424,6 +429,7 @@ def main() -> None:
     data.mkdir(parents=True, exist_ok=True)
     server = WorkbenchServer((args.host, args.port), Handler)
     server.store = Store(data / 'workbench.db')
+    server.restart_watch = RestartWatch(server.store, process_started_at, host_boot_time())
     server.auth_settings = settings_from_environment()
     if server.auth_settings.mode == 'enforce':
         AuthStore(server.store).record_cutover(server.auth_settings.mode)

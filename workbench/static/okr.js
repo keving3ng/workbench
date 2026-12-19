@@ -33,12 +33,20 @@ const ROWS = [
   {
     title: 'Workbench auth coverage (% requests authenticated)',
     ticket: 'BENCH-212',
-    live: true,
+    live: '/api/okr/auth-coverage',
     value: (days) => (days ? coverageDays(days) : 'sign in to Workbench to see it'),
     note: 'Live from Workbench: authenticated API requests / all API requests (reads included), by UTC day. '
       + 'Static files, health checks and sign-in are not counted',
   },
-  { title: 'Time to recover after a Jonas restart or reboot', ticket: 'BENCH-213', value: () => NOT_INSTRUMENTED, note: 'Needs restart events recorded' },
+  {
+    title: 'Time to recover after a Jonas restart or reboot',
+    ticket: 'BENCH-213',
+    live: '/api/okr/restarts',
+    value: (report) => (report ? restartLines(report) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench, last 30 days. Start: process or container start, or host boot after a reboot. '
+      + 'End: first health check 200 (web apps) or first job started (runner, controller). Workbench records its '
+      + 'own restarts; other services post theirs to /api/okr/restarts',
+  },
   { title: 'Workbench MCP call success rate', ticket: 'BENCH-197', value: () => NOT_INSTRUMENTED, note: 'Needs call outcome recording' },
   { title: 'Runner queue time at peak (16 runners busy)', ticket: 'BENCH-215', value: () => NOT_INSTRUMENTED, note: 'Needs peak window definition' },
   { title: 'Agent task completion rate (no retry or manual fix)', ticket: 'BENCH-216', value: () => NOT_INSTRUMENTED, note: 'Needs manual-fix definition' },
@@ -84,12 +92,25 @@ function coverageDays(days) {
   }).join('\n');
 }
 
-function renderRows(snapshot, coverage) {
+function clock(seconds) {
+  return seconds === null ? '…' : new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function restartLines(report) {
+  if (!report.restarts.length) return 'no restarts recorded in the last 30 days';
+  const mean = report.mean_recovery_seconds === null ? 'none recovered yet' : `${report.mean_recovery_seconds}s`;
+  const lines = report.restarts.map((r) => `${r.service}: ${clock(r.started_at)} → ${clock(r.ready_at)} UTC `
+    + `(${r.recovery_seconds === null ? 'not recovered' : `${r.recovery_seconds}s`}, ${r.start_event})`);
+  return [`30 days: mean ${mean} over ${report.recovered} restart${report.recovered === 1 ? '' : 's'}`
+    + (report.not_recovered ? `, ${report.not_recovered} not recovered` : ''), ...lines].join('\n');
+}
+
+function renderRows(snapshot, live) {
   const body = document.getElementById('rows');
   for (const row of ROWS) {
     const tr = document.createElement('tr');
     let value = NOT_INSTRUMENTED;
-    if (row.live) value = row.value(coverage);
+    if (row.live) value = row.value(live[row.live]);
     else if (snapshot) value = row.value(snapshot);
     tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
       + `<td></td><td class="muted">${row.note}</td>`;
@@ -108,6 +129,8 @@ async function load() {
   document.getElementById('generated').textContent = snapshot
     ? `GitHub data generated ${snapshot.generated_at} (refresh: python3 scripts/okr_github.py workbench/static/okr.json)`
     : 'No snapshot loaded.';
-  renderRows(snapshot, await api('/api/okr/auth-coverage'));
+  const paths = ROWS.filter((row) => row.live).map((row) => row.live);
+  const reports = await Promise.all(paths.map(api));
+  renderRows(snapshot, Object.fromEntries(paths.map((path, index) => [path, reports[index]])));
 }
 load();

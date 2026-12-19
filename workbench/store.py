@@ -55,6 +55,7 @@ from workbench.paused import (
     visible_task_sql,
 )
 from workbench.planning import Planning, listed_ids, progress
+from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
     LEAVE_FOR_KEVIN,
@@ -581,6 +582,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_task_extras(db)
             self._migrate_schedules(db)
             ensure_heartbeat_table(db)
+            ensure_restart_table(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
             ensure_role_table(db)
@@ -970,6 +972,21 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             ensure_okr_history_table(db)
             return list_rows(db, metric)
+
+    def begin_restart(self, service: str, process_started_at: float, booted_at: float | None) -> dict:
+        with self.transaction() as db:
+            restart = restart_start(db, service, process_started_at, booted_at)
+            write_restart(db, {**restart, 'ready_at': None, 'end_event': None}, service)
+            return restart
+
+    def record_restart(self, data: object, actor: str) -> dict:
+        restart = validate_restart(data)
+        with self.transaction() as db:
+            return write_restart(db, restart, actor)
+
+    def restarts(self, days: int, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return restart_report(db, time.time() if now is None else now, days)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

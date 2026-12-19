@@ -18,6 +18,7 @@ from workbench.list_views import (
     page_numbers,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
+from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
 from workbench.store import CANCELLATION_RESOLUTIONS, is_truthy
@@ -74,6 +75,8 @@ API_INDEX = {
         'GET /api/stats?project_id=...',
         'GET /api/okr/auth-coverage (daily authenticated vs unauthenticated API request counts, coverage_pct)',
         'GET /api/okr/history?metric=... (daily platform OKR values)',
+        'GET /api/okr/restarts?days=30 (restart to first health check or first job; mean recovery seconds)',
+        'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         (
             'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
@@ -353,6 +356,14 @@ def read_okr_history(c: RouteContext) -> Response:
     return ok(c.store.read_okr_history(c.query.get('metric')))
 
 
+def read_restarts(c: RouteContext) -> Response:
+    return ok(c.store.restarts(days_of(c.query)))
+
+
+def record_restart(c: RouteContext) -> Response:
+    return created(c.store.record_restart(c.body(), c.actor))
+
+
 def auth_coverage(c: RouteContext) -> Response:
     return ok(AuthStore(c.store).auth_coverage_daily())
 
@@ -611,6 +622,8 @@ ROUTES = (
     route('GET', '/api/okr/auth-coverage', auth_coverage, server_only=True),
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
+    route('GET', '/api/okr/restarts', read_restarts, server_only=True),
+    route('POST', '/api/okr/restarts', record_restart, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),
