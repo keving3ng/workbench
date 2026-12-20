@@ -13,6 +13,7 @@ The web UI's views and where they live. Use these names in tickets and in `scrip
 | Memories | `/?view=memories` | Project memory documents |
 | Milestones | `/?view=milestones` | Milestones and initiatives with progress |
 | Schedules | `/?view=schedules` | Recurring task schedules |
+| Tool-use audit | `scripts/tool_use_audit.py` | Weekly count of Workbench MCP errors, retries and workarounds; see [tool-use-audit.md](tool-use-audit.md) |
 | Artifacts | `/?view=artifacts` | Saved files |
 | Audit log | `/?view=audit` | Dispatch, claim, review and delivery events; `&audit_type=` filters |
 | Stats | `/?view=stats` | Workspace statistics; `?project=<id>` narrows to one project |
