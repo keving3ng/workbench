@@ -1,3 +1,4 @@
+"""BENCH-208: OKR history samples are validated, keyed by (metric, sampled_at), and read back oldest first."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,33 +15,51 @@ class OkrHistoryBench212(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_same_day_and_metric_is_replaced_not_duplicated(self) -> None:
-        self.store.write_okr_history({'rows': [{'day': '2026-12-18', 'metric': 'pickup_p50_seconds', 'value': 41}]})
-        self.store.write_okr_history({'rows': [{'day': '2026-12-18', 'metric': 'pickup_p50_seconds', 'value': 46.5}]})
-        rows = self.store.read_okr_history('pickup_p50_seconds')
-        self.assertEqual([(row['day'], row['value']) for row in rows], [('2026-12-18', 46.5)])
+    def test_same_metric_and_sample_time_is_replaced_not_duplicated(self) -> None:
+        sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}
+        self.store.write_okr_history({'rows': [{**sample, 'value': 41}]})
+        self.store.write_okr_history({'rows': [{**sample, 'value': 46.5}]})
+        rows = self.store.read_okr_history('pickup_seconds_p50')
+        self.assertEqual([(row['sampled_at'], row['value']) for row in rows], [('2026-12-18T07:00:00Z', 46.5)])
 
-    def test_history_reads_oldest_first_and_filters_by_metric(self) -> None:
+    def test_intraday_samples_are_kept_separately(self) -> None:
         self.store.write_okr_history({'rows': [
-            {'day': '2026-12-19', 'metric': 'jonas_minutes_share_pct', 'value': 19.0},
-            {'day': '2026-12-18', 'metric': 'jonas_minutes_share_pct', 'value': 12.6},
-            {'day': '2026-12-18', 'metric': 'ci_minutes_per_pr_median', 'value': 1.6, 'detail': {'n': 9}},
+            {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 41},
+            {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T08:00:00Z', 'value': 44},
+        ]})
+        rows = self.store.read_okr_history('pickup_seconds_p50')
+        self.assertEqual([row['value'] for row in rows], [41.0, 44.0])
+
+    def test_bare_day_from_an_older_collector_is_stored_as_midnight_utc(self) -> None:
+        self.store.write_okr_history({'rows': [{'day': '2026-12-18', 'metric': 'jonas_minutes_share_pct', 'value': 12.6}]})
+        row = self.store.read_okr_history('jonas_minutes_share_pct')[0]
+        self.assertEqual((row['sampled_at'], row['day']), ('2026-12-18T00:00:00Z', '2026-12-18'))
+
+    def test_history_filters_by_metric_and_reads_oldest_first(self) -> None:
+        self.store.write_okr_history({'rows': [
+            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-19T07:00:00Z', 'value': 19.0},
+            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 12.6},
+            {'metric': 'ci_minutes_per_pr_median', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 1.6,
+             'detail': {'n': 9}},
         ]})
         share = self.store.read_okr_history('jonas_minutes_share_pct')
-        self.assertEqual([row['day'] for row in share], ['2026-12-18', '2026-12-19'])
+        self.assertEqual([row['sampled_at'] for row in share], ['2026-12-18T07:00:00Z', '2026-12-19T07:00:00Z'])
         ci = self.store.read_okr_history('ci_minutes_per_pr_median')
         self.assertEqual(ci[0]['detail'], {'n': 9})
 
-    def test_null_value_is_allowed_for_days_with_no_data(self) -> None:
-        self.store.write_okr_history({'rows': [{'day': '2026-12-18', 'metric': 'pickup_p90_seconds', 'value': None}]})
-        self.assertIsNone(self.store.read_okr_history('pickup_p90_seconds')[0]['value'])
+    def test_null_value_is_allowed_for_samples_with_no_data(self) -> None:
+        self.store.write_okr_history({'rows': [
+            {'metric': 'pickup_seconds_p90', 'sampled_at': '2026-12-18T07:00:00Z', 'value': None},
+        ]})
+        self.assertIsNone(self.store.read_okr_history('pickup_seconds_p90')[0]['value'])
 
     def test_bad_rows_are_refused_with_a_400(self) -> None:
         bad_rows = [
+            {'sampled_at': '18-12-2026', 'metric': 'x', 'value': 1},
             {'day': '18-12-2026', 'metric': 'x', 'value': 1},
-            {'day': '2026-12-18', 'metric': '', 'value': 1},
-            {'day': '2026-12-18', 'metric': 'x', 'value': True},
-            {'day': '2026-12-18', 'metric': 'x', 'value': 1, 'detail': []},
+            {'sampled_at': '2026-12-18T07:00:00Z', 'metric': '', 'value': 1},
+            {'sampled_at': '2026-12-18T07:00:00Z', 'metric': 'x', 'value': True},
+            {'sampled_at': '2026-12-18T07:00:00Z', 'metric': 'x', 'value': 1, 'detail': []},
         ]
         for row in bad_rows:
             with self.subTest(row=row), self.assertRaises(Problem) as raised:
