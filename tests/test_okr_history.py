@@ -1,4 +1,5 @@
-"""BENCH-208: OKR history samples are validated, keyed by (metric, sampled_at), and read back oldest first."""
+import runpy
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,22 @@ class OkrHistoryBench212(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.directory.cleanup()
+
+    def test_bench_232_window_includes_unrelated_commits_and_matches_only_the_exact_path(self) -> None:
+        repo = Path(self.directory.name) / 'bullpen'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        target = repo / 'src/coordinator/supervisor.ts'
+        target.parent.mkdir(parents=True)
+        for n, path in enumerate([target, target, repo / 'supervisor.ts']):
+            path.write_text(str(n))
+            subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+            subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+                            'commit', '--no-gpg-sign', '-qm', str(n)], cwd=repo, check=True)
+        collector = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/okr_collect.py'))
+        sample = collector['supervisor_sample'](repo, 'HEAD', 2)
+        self.store.write_okr_history({'rows': [sample]})
+        row, = self.store.read_okr_history('bullpen_supervisor_touch_pct')
+        self.assertEqual((row['value'], row['detail']['touches'], row['detail']['commits']), (50, 1, 2))
 
     def test_same_metric_and_sample_time_is_replaced_not_duplicated(self) -> None:
         sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}
@@ -31,7 +48,8 @@ class OkrHistoryBench212(unittest.TestCase):
         self.assertEqual([row['value'] for row in rows], [41.0, 44.0])
 
     def test_bare_day_from_an_older_collector_is_stored_as_midnight_utc(self) -> None:
-        self.store.write_okr_history({'rows': [{'day': '2026-12-18', 'metric': 'jonas_minutes_share_pct', 'value': 12.6}]})
+        sample = {'day': '2026-12-18', 'metric': 'jonas_minutes_share_pct', 'value': 12.6}
+        self.store.write_okr_history({'rows': [sample]})
         row = self.store.read_okr_history('jonas_minutes_share_pct')[0]
         self.assertEqual((row['sampled_at'], row['day']), ('2026-12-18T00:00:00Z', '2026-12-18'))
 

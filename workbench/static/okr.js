@@ -2,6 +2,14 @@ const NOT_INSTRUMENTED = 'not instrumented yet';
 const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
 const ROWS = [
   {
+    title: 'Bullpen commits touching supervisor.ts',
+    ticket: 'BENCH-232 · I-M4',
+    live: '/api/okr/history?metric=bullpen_supervisor_touch_pct',
+    value: supervisorShare,
+    note: 'Target: below 15%. Last 100 commits on Bullpen main touching src/coordinator/supervisor.ts, '
+      + 'as a share of all 100. Merges compared with the first parent. Sampled daily in UTC.',
+  },
+  {
     title: 'Agent runs blocked by test restrictions',
     ticket: 'BENCH-229 · I-M3',
     live: '/api/okr/test-restrictions',
@@ -78,6 +86,16 @@ const ROWS = [
   },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
+
+function supervisorShare(rows) {
+  const sample = rows?.at(-1);
+  if (sample?.value == null) return 'No sample available';
+  const { touches, commits } = sample.detail;
+  const status = sample.value < 15 ? 'On target' : 'Off target';
+  const age = Date.now() - Date.parse(sample.sampled_at);
+  const freshness = age > 36 * 60 * 60 * 1000 ? ' · overdue' : '';
+  return sample.value + '% · ' + status + '\n' + touches + ' of ' + commits + ' commits\n' + sample.day + freshness;
+}
 
 function restrictionDays(report) {
   if (!report) return 'Report unavailable';
