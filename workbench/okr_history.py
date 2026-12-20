@@ -8,11 +8,12 @@ first use and left in place.
 import json
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
-from workbench.errors import require
+from workbench.errors import Problem, require
 
 DAY_PATTERN = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-SAMPLED_AT_PATTERN = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})$')
+FUTURE_ALLOWANCE = timedelta(minutes=5)
 METRIC_LIMIT = 64
 MAX_ROWS_PER_POST = 500
 
@@ -28,16 +29,30 @@ def ensure_okr_history_table(db: sqlite3.Connection) -> None:
             SELECT metric, day || 'T00:00:00Z', day, value, detail, recorded_at FROM okr_history''')
 
 
+def parse_utc(text: str) -> datetime:
+    """Parse an ISO 8601 timestamp; a value without an offset is taken as UTC. Impossible dates are refused."""
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as error:
+        raise Problem(400, 'sampled_at must be an ISO 8601 timestamp', 'invalid_sampled_at') from error
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def sample_time_for(row: dict) -> tuple[str, str]:
-    """Return (sampled_at, day) for a row. A bare day is accepted from older collectors."""
+    """Return (sampled_at, day) in one canonical UTC form. A bare day is accepted from older collectors."""
     sampled_at = row.get('sampled_at')
     day = row.get('day')
     if sampled_at is None:
         require(isinstance(day, str) and DAY_PATTERN.match(day) is not None, 'day must be YYYY-MM-DD', 400)
-        return f'{day}T00:00:00Z', day
-    require(isinstance(sampled_at, str) and SAMPLED_AT_PATTERN.match(sampled_at) is not None,
-            'sampled_at must be an ISO 8601 timestamp', 400)
-    return sampled_at, sampled_at[:10]
+        parsed = parse_utc(f'{day}T00:00:00+00:00')
+    else:
+        require(isinstance(sampled_at, str), 'sampled_at must be an ISO 8601 timestamp', 400)
+        parsed = parse_utc(sampled_at)
+    require(parsed <= datetime.now(timezone.utc) + FUTURE_ALLOWANCE, 'sampled_at is in the future', 400)
+    canonical = parsed.strftime('%Y-%m-%dT%H:%M:%SZ')
+    return canonical, canonical[:10]
 
 
 def validate_row(row: dict) -> tuple[str, str, str, float | None, str]:

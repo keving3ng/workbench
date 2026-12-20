@@ -56,6 +56,8 @@ class OkrHistoryBench212(unittest.TestCase):
     def test_bad_rows_are_refused_with_a_400(self) -> None:
         bad_rows = [
             {'sampled_at': '18-12-2026', 'metric': 'x', 'value': 1},
+            {'sampled_at': '2026-13-45T00:00:00Z', 'metric': 'x', 'value': 1},
+            {'sampled_at': '2999-01-01T00:00:00Z', 'metric': 'x', 'value': 1},
             {'day': '18-12-2026', 'metric': 'x', 'value': 1},
             {'sampled_at': '2026-12-18T07:00:00Z', 'metric': '', 'value': 1},
             {'sampled_at': '2026-12-18T07:00:00Z', 'metric': 'x', 'value': True},
