@@ -1,23 +1,19 @@
-"""BENCH-208: collect platform OKR values on Jonas, from inside Workbench.
-
-Runs only when GITHUB_ACTIONS_READ_TOKEN is set (Keg provides it as a required secret). Each tick it posts
-the metrics whose collection interval is due, straight into the history store. The GitHub and interval logic
-stays in scripts/okr_github.py and scripts/okr_collect.py, which the image includes.
-"""
 import importlib.util
 import logging
 import os
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
+
+from workbench.store import Store
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 TOKEN_ENV = 'GITHUB_ACTIONS_READ_TOKEN'
 TICK_SECONDS_ENV = 'OKR_COLLECT_SECONDS'
 DEFAULT_TICK_SECONDS = 3600.0
 LOG = logging.getLogger('workbench.okr_collector')
+STOP = threading.Event()
 
 
 def load_script(name: str) -> ModuleType:
@@ -29,8 +25,7 @@ def load_script(name: str) -> ModuleType:
     return module
 
 
-def collect_once(store, now: datetime | None = None) -> int:
-    """Post every due metric once. Returns the number of sample rows written."""
+def collect_once(store: Store, now: datetime | None = None) -> int:
     collect = load_script('okr_collect.py')
     due = collect.due_metrics(store.read_okr_history(), now or datetime.now(timezone.utc))
     if not due:
@@ -39,17 +34,16 @@ def collect_once(store, now: datetime | None = None) -> int:
     return store.write_okr_history({'rows': rows}) if rows else 0
 
 
-def run_forever(store, tick_seconds: float) -> None:
+def run_forever(store: Store, tick_seconds: float) -> None:
     while True:
         try:
             LOG.info('OKR collection wrote %d sample rows', collect_once(store))
         except Exception:
             LOG.exception('OKR collection failed; retrying on the next tick')
-        time.sleep(tick_seconds)
+        STOP.wait(tick_seconds)
 
 
-def start(store) -> threading.Thread | None:
-    """Start the hourly collector when the GitHub token is present. Returns the thread, or None when off."""
+def start(store: Store) -> threading.Thread | None:
     if not os.environ.get(TOKEN_ENV):
         LOG.info('OKR collection is off: %s is not set', TOKEN_ENV)
         return None

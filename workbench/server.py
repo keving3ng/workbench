@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from workbench import routes
+from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
     LOGIN_GATE,
@@ -23,7 +23,6 @@ from workbench.auth import (
     settings_from_environment,
     token_status_for,
 )
-from workbench import okr_collector
 from workbench.errors import Problem, string
 from workbench.restarts import RestartWatch, host_boot_time
 from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store

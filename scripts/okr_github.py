@@ -32,7 +32,6 @@ TOKEN_ENV = "GITHUB_ACTIONS_READ_TOKEN"
 
 
 def next_link(header: str | None) -> str | None:
-    """Return the rel="next" URL from a GitHub Link header, or None on the last page."""
     for part in (header or "").split(","):
         target, _, params = part.partition(";")
         if 'rel="next"' in params:
@@ -41,7 +40,6 @@ def next_link(header: str | None) -> str | None:
 
 
 def http_json(path: str) -> list[dict]:
-    """Read every page of a GitHub REST path with the read token. Returns the pages, as gh --paginate does."""
     token = os.environ[TOKEN_ENV]
     url: str | None = GITHUB_API + path
     pages: list[dict] = []

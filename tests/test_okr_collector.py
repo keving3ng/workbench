@@ -1,6 +1,4 @@
-"""BENCH-208: the Jonas-side OKR collector runs only with its token, follows the GitHub Link header, and posts due metrics."""
 import os
-import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -10,9 +8,7 @@ from unittest import mock
 from workbench import okr_collector
 from workbench.store import Store
 
-SCRIPTS = Path(okr_collector.SCRIPTS)
-sys.path.insert(0, str(SCRIPTS))
-import okr_github  # noqa: E402
+okr_github = okr_collector.load_script('okr_github.py')
 
 
 class NextLink(unittest.TestCase):
