@@ -29,14 +29,11 @@ def gating(work_type: str | None, descendants: list[dict]) -> list[dict]:
     return open_children
 
 def progress(rows: list) -> dict:
-    keys={r['id'] for r in rows}
-    parents={r['parent_id'] for r in rows if r['parent_id'] in keys}
-    leaves=[r for r in rows if r['id'] not in parents]
-    counts={state:sum(r['status']==state for r in leaves) for state in STATES}
-    actionable=len(leaves)-counts['cancelled']
+    counts={state:sum(r['status']==state for r in rows) for state in STATES}
+    actionable=len(rows)-counts['cancelled']
     return {
         'total_tickets': len(rows),
-        'work_items': len(leaves),
+        'work_items': len(rows),
         'done': counts['done'],
         'cancelled': counts['cancelled'],
         'remaining': actionable - counts['done'],
@@ -232,14 +229,17 @@ JOIN tree ON tree.id=t.id''',
             else []
         )
         lookup={r['id']:r for r in all_tasks}
-        def belongs(task: dict | None) -> bool:
+        def effective(task: dict | None) -> str | None:
             while task:
                 if task['milestone_id']:
-                    return task['milestone_id']==item['id']
+                    return task['milestone_id']
                 task=lookup.get(task['parent_id'])
-            return False
-        scoped=[r for r in all_tasks if belongs(r)]
-        item['progress']=progress(scoped)
+            return None
+        owners={r['id']:effective(r) for r in all_tasks}
+        scoped=[r for r in all_tasks if owners[r['id']]==item['id']]
+        unassigned_projects=set(project_ids) if item['project_id'] and item['status'] not in TERMINAL else set()
+        unassigned=[r for r in all_tasks if owners[r['id']] is None and r['project_id'] in unassigned_projects]
+        item['progress']=progress(scoped+unassigned)
         if with_tasks:
             item['tasks']=[self.task(db,r['id']) for r in scoped]
         return item

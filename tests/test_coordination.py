@@ -616,6 +616,32 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
+    def test_bench_228_milestone_progress_counts_every_ticket_in_scope(self) -> None:
+        for key, name in [('api', 'API'), ('ops', 'Ops')]:
+            self.store.save_project({'id': key, 'name': name}, 'human')
+        milestone = self.store.save_milestone({'project_id': 'app', 'project_ids': ['api'], 'title': 'Launch'}, 'human')
+        other = self.store.save_milestone({'project_id': 'app', 'title': 'Later'}, 'human')
+        parent = self.task(title='Parent with its own work', milestone_id=milestone['id'])
+        finished = self.task(title='Finished child', parent_id=parent['id'])
+        self.task(title='Open child', parent_id=parent['id'])
+        dropped = self.task(title='Dropped', milestone_id=milestone['id'])
+        shipped = self.task(title='Shipped', milestone_id=milestone['id'])
+        elsewhere = self.task(title='Other milestone', milestone_id=other['id'])
+        self.task(title='Own project, no milestone')
+        self.store.create_task({'project_id': 'api', 'title': 'Linked, no milestone', 'status': 'ready'}, 'human')
+        self.store.create_task({'project_id': 'ops', 'title': 'Unlinked project', 'status': 'ready'}, 'human')
+        for ticket, status in [(finished, 'done'), (shipped, 'done'), (dropped, 'cancelled'), (elsewhere, 'done')]:
+            self.store.update_task(
+                ticket['id'], {'version': ticket['version'], 'status': status, 'result': 'closed'}, 'human', ''
+            )
+        progress = self.store.milestone_detail(milestone['id'])['progress']
+        self.assertEqual(
+            {key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
+            {'total_tickets': 7, 'done': 2, 'cancelled': 1, 'remaining': 4, 'percent': 33},
+        )
+        closed = self.store.save_milestone({'version': other['version'], 'status': 'done'}, 'human', other['id'])
+        self.assertEqual((closed['progress']['total_tickets'], closed['progress']['remaining']), (1, 0))
+
     def _assert_milestone_listing(self, project_milestone_id: str) -> None:
         self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone_id, 'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
@@ -669,9 +695,9 @@ class Coordination(unittest.TestCase):
         detail = self.store.milestone_detail(initiative['id'])
         self.assertEqual({t['project_id'] for t in detail['tasks']}, {'app', 'api'})
         self.assertEqual(detail['progress']['total_tickets'], 4)
-        self.assertEqual(detail['progress']['work_items'], 3)
+        self.assertEqual(detail['progress']['work_items'], 4)
         self.assertEqual(detail['progress']['done'], 1)
-        self.assertEqual(detail['progress']['percent'], 33)
+        self.assertEqual(detail['progress']['percent'], 25)
         self.assertEqual(set(detail['project_ids']), {'app', 'api'})
         self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
         self._assert_milestone_listing(project_milestone['id'])
@@ -686,7 +712,7 @@ class Coordination(unittest.TestCase):
         )
         self.assertIsNone(updated['project_id'])
         self.assertEqual(set(updated['project_ids']), {'app', 'api', 'ops'})
-        self.assertEqual(updated['progress']['work_items'], 3)
+        self.assertEqual(updated['progress']['work_items'], 4)
         self.assertEqual(
             {t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
             {t['id'] for t in detail['tasks']},
