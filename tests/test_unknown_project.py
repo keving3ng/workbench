@@ -55,13 +55,13 @@ class UnknownProjectBench92(unittest.TestCase):
             'schedules': lambda: self.store.list_schedules(bad),
             'audit': lambda: self.store.audit(bad),
             'events': lambda: self.store.events(0, 'workbench'),
-            'project_context': lambda: self.store.project_context('workbench'),
+            'project_context': lambda: self.store.project_context('workbnch'),
             'wait_for_work': lambda: wait_for_work(self.store, {'project_id': 'workbench', 'timeout_s': 0}),
             'claim_next': lambda: self.store.next_task({'project_id': 'workbench'}, 'agent'),
         }
         for name, call in calls.items():
             with self.subTest(name):
-                self.assert_unknown(call)
+                self.assert_unknown(call, key='workbnch' if name == 'project_context' else 'workbench')
 
     def test_known_project_still_filters(self) -> None:
         self.assertEqual(len(self.store.listing({'project_id': 'bench', 'q': 'backlog'})), 1)
@@ -69,7 +69,24 @@ class UnknownProjectBench92(unittest.TestCase):
         self.assertEqual(self.store.list_documents({'project_id': 'map'}), [])
 
     def test_create_task_404_names_closest_match(self) -> None:
-        self.assert_unknown(lambda: self.store.create_task({'project_id': 'workbench', 'title': 'Dup'}, 'agent'))
+        self.assert_unknown(
+            lambda: self.store.create_task({'project_id': 'workbnch', 'title': 'Dup'}, 'agent'), key='workbnch'
+        )
+
+    def test_bench_194_context_and_create_task_resolve_name_or_repository(self) -> None:
+        kit = {'id': 'kit', 'name': 'Toolkit', 'repo_url': 'git@github.com:acme/slop-kit.git'}
+        self.store.save_project(kit, 'human')
+        for key, project in (('workbench', 'bench'), (' Workbench ', 'bench'), ('slop-kit', 'kit'), ('map', 'map')):
+            with self.subTest(key):
+                self.assertEqual(self.store.project_context(key, ['project'])['project']['id'], project)
+                task = self.store.create_task({'project_id': key, 'title': 'Resolved', 'idempotency_key': key}, 'a')
+                self.assertEqual((task['project_id'], task['id'].split('-')[0]), (project, project.upper()))
+        context = dispatch(self.path, 'GET', '/api/projects/workbench/context?sections=project', None, 'agent')
+        self.assertEqual(context['project']['id'], 'bench')
+        self.store.save_project({'id': 'atlas', 'name': 'Mapper'}, 'human')
+        with self.assertRaises(Problem) as caught:
+            self.store.create_task({'project_id': 'mapper', 'title': 'Ambiguous'}, 'agent')
+        self.assertEqual((caught.exception.status, caught.exception.details['candidates']), (404, ['atlas', 'map']))
 
     def test_suggestion_by_id_typo_and_no_match(self) -> None:
         self.assert_unknown(lambda: self.store.listing({'project_id': 'benhc'}), key='benhc')

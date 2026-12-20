@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 30,
+  "mcp_schema_version": 31,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,

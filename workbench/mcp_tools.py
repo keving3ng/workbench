@@ -229,7 +229,8 @@ TOOLS = [
     tool(
         'project_context',
         'Load selected project context sections. Omit sections for the full backward-compatible context response; use '
-        'only needed sections to avoid loading unrelated documents, tasks or milestones.',
+        'only needed sections to avoid loading unrelated documents, tasks or milestones. id takes the project id, '
+        'name or repository name; the response project.id is the id to use elsewhere.',
         {
             'id': TEXT,
             'sections': {
@@ -348,7 +349,7 @@ TOOLS = [
         'default). Use status=needs_spec only when an agent would have to guess what to build or what done looks '
         'like; write the spec, then move it to ready. Waiting on a decision or human step is blocked with a blocker '
         'reason; wanted but not now is priority P3, not a status. Include acceptance criteria and an idempotency_key '
-        'for retry safety.',
+        'for retry safety. project_id also accepts the project name or repository name.',
         {**FIELDS, 'source': OBJECT, 'claim_token': TEXT},
         ['project_id', 'title'],
     ),

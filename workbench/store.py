@@ -349,6 +349,9 @@ def project_not_found(db: sqlite3.Connection, key: str | None) -> Problem:
     message += f'; did you mean "{match[0]}" ({match[1]})?' if match else '; call projects to list valid IDs'
     return Problem(404, message, 'project_not_found', {'project_id': key, 'suggestion': match[0] if match else None})
 
+def repository_name(repo_url: str | None) -> str:
+    return re.sub(r'\.git$', '', str(repo_url or '').rstrip('/').rsplit('/', 1)[-1].rsplit(':', 1)[-1]).lower()
+
 def project_summary(project: dict) -> dict:
     return {
         'id': project['id'],
@@ -1443,6 +1446,21 @@ e.kind='completed_at_unknown')""").fetchall():
                 {'project_id': key, 'status': project['status'], 'resume_on': project['resume_on']},
             )
 
+    def project_key(self, db: sqlite3.Connection, key: str | None) -> str:
+        if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone():
+            return key
+        needle = str(key or '').strip().lower()
+        rows = db.execute('SELECT id,name,repo_url FROM projects ORDER BY id').fetchall()
+        names = {row['id']: {row['id'], str(row['name'] or '').strip().lower(), repository_name(row['repo_url'])}
+                 for row in rows}
+        matches = [pid for pid, aliases in names.items() if needle and needle in aliases]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            raise Problem(404, f'Project "{key}" matches several projects: {", ".join(matches)}; pass one id',
+                          'project_not_found', {'project_id': key, 'suggestion': None, 'candidates': matches})
+        raise project_not_found(db, key)
+
     def require_project(self, db: sqlite3.Connection, key: str) -> None:
         if key and db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() is None:
             raise project_not_found(db, key)
@@ -1807,9 +1825,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
 
     def create_task(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         data = status_input(priority_input(data))
-        project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
         with self.transaction() as db:
+            project = self.project_key(db, string(data, 'project_id', required=True))
+            data = {**data, 'project_id': project}
             if idem:
                 old = db.execute('SELECT id FROM tasks WHERE idempotency_key=?', (idem,)).fetchone()
                 if old:

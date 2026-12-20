@@ -156,6 +156,7 @@ class Artifacts:
         else:
             sections=allowed
         with self.connect() as db:
+            key=self.project_key(db,key)
             result={}
             if 'project' in sections:
                 result['project']=self.project(db,key)
