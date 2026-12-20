@@ -23,6 +23,7 @@ from workbench.auth import (
     settings_from_environment,
     token_status_for,
 )
+from workbench import okr_collector
 from workbench.errors import Problem, string
 from workbench.restarts import RestartWatch, host_boot_time
 from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
@@ -435,6 +436,7 @@ def main() -> None:
         AuthStore(server.store).record_cutover(server.auth_settings.mode)
     server.ticker = start_schedule_ticker(server.store)
     server.lease_sweeper = start_lease_sweeper(server.store)
+    server.okr_collector = okr_collector.start(server.store)
     print(
         f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; '
         f'web login {"configured" if server.auth_settings.login_configured else "not configured"}',

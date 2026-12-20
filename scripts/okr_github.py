@@ -4,6 +4,8 @@ import os
 import statistics
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,7 +27,39 @@ RUNNER_FAILURE_RULE = (
 )
 
 
+GITHUB_API = "https://api.github.com/"
+TOKEN_ENV = "GITHUB_ACTIONS_READ_TOKEN"
+
+
+def next_link(header: str | None) -> str | None:
+    """Return the rel="next" URL from a GitHub Link header, or None on the last page."""
+    for part in (header or "").split(","):
+        target, _, params = part.partition(";")
+        if 'rel="next"' in params:
+            return target.strip().strip("<>")
+    return None
+
+
+def http_json(path: str) -> list[dict]:
+    """Read every page of a GitHub REST path with the read token. Returns the pages, as gh --paginate does."""
+    token = os.environ[TOKEN_ENV]
+    url: str | None = GITHUB_API + path
+    pages: list[dict] = []
+    while url:
+        request = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        })
+        with urllib.request.urlopen(request, timeout=30) as response:
+            pages.append(json.loads(response.read()))
+            url = next_link(response.headers.get("Link"))
+    return pages
+
+
 def gh_json(path: str) -> object:
+    if os.environ.get(TOKEN_ENV):
+        return http_json(path)
     out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True, check=True)
     if not out.stdout.startswith(("[", "{")):
         return out.stdout
@@ -55,7 +89,7 @@ def jobs_for(repo: str, run_id: int) -> list[dict]:
 def annotations_for(repo: str, job_id: int) -> list[str] | None:
     try:
         pages = gh_json(f"repos/keving3ng/{repo}/check-runs/{job_id}/annotations?per_page=100")
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, urllib.error.HTTPError):
         return None
     return [item.get("message") or "" for page in pages for item in page]
 
