@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterable
 from datetime import date
 
+from workbench.dispatch_hold import is_holding, lifts_hold
 from workbench.errors import Problem, require, string
 from workbench.statuses import STATES, TERMINAL
 
@@ -185,6 +186,8 @@ JOIN tree ON tree.id=t.id''',
         require(row is not None,'Milestone not found',404)
         item=dict(row)
         item.pop('idempotency_key',None)
+        item['dispatch_hold']=bool(item.get('dispatch_hold'))
+        item['dispatch_hold_active']=is_holding(item)
         projects = [
             dict(r)
             for r in db.execute(
@@ -296,7 +299,7 @@ JOIN tree ON tree.id=t.id''',
             self.project(db,project_id)
         return project_ids
 
-    def save_milestone(self, data: dict, actor: str, key: str | None = None) -> dict:
+    def save_milestone(self, data: dict, actor: str, key: str | None = None, human: bool = False) -> dict:
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
             project=old['project_id'] if old else (string(data,'project_id') or None)
@@ -319,7 +322,14 @@ JOIN tree ON tree.id=t.id''',
                     'Milestone changed; send its current version',
                     409,
                 )
-            values={**dict(title='',description='',outcome='',status='planned',target_date=None),**(old or {}),**data}
+            defaults=dict(title='',description='',outcome='',status='planned',target_date=None,dispatch_hold=False)
+            values={**defaults,**(old or {}),**data}
+            require(type(values['dispatch_hold']) is bool,'dispatch_hold must be true or false')
+            require(
+                human or not lifts_hold(old, values),
+                'Only Kevin can lift an initiative dispatch hold (activate it or clear dispatch_hold)',
+                403,
+            )
             project_ids = self.milestone_project_ids(db, data, old, project)
             require(
                 values['status'] in MILESTONE_STATES,
@@ -350,9 +360,9 @@ JOIN tree ON tree.id=t.id''',
             if old:
                 key=old['id']
                 db.execute(
-                    'UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,version=version+1,'
-                    'updated_at=? WHERE id=?',
-                    (title, description, outcome, values['status'], target, now, key),
+                    'UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,dispatch_hold=?,'
+                    'version=version+1,updated_at=? WHERE id=?',
+                    (title, description, outcome, values['status'], target, int(values['dispatch_hold']), now, key),
                 )
             else:
                 number = db.execute(
@@ -360,7 +370,9 @@ JOIN tree ON tree.id=t.id''',
                 ).fetchone()[0]
                 key=f'{(project or INITIATIVE_PREFIX).upper()}-M{number}'
                 db.execute(
-                    'INSERT INTO milestones VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    'INSERT INTO milestones(id,project_id,number,title,description,outcome,status,target_date,version,'
+                    'created_by,created_at,updated_at,idempotency_key,dispatch_hold) '
+                    'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (
                         key,
                         project,
@@ -375,6 +387,7 @@ JOIN tree ON tree.id=t.id''',
                         now,
                         now,
                         idem,
+                        int(values['dispatch_hold']),
                     ),
                 )
             db.execute('DELETE FROM milestone_projects WHERE milestone_id=?',(key,))
@@ -387,6 +400,9 @@ JOIN tree ON tree.id=t.id''',
                 project,
                 'milestone_updated' if old else 'milestone_created',
                 actor,
-                json.dumps({'milestone_id': key, 'title': title, 'status': values['status']}),
+                json.dumps(
+                    {'milestone_id': key, 'title': title, 'status': values['status'],
+                     'dispatch_hold': values['dispatch_hold']}
+                ),
             )
             return self.milestone(db,key)

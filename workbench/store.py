@@ -43,6 +43,7 @@ from workbench.boardroom import (
 )
 from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
+from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.heartbeats import ensure_heartbeat_table
@@ -580,6 +581,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_project_columns(db)
             self._migrate_documents(db)
             self._migrate_artifacts_and_milestones(db)
+            ensure_hold_column(db)
             self._migrate_task_columns(db)
             self._migrate_block_dates(db)
             self._migrate_priorities(db, previous_schema_version)
@@ -1433,7 +1435,9 @@ e.kind='completed_at_unknown')""").fetchall():
             "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1", (item['id'],)
         ).fetchone()
         item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
-        return self.hierarchy(db,item)
+        self.hierarchy(db,item)
+        item['dispatch_hold']=hold_for(db,item)
+        return item
 
     def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
         project = self.project(db, key)
@@ -3060,8 +3064,8 @@ e.kind IN \
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
-d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
-            ORDER BY priority,created_at,id LIMIT 1''',
+d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
+            + DISPATCHABLE_SQL + ' ORDER BY priority,created_at,id LIMIT 1',
             (project, work_type, work_type, req.now, req.now, stale_after),
         ).fetchone()
         self.require_project_open(db,project)
@@ -3109,6 +3113,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
                 'task_not_ready',
                 {'task_status': task['status']},
             )
+        if not (task['status'] == 'in_progress' and task['claim_owner'] == req.actor):
+            refuse_held(db, task)
         if task['status']=='in_progress':
             return self._claim_recovery(db, task, req)
         if unblocking:
@@ -3301,7 +3307,7 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
 ('done','cancelled'))
               AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
-              AND t.project_id IN (SELECT id FROM projects WHERE status='active')'''
+              AND t.project_id IN (SELECT id FROM projects WHERE status='active')''' + DISPATCHABLE_SQL
         args = [now, now]
 
         if project_id:
@@ -3392,6 +3398,7 @@ AND dep.status NOT IN ('done','cancelled'))
         with self.connect() as db:
             if project:
                 self.project(db,project)
+            sql+=dispatchable_sql(db)
             total=db.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
             items = [
                 self.task(db, r['id'])
@@ -3614,6 +3621,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         with self.transaction() as db:
             task=self.task(db,key)
             require(task['status'] not in TERMINAL,'Cannot dispatch a closed task',409)
+            if outcome == 'started' and task['status'] != 'in_progress':
+                refuse_held(db, task)
             event = self.event(
                 db,
                 task['id'],

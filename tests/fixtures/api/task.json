@@ -19,6 +19,7 @@
   "dependencies_resolved": false,
   "depends_on": [],
   "description": "Build it.",
+  "dispatch_hold": null,
   "documents": [],
   "effective_milestone_id": null,
   "events": [

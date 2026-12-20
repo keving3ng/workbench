@@ -292,7 +292,8 @@ TOOLS = [
         'Create a milestone, or update it using id and current version. With project_id it belongs to that project '
         '(project_ids adds more projects). Without project_id it is a workspace-level initiative (ID I-M<n>) that '
         'tickets from any project can join. Closing requires its tickets to be done/cancelled; progress counts leaf '
-        'work without double-counting parent tickets.',
+        'work without double-counting parent tickets. dispatch_hold=true keeps its own and inherited tickets out of '
+        'ready_queue, next_task and claims while it is planned (P0 exempt); only Kevin can lift a hold.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -302,6 +303,7 @@ TOOLS = [
             'outcome': TEXT,
             'status': {'type': 'string', 'enum': ['planned', 'active', 'done', 'cancelled']},
             'target_date': {'type': ['string', 'null']},
+            'dispatch_hold': {'type': 'boolean'},
             'version': {'type': 'integer'},
             'idempotency_key': TEXT,
         },
@@ -496,8 +498,10 @@ TOOLS = [
         'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue. '
         'Paused and archived projects are left out unless include_paused=true (their tickets cannot be claimed). '
         'claimable=true returns only tasks claim accepts right now: it ignores include_paused and empties '
-        'dependencies_resolved, whose blocked tickets are not claimable. A refused claim answers 409 with code '
-        'unfinished_dependencies and blocking [{id, status}], or task_not_ready.',
+        'dependencies_resolved, whose blocked tickets are not claimable. Tickets under an initiative on dispatch hold '
+        'are left out (P0 exempt); task shows dispatch_hold {code, initiative_id, reason, remedy}. A refused claim '
+        'answers 409 with code unfinished_dependencies and blocking [{id, status}], task_not_ready, or '
+        'initiative_hold.',
         {
             'project_id': TEXT,
             'include_paused': INCLUDE_PAUSED,

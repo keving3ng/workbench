@@ -267,7 +267,7 @@ def list_milestones(c: RouteContext) -> Response:
 
 
 def create_milestone(c: RouteContext) -> Response:
-    return created(c.store.save_milestone(c.body(), c.actor))
+    return created(c.store.save_milestone(c.body(), c.actor, human=c.human))
 
 
 def milestone_detail(c: RouteContext) -> Response:
@@ -275,7 +275,7 @@ def milestone_detail(c: RouteContext) -> Response:
 
 
 def update_milestone(c: RouteContext) -> Response:
-    return ok(c.store.save_milestone(c.body(), c.actor, c.params['id']))
+    return ok(c.store.save_milestone(c.body(), c.actor, c.params['id'], c.human))
 
 
 def list_schedules(c: RouteContext) -> Response:

@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 31,
+  "mcp_schema_version": 32,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1426,6 +1426,9 @@
       "properties": {
         "description": {
           "type": "string"
+        },
+        "dispatch_hold": {
+          "type": "boolean"
         },
         "id": {
           "type": "string"

@@ -735,7 +735,8 @@ class Coordination(unittest.TestCase):
                 target_date TEXT,version INTEGER NOT NULL,created_by TEXT NOT NULL,
                 created_at REAL NOT NULL,updated_at REAL NOT NULL,idempotency_key TEXT UNIQUE,
                 UNIQUE(project_id,number))''')
-            db.execute('INSERT INTO milestones_legacy SELECT * FROM milestones')
+            db.execute('INSERT INTO milestones_legacy SELECT id,project_id,number,title,description,outcome,status,'
+                       'target_date,version,created_by,created_at,updated_at,idempotency_key FROM milestones')
             db.execute('DROP TABLE milestones')
             db.execute('ALTER TABLE milestones_legacy RENAME TO milestones')
         with sqlite3.connect(path) as db:
