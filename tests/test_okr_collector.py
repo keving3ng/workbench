@@ -41,6 +41,7 @@ class CollectOnce(unittest.TestCase):
                                              'github_hosted_minutes': 7.0, 'other_self_hosted_minutes': 0.0}],
             'ci_per_pr_by_day': [],
             'peak_queue_by_day': [],
+            'pickup_by_day': [],
             'runner_failure_rule': 'rule',
             'ci_per_pr_rule': 'rule',
             'peak_rule': 'rule',

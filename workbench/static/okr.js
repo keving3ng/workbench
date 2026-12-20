@@ -19,10 +19,12 @@ const ROWS = [
       + 'Seven UTC days, today partial. A dash means no agent blocks were observed.',
   },
   {
-    title: 'Runner job pickup time (queued to started)',
+    title: 'Runner job pickup time (queued to started), p95',
     ticket: 'BENCH-207',
-    value: (s) => `p50 ${s.pickup_seconds_p50}s · p90 ${s.pickup_seconds_p90}s (n=${s.pickup_sample})`,
-    note: 'GitHub job timestamps, jonas-label jobs, last 7 days',
+    value: (s) => (s.pickup_by_day ? pickupDays(s.pickup_by_day) : NOT_IN_SNAPSHOT),
+    note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
+      + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
+      + 'or cancelled before a runner took them. By UTC day queued, last 7 days (today is partial), 12 runner repos',
   },
   {
     title: '% of Actions minutes on the Jonas runner',
@@ -122,6 +124,16 @@ function ciDays(s) {
       + `(${s.ci_minutes_per_pr_sample} PRs)`
     : '7 days: no PRs went green';
   return [total, ...days].join('\n');
+}
+
+function pickupDays(days) {
+  const part = (name, r) => {
+    if (!r.jobs) return `${name} no jobs`;
+    const waiting = r.never_started ? `, ${r.never_started} never started` : '';
+    const mark = r.breached ? ' over target' : '';
+    return `${name} p95 ${r.p95_seconds}s${mark} (${r.jobs} job${r.jobs === 1 ? '' : 's'}${waiting})`;
+  };
+  return days.map((d) => `${d.day}: ${part('warm', d.warm)} · ${part('cold', d.cold)}`).join('\n');
 }
 
 function peakDays(s) {

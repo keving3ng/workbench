@@ -298,6 +298,61 @@ def peak_queue_by_day(intervals: list[tuple], now: datetime) -> list[dict]:
     return rows
 
 
+PICKUP_TARGET_SECONDS = {"warm": 60, "cold": 180}
+WAITING_STATUSES = ("queued", "waiting", "pending", "requested")
+PICKUP_RULE = (
+    "Pickup = started_at minus created_at for every jonas-label job created that UTC day in the 12 runner repos. "
+    "Jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
+    "a runner (cancelled while queued) counts created to completed, so dropping jobs cannot improve the number. "
+    "Cold = no jonas job was running when the job was queued (the controller had to scale up from zero); "
+    "warm = at least one was. p95 per day for each; target p95 under 60 s warm and under 180 s cold, "
+    "breached when the day's p95 is over target. Proposed target, awaiting Kevin's confirmation."
+)
+
+
+def pickup_wait(created: str, started: str | None, completed: str | None, now: datetime) -> tuple[float, bool]:
+    if started:
+        return (parse(started) - parse(created)).total_seconds(), True
+    return ((parse(completed) if completed else now) - parse(created)).total_seconds(), False
+
+
+def add_pickup(job: dict, pickups: list[tuple]) -> None:
+    if JONAS_LABEL not in job.get("labels", []) or not job.get("created_at"):
+        return
+    ran = job.get("status") not in WAITING_STATUSES and bool(job.get("runner_name"))
+    pickups.append((job["created_at"], job.get("started_at") if ran else None, job.get("completed_at")))
+
+
+def p95(values: list[float]) -> float:
+    return statistics.quantiles(values, n=20, method="inclusive")[18] if len(values) > 1 else values[0]
+
+
+def pickup_by_day(pickups: list[tuple], intervals: list[tuple], now: datetime) -> list[dict]:
+    running = [(parse(started), parse(completed) if completed else now)
+               for _, started, completed in intervals if started]
+    days: dict[tuple[str, str], list[tuple[float, bool]]] = {}
+    for created, started, completed in pickups:
+        moment = parse(created)
+        regime = "warm" if any(begin <= moment < end for begin, end in running) else "cold"
+        days.setdefault((created[:10], regime), []).append(pickup_wait(created, started, completed, now))
+    rows = []
+    for back in range(WINDOW_DAYS - 1, -1, -1):
+        day = (now - timedelta(days=back)).strftime("%Y-%m-%d")
+        row: dict = {"day": day}
+        for regime, target in PICKUP_TARGET_SECONDS.items():
+            waits = days.get((day, regime), [])
+            value = round(p95([wait for wait, _ in waits]), 1) if waits else None
+            row[regime] = {
+                "p95_seconds": value,
+                "jobs": len(waits),
+                "never_started": sum(not ran for _, ran in waits),
+                "target_seconds": target,
+                "breached": value is not None and value > target,
+            }
+        rows.append(row)
+    return rows
+
+
 def compute_snapshot() -> dict:
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
@@ -306,6 +361,7 @@ def compute_snapshot() -> dict:
     runner_days: dict[str, dict] = {}
     minute_days: dict[str, dict] = {}
     jonas_intervals: list[tuple] = []
+    pickups: list[tuple] = []
     for repo in REPOS:
         for run in runs_for(repo, since):
             for job in jobs_for(repo, run["id"]):
@@ -313,9 +369,10 @@ def compute_snapshot() -> dict:
                 add_runner_outcome(repo, job, runner_days)
                 add_minutes_by_day(job, minute_days)
                 add_jonas_interval(job, jonas_intervals)
+                add_pickup(job, pickups)
             if run.get("event") == "pull_request":
                 add_pr_run(repo, run, prs)
-    pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
+    started_pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
     ci_minutes = [result[1] for result in map(push_to_green, prs.values()) if result]
     return {
         "generated_at": now.isoformat(),
@@ -323,9 +380,13 @@ def compute_snapshot() -> dict:
         "repos": len(REPOS),
         "jobs_seen": tally["jobs"],
         "jonas_jobs_never_started": tally["never_started"],
-        "pickup_seconds_p50": statistics.median(pickups) if pickups else None,
-        "pickup_seconds_p90": statistics.quantiles(pickups, n=DECILES)[8] if len(pickups) >= DECILES else None,
-        "pickup_sample": len(pickups),
+        "pickup_seconds_p50": statistics.median(started_pickups) if started_pickups else None,
+        "pickup_seconds_p90": (
+            statistics.quantiles(started_pickups, n=DECILES)[8] if len(started_pickups) >= DECILES else None
+        ),
+        "pickup_sample": len(started_pickups),
+        "pickup_by_day": pickup_by_day(pickups, jonas_intervals, now),
+        "pickup_rule": PICKUP_RULE,
         "jonas_minutes_share_pct": round(100 * jonas_minutes / all_minutes, 1) if all_minutes else None,
         "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now),
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,

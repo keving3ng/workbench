@@ -21,6 +21,8 @@ METRIC_INTERVAL_SECONDS = {
     'ci_minutes_per_pr_median': DAY_SECONDS,
     'ci_minutes_per_pr_p90': DAY_SECONDS,
     'runner_queue_seconds_at_peak_p90': DAY_SECONDS,
+    'runner_pickup_seconds_p95_warm': DAY_SECONDS,
+    'runner_pickup_seconds_p95_cold': DAY_SECONDS,
 }
 
 METRIC_FIELDS = ('pickup_seconds_p50', 'pickup_seconds_p90')
@@ -29,6 +31,7 @@ JONAS_SHARE_METRIC = 'jonas_minutes_share_pct'
 JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes')
 CI_PER_PR_METRICS = (('ci_minutes_per_pr_median', 'median_minutes'), ('ci_minutes_per_pr_p90', 'p90_minutes'))
 PEAK_QUEUE_METRIC = 'runner_queue_seconds_at_peak_p90'
+PICKUP_METRICS = (('runner_pickup_seconds_p95_warm', 'warm'), ('runner_pickup_seconds_p95_cold', 'cold'))
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
 
 
@@ -113,6 +116,12 @@ def rows_for(snapshot: dict) -> list[dict]:
                   'rule': snapshot['peak_rule'], 'generated_at': generated}
         rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': PEAK_QUEUE_METRIC,
                      'value': entry['p90_seconds'], 'detail': detail})
+    for entry in snapshot['pickup_by_day']:
+        for metric, regime in PICKUP_METRICS:
+            detail = {key: value for key, value in entry[regime].items() if key != 'p95_seconds'}
+            detail.update(rule=snapshot['pickup_rule'], generated_at=generated)
+            rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': metric,
+                         'value': entry[regime]['p95_seconds'], 'detail': detail})
     for row in rows:
         row['day'] = row['sampled_at'][:10]
     return rows
