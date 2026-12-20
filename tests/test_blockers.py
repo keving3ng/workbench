@@ -115,16 +115,17 @@ class Blockers(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertIn(b'Why it',body)
 
-    def park(self, owner: str, route: str) -> dict:
+    def park(self, owner: str, route: str, reason: str = 'Test line budget exceeded') -> dict:
         task=self.task(status='ready')
         claim=self.store.claim({},owner,task['id'])
+        blocker = self.blocker(owner='user') | {'reason': reason}
         if route=='release':
-            return self.store.claim({'to_status':'blocked','blocker':self.blocker(owner='user')},owner,task['id'],
+            return self.store.claim({'to_status':'blocked','blocker':blocker},owner,task['id'],
                                     claim['claim_token'],'release')
-        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
+        data={'version':claim['version'],'status':'blocked','blocker':blocker}
         return self.store.update_task(task['id'],data,owner,claim['claim_token'])
 
-    def test_bench_137_last_claim_owner_resumes_blocked_ticket_and_completes_over_rest(self) -> None:
+    def test_bench_137_bench_229_count_policy_blocks_once_across_resume_and_completion(self) -> None:
         from test_http import HTTP
 
         http = HTTP()
@@ -147,6 +148,10 @@ class Blockers(unittest.TestCase):
                 self.assertEqual(resumed['actor'],'agent-one')
                 body=json.loads(resumed['body'])
                 self.assertEqual((body['from'],body['reason']),('blocked','keg-stamper tapped'))
+
+        self.park('agent-one','update','Product assertion failed')
+        status,_,report=http.call('GET','/api/okr/test-restrictions')
+        self.assertEqual((status,report['blocked'],report['observed']),(200,2,3))
 
     def test_bench_137_blocked_ticket_refuses_claims_beyond_its_parking_owner(self) -> None:
         other=self.park('worker','release')

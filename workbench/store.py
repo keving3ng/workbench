@@ -14,7 +14,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import burndown, dashboard, finished, wait_graph
+from workbench import burndown, dashboard, finished, test_restrictions, wait_graph
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
@@ -2414,6 +2414,16 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         else:
             db.execute('UPDATE tasks SET claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
 
+    def _classify_block(self, db: sqlite3.Connection, task: dict, actor: str, blocker: dict) -> None:
+        if actor == HUMAN_ACTOR or task['claim_owner'] != actor:
+            return
+        category = test_restrictions.classification(blocker['reason'])
+        self.event(db, task['id'], task['project_id'], 'agent_block_classified', actor, category)
+
+    def test_restriction_report(self) -> dict:
+        with self.connect() as db:
+            return test_restrictions.restriction_report(db)
+
     def _update_events(
         self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, outcome: ReviewOutcome
     ) -> None:
@@ -2440,6 +2450,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             values['title'].strip(),
             body_text,
         )
+        if changes.get('status') == 'blocked' and values['blocker']:
+            self._classify_block(db, old, actor, values['blocker'])
         self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))
         if outcome.review_exit=='withdrawn':
             self.event(db,key,old['project_id'],'review_withdrawn',actor,json.dumps({'actor':actor,'reason':string(data,'reason',required=True),'from':'review','to':values['status']}))
@@ -3051,6 +3063,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         if req.action=='release':
             self._claim_release(db, key, req)
             if (req.data.get('to_status') or 'ready') == 'blocked':
+                self._classify_block(db, task, req.actor, req.data['blocker'])
                 self.record_blocking_dependency(db, key, validate_blocker(req.data.get('blocker')), req.actor)
                 wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
         elif req.action=='transfer':
