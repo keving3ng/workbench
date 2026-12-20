@@ -1,15 +1,6 @@
-"""BENCH-208: post platform OKR values to Workbench's history store, each metric at its own interval.
-
-Each metric has a collection interval (METRIC_INTERVAL_SECONDS). The job can run as often as the fastest
-interval needs; on each run it posts only the metrics whose last sample is older than their interval.
-Daily aggregates are posted at their day's 00:00 UTC sample time. Boardroom reads the history back from
-GET /api/okr/history.
-
-Needs WORKBENCH_URL and WORKBENCH_TOKEN in the environment, and `gh` authenticated to read the runner repos.
-Usage: python3 scripts/okr_collect.py
-"""
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
@@ -17,13 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from okr_github import compute_snapshot  # noqa: E402
+from okr_github import compute_snapshot
 
 HOUR_SECONDS = 3600
 DAY_SECONDS = 86400
 
-# Starting intervals. Pickup and queue times move within the day, so they are sampled hourly.
-# The rest move slowly, so they are sampled daily. Tune these from the history.
 METRIC_INTERVAL_SECONDS = {
     'pickup_seconds_p50': HOUR_SECONDS,
     'pickup_seconds_p90': HOUR_SECONDS,
@@ -41,6 +30,36 @@ JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hos
 CI_PER_PR_METRICS = (('ci_minutes_per_pr_median', 'median_minutes'), ('ci_minutes_per_pr_p90', 'p90_minutes'))
 PEAK_QUEUE_METRIC = 'runner_queue_seconds_at_peak_p90'
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
+
+
+SUPERVISOR_METRIC = 'bullpen_supervisor_touch_pct'
+SUPERVISOR_PATH = b'src/coordinator/supervisor.ts'
+
+
+def supervisor_sample(repo: Path, ref: str, window: int = 100) -> dict:
+    raw = subprocess.check_output(
+        ['git', 'log', '--no-color', '--no-notes', '--no-renames', '--diff-merges=first-parent',
+         '--format=%x00%H', '--name-only', f'-{window}', ref, '--'], cwd=repo, timeout=30,
+    )
+    commits = raw.split(b'\0')[1:]
+    if len(commits) != window:
+        raise ValueError('Insufficient history for supervisor OKR')
+    touches = sum(SUPERVISOR_PATH in entry.splitlines()[1:] for entry in commits)
+    return {
+        'metric': SUPERVISOR_METRIC, 'sampled_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'value': 100 * touches / window,
+        'detail': {'touches': touches, 'commits': window, 'head': commits[0].splitlines()[0].decode('ascii')},
+    }
+
+
+def collect_supervisor(url: str, token: str, history: list[dict], now: datetime) -> None:
+    latest = last_sample_times(history).get(SUPERVISOR_METRIC)
+    if latest and latest.astimezone(timezone.utc).date() == now.date():
+        return
+    repo = Path(__file__).resolve().parents[2] / 'bullpen'
+    subprocess.run(['git', 'fetch', '--no-tags', '--no-write-fetch-head', 'origin',
+                    'refs/heads/main:refs/remotes/origin/main'], check=True, cwd=repo, timeout=60)
+    post_rows(url, token, [supervisor_sample(repo, 'refs/remotes/origin/main')])
 
 
 def fastest_interval_seconds() -> int:
@@ -118,7 +137,13 @@ def post_rows(url: str, token: str, rows: list[dict]) -> dict:
 def main() -> None:
     url = os.environ['WORKBENCH_URL']
     token = os.environ['WORKBENCH_TOKEN']
-    due = due_metrics(fetch_history(url), datetime.now(timezone.utc))
+    history = fetch_history(url)
+    now = datetime.now(timezone.utc)
+    try:
+        collect_supervisor(url, token, history, now)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        print(f'Supervisor OKR unavailable: {type(error).__name__}', file=sys.stderr)
+    due = due_metrics(history, now)
     if not due:
         print(json.dumps({'written': 0, 'due': []}))
         return

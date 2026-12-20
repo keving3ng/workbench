@@ -1,10 +1,3 @@
-"""BENCH-208: history of platform OKR values, read by Boardroom.
-
-One row per (metric, sampled_at). Samples can arrive at any frequency, so intraday points are kept.
-A row may give sampled_at (ISO 8601) or, for older collectors, only a day (YYYY-MM-DD), which is
-stored as that day at 00:00 UTC. The older day-keyed table okr_history is copied into okr_samples on
-first use and left in place.
-"""
 import json
 import re
 import sqlite3
@@ -29,7 +22,6 @@ def ensure_okr_history_table(db: sqlite3.Connection) -> None:
 
 
 def sample_time_for(row: dict) -> tuple[str, str]:
-    """Return (sampled_at, day) for a row. A bare day is accepted from older collectors."""
     sampled_at = row.get('sampled_at')
     day = row.get('day')
     if sampled_at is None:
