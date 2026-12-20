@@ -2,6 +2,15 @@ const NOT_INSTRUMENTED = 'not instrumented yet';
 const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
 const ROWS = [
   {
+    title: 'Agent runs blocked by test restrictions',
+    ticket: 'BENCH-229 · I-M3',
+    live: '/api/okr/test-restrictions',
+    value: restrictionDays,
+    note: 'Reduce avoidable test-policy blocks. Counts each claimed run ending in a reported test budget or policy block once. '
+      + 'Excludes ordinary assertion failures and retries within a run. Estimated from blocker wording since Dec 19, 2026. '
+      + 'Seven UTC days, today partial. A dash means no agent blocks were observed.',
+  },
+  {
     title: 'Runner job pickup time (queued to started)',
     ticket: 'BENCH-207',
     value: (s) => `p50 ${s.pickup_seconds_p50}s · p90 ${s.pickup_seconds_p90}s (n=${s.pickup_sample})`,
@@ -69,6 +78,13 @@ const ROWS = [
   },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
+
+function restrictionDays(report) {
+  if (!report) return 'Report unavailable';
+  if (!report.observed) return 'No agent blocks observed yet';
+  const lines = report.daily.map((d) => d.day + ' · ' + (d.blocked ?? '—'));
+  return [report.blocked + ' of ' + report.observed + ' blocked runs (7 days)', ...lines].join('\n');
+}
 
 function shareDays(s) {
   const days = s.jonas_minutes_share_by_day.map((d) => {

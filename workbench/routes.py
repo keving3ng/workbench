@@ -73,6 +73,7 @@ API_INDEX = {
         'POST /api/tasks/{id}/review',
         'GET /api/task-counts?project_id=...&q=...&work_type=...&milestone_id=...',
         'GET /api/stats?project_id=...',
+        'GET /api/okr/test-restrictions (agent blocks attributed to test policy, seven UTC days)',
         'GET /api/okr/auth-coverage (daily authenticated vs unauthenticated API request counts, coverage_pct)',
         'GET /api/okr/history?metric=... (daily platform OKR values)',
         'GET /api/okr/restarts?days=30 (restart to first health check or first job; mean recovery seconds)',
@@ -369,6 +370,10 @@ def record_restart(c: RouteContext) -> Response:
     return created(c.store.record_restart(c.body(), c.actor))
 
 
+def test_restrictions(c: RouteContext) -> Response:
+    return ok(c.store.test_restriction_report())
+
+
 def auth_coverage(c: RouteContext) -> Response:
     return ok(AuthStore(c.store).auth_coverage_daily())
 
@@ -624,6 +629,7 @@ ROUTES = (
     route('GET', '/api/your-actions', your_actions),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
+    route('GET', '/api/okr/test-restrictions', test_restrictions, server_only=True),
     route('GET', '/api/okr/auth-coverage', auth_coverage, server_only=True),
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
