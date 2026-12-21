@@ -431,6 +431,28 @@ coordinator claims it and reads `waiting.metric`), or to `blocked` with a user-o
 
 `completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.
 
+## Usage rows (BENCH-237)
+
+Bullpen reports one Claude usage row per attempt (session) and ticket, or per SDK turn with no ticket, to
+`POST /api/usage-rows`. The sender's outbox and field names are BULLPEN-219's.
+
+- Writes need an agent token (401 without one, 403 for a signed-in person). The row belongs to the token's
+  agent; a body `agent` naming anyone else is refused with 403.
+- Body: `idempotency_key`, `session_id`, `task_id` (null for unattributed work), `source` (lowercase name such as
+  `coordinator` or `leon_chat`), `recorded_at` (ISO time with a zone, never more than 10 minutes ahead; late rows
+  are fine), and optional `machine`, `model`, `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
+  `cache_creation_input_tokens`, `estimated_cost_usd`, `quality_flags` (list of lowercase names such as
+  `partial`). The key must be `session_id:task_id` (`:unattributed` when there is no ticket), optionally followed
+  by `:turn`, so a genuine retry (a new session) is a new row. Body limit 16 KB.
+- Missing or null counts are stored as unknown, never as zero. Other fields (prompts, credentials) are never stored.
+- 201: stored. 409 `usage_row_duplicate`: the key is already held with the same or less detail. 409
+  `usage_row_conflict`: the key is held with different known values; the first row is kept. 200 with
+  `reconciled`: a later post of the same key filled fields that were unknown; known values never change.
+  400: malformed (the sender refuses the row for good).
+- `GET /api/usage-rows?days=7&idempotency_key=...` returns `tickets` (per ticket, `unattributed` for no ticket:
+  rows, sessions, sums of known values and `<field>_unknown` counts, `flagged_rows`) and the latest 100 `items`.
+  Kevin's session sees every reporter; an agent token sees only its own rows; no credential gets 401.
+
 ## Authentication (BENCH-85)
 
 The actor of a request comes from a credential, not from a header.

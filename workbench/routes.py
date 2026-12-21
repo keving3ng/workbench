@@ -22,6 +22,7 @@ from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
 from workbench.store import CANCELLATION_RESOLUTIONS, is_truthy
+from workbench.usage_rows import BODY_LIMIT as USAGE_BODY_LIMIT
 from workbench.waiting import wait_for_work
 from workbench.work_types import WORK_TYPES
 
@@ -447,6 +448,18 @@ def record_agent_run(c: RouteContext) -> Response:
     return created(c.store.record_run(c.body(), c.actor))
 
 
+def record_usage_row(c: RouteContext) -> Response:
+    require(c.authenticated, 'Usage rows need an agent token', 401)
+    require(not c.human, 'Usage rows are reported by agents, not by a signed-in person', 403)
+    status, row = c.store.record_usage_row(c.body(USAGE_BODY_LIMIT), c.actor)
+    return Response(status, row)
+
+
+def usage_rows(c: RouteContext) -> Response:
+    require(c.authenticated, 'Send an agent token or sign in to read usage rows', 401)
+    return ok(c.store.usage_report(None if c.human_session else c.actor, c.query))
+
+
 def agent_run_summary(c: RouteContext) -> Response:
     require(c.human_session, 'Only Kevin can read run metrics', 403)
     return ok({'items': c.store.run_summary()})
@@ -656,6 +669,8 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/review', review_task, server_only=True),
     route('POST', '/api/agent-runs', record_agent_run, server_only=True),
     route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
+    route('POST', '/api/usage-rows', record_usage_row, server_only=True),
+    route('GET', '/api/usage-rows', usage_rows, server_only=True),
     route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
     route('GET', '/api/boardroom/sync', sync_changes, server_only=True, capability='boardroom_sync'),
     route('POST', '/api/boardroom/records', record_boardroom_record, server_only=True, capability='boardroom_write'),

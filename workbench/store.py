@@ -92,6 +92,7 @@ from workbench.statuses import (
     status_input,
 )
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
+from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
@@ -597,6 +598,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             ensure_role_table(db)
             ensure_boardroom_table(db)
             ensure_run_metrics_table(db)
+            ensure_usage_rows_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
             self.migrate_missing_completion_times(db)
@@ -1102,6 +1104,16 @@ e.kind='completed_at_unknown')""").fetchall():
         row = validate_run(data, actor)
         with self.transaction() as db:
             return insert_run(db, row)
+
+    def record_usage_row(self, data: dict, actor: str, now: float | None = None) -> tuple[int, dict]:
+        moment = time.time() if now is None else now
+        row = validate_usage_row(data, actor, moment)
+        with self.transaction() as db:
+            return record_usage_row(db, row, moment)
+
+    def usage_report(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return usage_report(db, reporter, query, time.time() if now is None else now)
 
     def sync_changes(self, cursor: str | None, limit: str | None = None) -> dict:
         position, size = decode_cursor(cursor), page_limit(limit)
