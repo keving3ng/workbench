@@ -60,3 +60,11 @@ test('BENCH-107: every task in the real /api/tasks payload renders a row', () =>
   assert.ok(payload.items.length >= 4);
   payload.items.forEach(task => assert.match(textOf([taskRow(task)]), new RegExp(task.id)));
 });
+
+test('BENCH-236: the ticket page names the work category, where it came from and what is missing', () => {
+  const task = fixture('task.json');
+  assert.equal(task.effective_category.source, 'fallback');
+  assert.match(Labels.categoryNote(task), /^Product \(nothing set, so the default\)\. .*set no work category/);
+  const fromMilestone = { effective_category: { category: 'factory', source: 'milestone', source_id: 'I-M3', issues: [] } };
+  assert.equal(Labels.categoryNote(fromMilestone), 'Factory (from I-M3)');
+});

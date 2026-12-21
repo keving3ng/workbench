@@ -9,6 +9,7 @@ COMMENT_SUMMARY_CHARS = 200
 
 COMPACT_FIELDS = {
     'tasks': TASK_SUMMARY_FIELDS,
+    'ready': (*TASK_SUMMARY_FIELDS, 'work_category', 'effective_category'),
     'interrupted': (
         *TASK_SUMMARY_FIELDS, 'last_activity_at', 'stalled_for_seconds', 'last_progress_at', 'interruption_reason',
     ),
@@ -44,7 +45,7 @@ def compact_ready_queue(query: dict, result: dict) -> dict:
         return result
     resolved = result['dependencies_resolved']
     return {
-        **compact_view(query, result, 'tasks'),
+        **compact_view(query, result, 'ready'),
         'dependencies_resolved': resolved[:result['limit']],
         'dependencies_resolved_total': len(resolved),
     }

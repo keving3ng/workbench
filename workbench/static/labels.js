@@ -27,6 +27,16 @@
     ['', 'Unspecified (legacy cancelled)']
   ];
   const workTypes = { planned: 'Planned', experimental: 'Experimental', research: 'Research', proposal: 'Proposal' };
+  const workCategories = { product: 'Product', factory: 'Factory', evaluation: 'Evaluation', emergency: 'Emergency' };
+  const categorySources = { ticket: 'set on this ticket', milestone: 'from', project: 'default of project', fallback: 'nothing set, so the default' };
+
+  function categoryNote(task) {
+    const found = task && task.effective_category;
+    if (!found) return '';
+    const origin = [categorySources[found.source], found.source === 'ticket' ? '' : found.source_id].filter(Boolean).join(' ');
+    return [`${workCategories[found.category]} (${origin})`, ...found.issues.map(issue => issue.message)].join('. ');
+  }
+
   const documentStates = {
     published: 'Published',
     draft: 'Draft',
@@ -53,6 +63,8 @@
     cancellationChoices,
     cancellationLabel,
     workTypes,
+    workCategories,
+    categoryNote,
     documentStates,
     milestoneNames,
     priorities,

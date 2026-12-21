@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 32,
+  "mcp_schema_version": 33,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -311,6 +311,19 @@
               },
               "title": {
                 "type": "string"
+              },
+              "work_category": {
+                "enum": [
+                  "product",
+                  "factory",
+                  "evaluation",
+                  "emergency",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "work_type": {
                 "enum": [
@@ -733,6 +746,19 @@
         },
         "version": {
           "type": "integer"
+        },
+        "work_category": {
+          "enum": [
+            "product",
+            "factory",
+            "evaluation",
+            "emergency",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "work_type": {
           "enum": [
@@ -1468,6 +1494,19 @@
         },
         "version": {
           "type": "integer"
+        },
+        "work_category": {
+          "enum": [
+            "product",
+            "factory",
+            "evaluation",
+            "emergency",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1515,6 +1554,19 @@
         },
         "update": {
           "type": "boolean"
+        },
+        "work_category": {
+          "enum": [
+            "product",
+            "factory",
+            "evaluation",
+            "emergency",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2147,6 +2199,19 @@
           ],
           "type": [
             "object",
+            "null"
+          ]
+        },
+        "work_category": {
+          "enum": [
+            "product",
+            "factory",
+            "evaluation",
+            "emergency",
+            null
+          ],
+          "type": [
+            "string",
             "null"
           ]
         },

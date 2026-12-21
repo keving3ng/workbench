@@ -20,6 +20,17 @@
       "depends_on": [],
       "description": "Build it.",
       "dispatch_hold": null,
+      "effective_category": {
+        "category": "product",
+        "issues": [
+          {
+            "code": "category_missing",
+            "message": "APP-1, its milestone and project app set no work category; using product until one is set"
+          }
+        ],
+        "source": "fallback",
+        "source_id": null
+      },
       "effective_milestone_id": null,
       "id": "APP-1",
       "labels": [],
@@ -58,6 +69,7 @@
       "updated_by": "agent-one",
       "version": 3,
       "waiting": null,
+      "work_category": null,
       "work_type": "planned"
     },
     {
@@ -80,6 +92,17 @@
       "depends_on": [],
       "description": "",
       "dispatch_hold": null,
+      "effective_category": {
+        "category": "product",
+        "issues": [
+          {
+            "code": "category_missing",
+            "message": "APP-2, its milestone and project app set no work category; using product until one is set"
+          }
+        ],
+        "source": "fallback",
+        "source_id": null
+      },
       "effective_milestone_id": null,
       "id": "APP-2",
       "labels": [],
@@ -118,6 +141,7 @@
       "updated_by": "agent-two",
       "version": 3,
       "waiting": null,
+      "work_category": null,
       "work_type": "planned"
     },
     {
@@ -142,6 +166,17 @@
       "depends_on": [],
       "description": "",
       "dispatch_hold": null,
+      "effective_category": {
+        "category": "product",
+        "issues": [
+          {
+            "code": "category_missing",
+            "message": "APP-3, its milestone and project app set no work category; using product until one is set"
+          }
+        ],
+        "source": "fallback",
+        "source_id": null
+      },
       "effective_milestone_id": null,
       "id": "APP-3",
       "labels": [],
@@ -180,6 +215,7 @@
       "updated_by": "agent-one",
       "version": 3,
       "waiting": null,
+      "work_category": null,
       "work_type": "planned"
     },
     {
@@ -202,6 +238,17 @@
       "depends_on": [],
       "description": "",
       "dispatch_hold": null,
+      "effective_category": {
+        "category": "product",
+        "issues": [
+          {
+            "code": "category_missing",
+            "message": "APP-5, its milestone and project app set no work category; using product until one is set"
+          }
+        ],
+        "source": "fallback",
+        "source_id": null
+      },
       "effective_milestone_id": null,
       "id": "APP-5",
       "labels": [],
@@ -240,6 +287,7 @@
       "updated_by": "human",
       "version": 1,
       "waiting": null,
+      "work_category": null,
       "work_type": "planned"
     },
     {
@@ -262,6 +310,17 @@
       "depends_on": [],
       "description": "",
       "dispatch_hold": null,
+      "effective_category": {
+        "category": "product",
+        "issues": [
+          {
+            "code": "category_missing",
+            "message": "APP-4, its milestone and project app set no work category; using product until one is set"
+          }
+        ],
+        "source": "fallback",
+        "source_id": null
+      },
       "effective_milestone_id": null,
       "id": "APP-4",
       "labels": [],
@@ -300,6 +359,7 @@
       "updated_by": "human",
       "version": 1,
       "waiting": null,
+      "work_category": null,
       "work_type": "planned"
     }
   ],

@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterable
 from datetime import date
 
+from workbench import work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
 from workbench.errors import Problem, require, string
 from workbench.statuses import STATES, TERMINAL
@@ -390,6 +391,7 @@ JOIN tree ON tree.id=t.id''',
                         int(values['dispatch_hold']),
                     ),
                 )
+            category = work_categories.save_default(db, ('milestones', key), old, values, human)
             db.execute('DELETE FROM milestone_projects WHERE milestone_id=?',(key,))
             db.executemany(
                 'INSERT INTO milestone_projects(milestone_id,project_id) VALUES(?,?)', [(key, p) for p in project_ids]
@@ -402,7 +404,9 @@ JOIN tree ON tree.id=t.id''',
                 actor,
                 json.dumps(
                     {'milestone_id': key, 'title': title, 'status': values['status'],
-                     'dispatch_hold': values['dispatch_hold']}
+                     'dispatch_hold': values['dispatch_hold'], 'work_category': category}
+                    | ({'work_category_from': old.get('work_category')}
+                       if old and old.get('work_category') != category else {})
                 ),
             )
             return self.milestone(db,key)

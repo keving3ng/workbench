@@ -129,6 +129,13 @@ FIELDS = {
         'description': 'Estimated ticket complexity score from 1 to 10 points.',
     },
     'work_type': {'type': 'string', 'enum': ['planned', 'experimental', 'research', 'proposal']},
+    'work_category': {
+        'type': ['string', 'null'],
+        'enum': ['product', 'factory', 'evaluation', 'emergency', None],
+        'description': 'Ticket intent override for the work category. Null inherits from the effective milestone, '
+        'then the project default. Priority never sets it. task shows effective_category {category, source, '
+        'source_id, issues}.',
+    },
     'parent_id': {'type': ['string', 'null']},
     'milestone_id': {'type': ['string', 'null']},
     'project_id': TEXT,
@@ -154,6 +161,12 @@ FIELDS = {
     'idempotency_key': TEXT,
     'version': {'type': 'integer'},
 }
+
+
+def default_category(owner: str) -> dict:
+    return {**FIELDS['work_category'], 'description': f'Default work category for {owner}; only Kevin sets it.'}
+
+
 SCHEDULE_FIELDS = {
     'project_id': TEXT,
     'title': TEXT,
@@ -262,6 +275,7 @@ TOOLS = [
             'status_reason': TEXT,
             'resume_on': TEXT,
             'require_proof': {'type': 'boolean'},
+            'work_category': default_category('the project\'s tickets'),
         },
         ['id', 'name'],
     ),
@@ -305,6 +319,7 @@ TOOLS = [
             'target_date': {'type': ['string', 'null']},
             'dispatch_hold': {'type': 'boolean'},
             'version': {'type': 'integer'},
+            'work_category': default_category('tickets under this milestone'),
             'idempotency_key': TEXT,
         },
         ['title'],

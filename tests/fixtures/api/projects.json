@@ -16,7 +16,8 @@
       "resume_on": "",
       "status": "active",
       "status_reason": "",
-      "updated_at": 1800000000.001
+      "updated_at": 1800000000.001,
+      "work_category": null
     }
   ]
 }

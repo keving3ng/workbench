@@ -14,7 +14,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import burndown, dashboard, finished, test_restrictions, wait_graph
+from workbench import burndown, dashboard, finished, test_restrictions, wait_graph, work_categories
 from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
@@ -467,6 +467,7 @@ UPDATE_FIELDS = (
     'labels',
     'result',
     'work_type',
+    'work_category',
     'parent_id',
     'milestone_id',
     'blocker',
@@ -582,6 +583,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_documents(db)
             self._migrate_artifacts_and_milestones(db)
             ensure_hold_column(db)
+            work_categories.ensure_category_columns(db)
             self._migrate_task_columns(db)
             self._migrate_block_dates(db)
             self._migrate_priorities(db, previous_schema_version)
@@ -1437,6 +1439,8 @@ e.kind='completed_at_unknown')""").fetchall():
         item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
         self.hierarchy(db,item)
         item['dispatch_hold']=hold_for(db,item)
+        if 'work_category' in item:
+            item['effective_category']=work_categories.resolve(db,item)
         return item
 
     def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
@@ -1536,7 +1540,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                     int(require_proof),
                 ),
             )
+            category = work_categories.save_default(db, ('projects', key), previous, values, actor == HUMAN_ACTOR)
             self.event(db, None, key, 'project_updated' if previous else 'project_created', actor, key)
+            if category != (previous or {}).get('work_category'):
+                change = {'from': (previous or {}).get('work_category'), 'to': category}
+                self.event(db, None, key, 'project_category_changed', actor, json.dumps(change))
             if previous and previous['status'] != status:
                 self.event(
                     db,
@@ -1761,6 +1769,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             'cancellation only applies when status is cancelled',
         )
         require(data['work_type'] in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
+        data['work_category'] = work_categories.category_input(data.get('work_category'))
         require(
             type(data['priority']) is int and 0 <= data['priority'] <= MAX_PRIORITY,
             'priority must be an integer from 0 (P0) through 3 (P3); use legacy_priority for the old scale',
@@ -1915,7 +1924,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'UPDATE tasks SET cancellation=? WHERE id=?',
                 (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
             )
-            db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+            db.execute(
+                'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
+                (values['complexity'], values['work_category'], key),
+            )
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if values['status']=='done' else None,key))
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
@@ -1951,6 +1963,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                                 'labels',
                                 'result',
                                 'work_type',
+                                'work_category',
                                 'complexity',
                             )
                         },
@@ -2170,7 +2183,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'UPDATE tasks SET cancellation=? WHERE id=?',
             (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
         )
-        db.execute('UPDATE tasks SET complexity=? WHERE id=?', (values['complexity'], key))
+        db.execute(
+            'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
+            (values['complexity'], values['work_category'], key),
+        )
         db.execute(
             'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
         )
@@ -2187,7 +2203,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         )
         self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
         created_fields = (
-            'title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity'
+            'title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity',
+            'work_category',
         )
         self.event(
             db,
@@ -2482,7 +2499,10 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             'UPDATE tasks SET cancellation=? WHERE id=?',
             (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
         )
-        db.execute('UPDATE tasks SET complexity=? WHERE id=?',(values['complexity'],key))
+        db.execute(
+            'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
+            (values['complexity'], values['work_category'], key),
+        )
         db.execute(
             'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
         )
@@ -3623,6 +3643,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             require(task['status'] not in TERMINAL,'Cannot dispatch a closed task',409)
             if outcome == 'started' and task['status'] != 'in_progress':
                 refuse_held(db, task)
+            if outcome == 'started' and task.get('effective_category'):
+                metadata['work_category'] = work_categories.snapshot(task['effective_category'])
             event = self.event(
                 db,
                 task['id'],

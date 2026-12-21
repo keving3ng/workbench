@@ -21,11 +21,22 @@
   "description": "Build it.",
   "dispatch_hold": null,
   "documents": [],
+  "effective_category": {
+    "category": "product",
+    "issues": [
+      {
+        "code": "category_missing",
+        "message": "APP-1, its milestone and project app set no work category; using product until one is set"
+      }
+    ],
+    "source": "fallback",
+    "source_id": null
+  },
   "effective_milestone_id": null,
   "events": [
     {
       "actor": "human",
-      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"complexity\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
+      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
       "created_at": 1800000000.004,
       "id": 2,
       "kind": "created",
@@ -79,7 +90,8 @@
     "resume_on": "",
     "status": "active",
     "status_reason": "",
-    "updated_at": 1800000000.001
+    "updated_at": 1800000000.001,
+    "work_category": null
   },
   "project_id": "app",
   "recovery_checkpoint": null,
@@ -111,5 +123,6 @@
   "updated_by": "agent-one",
   "version": 3,
   "waiting": null,
+  "work_category": null,
   "work_type": "planned"
 }
