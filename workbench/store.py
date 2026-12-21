@@ -41,6 +41,7 @@ from workbench.boardroom import (
     validate_ask,
     validate_record,
 )
+from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
@@ -1017,6 +1018,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def rework_rate(self, now: float | None = None) -> dict:
         with self.connect() as db:
             return rework_report(db, time.time() if now is None else now)
+
+    def claude_usage(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return claude_usage_report(db, time.time() if now is None else now)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

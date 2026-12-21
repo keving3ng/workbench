@@ -116,7 +116,17 @@ const ROWS = [
       + 'for a review finding. Shipped: claimed by a Bullpen agent. Unknown: a later block with no readable blocker, '
       + 'or no done event in its history. Replaces the rework number on the retired Bullpen scoreboard',
   },
-  { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
+  {
+    title: 'Claude usage per shipped change, estimate, mean per week',
+    ticket: 'BENCH-250',
+    live: '/api/okr/claude-usage',
+    value: (report) => (report ? usageWeeks(report) : 'sign in to Workbench to see it'),
+    note: 'Estimate, not a bill (ccusage method: list-price dollars from token counts; no billing source). Live from '
+      + 'Workbench, last 4 weeks (Monday to Sunday UTC, by the day the ticket reached done; this week is partial). '
+      + 'Per ticket: the usage Bullpen reported for it, summed over every attempt. Shipped: done and claimed by a '
+      + 'Bullpen agent. Unknown: no usage reported for the ticket, or a report without an estimate. Replaces the '
+      + 'Claude usage number on the retired Bullpen scoreboard and the cancelled cost per merged PR',
+  },
 ];
 
 function supervisorShare(rows) {
@@ -224,6 +234,15 @@ function reworkWeeks(report) {
     const share = w.rework_pct === null ? 'unknown' : `${w.rework_pct}% rework`;
     const unknown = w.unknown ? `, ${w.unknown} unknown` : '';
     return `week of ${w.week}: ${share} (${w.rework} of ${w.known} shipped${unknown})`;
+  }).join('\n');
+}
+
+function usageWeeks(report) {
+  return report.weekly.slice().reverse().map((w) => {
+    if (!w.shipped) return `week of ${w.week}: unknown (nothing shipped)`;
+    const mean = w.mean_usd === null ? 'unknown' : `~$${w.mean_usd.toFixed(2)} per change (~$${w.total_usd.toFixed(2)} total)`;
+    const unknown = w.unknown ? `, ${w.unknown} unknown` : '';
+    return `week of ${w.week}: ${mean} (${w.known} of ${w.shipped} shipped${unknown})`;
   }).join('\n');
 }
 
