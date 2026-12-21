@@ -4,9 +4,10 @@ import time
 from collections.abc import Iterable
 from datetime import date
 
-from workbench import work_categories
+from workbench import milestone_summary, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
 from workbench.errors import Problem, require, string
+from workbench.paused import hides_paused
 from workbench.statuses import STATES, TERMINAL
 
 MILESTONES_SCHEMA_VERSION = 4
@@ -181,7 +182,8 @@ JOIN tree ON tree.id=t.id''',
                     409,
                 )
 
-    def milestone(self, db: sqlite3.Connection, key: str, with_tasks: bool = False) -> dict:
+    def milestone(self, db: sqlite3.Connection, key: str, with_tasks: bool = False,
+                  snapshot: milestone_summary.Snapshot | None = None, show_paused: bool = False) -> dict:
         require(self.schema_version>=MILESTONES_SCHEMA_VERSION,'No milestones in this frozen legacy snapshot',404)
         row=db.execute('SELECT * FROM milestones WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Milestone not found',404)
@@ -209,41 +211,18 @@ JOIN tree ON tree.id=t.id''',
                 (p['name'] for p in projects if p['id'] == item['project_id']),
                 projects[0]['name'] if projects else item['project_id'],
             )
-        project_ids = sorted(
-            {
-                *item['project_ids'],
-                *([item['project_id']] if item['project_id'] else []),
-                *(
-                    r[0]
-                    for r in db.execute('SELECT DISTINCT project_id FROM tasks WHERE milestone_id=?', (item['id'],))
-                ),
-            }
-        )
-        all_tasks = (
-            [
-                dict(r)
-                for r in db.execute(
-                    'SELECT id,parent_id,milestone_id,title,status,project_id FROM tasks WHERE project_id IN ('
-                    + ','.join('?' for _ in project_ids)
-                    + ')',
-                    project_ids,
-                )
-            ]
-            if project_ids
-            else []
-        )
-        lookup={r['id']:r for r in all_tasks}
-        def effective(task: dict | None) -> str | None:
-            while task:
-                if task['milestone_id']:
-                    return task['milestone_id']
-                task=lookup.get(task['parent_id'])
-            return None
-        owners={r['id']:effective(r) for r in all_tasks}
-        scoped=[r for r in all_tasks if owners[r['id']]==item['id']]
-        unassigned_projects=set(project_ids) if item['project_id'] and item['status'] not in TERMINAL else set()
-        unassigned=[r for r in all_tasks if owners[r['id']] is None and r['project_id'] in unassigned_projects]
+        snap = snapshot or milestone_summary.load(db)
+        project_ids = {
+            *item['project_ids'],
+            *([item['project_id']] if item['project_id'] else []),
+            *(r['project_id'] for r in snap.tasks.values() if r['milestone_id'] == item['id']),
+        }
+        all_tasks = [r for r in snap.tasks.values() if r['project_id'] in project_ids]
+        scoped=[r for r in all_tasks if snap.effective(r['id'])==item['id']]
+        unassigned_projects=project_ids if item['project_id'] and item['status'] not in TERMINAL else set()
+        unassigned=[r for r in all_tasks if snap.effective(r['id']) is None and r['project_id'] in unassigned_projects]
         item['progress']=progress(scoped+unassigned)
+        item['summary']=milestone_summary.summarize(snap,[r['id'] for r in scoped+unassigned],show_paused)
         if with_tasks:
             item['tasks']=[self.task(db,r['id']) for r in scoped]
         return item
@@ -275,17 +254,23 @@ JOIN tree ON tree.id=t.id''',
             raise Problem(400,'limit and offset must be integers') from parse_error
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
+            snap = milestone_summary.load(db)
+            show_paused = not hides_paused(filters)
             return [
-                self.milestone(db, r[0])
+                self.milestone(db, r[0], snapshot=snap, show_paused=show_paused)
                 for r in db.execute(
                     sql + ' ORDER BY target_date IS NULL,target_date,created_at,id LIMIT ? OFFSET ?',
                     [*args, limit, offset],
                 )
             ]
 
-    def milestone_detail(self, key: str) -> dict:
+    def every_milestone(self, db: sqlite3.Connection) -> list[dict]:
+        snap = milestone_summary.load(db)
+        return [self.milestone(db, r[0], snapshot=snap) for r in db.execute('SELECT id FROM milestones')]
+
+    def milestone_detail(self, key: str, filters: dict | None = None) -> dict:
         with self.connect() as db:
-            return self.milestone(db,key,True)
+            return self.milestone(db, key, True, show_paused=not hides_paused(filters))
 
     def milestone_project_ids(self, db: sqlite3.Connection, data: dict, old: dict | None, project: str | None) -> list:
         project_ids=data.get('project_ids',old.get('project_ids') if old else None) or []

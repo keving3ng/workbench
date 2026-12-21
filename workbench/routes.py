@@ -272,7 +272,7 @@ def create_milestone(c: RouteContext) -> Response:
 
 
 def milestone_detail(c: RouteContext) -> Response:
-    return ok(c.store.milestone_detail(c.params['id']))
+    return ok(c.store.milestone_detail(c.params['id'], c.query))
 
 
 def update_milestone(c: RouteContext) -> Response:

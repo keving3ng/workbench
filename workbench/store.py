@@ -4124,9 +4124,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'projects': [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects')],
                 'tasks': [self.task(db, r[0]) for r in db.execute('SELECT id FROM tasks')],
                 'documents': [self.document(db, r[0], True) for r in db.execute('SELECT id FROM documents')],
-                'milestones': [self.milestone(db, r[0]) for r in db.execute('SELECT id FROM milestones')]
-                if self.schema_version >= MILESTONES_SCHEMA_VERSION
-                else [],
+                'milestones': self.every_milestone(db) if self.schema_version >= MILESTONES_SCHEMA_VERSION else [],
                 'schedules': [self.schedule(db, r[0]) for r in db.execute('SELECT id FROM schedules')]
                 if self.schema_version >= SCHEDULES_SCHEMA_VERSION
                 else [],

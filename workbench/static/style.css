@@ -201,3 +201,4 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .dash-svg.dash-heatmap{max-width:660px}.dash-heatmap .dash-axis{font-size:6px}@media(max-width:1050px){.dash-heatmap .dash-axis{font-size:8px}}@media(max-width:720px){.dash-heatmap .dash-axis{font-size:10px}}
 @media(prefers-color-scheme:dark){.home-dashboard{--ink:#c9d1cb;--ink2:#7f8983}}
 .home-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);margin:0 0 18px}.home-tabs button{padding:0 0 12px;font-size:13px;color:#7d8679;border-bottom:2px solid transparent;margin-bottom:-1px}.home-tabs button.active{border-bottom-color:#527b55;color:#385c3e;font-weight:600}.content[data-home-tab=stats] :is(#stats,.toolbar,.table-head,#task-list,#load-more,.list-footer),.content[data-home-tab=tasks] #home-dashboard{display:none!important}
+.milestone-summary-line{font-size:12px;margin-top:4px;overflow-wrap:anywhere}
