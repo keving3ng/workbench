@@ -106,6 +106,16 @@ const ROWS = [
       + 'claimed by a Bullpen agent. Unknown: a block with no owner or recorded as Leon reviews. Replaces the '
       + 'time-waiting-on-Kevin number on the retired Bullpen scoreboard',
   },
+  {
+    title: 'Rework rate on shipped changes, share per week',
+    ticket: 'BENCH-249',
+    live: '/api/okr/rework',
+    value: (report) => (report ? reworkWeeks(report) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench, last 4 weeks (Monday to Sunday UTC, by the day the ticket first reached done; recent '
+      + 'weeks can still gain rework). Rework: after its first done the ticket went back to ready, or was blocked '
+      + 'for a review finding. Shipped: claimed by a Bullpen agent. Unknown: a later block with no readable blocker, '
+      + 'or no done event in its history. Replaces the rework number on the retired Bullpen scoreboard',
+  },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
 
@@ -205,6 +215,15 @@ function waitingWeeks(report) {
     const mean = w.mean_hours === null ? 'unknown' : `${w.mean_hours} h per change (${w.total_hours} h total)`;
     const unknown = w.unknown ? `, ${w.unknown} unknown` : '';
     return `week of ${w.week}: ${mean} (${w.known} of ${w.shipped} shipped${unknown})`;
+  }).join('\n');
+}
+
+function reworkWeeks(report) {
+  return report.weekly.slice().reverse().map((w) => {
+    if (!w.shipped) return `week of ${w.week}: unknown (nothing shipped)`;
+    const share = w.rework_pct === null ? 'unknown' : `${w.rework_pct}% rework`;
+    const unknown = w.unknown ? `, ${w.unknown} unknown` : '';
+    return `week of ${w.week}: ${share} (${w.rework} of ${w.known} shipped${unknown})`;
   }).join('\n');
 }
 

@@ -79,6 +79,7 @@ from workbench.review_reasons import (
     submitter_is_stale,
     superseding_task_problem,
 )
+from workbench.rework_rate import rework_report
 from workbench.role_memory import ensure_role_documents, ensure_role_table, write_role_memory
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
@@ -1012,6 +1013,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def waiting_on_kevin(self, now: float | None = None) -> dict:
         with self.connect() as db:
             return waiting_on_kevin_report(db, time.time() if now is None else now)
+
+    def rework_rate(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return rework_report(db, time.time() if now is None else now)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

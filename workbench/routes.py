@@ -81,6 +81,7 @@ API_INDEX = {
         'GET /api/okr/agent-completion?days=30 (daily clean agent completion rate: no retry, no manual fix; rule)',
         'GET /api/okr/idea-to-live (weekly median hours from ticket creation to live release, Bullpen work, 4 weeks)',
         'GET /api/okr/waiting-on-kevin (weekly mean hours each shipped change was blocked on Kevin, 4 weeks)',
+        'GET /api/okr/rework (weekly share of shipped changes reopened for rework after their first done, 4 weeks)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         (
@@ -373,6 +374,10 @@ def waiting_on_kevin(c: RouteContext) -> Response:
     return ok(c.store.waiting_on_kevin())
 
 
+def rework_rate(c: RouteContext) -> Response:
+    return ok(c.store.rework_rate())
+
+
 def read_restarts(c: RouteContext) -> Response:
     return ok(c.store.restarts(days_of(c.query)))
 
@@ -660,6 +665,7 @@ ROUTES = (
     route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
     route('GET', '/api/okr/idea-to-live', idea_to_live, server_only=True),
     route('GET', '/api/okr/waiting-on-kevin', waiting_on_kevin, server_only=True),
+    route('GET', '/api/okr/rework', rework_rate, server_only=True),
     route('POST', '/api/okr/restarts', record_restart, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/search', search),
