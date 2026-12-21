@@ -47,6 +47,7 @@ from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_h
 from workbench.documents import Documents
 from workbench.errors import Problem, require, string
 from workbench.heartbeats import ensure_heartbeat_table
+from workbench.idea_to_live import idea_to_live_report
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
@@ -1002,6 +1003,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def agent_completion(self, days: int, now: float | None = None) -> dict:
         with self.connect() as db:
             return completion_report(db, time.time() if now is None else now, days, HUMAN_ACTOR)
+
+    def idea_to_live(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return idea_to_live_report(db, time.time() if now is None else now)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,

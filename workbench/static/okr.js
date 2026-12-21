@@ -86,6 +86,16 @@ const ROWS = [
       + '(after a release, block, expired lease, takeover or changes requested). Rate = clean / tasks an agent '
       + 'claimed that reached done. Days under 24 hours old are provisional',
   },
+  {
+    title: 'Idea to live, median per week (Bullpen-shipped work)',
+    ticket: 'BENCH-247',
+    live: '/api/okr/idea-to-live',
+    value: (report) => (report ? ideaToLiveWeeks(report) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench, last 4 weeks (Monday to Sunday UTC, by the day the ticket reached done; this week '
+      + 'is partial). Per ticket: creation to the first delivery receipt with a release id. Bullpen-shipped: '
+      + 'claimed by a Bullpen agent. Unknown: no ticket that week has a release link. Replaces the idea-to-live '
+      + 'number on the retired Bullpen scoreboard',
+  },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
 
@@ -169,6 +179,14 @@ function completionDays(report) {
     + `(${d.clean} of ${d.done} clean; ${d.retried} retried, ${d.manually_fixed} fixed by hand)`
     + (d.provisional ? ', provisional' : ''));
   return [total, ...days].join('\n');
+}
+
+function ideaToLiveWeeks(report) {
+  return report.weekly.slice().reverse().map((w) => {
+    const median = w.median_hours === null ? 'unknown' : `median ${w.median_hours} h`;
+    const missing = w.missing_release ? `, ${w.missing_release} without a release link` : '';
+    return `week of ${w.week}: ${median} (${w.linked} of ${w.shipped} shipped${missing})`;
+  }).join('\n');
 }
 
 function clock(seconds) {
