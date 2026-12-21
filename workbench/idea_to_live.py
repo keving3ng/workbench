@@ -13,13 +13,15 @@ RULE = (
     'tickets with a release link; a week with none is unknown, and tickets without one are counted as missing.'
 )
 
+BULLPEN_CLAIMED = '''EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.kind IN ('claim','claim_resumed')
+             AND (e.actor='bullpen' OR e.actor LIKE 'bullpen-%'))'''
+
 SHIPPED_TASKS = '''
 SELECT t.id, t.created_at, t.completed_at,
   (SELECT min(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind='task_delivered' AND json_valid(e.body)
      AND trim(coalesce(json_extract(e.body,'$.release_id'),''))!='') AS live_at
 FROM tasks t WHERE t.status='done' AND t.completed_at>=:start AND t.completed_at<:end
-  AND EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.kind IN ('claim','claim_resumed')
-             AND (e.actor='bullpen' OR e.actor LIKE 'bullpen-%'))
+  AND ''' + BULLPEN_CLAIMED + '''
 ORDER BY t.completed_at
 '''
 

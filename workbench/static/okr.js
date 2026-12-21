@@ -96,6 +96,16 @@ const ROWS = [
       + 'claimed by a Bullpen agent. Unknown: no ticket that week has a release link. Replaces the idea-to-live '
       + 'number on the retired Bullpen scoreboard',
   },
+  {
+    title: 'Time waiting on Kevin per shipped change, mean per week',
+    ticket: 'BENCH-248',
+    live: '/api/okr/waiting-on-kevin',
+    value: (report) => (report ? waitingWeeks(report) : 'sign in to Workbench to see it'),
+    note: 'Live from Workbench, last 4 weeks (Monday to Sunday UTC, by the day the ticket reached done; this week '
+      + 'is partial). Per ticket: hours blocked with owner user, summed over its blocker history. Shipped: done and '
+      + 'claimed by a Bullpen agent. Unknown: a block with no owner or recorded as Leon reviews. Replaces the '
+      + 'time-waiting-on-Kevin number on the retired Bullpen scoreboard',
+  },
   { title: 'Cost per merged PR', ticket: 'BENCH-217', value: () => NOT_INSTRUMENTED, note: 'Model spend source not wired in' },
 ];
 
@@ -186,6 +196,15 @@ function ideaToLiveWeeks(report) {
     const median = w.median_hours === null ? 'unknown' : `median ${w.median_hours} h`;
     const missing = w.missing_release ? `, ${w.missing_release} without a release link` : '';
     return `week of ${w.week}: ${median} (${w.linked} of ${w.shipped} shipped${missing})`;
+  }).join('\n');
+}
+
+function waitingWeeks(report) {
+  return report.weekly.slice().reverse().map((w) => {
+    if (!w.shipped) return `week of ${w.week}: unknown (nothing shipped)`;
+    const mean = w.mean_hours === null ? 'unknown' : `${w.mean_hours} h per change (${w.total_hours} h total)`;
+    const unknown = w.unknown ? `, ${w.unknown} unknown` : '';
+    return `week of ${w.week}: ${mean} (${w.known} of ${w.shipped} shipped${unknown})`;
   }).join('\n');
 }
 

@@ -104,6 +104,7 @@ from workbench.verified_done import (
     proof_block_problems,
     verification_problems,
 )
+from workbench.waiting_on_kevin import waiting_on_kevin_report
 from workbench.work_types import WORK_TYPES
 
 COMPLETED_AT_SCHEMA_VERSION = 6
@@ -1007,6 +1008,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def idea_to_live(self, now: float | None = None) -> dict:
         with self.connect() as db:
             return idea_to_live_report(db, time.time() if now is None else now)
+
+    def waiting_on_kevin(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return waiting_on_kevin_report(db, time.time() if now is None else now)
 
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
@@ -3248,6 +3253,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             )
         elif action=='transfer':
             self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':req.new_owner,'reason':string(req.data,'reason',limit=2000)}))
+        elif action == 'release' and (req.data.get('to_status') or 'ready') == 'blocked':
+            blocker = json.loads(db.execute('SELECT blocker FROM tasks WHERE id=?', (key,)).fetchone()[0])
+            body = {'status': 'blocked', 'blocker': blocker, 'reason': string(req.data, 'reason') or action}
+            self.event(db, key, task['project_id'], action, actor, json.dumps(body))
         elif action != 'heartbeat':
             if action=='claim' and task['status']=='in_progress':
                 self.record_recovery(db,task,actor,reason)
