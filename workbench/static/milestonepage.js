@@ -268,16 +268,35 @@
     if (!(m.tasks || []).length) panel.append(make(doc, 'p', 'No tickets yet. Add a ticket or assign existing work from its editor.', 'muted'));
   }
 
+  function isOpen(task) {
+    return !['done', 'cancelled'].includes(task.status);
+  }
+
+  function openChildIds(tasks, parent) {
+    return tasks.filter(task => task.parent_id === parent.id && isOpen(task)).map(task => task.id);
+  }
+
+  function waitReasons(task, children) {
+    const reasons = [];
+    if (task.depends_on?.length) {
+      const open = task.blocked_by || [];
+      const still = open.length ? ' · still open: ' + open.join(', ') : ' · all finished';
+      reasons.push(`Needs ${task.depends_on.join(', ')}${still}`);
+    }
+    if (children.length) reasons.push('Waits on its own tickets: ' + children.join(', '));
+    return reasons.join(' · ');
+  }
+
   function dependencies(doc, panel, m, hooks) {
-    const waiting = (m.tasks || []).filter(task => task.depends_on?.length && !['done', 'cancelled'].includes(task.status));
+    const all = m.tasks || [];
+    const waiting = all.filter(isOpen).map(task => ({ task, children: openChildIds(all, task) }))
+      .filter(({ task, children }) => task.depends_on?.length || children.length);
     const list = make(doc, 'ul', undefined, 'milestone-ticket-list');
-    waiting.forEach(task => {
+    waiting.forEach(({ task, children }) => {
       const row = make(doc, 'li', undefined, 'milestone-ticket');
       row.dataset.taskId = task.id;
-      const open = task.blocked_by || [];
       row.append(ticketLink(doc, hooks, task.id, `${task.id} · ${task.title}`, 'milestone-ticket-link'));
-      const still = open.length ? ' · still open: ' + open.join(', ') : ' · all finished';
-      row.append(make(doc, 'span', `Needs ${task.depends_on.join(', ')}${still}`, 'milestone-ticket-reason'));
+      row.append(make(doc, 'span', waitReasons(task, children), 'milestone-ticket-reason'));
       list.append(row);
     });
     panel.append(make(doc, 'h3', 'Open tickets that wait on others'), waiting.length ? list : make(doc, 'p', 'No open ticket waits on another.', 'muted'));

@@ -85,3 +85,18 @@ test('BENCH-245 regression: an empty open milestone asks for a first ticket inst
     assert.match(nextStepText({ id: 'I-M4', title: 'Empty', projects: [], ...fields }), expected, JSON.stringify(fields));
   }
 });
+
+test('BENCH-245 regression: Dependencies lists a parent that waits on its own open tickets', () => {
+  const family = [
+    { id: 'APP-2', title: 'Feedback inbox', status: 'ready', priority: 2, depends_on: [], blocked_by: [] },
+    { id: 'APP-3', title: 'Store rows', status: 'ready', priority: 2, parent_id: 'APP-2', depends_on: [], blocked_by: [] },
+    { id: 'APP-4', title: 'List view', status: 'done', priority: 2, parent_id: 'APP-2', depends_on: [], blocked_by: [] },
+    { id: 'APP-5', title: 'Old parent', status: 'ready', priority: 2, depends_on: [], blocked_by: [] },
+    { id: 'APP-6', title: 'Finished child', status: 'done', priority: 2, parent_id: 'APP-5', depends_on: [], blocked_by: [] }
+  ];
+  const milestone = { id: 'I-M5', title: 'Family', status: 'active', projects: [], tasks: family, summary: {} };
+  const panel = page.render(doc, milestone, { tab: 'dependencies', filters: {} }, pageHooks).children[2];
+  const rows = panel.children[1].children.map(row => row.dataset.taskId);
+  assert.deepEqual(rows, ['APP-2']);
+  assert.match(text(panel), /APP-2 · Feedback inbox.*Waits on its own tickets: APP-3/);
+});
