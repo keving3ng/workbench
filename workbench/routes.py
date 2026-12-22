@@ -766,7 +766,7 @@ def ordinary_access(selected: Route, capabilities: tuple) -> bool:
     if selected.capability is not None:
         return False
     if selected.method in ('GET', 'HEAD'):
-        return capabilities == ()
+        return capabilities == () or 'workbench_write' in capabilities
     return 'workbench_write' in capabilities
 
 

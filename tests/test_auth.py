@@ -1,9 +1,11 @@
 import contextlib
+import http.server
 import io
 import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -11,7 +13,7 @@ from unittest import mock
 
 import test_http
 
-from workbench import client
+from workbench import client, mcp
 from workbench.auth import (
     LOGIN_GATE,
     AuthSettings,
@@ -709,3 +711,72 @@ class WriteGrantBench240(unittest.TestCase):
             db.execute('UPDATE agent_tokens SET capabilities = NULL WHERE id = ?', (token['id'],))
         status, _, _ = self.create(self.bearer(token, 'legacy-agent'))
         self.assertEqual(status, 201)
+
+    def new_identity(self, agent: str) -> dict:
+        return AuthStore(self.server.store).mint_token(
+            with_default_grant({'agent': agent, 'scope': 'exact', 'label': 'test'}), 'test'
+        )
+
+    def live_server(self) -> http.server.ThreadingHTTPServer:
+        from test_http import QuietHandler
+
+        httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), QuietHandler)
+        httpd.store = self.server.store
+        httpd.auth_settings = self.server.auth_settings
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return httpd
+
+    def client_env(self, token: dict, agent: str, url: str) -> dict:
+        token_file = Path(self.directory.name) / f'{agent}.token'
+        token_file.write_text(token['token'])
+        return {'WORKBENCH_URL': url, 'WORKBENCH_TOKEN_FILE': str(token_file), 'WORKBENCH_AGENT': agent}
+
+    def test_bench_240_cli_and_mcp_writes_from_a_new_identity_are_refused_with_the_access_message(self) -> None:
+        httpd = self.live_server()
+        url = f'http://127.0.0.1:{httpd.server_address[1]}'
+        token = self.new_identity('cli-agent')
+        with mock.patch.dict(os.environ, self.client_env(token, 'cli-agent', url)):
+            with self.assertRaises(RuntimeError) as cli_refused:
+                client.request('POST', '/api/tasks', {'project_id': 'tst', 'title': 'cli'})
+            with self.assertRaises(RuntimeError) as mcp_refused:
+                mcp.route_request({'method': 'POST', 'path': '/api/tasks'}, {'project_id': 'tst', 'title': 'mcp'})
+        for refused in (cli_refused, mcp_refused):
+            self.assertIn('write_access_required', str(refused.exception))
+            self.assertIn('Ask Kevin', str(refused.exception))
+        rows = self.server.store.connect().execute("SELECT id FROM tasks WHERE title IN ('cli','mcp')").fetchall()
+        self.assertEqual(len(rows), 0)
+
+    def test_bench_240_cli_and_mcp_writes_from_a_granted_identity_succeed(self) -> None:
+        httpd = self.live_server()
+        url = f'http://127.0.0.1:{httpd.server_address[1]}'
+        token = self.grant('cli-writer', ['workbench_write'])
+        with mock.patch.dict(os.environ, self.client_env(token, 'cli-writer', url)):
+            created = client.request('POST', '/api/tasks', {'project_id': 'tst', 'title': 'cli'})
+            mcp_created = mcp.route_request(
+                {'method': 'POST', 'path': '/api/tasks'}, {'project_id': 'tst', 'title': 'mcp'}
+            )
+        self.assertEqual(created['created_by'], 'cli-writer')
+        self.assertEqual(mcp_created['created_by'], 'cli-writer')
+
+    def test_bench_240_a_granted_token_reads_ordinary_endpoints(self) -> None:
+        writer = self.grant('reader', ['workbench_write'])
+        self.assertEqual(self.call('GET', '/api/tasks', extra=self.bearer(writer, 'reader'))[0], 200)
+
+    def test_bench_240_a_read_only_token_reads_its_own_token_status(self) -> None:
+        token = self.new_identity('viewer')
+        status = self.call('GET', '/api/auth/tokens', extra=self.bearer(token, 'viewer'))[0]
+        self.assertEqual(status, 200)
+        refused = self.call(
+            'POST', '/api/auth/tokens', {'agent': 'x', 'label': 'x'}, extra=self.bearer(token, 'viewer')
+        )
+        self.assertEqual(refused[0], 403)
+
+    def test_bench_240_existing_scoped_tokens_keep_their_own_endpoints_and_no_ordinary_writes(self) -> None:
+        sync = self.grant('boardroom', ['boardroom_sync'])
+        self.assertEqual(self.call('GET', '/api/boardroom/sync', extra=self.bearer(sync, 'boardroom'))[0], 200)
+        status, _, _ = self.create(self.bearer(sync, 'boardroom'))
+        self.assertEqual(status, 403)
+        writer = self.grant('chief-of-staff', ['boardroom_write'])
+        self.assertEqual(self.create(self.bearer(writer, 'chief-of-staff'))[0], 403)

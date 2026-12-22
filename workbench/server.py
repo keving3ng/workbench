@@ -14,6 +14,7 @@ from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
     LOGIN_GATE,
+    READ_METHODS,
     AuthSettings,
     AuthStore,
     identify,
@@ -177,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith('/api/auth/'):
             return False
         self.authorize(path)
-        if self.capabilities() is not None:
+        if self.capabilities() is not None and not self.reads_identity_only():
             raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
         if self.handle_auth_identity(path, method, auth):
             return True
@@ -319,6 +320,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def has_body(self) -> bool:
         return int(self.headers.get('Content-Length', '0') or '0') > 0
+
+    def reads_identity_only(self) -> bool:
+        return self.capabilities() == () and self.command in READ_METHODS
 
     def capabilities(self) -> tuple | None:
         token = self.identity.token
