@@ -54,6 +54,10 @@ def _path(graph: dict[str, set[str]], start: str, goal: str) -> list[str] | None
     return None
 
 
+def reaches(graph: dict[str, set[str]], start: str, goal: str) -> bool:
+    return _path(graph, start, goal) is not None
+
+
 def cycle_through(graph: dict[str, set[str]], key: str) -> list[str] | None:
     return _path(graph, key, key)
 

@@ -591,6 +591,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             work_categories.ensure_category_columns(db)
             self._migrate_task_columns(db)
             self._migrate_block_dates(db)
+            self._migrate_block_edges(db)
             self._migrate_priorities(db, previous_schema_version)
             self._migrate_completed_at(db)
             self._migrate_task_extras(db)
@@ -770,6 +771,36 @@ idempotency_key FROM milestones''')
                 "UPDATE tasks SET blocker=json_set(blocker,'$.check_after',?) WHERE id=?",
                 (now + BLOCK_DATE_SPREAD_SECONDS * index / len(rows), row[0]),
             )
+
+    def _migrate_block_edges(self, db: sqlite3.Connection) -> None:
+        rows = db.execute(
+            """SELECT id, project_id, blocker FROM tasks WHERE status='blocked' AND json_valid(blocker)
+            AND json_extract(blocker,'$.resolution.owner')!='user'
+            AND coalesce(json_extract(blocker,'$.resolution.task_id'),'')!=''
+            ORDER BY id"""
+        ).fetchall()
+        for row in rows:
+            self._backfill_block_edge(db, row['id'], row['project_id'], row['blocker'])
+
+    def _backfill_block_edge(self, db: sqlite3.Connection, key: str, project: str, raw_blocker: str) -> None:
+        named = json.loads(raw_blocker)['resolution']['task_id'].strip().upper()
+        if named == key or not db.execute('SELECT 1 FROM tasks WHERE id=?', (named,)).fetchone():
+            return
+        if db.execute('SELECT 1 FROM dependencies WHERE task_id=? AND depends_on=?', (key, named)).fetchone():
+            return
+        graph = wait_graph.edges(db)
+        graph[key].discard(named)
+        if wait_graph.reaches(graph, named, key):
+            already_logged = db.execute(
+                'SELECT 1 FROM events WHERE task_id=? AND kind=?', (key, 'dependency_backfill_skipped')
+            ).fetchone()
+            if not already_logged:
+                self.event(db, key, project, 'dependency_backfill_skipped', 'migration', json.dumps(
+                    {'depends_on': named, 'reason': f'Not backfilled: {named} already waits on {key}'}))
+            return
+        db.execute('INSERT INTO dependencies VALUES(?,?)', (key, named))
+        self.event(db, key, project, 'dependency_added', 'migration', json.dumps(
+            {'depends_on': named, 'reason': f'Backfilled the edge for the blocker naming {named}'}))
 
     def _migrate_priorities(self, db: sqlite3.Connection, previous_schema_version: int) -> None:
         if previous_schema_version < SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD:

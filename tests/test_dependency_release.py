@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,6 +108,43 @@ class DependencyReleaseBench118(unittest.TestCase):
         self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
         self.finish(self.first)
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'ready')
+
+    def test_bench_252_reopening_the_store_backfills_a_missing_block_edge(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'db'
+            store = Store(path)
+            store.save_project({'id': 'app', 'name': 'App'}, 'human')
+            first = store.create_task({'project_id': 'app', 'title': 'First'}, 'agent')
+            waiting = store.create_task({
+                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
+                'blocker': {**blocker('external_system', first['id']),
+                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': first['id']}},
+            }, 'agent')
+            with sqlite3.connect(path) as db:
+                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
+            reopened = Store(path)
+            self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [first['id']])
+            kinds = [e['kind'] for e in reopened.detail(waiting['id'])['events']]
+            self.assertIn('dependency_added', kinds)
+
+    def test_bench_252_backfill_skips_an_edge_that_would_complete_a_cycle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'db'
+            store = Store(path)
+            store.save_project({'id': 'app', 'name': 'App'}, 'human')
+            other = store.create_task({'project_id': 'app', 'title': 'Other'}, 'agent')
+            waiting = store.create_task({
+                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
+                'blocker': {**blocker('external_system', other['id']),
+                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': other['id']}},
+            }, 'agent')
+            with sqlite3.connect(path) as db:
+                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
+                db.execute('INSERT INTO dependencies VALUES(?,?)', (other['id'], waiting['id']))
+            reopened = Store(path)
+            detail = reopened.detail(waiting['id'])
+            self.assertEqual(detail['depends_on'], [])
+            self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
 
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])
