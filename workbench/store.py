@@ -3178,6 +3178,7 @@ ORDER BY e.id DESC LIMIT ?""",
         row = db.execute(
             '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
             ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
+(? OR claim_owner=?) AND \
 (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
                 max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND \
 e.kind IN \
@@ -3187,7 +3188,7 @@ e.kind IN \
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             + DISPATCHABLE_SQL + ' ORDER BY priority,created_at,id LIMIT 1',
-            (project, work_type, work_type, req.now, req.now, stale_after),
+            (project, work_type, work_type, req.now, bool(req.data.get('reason')), req.actor, req.now, stale_after),
         ).fetchone()
         self.require_project_open(db,project)
         require(row is not None,'No ready tasks available',404)
@@ -3419,6 +3420,7 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
         if complexity is not None:
             changes['complexity'] = complexity
         self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
+        self.release_dependants(db, key, actor)
         return self.task(db, key)
 
     @staticmethod
@@ -3718,6 +3720,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchall()
         for row in dependants:
             if successor and self._repoint_dependant(db, row, key, successor, actor):
+                self.release_dependants(db, successor, actor)
                 continue
             self.event(db, row['id'], row['project_id'], PREREQUISITE_HELD, actor, json.dumps({
                 'prerequisite': key,
