@@ -86,6 +86,39 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual(self.store.expire_blocks(time.time() + 10 * 365 * DAY)[0]['id'], later['id'])
         self.assertEqual(self.store.detail(user['id'])['status'], 'blocked')
 
+    def test_bench_252_unchanged_wait_backs_off_and_changed_evidence_retries(self) -> None:
+        task = self.blocked()
+        now = time.time() + 2 * DAY
+        first = self.store.expire_blocks(now)[0]
+        self.assertEqual((first['result'], first['to']), ('retry_first', 'ready'))
+        current = self.store.detail(task['id'])
+        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                            'blocker': self.blocker()}, 'agent', '')
+        backed = self.store.expire_blocks(now + DAY)[0]
+        self.assertEqual((backed['result'], backed['to']), ('backed_off', 'blocked'))
+        self.assertAlmostEqual(self.store.detail(task['id'])['blocker']['check_after'], now + DAY + 2 * DAY, delta=60)
+        current = self.store.detail(task['id'])
+        changed = {'cause': 'custom', 'reason': 'Waiting for the release',
+                   'resolution': {'owner': 'agent', 'action': 'Check the new build'}}
+        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                            'blocker': changed}, 'agent', '')
+        retried = self.store.expire_blocks(now + 10 * DAY)[0]
+        self.assertEqual((retried['result'], retried['to']), ('retry_changed_evidence', 'ready'))
+
+    def test_bench_252_stale_waits_are_reported_once_a_day_in_the_task_history(self) -> None:
+        task = self.blocked()
+        for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
+            if expiry > 1:
+                current = self.store.detail(task['id'])
+                self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                                    'blocker': self.blocker()}, 'agent', '')
+            self.store.expire_blocks(time.time() + 2 * DAY)
+        now = time.time()
+        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now)], [task['id']])
+        self.assertEqual(self.store.report_stale_waits(now + 60), [])
+        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now + DAY + 60)], [task['id']])
+        self.assertIn('stale_wait_reported', self.kinds(task['id']))
+
     def test_bench_157_third_expiry_of_the_same_reason_stays_blocked_and_is_listed(self) -> None:
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
@@ -95,7 +128,7 @@ class BlockExpiryBench157(unittest.TestCase):
                                                     'blocker': self.blocker()}, 'agent', '')
             swept = self.store.expire_blocks(time.time() + 2 * DAY)
             self.assertEqual([(item['expiry'], item['to']) for item in swept],
-                             [(expiry, 'blocked' if expiry == BLOCK_EXPIRY_LIMIT else 'ready')])
+                             [(expiry, 'ready' if expiry == 1 else 'blocked')])
         stuck = self.store.detail(task['id'])
         self.assertEqual(stuck['status'], 'blocked')
         self.assertEqual((stuck['blocker']['check_after'], stuck['blocker']['keeps_coming_back']), (None, True))
