@@ -18,8 +18,8 @@ def classification(reason: str) -> str:
     return 'test_policy' if RESTRICTION.search(reason.replace('-', ' ').replace('_', ' ')) else 'other'
 
 
-def restriction_report(db: sqlite3.Connection) -> dict:
-    today = datetime.now(UTC).date()
+def restriction_report(db: sqlite3.Connection, now: datetime) -> dict:
+    today = now.astimezone(UTC).date()
     days = {(today - timedelta(days=n)).isoformat(): [0, 0] for n in range(7)}
     rows = db.execute(
         """SELECT date(created_at,'unixepoch') AS day, SUM(body='test_policy'), COUNT(*)

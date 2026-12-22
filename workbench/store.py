@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import date
+from datetime import UTC, date, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -2619,9 +2619,9 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         category = test_restrictions.classification(blocker['reason'])
         self.event(db, task['id'], task['project_id'], 'agent_block_classified', actor, category)
 
-    def test_restriction_report(self) -> dict:
+    def test_restriction_report(self, now: datetime | None = None) -> dict:
         with self.connect() as db:
-            return test_restrictions.restriction_report(db)
+            return test_restrictions.restriction_report(db, now or datetime.now(UTC))
 
     def _update_events(
         self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, outcome: ReviewOutcome
