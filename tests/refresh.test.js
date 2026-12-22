@@ -52,3 +52,71 @@ test('BENCH-106: a failed redraw is retried on the next poll, not forgotten', as
   assert.equal(await refresher.tick(), 'redrawn');
   assert.equal(await refresher.tick(), 'unchanged');
 });
+
+test('BENCH-265: a poll that is still waiting is not joined by a second one', async () => {
+  let release;
+  const refresher = Refresh.createRefresher({
+    fetchMarker: () => new Promise(resolve => { release = resolve; }),
+    redraw: async () => {}, pageHidden: () => false, onFailure: () => {}, onRecovered: () => {},
+  });
+  const first = refresher.tick();
+  assert.equal(await refresher.tick(), 'busy');
+  release('1');
+  assert.equal(await first, 'redrawn');
+});
+
+function fakePage() {
+  const list = { id: 'task-list' };
+  const page = { body: {}, nodes: [], getElementById: id => page.nodes.find(node => node.id === id) || null };
+  const add = (tagName, attributes, extra = {}) => {
+    const node = {
+      id: '', tagName, textContent: '', getAttribute: name => attributes[name] ?? null,
+      closest: selector => (selector.startsWith('dialog') ? null : list),
+      focus: () => { page.activeElement = node; }, setSelectionRange: (...range) => { node.range = range; }, ...extra,
+    };
+    page.nodes.push(node);
+    return node;
+  };
+  page.querySelectorAll = selector => page.nodes.filter(node => (selector.startsWith('details')
+    ? node.parentElement?.open : node.tagName === selector));
+  return { page, add };
+}
+
+test('BENCH-266: a redraw keeps the focused row, the caret and open sections', () => {
+  const { page, add } = fakePage();
+  const draw = order => {
+    page.nodes = [];
+    page.activeElement = page.body;
+    order.forEach(id => add('BUTTON', { 'data-place': id }));
+    add('INPUT', { 'aria-label': 'Note on: Which one?' });
+    add('SUMMARY', {}, { textContent: 'Technical details', parentElement: { open: false } });
+  };
+  draw(['APP-1', 'APP-2']);
+  page.nodes[1].focus();
+  page.nodes[3].parentElement.open = true;
+  Refresh.keepingPlace(page, () => draw(['APP-3', 'APP-2', 'APP-1']));
+  assert.equal(page.activeElement.getAttribute('data-place'), 'APP-2');
+  assert.equal(page.nodes[4].parentElement.open, true);
+  Object.assign(page.nodes[3], { selectionStart: 3, selectionEnd: 3 }).focus();
+  Refresh.keepingPlace(page, () => draw(['APP-1']));
+  assert.equal(page.activeElement.tagName, 'INPUT');
+  assert.deepEqual(page.activeElement.range, [3, 3]);
+  page.activeElement = page.body;
+  Refresh.keepingPlace(page, () => draw(['APP-1']));
+  assert.equal(page.activeElement, page.body);
+});
+
+test('BENCH-266: focus is dropped when a redraw leaves only another ticket with the same button', () => {
+  const { page, add } = fakePage();
+  const draw = count => {
+    page.nodes = [];
+    page.activeElement = page.body;
+    for (let index = 0; index < count; index += 1) add('BUTTON', {}, { textContent: 'Done' });
+  };
+  for (const [before, after] of [[3, 2], [2, 1], [2, 2]]) {
+    draw(before);
+    page.nodes[1].focus();
+    Refresh.keepingPlace(page, () => draw(after));
+    assert.equal(page.activeElement, page.body, `${before} to ${after}`);
+  }
+});
