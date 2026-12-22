@@ -110,6 +110,16 @@ class DocumentWorkflow(unittest.TestCase):
         with self.assertRaises(Problem):
             self.decision(approved, 'approve')
 
+    def test_bench_260_saving_a_published_document_resets_it_to_draft_except_memory(self) -> None:
+        for kind, expected in (('document', 'draft'), ('decision', 'draft'), ('memory', 'published')):
+            with self.subTest(kind=kind):
+                doc = self.store.save_document(
+                    {'project_id': 'app', 'title': f'General {kind}', 'content': 'v1', 'kind': kind}, 'writer',
+                )
+                self.assertEqual(doc['status'], 'published')
+                revised = self.store.save_document({'version': doc['version'], 'content': 'v2'}, 'writer', doc['id'])
+                self.assertEqual((revised['revision'], revised['status']), (2, expected))
+
     def test_feedback_required_and_claim_fences_document_writes(self) -> None:
         doc=self.create()
         submitted=self.decision(doc,'submit')

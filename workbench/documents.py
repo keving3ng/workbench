@@ -496,6 +496,7 @@ t ON t.id=d.task_id WHERE 1=1'''
                     old
                     and old['status'] in ('approved', 'answered', 'in_review', 'changes_requested', 'rejected', 'draft')
                 )
+                or (old and old['status'] == 'published' and kind != 'memory')
                 else 'published'
             )
             if old:
