@@ -539,6 +539,11 @@ AUDIT_METADATA_FIELDS = (
 )
 
 
+SKIPPED_CLAIM_NOTE = (
+    'is a stalled P0/P1 claim held by another agent, so it was skipped. Claim it with a reason to take it over.'
+)
+
+
 @dataclass
 class ClaimRequest:
     data: dict
@@ -548,6 +553,7 @@ class ClaimRequest:
     now: float
     ttl: int
     new_owner: str = ''
+    skipped_claim: str = ''
 
 
 class Connection(sqlite3.Connection):
@@ -3154,6 +3160,8 @@ ORDER BY e.id DESC LIMIT ?""",
             self._claim_write(db, task, req)
             self._claim_record(db, task, req, (reason, resumed))
             result = self.task(db,key)
+            if req.skipped_claim:
+                with_warnings(result, f'{req.skipped_claim} {SKIPPED_CLAIM_NOTE}')
             if action == 'heartbeat':
                 return lease_receipt(result, req.token)
             if action != 'release':
@@ -3174,9 +3182,21 @@ ORDER BY e.id DESC LIMIT ?""",
         )
         project = string(data,'project_id',required=True)
         self.project(db,project)
-        stale_after=req.now-300
-        row = db.execute(
-            '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
+        self.require_project_open(db,project)
+        row = self._candidate_rows(db, project, work_type, req, recovery=bool(data.get('reason')))
+        if row is None:
+            raise Problem(404, 'No ready tasks available' + self._skipped_note(db, project, work_type, req),
+                          'no_ready_tasks')
+        if not data.get('reason'):
+            stalled = self._stalled_candidate(db, project, work_type, req)
+            req.skipped_claim = '' if stalled == row[0] else stalled
+        return row[0]
+
+    def _candidate_rows(self, db: sqlite3.Connection, project: str, work_type: str | None,
+                        req: ClaimRequest, recovery: bool) -> tuple[str, str] | None:
+        stale_after = req.now - 300
+        return db.execute(
+            '''SELECT t.id, t.status FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
             ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
 (? OR claim_owner=?) AND \
 (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
@@ -3188,11 +3208,19 @@ e.kind IN \
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             + DISPATCHABLE_SQL + ' ORDER BY priority,created_at,id LIMIT 1',
-            (project, work_type, work_type, req.now, bool(req.data.get('reason')), req.actor, req.now, stale_after),
+            (project, work_type, work_type, req.now, recovery, req.actor, req.now, stale_after),
         ).fetchone()
-        self.require_project_open(db,project)
-        require(row is not None,'No ready tasks available',404)
-        return row[0]
+
+    def _stalled_candidate(self, db: sqlite3.Connection, project: str, work_type: str | None,
+                           req: ClaimRequest) -> str:
+        row = self._candidate_rows(db, project, work_type, req, recovery=True)
+        return row[0] if row is not None and row[1] == 'in_progress' else ''
+
+    def _skipped_note(self, db: sqlite3.Connection, project: str, work_type: str | None, req: ClaimRequest) -> str:
+        if req.data.get('reason'):
+            return ''
+        stalled = self._stalled_candidate(db, project, work_type, req)
+        return f'; {stalled} {SKIPPED_CLAIM_NOTE}' if stalled else ''
 
     def _claim_authorize(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
         if req.action in ('heartbeat','release','transfer'):

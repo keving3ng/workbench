@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from workbench.errors import Problem
 from workbench.store import Store
 
 
@@ -80,6 +81,31 @@ class BugHunt(unittest.TestCase):
         }, 'human', '')
         self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
         self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')
+
+    def stall(self, task: dict, owner: str) -> None:
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE tasks SET status='in_progress', claim_owner=?, claim_until=0, priority=0, updated_at=0 "
+                "WHERE id=?",
+                (owner, task['id']),
+            )
+
+    def test_claim_next_names_a_stalled_p0_claim_it_skipped(self) -> None:
+        stalled = self.make('Stalled urgent')
+        self.stall(stalled, 'other-agent')
+        self.make('Routine work', priority=2)
+        claimed = self.store.claim({'project_id': 'app'}, 'agent')
+        self.assertNotEqual(claimed['id'], stalled['id'])
+        self.assertIn(stalled['id'], ' '.join(claimed.get('warnings', [])))
+        self.assertIn('Claim it with a reason', ' '.join(claimed.get('warnings', [])))
+
+    def test_claim_next_with_nothing_ready_names_the_stalled_claim(self) -> None:
+        stalled = self.make('Stalled urgent')
+        self.stall(stalled, 'other-agent')
+        with self.assertRaises(Problem) as refused:
+            self.store.claim({'project_id': 'app'}, 'agent')
+        self.assertIn(stalled['id'], refused.exception.message)
+        self.assertIn('Claim it with a reason', refused.exception.message)
 
     def test_claim_next_fails_with_reason_required_when_top_candidate_is_an_expired_claim(self) -> None:
         expired = self.make('Expired', priority=1)

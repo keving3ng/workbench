@@ -85,6 +85,13 @@ STATIC_TYPES = {'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', '
 _STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
 
 
+def canonical_parts(raw_path: str) -> list[str]:
+    parts = [unquote(part) for part in raw_path.strip('/').split('/')]
+    if any(part in ('', '.', '..') or '/' in part or '\\' in part or '\x00' in part for part in parts):
+        raise Problem(400, 'Invalid path')
+    return parts
+
+
 def static_digest(name: str) -> tuple[str, bytes]:
     path = STATIC / name
     stat = path.stat()
@@ -281,16 +288,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {'error': 'Internal error; inspect service logs'})
 
     def route_request(self) -> None:
-        path = urlsplit(self.path).path.rstrip('/') or '/'
+        raw_path = urlsplit(self.path).path.rstrip('/') or '/'
         require_own_origin(self.headers, self.command)
-        if self.command == 'GET' and path in ('/healthz', '/readyz'):
+        if self.command == 'GET' and raw_path in ('/healthz', '/readyz'):
             return self.send_health()
-        if self.command == 'GET' and path != '/api' and not path.startswith('/api/'):
-            return self.send_static(path)
+        if self.command == 'GET' and raw_path != '/api' and not raw_path.startswith('/api/'):
+            return self.send_static(raw_path)
+        parts = canonical_parts(raw_path)
+        path = '/' + '/'.join(parts)
         if self.handle_auth(path, self.command):
             return None
         self.authorize(path)
-        parts = [unquote(part) for part in path.strip('/').split('/')]
         response = routes.handle(self.command, parts, self.route_context())
         self.send(response.status, response.data, response.content_type, response.headers)
 

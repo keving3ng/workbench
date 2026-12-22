@@ -97,6 +97,17 @@ class SurfaceBugs(unittest.TestCase):
             session.handle_line(line)
         reply = json.loads(output.getvalue().splitlines()[0])
         self.assertEqual(reply['id'], 7)
+        self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
+
+    def test_encoded_traversal_segment_is_refused(self) -> None:
+        with self.assertRaises(RuntimeError) as refused:
+            self.over_http('GET', '/api/%2e%2e/projects')
+        self.assertIn('400', str(refused.exception))
+
+    def test_encoded_api_prefix_is_not_routed_as_an_api_call(self) -> None:
+        with self.assertRaises(RuntimeError) as refused:
+            self.over_http('GET', '/%61pi/projects')
+        self.assertIn('404', str(refused.exception))
 
 
 if __name__ == '__main__':
