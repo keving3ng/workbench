@@ -1,4 +1,5 @@
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ FILE_MODE = 0o600
 DIRECTORY_MODE = 0o700
 STALE_TOKEN_CODES = frozenset({'not_claimed', 'token_mismatch'})
 HTTP_CONFLICT_PREFIX = 'HTTP 409: '
+NAME_DIGEST_LENGTH = 12
 
 
 def is_stale_token_error(error: Exception) -> bool:
@@ -24,12 +26,20 @@ def is_stale_token_error(error: Exception) -> bool:
     return isinstance(body, dict) and body.get('code') in STALE_TOKEN_CODES
 
 
+def cache_file_stem(agent: str) -> str:
+    safe_agent = re.sub(r'[^A-Za-z0-9._-]', '_', agent)
+    if safe_agent and safe_agent == agent:
+        return safe_agent
+    digest = hashlib.sha256(agent.encode()).hexdigest()[:NAME_DIGEST_LENGTH]
+    return f'{safe_agent or "agent"}~{digest}'
+
+
 def cache_path_for(agent: str) -> Path:
     override = os.getenv('WORKBENCH_CLAIM_CACHE')
     if override:
-        return Path(override).expanduser()
-    safe_agent = re.sub(r'[^A-Za-z0-9._-]', '_', agent) or 'agent'
-    return DEFAULT_CACHE_DIRECTORY.expanduser() / f'{safe_agent}.json'
+        base = Path(override).expanduser()
+        return base.with_name(f'{base.stem}.{cache_file_stem(agent)}{base.suffix}')
+    return DEFAULT_CACHE_DIRECTORY.expanduser() / f'{cache_file_stem(agent)}.json'
 
 
 def hand_over(own_cache: Path, to_owner: str, task_id: str, token: str | None) -> None:
