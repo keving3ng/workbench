@@ -92,6 +92,23 @@ class ScheduleTests(unittest.TestCase):
                     self.store.trigger_schedule(sched['id'], 'human', now=value)
                 self.assertEqual(caught.exception.status, 400)
 
+    def test_bench_270_cron_that_never_matches_is_refused_at_write_time(self) -> None:
+        with self.assertRaises(Problem) as caught:
+            self.create_daily(recurrence={'kind': 'cron', 'cron': '0 0 30 2 *'})
+        self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(self.store.list_schedules({}), [])
+
+    def test_bench_270_null_run_time_on_an_enabled_schedule_is_repaired(self) -> None:
+        now = 1790000000.0
+        sched = self.create_daily(now=now)
+        with self.store.transaction() as db:
+            db.execute('UPDATE schedules SET next_run_at=NULL WHERE id=?', (sched['id'],))
+        self.store.tick_schedules(now=now)
+        with self.store.transaction() as db:
+            repaired = self.store.schedule(db, sched['id'])['next_run_at']
+        self.assertIsNotNone(repaired)
+        self.assertGreater(repaired, now)
+
     def test_bench_270_stored_out_of_range_run_time_is_repaired_on_the_next_tick(self) -> None:
         now = 1790000000.0
         sched = self.create_daily(now=now)

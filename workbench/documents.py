@@ -23,6 +23,7 @@ from workbench.search_index import index_search_item
 from workbench.statuses import TERMINAL
 from workbench.verified_done import AUTO_DONE_NOTE
 
+KEPT_FEEDBACK_CHARS = 49000
 MAX_SOURCE_JSON_CHARS = 10000
 MIN_OPTIONS = 2
 
@@ -686,7 +687,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def keep_refused_feedback(self, refused: ReopenRefused, key: str, data: dict, actor: str) -> None:
         body = (
             f"Change request on document {key.upper()} (revision {data['revision']}) was refused: {refused.message}\n\n"
-            f"Feedback:\n{string(data, 'feedback')}"
+            f"Feedback:\n{string(data, 'feedback')[:KEPT_FEEDBACK_CHARS]}"
         )
         self.comment(refused.task_id, {'body': body}, actor)
 

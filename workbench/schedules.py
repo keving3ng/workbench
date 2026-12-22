@@ -512,6 +512,7 @@ class Schedules:
                 'complexity': None,
             }
             validated = self._validate_schedule_values({**defaults, **data})
+            compute_next_run(validated['recurrence'], now)
             status, enabled_int = self._resolve_schedule_status(data, default_status='enabled')
             if 'next_run_at' in data and data['next_run_at'] is not None:
                 next_run_at = clock_seconds(data['next_run_at'], 'next_run_at')
@@ -562,6 +563,7 @@ class Schedules:
         ):
             merged.pop('recurrence', None)
         validated = self._validate_schedule_values(merged)
+        compute_next_run(validated['recurrence'], now)
         status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])
 
         recurrence_changed = validated['recurrence'] != old['recurrence']
@@ -697,7 +699,7 @@ class Schedules:
 
     def _repair_out_of_range_runs(self, db: sqlite3.Connection, now_ts: float) -> None:
         bad_rows = db.execute('''SELECT id FROM schedules
-            WHERE enabled=1 AND next_run_at IS NOT NULL AND (next_run_at<0 OR next_run_at>?)''',
+            WHERE enabled=1 AND (next_run_at IS NULL OR next_run_at<0 OR next_run_at>?)''',
             (MAX_CLOCK_SECONDS,)).fetchall()
         for row in bad_rows:
             sched = self.schedule(db, row['id'])
