@@ -48,6 +48,7 @@ STATIC_FILES = {
     '/milestonesummary.js': 'milestonesummary.js',
     '/navigation.js': 'navigation.js',
     '/blockers.js': 'blockers.js',
+    '/editlock.js': 'editlock.js',
     '/blockedsections.js': 'blockedsections.js',
     '/diffview.js': 'diffview.js',
     '/recovery.js': 'recovery.js',
