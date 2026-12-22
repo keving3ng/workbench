@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from workbench.errors import Problem, require, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
+from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
 
 CRON_FIELD_COUNT = 5
@@ -654,7 +655,7 @@ class Schedules:
             None, None, sched['complexity']
         ))
         body_text = '\n'.join(part for part in (sched['description'], sched['acceptance']) if part and part.strip())
-        self.index_search_item(db, 'tasks', task_id, project, task_id, '', '', actor, now, sched['title'], body_text)
+        index_search_item(db, 'tasks', task_id, project, task_id, '', '', actor, now, sched['title'], body_text)
         self.event(db, task_id, project, 'created', actor, json.dumps({
             'title': sched['title'],
             'description': sched['description'],

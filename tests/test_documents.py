@@ -348,9 +348,11 @@ class DocumentWorkflow(unittest.TestCase):
         with reopened.connect() as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 13)
 
-    def closed_task_with_document_in_review(self, status: str) -> dict:
-        self.task=self.store.create_task(
-            {'project_id': 'app', 'title': 'Research ' + status, 'status': 'ready', 'work_type': 'research'}, 'human')
+    def closed_task_with_document_in_review(self, status: str, fresh: bool = True) -> dict:
+        if fresh:
+            self.task=self.store.create_task(
+                {'project_id': 'app', 'title': 'Research ' + status, 'status': 'ready', 'work_type': 'research'},
+                'human')
         claim=self.store.claim({},'writer',self.task['id'])
         doc=self.store.save_document({'task_id': self.task['id'], 'title': 'Findings', 'content': 'Notes',
                                       'kind': 'research'}, 'writer', token=claim['claim_token'])
@@ -389,6 +391,37 @@ class DocumentWorkflow(unittest.TestCase):
         revised=self.store.save_document({'version': rejected['version'], 'title': 'Revised', 'content': 'Better'},
                                          'writer', rejected['id'], claim['claim_token'])
         self.assertEqual(revised['revision'], 2)
+
+
+    def test_bench_suspect_request_changes_keeps_work_under_a_closed_parent_or_milestone_closed(self) -> None:
+        for scope in ('parent', 'milestone'):
+            with self.subTest(scope=scope):
+                container=self.closed_container(scope)
+                link={'parent_id': container['id']} if scope=='parent' else {'milestone_id': container['id']}
+                self.task=self.store.create_task(
+                    {'project_id': 'app', 'title': 'Research ' + scope, 'status': 'ready', 'work_type': 'research',
+                     **link}, 'human')
+                submitted=self.closed_task_with_document_in_review('done', fresh=False)
+                self.close(scope, container)
+                with self.assertRaises(Problem) as raised:
+                    self.decision(submitted, 'request_changes', feedback='More evidence')
+                self.assertEqual(raised.exception.status, 409)
+                self.assertEqual(self.store.detail(self.task['id'])['status'], 'done')
+                self.assertEqual(self.store.document_detail(submitted['id'])['status'], 'in_review')
+
+    def closed_container(self, scope: str) -> dict:
+        if scope=='parent':
+            return self.store.create_task({'project_id': 'app', 'title': 'Parent', 'status': 'ready'}, 'human')
+        return self.store.save_milestone({'title': 'Initiative'}, 'human')
+
+    def close(self, scope: str, container: dict) -> None:
+        if scope=='parent':
+            current=self.store.detail(container['id'])
+            self.store.update_task(container['id'], {'version': current['version'], 'status': 'done',
+                                                     'result': 'Closed'}, 'human', '', True)
+            return
+        current=self.store.milestone_detail(container['id'])
+        self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', container['id'], True)
 
 
 if __name__ == '__main__':

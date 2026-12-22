@@ -86,6 +86,7 @@ from workbench.role_memory import ensure_role_documents, ensure_role_table, writ
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
+from workbench.search_index import index_search_item, rebuild_search_index
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
@@ -132,6 +133,7 @@ MIN_LEASE_SECONDS = 60
 SCHEDULES_SCHEMA_VERSION = 11
 SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD = 5
 SEARCH_INDEX_SCHEMA_VERSION = 12
+DATABASE_SCHEMA_VERSION = 13
 
 STATUS_RANK_ORDER = (
     "CASE status WHEN 'in_progress' THEN 0 WHEN 'review' THEN 1 WHEN 'ready' THEN 2 WHEN 'waiting_for_results' THEN 3 "
@@ -625,7 +627,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
             self.migrate_missing_completion_times(db)
-            db.execute('PRAGMA user_version=13')
+            db.execute(f'PRAGMA user_version={DATABASE_SCHEMA_VERSION}')
             self.schema_version=13
             self.migrate_reevaluate_reviews(db)
             require(
@@ -940,7 +942,7 @@ BETWEEN 1 AND 10)
             previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
             or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone()
         ):
-            self.rebuild_search_index(db)
+            rebuild_search_index(db)
 
     def migrate_backlog_status(self, db: sqlite3.Connection) -> None:
         for row in db.execute('SELECT id,project_id FROM tasks WHERE status=?', (LEGACY_NEEDS_SPEC,)).fetchall():
@@ -991,7 +993,7 @@ e.kind='completed_at_unknown')""").fetchall():
             body_text = '\n'.join(
                 part for part in (row['description'], row['acceptance'], original) if part and part.strip()
             )
-            self.index_search_item(
+            index_search_item(
                 db,
                 'tasks',
                 row['id'],
@@ -1275,7 +1277,7 @@ e.kind='completed_at_unknown')""").fetchall():
         ).lastrowid
         if kind == 'comment' and task:
             t_row = db.execute('SELECT title FROM tasks WHERE id=?', (task,)).fetchone()
-            self.index_search_item(
+            index_search_item(
                 db,
                 'comments',
                 f'comment:{event_id}',
@@ -1289,82 +1291,6 @@ e.kind='completed_at_unknown')""").fetchall():
                 body,
             )
         return event_id
-
-    def index_search_item(self, db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
-        project_id, task_id, document_id, doc_kind, author, created_at, title, body = fields
-        db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
-        if title or body:
-            db.execute(
-                'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
-                'title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
-                (
-                    kind,
-                    str(entity_id),
-                    project_id or '',
-                    task_id or '',
-                    document_id or '',
-                    doc_kind or '',
-                    author or '',
-                    float(created_at or 0.0),
-                    title or '',
-                    body or '',
-                ),
-            )
-
-    def rebuild_search_index(self, db: sqlite3.Connection) -> None:
-        db.execute('DELETE FROM search_index')
-        for row in db.execute(
-            'SELECT id, project_id, title, description, acceptance, result, created_by, updated_at FROM tasks'
-        ).fetchall():
-            body = '\n'.join(
-                part for part in (row['description'], row['acceptance'], row['result']) if part and part.strip()
-            )
-            self.index_search_item(
-                db,
-                'tasks',
-                row['id'],
-                row['project_id'],
-                row['id'],
-                '',
-                '',
-                row['created_by'],
-                row['updated_at'],
-                row['title'],
-                body,
-            )
-        for row in db.execute(
-            'SELECT id, project_id, task_id, kind, title, content, created_by, updated_at FROM documents'
-        ).fetchall():
-            self.index_search_item(
-                db,
-                'documents',
-                row['id'],
-                row['project_id'],
-                row['task_id'] or '',
-                row['id'],
-                row['kind'],
-                row['created_by'],
-                row['updated_at'],
-                row['title'],
-                row['content'],
-            )
-        for row in db.execute(
-            "SELECT e.id, e.project_id, e.task_id, e.actor, e.body, e.created_at, coalesce(t.title, e.task_id, '') AS "
-            "task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='comment'"
-        ).fetchall():
-            self.index_search_item(
-                db,
-                'comments',
-                f"comment:{row['id']}",
-                row['project_id'],
-                row['task_id'] or '',
-                '',
-                '',
-                row['actor'],
-                row['created_at'],
-                row['task_title'],
-                row['body'],
-            )
 
     def search_content(self, filters: dict | None = None) -> dict:
         filters = filters or {}
@@ -2035,7 +1961,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 for part in (values['description'], values['acceptance'], values['result'])
                 if part and part.strip()
             )
-            self.index_search_item(
+            index_search_item(
                 db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text
             )
             self.event(
@@ -2297,7 +2223,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         body_text = '\n'.join(
             part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip()
         )
-        self.index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
+        index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
         created_fields = (
             'title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity',
             'work_category',
@@ -2649,7 +2575,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             for part in (values['description'], values['acceptance'], values['result'])
             if part and part.strip()
         )
-        self.index_search_item(
+        index_search_item(
             db,
             'tasks',
             key,
@@ -3126,7 +3052,7 @@ ORDER BY e.id DESC LIMIT ?""",
             body_text = '\n'.join(
                 part for part in (old['description'], old['acceptance'], result) if part and part.strip()
             )
-            self.index_search_item(
+            index_search_item(
                 db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, old['title'], body_text
             )
             self.event(db,key,old['project_id'],'review_decided',actor,json.dumps({'action':action,'feedback':feedback,'from':'review','to':status}))
@@ -3467,7 +3393,7 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
         body_text = '\n'.join(
             part for part in (task['description'], task['acceptance'], task['result']) if part and part.strip()
         )
-        self.index_search_item(
+        index_search_item(
             db, 'tasks', key, task['project_id'], key, '', '', task['created_by'], now, task['title'].strip(), body_text
         )
 

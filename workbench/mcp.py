@@ -197,11 +197,29 @@ def dispatch_tool(name: str, data: dict, spec: dict | None = None) -> object:
 CLAIM_CACHE = None
 
 
-def inject_cached_token(data: dict, spec: dict | None) -> dict:
+DOCUMENT_TOOLS = ('save_document', 'submit_document', 'publish_document')
+
+
+def document_task_id(name: str, data: dict) -> str:
+    if name not in DOCUMENT_TOOLS:
+        return ''
+    if not data.get('id'):
+        return str(data.get('task_id') or '')
+    document = request('GET', '/api/documents/' + quote(str(data['id']), safe=''))
+    return str(document.get('task_id') or '') if isinstance(document, dict) else ''
+
+
+def claimed_task_id(name: str, data: dict, spec: dict | None) -> str:
+    if CLAIM_CACHE is None or data.get('claim_token'):
+        return ''
     key = (spec or {}).get('claim_token')
-    if CLAIM_CACHE is None or not key or data.get('claim_token') or not data.get(key):
-        return data
-    token = CLAIM_CACHE.get(data[key])
+    if key:
+        return str(data.get(key) or '')
+    return document_task_id(name, data)
+
+
+def inject_cached_token(data: dict, task_id: str) -> dict:
+    token = CLAIM_CACHE.get(task_id) if task_id else None
     return {**data, 'claim_token': token} if token else data
 
 
@@ -229,14 +247,15 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
 
 def call(name: str, data: dict, spec: dict | None = None) -> object:
     spec = spec or ROUTES.get(name)
-    prepared = inject_cached_token(data, spec)
+    task_id = claimed_task_id(name, data, spec)
+    prepared = inject_cached_token(data, task_id)
     token_was_injected = prepared is not data
     try:
         result = dispatch_tool(name, prepared, spec)
     except RuntimeError as error:
         if not (token_was_injected and is_stale_token_error(error)):
             raise
-        CLAIM_CACHE.forget(data[spec['claim_token']])
+        CLAIM_CACHE.forget(task_id)
         prepared = data
         result = dispatch_tool(name, prepared, spec)
     remember_claim_tokens(name, prepared, result)

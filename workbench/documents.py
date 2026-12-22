@@ -19,6 +19,7 @@ from workbench.review_reasons import (
     proposal_close_problems,
 )
 from workbench.role_memory import is_reserved_title
+from workbench.search_index import index_search_item
 from workbench.statuses import TERMINAL
 from workbench.verified_done import AUTO_DONE_NOTE
 
@@ -536,7 +537,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             )
             if task:
                 self.touch_task_for_document(db, task, project, actor, now)
-            self.index_search_item(
+            index_search_item(
                 db, 'documents', key, project, task['id'] if task else '', key, kind, actor, now, title, content
             )
             self.event(
@@ -588,6 +589,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         if task['status']=='done' and action!='request_changes':
             return
+        if task['status']=='done':
+            self._require_reopen_allowed(db, task)
         working=task['status']=='in_progress' or task['claim_active']
         if action not in SUBMIT_ACTIONS and (task['status']=='cancelled' or working):
             return
@@ -627,7 +630,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         )
         parts = (task['description'], task['acceptance'], result)
         body_text = '\n'.join(part for part in parts if part and part.strip())
-        self.index_search_item(
+        index_search_item(
             db, 'tasks', task_id, task['project_id'], task_id, '', '', task['created_by'], time.time(),
             task['title'].strip(), body_text,
         )

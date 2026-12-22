@@ -351,6 +351,14 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
         self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
 
+    def test_bench_suspect_trigger_with_non_numeric_now_answers_400(self) -> None:
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        self.call('POST','/api/schedules',{'project_id':'app','title':'Nightly','interval_hours':12})
+        for now in ('soon', [1], True):
+            with self.subTest(now=now):
+                self.assertEqual(self.call('POST','/api/schedules/APP-S1/trigger',{'now':now})[0],400)
+        self.assertEqual(self.call('GET','/api/schedules/APP-S1')[2]['last_task_id'],None)
+
     def test_bench_154_ticket_read_shortens_events_unless_full(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         task=self.call('POST','/api/tasks',{'project_id':'app','title':'Edit me','description':'draft 0'})[2]

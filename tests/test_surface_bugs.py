@@ -105,6 +105,23 @@ class SurfaceBugs(unittest.TestCase):
             })
         self.assertEqual(submitted['status'], 'in_review')
 
+    def test_bench_suspect_mcp_sends_cached_claim_token_for_task_documents(self) -> None:
+        environment = {'WORKBENCH_DB': str(self.database), 'WORKBENCH_AGENT': 'agent-a'}
+        cache = ClaimCache(Path(self.directory.name) / 'mcp-claims.json')
+        with mock.patch.dict(os.environ, environment), mock.patch.object(mcp, 'CLAIM_CACHE', cache):
+            os.environ.pop('WORKBENCH_CLAIM_TOKEN', None)
+            mcp.call('claim', {'id': self.ticket['id']})
+            created = mcp.call('save_document', {
+                'project_id': 'app', 'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'First',
+                'kind': 'proposal',
+            })
+            revised = mcp.call('save_document', {'id': created['id'], 'version': created['version'],
+                                                  'title': 'Plan', 'content': 'Second'})
+            submitted = mcp.call('submit_document', {
+                'id': created['id'], 'version': revised['version'], 'revision': revised['revision'],
+            })
+        self.assertEqual(submitted['status'], 'in_review')
+
     def test_truncated_response_kills_mcp_session(self) -> None:
         session = mcp.Session()
         session.initialized = True
