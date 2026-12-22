@@ -804,15 +804,22 @@ idempotency_key FROM milestones''')
             return
         graph = wait_graph.edges(db)
         graph[key].discard(named)
-        if wait_graph.reaches(graph, named, key):
+        refusal = f'{named} already waits on {key}' if wait_graph.reaches(graph, named, key) else ''
+        if not refusal:
+            db.execute('INSERT INTO dependencies VALUES(?,?)', (key, named))
+            try:
+                self.validate_work_graph(db)
+            except Problem as problem:
+                db.execute('DELETE FROM dependencies WHERE task_id=? AND depends_on=?', (key, named))
+                refusal = f'with the parent/subticket order this would create a completion cycle ({problem.message})'
+        if refusal:
             already_logged = db.execute(
                 'SELECT 1 FROM events WHERE task_id=? AND kind=?', (key, 'dependency_backfill_skipped')
             ).fetchone()
             if not already_logged:
                 self.event(db, key, project, 'dependency_backfill_skipped', 'migration', json.dumps(
-                    {'depends_on': named, 'reason': f'Not backfilled: {named} already waits on {key}'}))
+                    {'depends_on': named, 'reason': f'Not backfilled: {refusal}'}))
             return
-        db.execute('INSERT INTO dependencies VALUES(?,?)', (key, named))
         self.event(db, key, project, 'dependency_added', 'migration', json.dumps(
             {'depends_on': named, 'reason': f'Backfilled the edge for the blocker naming {named}'}))
 

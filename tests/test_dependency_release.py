@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import tempfile
@@ -151,24 +152,23 @@ class DependencyReleaseBench118(unittest.TestCase):
                 reopened = Store(path)
             self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [])
 
-    def test_bench_252_backfill_skips_an_edge_that_would_complete_a_cycle(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'db'
-            store = Store(path)
-            store.save_project({'id': 'app', 'name': 'App'}, 'human')
-            other = store.create_task({'project_id': 'app', 'title': 'Other'}, 'agent')
-            waiting = store.create_task({
-                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
-                'blocker': {**blocker('external_system', other['id']),
-                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': other['id']}},
-            }, 'agent')
-            with sqlite3.connect(path) as db:
-                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
-                db.execute('INSERT INTO dependencies VALUES(?,?)', (other['id'], waiting['id']))
-            reopened = reopen_with_backfill(path)
-            detail = reopened.detail(waiting['id'])
-            self.assertEqual(detail['depends_on'], [])
-            self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
+    def test_bench_252_bench_261_backfill_skips_an_edge_that_would_complete_a_cycle(self) -> None:
+        for parented in (False, True):
+            with self.subTest(parented=parented), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'db'
+                store = Store(path)
+                store.save_project({'id': 'app', 'name': 'App'}, 'human')
+                named = store.create_task({'project_id': 'app', 'title': 'Named'}, 'agent')
+                waiting = store.create_task({'project_id': 'app', 'title': 'Waiting',
+                                             'parent_id': named['id'] if parented else None}, 'agent')
+                with sqlite3.connect(path) as db:
+                    db.execute("UPDATE tasks SET status='blocked', blocker=? WHERE id=?",
+                               (json.dumps(blocker('dependency', named['id'])), waiting['id']))
+                    db.executemany('INSERT INTO dependencies VALUES(?,?)',
+                                   [] if parented else [(named['id'], waiting['id'])])
+                detail = reopen_with_backfill(path).detail(waiting['id'])
+                self.assertEqual(detail['depends_on'], [])
+                self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
 
     def wait_on(self, task_id: str) -> dict:
         return self.store.create_task({
