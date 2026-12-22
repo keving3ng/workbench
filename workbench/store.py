@@ -2473,7 +2473,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
     @staticmethod
     def _refuse_parking_another_claim(old: dict, new_status: str, actor: str) -> None:
-        parking = old['status'] == 'in_progress' and new_status in ('blocked', 'cancelled')
+        parking = old['status'] == 'in_progress' and new_status not in ('in_progress', 'ready', 'review', 'done')
         if not parking or actor == HUMAN_ACTOR or old['claim_owner'] in (None, actor):
             return
         raise Problem(

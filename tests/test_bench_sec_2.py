@@ -5,6 +5,7 @@ from pathlib import Path
 from workbench.store import Problem, Store
 
 EXPIRED = 1.0
+WAITING = {'check_after': 4102444800, 'reason': 'measuring', 'metric': 'count'}
 BLOCKER = {'cause': 'user_input', 'reason': 'waiting', 'resolution': {'owner': 'user', 'action': 'answer'}}
 
 
@@ -25,7 +26,12 @@ class ExpiredClaimLeavesOnlyThroughRecovery(unittest.TestCase):
         return self.store.update_task(self.key, {'version': version, **change}, actor, '')
 
     def test_sec_2_other_agent_cannot_block_or_cancel_an_expired_claim(self) -> None:
-        for change in ({'status': 'blocked', 'blocker': BLOCKER}, {'status': 'cancelled'}):
+        for change in (
+            {'status': 'blocked', 'blocker': BLOCKER},
+            {'status': 'cancelled'},
+            {'status': 'needs_spec'},
+            {'status': 'waiting_for_results', 'waiting': WAITING},
+        ):
             with self.subTest(status=change['status']), self.assertRaises(Problem) as raised:
                 self.move('agent-b', change)
             self.assertEqual(raised.exception.status, 409)
