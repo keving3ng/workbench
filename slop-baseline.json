@@ -28,9 +28,6 @@
     "tests/test_verified_done.py": {
       "RUF015": 1
     },
-    "workbench/documents.py": {
-      "UP031": 7
-    },
     "workbench/errors.py": {
       "N818": 1
     },
