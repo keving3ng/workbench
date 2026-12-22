@@ -293,12 +293,12 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
         content=[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}]
         content.extend({'type':'text','text':note} for note in notes)
         return {'content':content,'isError':False}
-    except (OSError,RuntimeError,ValueError) as error:
-        content=[{'type':'text','text':str(error)}]
-        content.extend({'type':'text','text':note} for note in notes)
-        return {'content':content,'isError':True}
     except http.client.HTTPException as error:
         content=[{'type':'text','text':CUT_OFF_NOTE+str(error)}]
+        content.extend({'type':'text','text':note} for note in notes)
+        return {'content':content,'isError':True}
+    except (OSError,RuntimeError,ValueError) as error:
+        content=[{'type':'text','text':str(error)}]
         content.extend({'type':'text','text':note} for note in notes)
         return {'content':content,'isError':True}
 

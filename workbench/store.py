@@ -3214,7 +3214,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
     def _stalled_candidate(self, db: sqlite3.Connection, project: str, work_type: str | None,
                            req: ClaimRequest) -> str:
         row = self._candidate_rows(db, project, work_type, req, recovery=True)
-        return row[0] if row is not None and row[1] == 'in_progress' else ''
+        if row is None or row[1] != 'in_progress':
+            return ''
+        priority = db.execute('SELECT priority FROM tasks WHERE id=?', (row[0],)).fetchone()[0]
+        return row[0] if priority <= 1 else ''
 
     def _skipped_note(self, db: sqlite3.Connection, project: str, work_type: str | None, req: ClaimRequest) -> str:
         if req.data.get('reason'):

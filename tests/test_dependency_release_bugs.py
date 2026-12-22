@@ -82,12 +82,12 @@ class BugHunt(unittest.TestCase):
         self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
         self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')
 
-    def stall(self, task: dict, owner: str) -> None:
+    def stall(self, task: dict, owner: str, priority: int = 0) -> None:
         with self.store.connect() as db:
             db.execute(
-                "UPDATE tasks SET status='in_progress', claim_owner=?, claim_until=0, priority=0, updated_at=0 "
+                "UPDATE tasks SET status='in_progress', claim_owner=?, claim_until=0, priority=?, updated_at=0 "
                 "WHERE id=?",
-                (owner, task['id']),
+                (owner, priority, task['id']),
             )
 
     def test_claim_next_names_a_stalled_p0_claim_it_skipped(self) -> None:
@@ -98,6 +98,13 @@ class BugHunt(unittest.TestCase):
         self.assertNotEqual(claimed['id'], stalled['id'])
         self.assertIn(stalled['id'], ' '.join(claimed.get('warnings', [])))
         self.assertIn('Claim it with a reason', ' '.join(claimed.get('warnings', [])))
+
+    def test_claim_next_does_not_name_an_expired_low_priority_claim(self) -> None:
+        expired = self.make('Expired routine')
+        self.stall(expired, 'other-agent', priority=3)
+        self.make('Routine work', priority=2)
+        claimed = self.store.claim({'project_id': 'app'}, 'agent')
+        self.assertNotIn(expired['id'], ' '.join(claimed.get('warnings', [])))
 
     def test_claim_next_with_nothing_ready_names_the_stalled_claim(self) -> None:
         stalled = self.make('Stalled urgent')

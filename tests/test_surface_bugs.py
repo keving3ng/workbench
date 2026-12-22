@@ -99,6 +99,23 @@ class SurfaceBugs(unittest.TestCase):
         self.assertEqual(reply['id'], 7)
         self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
 
+    def test_remote_disconnect_gets_the_cut_off_note(self) -> None:
+        session = mcp.Session()
+        session.initialized = True
+        session.ready = True
+
+        def disconnected(*args: object, **kwargs: object) -> object:
+            raise http.client.RemoteDisconnected('Remote end closed connection without response')
+
+        line = json.dumps({'jsonrpc': '2.0', 'id': 8, 'method': 'tools/call',
+                           'params': {'name': 'task', 'arguments': {'id': 'APP-1'}}})
+        output = io.StringIO()
+        with mock.patch.object(mcp, 'request', disconnected), mock.patch.object(
+                mcp.SCHEMA_PROBE, 'server_version', return_value=None), redirect_stdout(output):
+            session.handle_line(line)
+        reply = json.loads(output.getvalue().splitlines()[0])
+        self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
+
     def test_encoded_traversal_segment_is_refused(self) -> None:
         with self.assertRaises(RuntimeError) as refused:
             self.over_http('GET', '/api/%2e%2e/projects')
