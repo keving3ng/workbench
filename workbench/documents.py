@@ -30,7 +30,19 @@ MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,30
 ANSWER_ID=re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
 
 ROUTINE_SUBMIT='routine_submit'
+BULLPEN_AGENT='bullpen'
+BULLPEN_AGENT_PREFIX='bullpen-'
 SUBMIT_ACTIONS=('submit',ROUTINE_SUBMIT)
+
+def is_bullpen_actor(actor: str) -> bool:
+    return actor==BULLPEN_AGENT or actor.startswith(BULLPEN_AGENT_PREFIX)
+
+def require_own_document_for_bullpen(actor: str, created_by: str) -> None:
+    require(
+        not is_bullpen_actor(actor) or created_by==actor,
+        'Bullpen may change only the documents it created',
+        403,
+    )
 
 def task_status_after(action: str, current: str) -> str:
     if action==ROUTINE_SUBMIT:
@@ -423,11 +435,16 @@ t ON t.id=d.task_id WHERE 1=1'''
             items.sort(key=lambda item:(item['updated_at'],item['key']))
             return items
 
+    def editable_document(self, db: sqlite3.Connection, key: str, actor: str) -> dict:
+        doc=self.document(db,key)
+        require_own_document_for_bullpen(actor,doc['created_by'])
+        return doc
+
     def save_document(
             self, data: dict, actor: str, key: str | None = None, token: str = '', reserved_ok: bool = False,
     ) -> dict:
         with self.transaction() as db:
-            old=self.document(db,key) if key else None
+            old=self.editable_document(db,key,actor) if key else None
             reserved=is_reserved_title(data.get('title')) or bool(old and is_reserved_title(old['title']))
             require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
             source_key=string(data,'source_key',limit=500) or None
@@ -649,6 +666,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         request=review_request(data.get('decision')) if action=='submit' else None
         with self.transaction() as db:
             doc=self.document(db,key)
+            require_own_document_for_bullpen(actor,doc['created_by'])
             task=self.task(db,doc['task_id']) if doc['task_id'] else None
             require(
                 type(data.get('version')) is int
