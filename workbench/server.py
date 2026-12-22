@@ -79,6 +79,21 @@ STATIC_FILES = {
 }
 STATIC_TYPES = {'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', 'icon.png': 'image/png'}
 
+_STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
+
+
+def static_digest(name: str) -> tuple[str, bytes]:
+    path = STATIC / name
+    stat = path.stat()
+    key = (stat.st_mtime_ns, stat.st_size)
+    cached = _STATIC_DIGESTS.get(name)
+    if cached is not None and cached[0] == key:
+        return cached[1], cached[2]
+    body = path.read_bytes()
+    etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    _STATIC_DIGESTS[name] = (key, etag, body)
+    return etag, body
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'Workbench/1'
@@ -290,11 +305,10 @@ class Handler(BaseHTTPRequestHandler):
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
         if mime == 'application/json':
             mime = 'application/json; charset=utf-8'
-        body = (STATIC / name).read_bytes()
         if name in STATIC_TYPES:
-            self.send(200, body, mime, {'Cache-Control': 'public, max-age=86400'})
+            self.send(200, (STATIC / name).read_bytes(), mime, {'Cache-Control': 'public, max-age=86400'})
             return
-        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        etag, body = static_digest(name)
         headers = {'Cache-Control': 'no-cache', 'ETag': etag}
         if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
             self.send(304, b'', mime, headers)
