@@ -3720,7 +3720,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchall()
         for row in dependants:
             if successor and self._repoint_dependant(db, row, key, successor, actor):
-                self.release_dependants(db, successor, actor)
+                if self.task(db, successor)['status'] in TERMINAL:
+                    self.release_dependants(db, successor, actor)
                 continue
             self.event(db, row['id'], row['project_id'], PREREQUISITE_HELD, actor, json.dumps({
                 'prerequisite': key,

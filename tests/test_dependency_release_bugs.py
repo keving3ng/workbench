@@ -64,6 +64,23 @@ class BugHunt(unittest.TestCase):
         self.assertEqual(released['blocked_by'], [])
         self.assertEqual(released['status'], 'ready')
 
+    def test_duplicate_cancel_does_not_release_an_unrelated_ticket_while_its_successor_is_open(self) -> None:
+        prerequisite = self.make('Prerequisite')
+        successor = self.make('Successor')
+        waiting = self.make('Waiting', status='blocked', blocker=dependency_blocker(prerequisite['id']),
+                            depends_on=[prerequisite['id']])
+        bystander = self.make('Bystander', status='blocked', blocker={
+            'cause': 'dependency', 'reason': 'Needs a decision',
+            'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']},
+        })
+        current = self.store.detail(prerequisite['id'])
+        self.store.update_task(prerequisite['id'], {
+            'version': current['version'], 'status': 'cancelled',
+            'cancellation': {'resolution': 'duplicate', 'reason': f"Duplicate of {successor['id']}"},
+        }, 'human', '')
+        self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
+        self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')
+
     def test_claim_next_fails_with_reason_required_when_top_candidate_is_an_expired_claim(self) -> None:
         expired = self.make('Expired', priority=1)
         ready = self.make('Ready', priority=2)
