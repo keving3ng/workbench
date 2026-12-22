@@ -1849,7 +1849,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
 
     def record_blocking_dependency(self, db: sqlite3.Connection, key: str, blocker: dict | None, actor: str) -> None:
         named = ((blocker or {}).get('resolution') or {}).get('task_id') or ''
-        if not blocker or blocker.get('cause') != 'dependency' or not named:
+        if not named or (blocker or {}).get('resolution', {}).get('owner') == 'user':
             return
         dep = self.task(db, named)['id']
         if db.execute('SELECT 1 FROM dependencies WHERE task_id=? AND depends_on=?', (key, dep)).fetchone():
@@ -1964,6 +1964,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
+            if values['status'] == 'blocked':
+                self.record_blocking_dependency(db, key, values['blocker'], actor)
             require(
                 values['status'] not in ('in_progress', 'review', WAITING_STATUS),
                 'New tasks must be ready, needs_spec, blocked, done or cancelled',
@@ -2230,6 +2232,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if values['blocker'] and values['blocker']['resolution']['task_id']:
             self.task(db, values['blocker']['resolution']['task_id'])
         self.dependencies(db, key, project, entry.deps, validate_graph=False)
+        if values['status'] == 'blocked':
+            self.record_blocking_dependency(db, key, values['blocker'], actor)
         body_text = '\n'.join(
             part for part in (values['description'], values['acceptance'], values['result']) if part and part.strip()
         )
@@ -2952,7 +2956,9 @@ ORDER BY e.id DESC LIMIT ?""",
         for row in rows:
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
-            if not blocker or blocker['cause']!='dependency':
+            owner=(blocker or {}).get('resolution',{}).get('owner')
+            waits_on_task=bool(named) and owner!='user'
+            if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
                 continue
             if db.execute(
                 "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status "

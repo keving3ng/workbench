@@ -96,6 +96,18 @@ class DependencyReleaseBench118(unittest.TestCase):
             after = self.store.detail(task['id'])
             self.assertEqual((after['status'], after['depends_on']), ('in_progress', []))
 
+    def test_bench_252_block_on_a_named_task_records_its_edge_whatever_the_cause(self) -> None:
+        waiting = self.store.create_task({
+            'project_id': self.first['project_id'], 'title': 'Waiting on a Manta failure', 'status': 'blocked',
+            'blocker': {**blocker('external_system', self.first['id']),
+                        'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': self.first['id']}},
+        }, 'agent')
+        self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [self.first['id']])
+        self.assertEqual(self.store.expire_blocks(2**33), [])
+        self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+        self.finish(self.first)
+        self.assertEqual(self.store.detail(waiting['id'])['status'], 'ready')
+
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])
         self.refuse_claim(self.second, 'user_input', self.first['id'])
