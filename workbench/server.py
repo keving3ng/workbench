@@ -8,12 +8,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
     LOGIN_GATE,
+    READ_METHODS,
     AuthSettings,
     AuthStore,
     identify,
@@ -22,6 +23,7 @@ from workbench.auth import (
     session_cookie_header,
     settings_from_environment,
     token_status_for,
+    with_default_grant,
 )
 from workbench.errors import Problem, string
 from workbench.restarts import RestartWatch, host_boot_time
@@ -48,6 +50,7 @@ STATIC_FILES = {
     '/milestonesummary.js': 'milestonesummary.js',
     '/navigation.js': 'navigation.js',
     '/blockers.js': 'blockers.js',
+    '/editlock.js': 'editlock.js',
     '/blockedsections.js': 'blockedsections.js',
     '/diffview.js': 'diffview.js',
     '/recovery.js': 'recovery.js',
@@ -78,6 +81,28 @@ STATIC_FILES = {
     '/icon.png': 'icon.png',
 }
 STATIC_TYPES = {'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', 'icon.png': 'image/png'}
+
+_STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
+
+
+def canonical_parts(raw_path: str) -> list[str]:
+    parts = [unquote(part) for part in raw_path.strip('/').split('/')]
+    if any(part in ('', '.', '..') or '/' in part or '\\' in part or '\x00' in part for part in parts):
+        raise Problem(400, 'Invalid path')
+    return parts
+
+
+def static_digest(name: str) -> tuple[str, bytes]:
+    path = STATIC / name
+    stat = path.stat()
+    key = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
+    cached = _STATIC_DIGESTS.get(name)
+    if cached is not None and cached[0] == key:
+        return cached[1], cached[2]
+    body = path.read_bytes()
+    etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    _STATIC_DIGESTS[name] = (key, etag, body)
+    return etag, body
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -160,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith('/api/auth/'):
             return False
         self.authorize(path)
-        if self.capabilities() is not None:
+        if self.capabilities() is not None and not self.reads_identity_only():
             raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
         if self.handle_auth_identity(path, method, auth):
             return True
@@ -224,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {'signed_in': False}, headers={'Set-Cookie': session_cookie_header('', settings, max_age=0)})
             return True
         if path == '/api/auth/tokens' and method == 'POST':
-            self.send(201, auth.mint_token(self.body(), self.identity.actor))
+            self.send(201, auth.mint_token(with_default_grant(self.body()), self.identity.actor))
             return True
         if (
             len(parts) == REVOKE_PATH_PARTS
@@ -263,16 +288,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {'error': 'Internal error; inspect service logs'})
 
     def route_request(self) -> None:
-        path = urlsplit(self.path).path.rstrip('/') or '/'
+        raw_path = urlsplit(self.path).path.rstrip('/') or '/'
         require_own_origin(self.headers, self.command)
-        if self.command == 'GET' and path in ('/healthz', '/readyz'):
+        if self.command == 'GET' and raw_path in ('/healthz', '/readyz'):
             return self.send_health()
-        if self.command == 'GET' and path != '/api' and not path.startswith('/api/'):
-            return self.send_static(path)
+        if self.command == 'GET' and raw_path != '/api' and not raw_path.startswith('/api/'):
+            return self.send_static(raw_path)
+        parts = canonical_parts(raw_path)
+        path = '/' + '/'.join(parts)
         if self.handle_auth(path, self.command):
             return None
         self.authorize(path)
-        response = routes.handle(self.command, path.strip('/').split('/'), self.route_context())
+        response = routes.handle(self.command, parts, self.route_context())
         self.send(response.status, response.data, response.content_type, response.headers)
 
     def send_health(self) -> None:
@@ -290,11 +317,10 @@ class Handler(BaseHTTPRequestHandler):
         mime = STATIC_TYPES.get(name) or mimetypes.guess_type(name)[0] or 'text/plain'
         if mime == 'application/json':
             mime = 'application/json; charset=utf-8'
-        body = (STATIC / name).read_bytes()
         if name in STATIC_TYPES:
-            self.send(200, body, mime, {'Cache-Control': 'public, max-age=86400'})
+            self.send(200, (STATIC / name).read_bytes(), mime, {'Cache-Control': 'public, max-age=86400'})
             return
-        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        etag, body = static_digest(name)
         headers = {'Cache-Control': 'no-cache', 'ETag': etag}
         if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
             self.send(304, b'', mime, headers)
@@ -303,6 +329,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def has_body(self) -> bool:
         return int(self.headers.get('Content-Length', '0') or '0') > 0
+
+    def reads_identity_only(self) -> bool:
+        return self.capabilities() == () and self.command in READ_METHODS
 
     def capabilities(self) -> tuple | None:
         token = self.identity.token

@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import date
+from datetime import UTC, date, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -539,6 +539,11 @@ AUDIT_METADATA_FIELDS = (
 )
 
 
+SKIPPED_CLAIM_NOTE = (
+    'is a stalled P0/P1 claim held by another agent, so it was skipped. Claim it with a reason to take it over.'
+)
+
+
 @dataclass
 class ClaimRequest:
     data: dict
@@ -548,6 +553,7 @@ class ClaimRequest:
     now: float
     ttl: int
     new_owner: str = ''
+    skipped_claim: str = ''
 
 
 class Connection(sqlite3.Connection):
@@ -803,6 +809,8 @@ idempotency_key FROM milestones''')
         if db.execute('SELECT 1 FROM dependencies WHERE task_id=? AND depends_on=?', (key, named)).fetchone():
             return
         graph = wait_graph.edges(db)
+        for child, parent in db.execute('SELECT id,parent_id FROM tasks WHERE parent_id IS NOT NULL'):
+            graph.setdefault(parent, set()).add(child)
         graph[key].discard(named)
         refusal = f'{named} already waits on {key}' if wait_graph.reaches(graph, named, key) else ''
         if not refusal:
@@ -2476,6 +2484,19 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             auto_done_via,submit_problems=self.review_submission(db,change,actor,review_reason)
         return ReviewOutcome(review_exit, auto_done_via, submit_problems)
 
+    @staticmethod
+    def _refuse_parking_another_claim(old: dict, new_status: str, actor: str) -> None:
+        parking = old['status'] == 'in_progress' and new_status not in ('in_progress', 'ready', 'review', 'done')
+        if not parking or actor == HUMAN_ACTOR or old['claim_owner'] in (None, actor):
+            return
+        raise Problem(
+            409,
+            f"Another worker ({old['claim_owner']}) holds this task's claim; re-queue it with status=ready or "
+            'claim it with a reason instead',
+            'owner_mismatch',
+            {'claim_owner': old['claim_owner'], 'next_action': f"set {old['id']} to ready, or claim it"},
+        )
+
     def _update_guard_claim(self, db: sqlite3.Connection, change: TaskChange, actor: str, token: str) -> None:
         old, values, data = change.old, change.values, change.data
         key = old['id']
@@ -2487,6 +2508,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             required=bool(token)
             or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
         )
+        self._refuse_parking_another_claim(old, values['status'], actor)
         require(
             values['status'] != 'in_progress' or old['claim_active'],
             'Claim this task before starting it',
@@ -2610,9 +2632,9 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         category = test_restrictions.classification(blocker['reason'])
         self.event(db, task['id'], task['project_id'], 'agent_block_classified', actor, category)
 
-    def test_restriction_report(self) -> dict:
+    def test_restriction_report(self, now: datetime | None = None) -> dict:
         with self.connect() as db:
-            return test_restrictions.restriction_report(db)
+            return test_restrictions.restriction_report(db, now or datetime.now(UTC))
 
     def _update_events(
         self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, outcome: ReviewOutcome
@@ -3002,8 +3024,8 @@ ORDER BY e.id DESC LIMIT ?""",
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         rows = db.execute(
             "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
-            "dependencies WHERE depends_on=?) OR blocker LIKE ?)",
-            (key, '%' + key + '%'),
+            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
+            (key, key),
         ).fetchall()
         released=[]
         for row in rows:
@@ -3145,6 +3167,8 @@ ORDER BY e.id DESC LIMIT ?""",
             self._claim_write(db, task, req)
             self._claim_record(db, task, req, (reason, resumed))
             result = self.task(db,key)
+            if req.skipped_claim:
+                with_warnings(result, f'{req.skipped_claim} {SKIPPED_CLAIM_NOTE}')
             if action == 'heartbeat':
                 return lease_receipt(result, req.token)
             if action != 'release':
@@ -3165,10 +3189,23 @@ ORDER BY e.id DESC LIMIT ?""",
         )
         project = string(data,'project_id',required=True)
         self.project(db,project)
-        stale_after=req.now-300
-        row = db.execute(
-            '''SELECT t.id FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
+        self.require_project_open(db,project)
+        row = self._candidate_rows(db, project, work_type, req, recovery=bool(data.get('reason')))
+        if row is None:
+            raise Problem(404, 'No ready tasks available' + self._skipped_note(db, project, work_type, req),
+                          'no_ready_tasks')
+        if not data.get('reason'):
+            stalled = self._stalled_candidate(db, project, work_type, req)
+            req.skipped_claim = '' if stalled == row[0] else stalled
+        return row[0]
+
+    def _candidate_rows(self, db: sqlite3.Connection, project: str, work_type: str | None,
+                        req: ClaimRequest, recovery: bool) -> tuple[str, str] | None:
+        stale_after = req.now - 300
+        return db.execute(
+            '''SELECT t.id, t.status FROM tasks t WHERE project_id=? AND (? IS NULL OR work_type=?) AND
             ((status='ready' AND (claim_until IS NULL OR claim_until<=?)) OR (status='in_progress' AND \
+(? OR claim_owner=?) AND \
 (claim_until IS NULL OR claim_until<=? OR (priority<=1 AND
                 max(t.updated_at,coalesce((SELECT max(e.created_at) FROM events e WHERE e.task_id=t.id AND \
 e.kind IN \
@@ -3178,11 +3215,22 @@ e.kind IN \
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             + DISPATCHABLE_SQL + ' ORDER BY priority,created_at,id LIMIT 1',
-            (project, work_type, work_type, req.now, req.now, stale_after),
+            (project, work_type, work_type, req.now, recovery, req.actor, req.now, stale_after),
         ).fetchone()
-        self.require_project_open(db,project)
-        require(row is not None,'No ready tasks available',404)
-        return row[0]
+
+    def _stalled_candidate(self, db: sqlite3.Connection, project: str, work_type: str | None,
+                           req: ClaimRequest) -> str:
+        row = self._candidate_rows(db, project, work_type, req, recovery=True)
+        if row is None or row[1] != 'in_progress':
+            return ''
+        priority = db.execute('SELECT priority FROM tasks WHERE id=?', (row[0],)).fetchone()[0]
+        return row[0] if priority <= 1 else ''
+
+    def _skipped_note(self, db: sqlite3.Connection, project: str, work_type: str | None, req: ClaimRequest) -> str:
+        if req.data.get('reason'):
+            return ''
+        stalled = self._stalled_candidate(db, project, work_type, req)
+        return f'; {stalled} {SKIPPED_CLAIM_NOTE}' if stalled else ''
 
     def _claim_authorize(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
         if req.action in ('heartbeat','release','transfer'):
@@ -3410,6 +3458,7 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
         if complexity is not None:
             changes['complexity'] = complexity
         self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
+        self.release_dependants(db, key, actor)
         return self.task(db, key)
 
     @staticmethod
@@ -3709,6 +3758,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchall()
         for row in dependants:
             if successor and self._repoint_dependant(db, row, key, successor, actor):
+                if self.task(db, successor)['status'] in TERMINAL:
+                    self.release_dependants(db, successor, actor)
                 continue
             self.event(db, row['id'], row['project_id'], PREREQUISITE_HELD, actor, json.dumps({
                 'prerequisite': key,

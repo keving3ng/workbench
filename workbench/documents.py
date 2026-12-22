@@ -60,7 +60,7 @@ def _text(value: object, name: str, limit: int, required: bool = True) -> str:
         return ''
     require(isinstance(value,str) and value.strip()!='',name+' is required')
     value=value.strip()
-    require(len(value)<=limit,'%s must be at most %d characters'%(name,limit))
+    require(len(value)<=limit,f'{name} must be at most {limit} characters')
     require('\n' not in value and '\r' not in value,name+' must be one line')
     return value
 
@@ -78,7 +78,7 @@ def review_request(data: object) -> dict | None:
     require(not set(data)-{'actions','questions'},'decision accepts only actions and questions')
     questions=data.get('questions',[])
     require(isinstance(questions,list),'decision.questions must be a list')
-    require(len(questions)<=MAX_QUESTIONS,'decision allows at most %d questions'%MAX_QUESTIONS)
+    require(len(questions)<=MAX_QUESTIONS,f'decision allows at most {MAX_QUESTIONS} questions')
     actions=data.get('actions',[] if questions else list(DECISION_ACTIONS))
     require(
         isinstance(actions, list) and all(a in DECISION_ACTIONS for a in actions),
@@ -89,7 +89,7 @@ def review_request(data: object) -> dict | None:
     clean=[]
     seen=set()
     for index,question in enumerate(questions,1):
-        where='question %d'%index
+        where=f'question {index}'
         require(isinstance(question,dict),where+' must be an object')
         require(
             not set(question) - {'id', 'prompt', 'type', 'options', 'recommended'},
@@ -103,7 +103,7 @@ def review_request(data: object) -> dict | None:
         options=question.get('options')
         require(
             isinstance(options, list) and MIN_OPTIONS <= len(options) <= MAX_OPTIONS,
-            '%s needs 2 to %d options' % (where, MAX_OPTIONS),
+            f'{where} needs 2 to {MAX_OPTIONS} options',
         )
         cleaned=[]
         ids=set()
@@ -163,7 +163,7 @@ def review_answers(request: dict | None, data: list | None, complete: bool) -> l
         )
         require(len(chosen)<=1 or question['type']=='multiple','{} takes a single choice'.format(question['id']))
         note=answer.get('note') or ''
-        require(isinstance(note,str) and len(note)<=MAX_NOTE,'Answer notes must be at most %d characters'%MAX_NOTE)
+        require(isinstance(note,str) and len(note)<=MAX_NOTE,f'Answer notes must be at most {MAX_NOTE} characters')
         if chosen or note.strip():
             answers[question['id']] = {
                 'question_id': question['id'],
@@ -274,7 +274,7 @@ class Documents:
             new_lines=new['content'].splitlines()
             lines = list(
                 difflib.unified_diff(
-                    old_lines, new_lines, 'revision %d' % from_rev, 'revision %d' % to_rev, lineterm='', n=3
+                    old_lines, new_lines, f'revision {from_rev}', f'revision {to_rev}', lineterm='', n=3
                 )
             )
             added=sum(1 for line in lines if line.startswith('+') and not line.startswith('+++'))

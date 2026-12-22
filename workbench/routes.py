@@ -762,9 +762,17 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
     return selected.handler(context)
 
 
+def ordinary_access(selected: Route, capabilities: tuple) -> bool:
+    if selected.capability is not None:
+        return False
+    if selected.method in ('GET', 'HEAD'):
+        return capabilities == () or 'workbench_write' in capabilities
+    return 'workbench_write' in capabilities
+
+
 def require_capability(selected: Route, context: RouteContext) -> None:
     if context.capabilities is not None:
-        if selected.capability in context.capabilities:
+        if selected.capability in context.capabilities or ordinary_access(selected, context.capabilities):
             return
         raise Problem(403, 'This token cannot use this endpoint', 'capability_denied')
     if selected.capability is None:

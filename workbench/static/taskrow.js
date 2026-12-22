@@ -75,6 +75,7 @@
       const statusText = task.status === 'cancelled' ? labels.cancellationLabel(task) : labels.names[task.status];
       const row = el(review ? 'a' : 'button', undefined, 'task-row');
       row.setAttribute('aria-label', rowLabel(task, statusText));
+      row.setAttribute('data-place', task.id);
       if (review) {
         row.href = deps.taskHref(task.id);
         row.target = '_blank';
@@ -99,7 +100,9 @@
     function deliveryPopover(task) {
       const receipt = task.delivery_receipt;
       const details = el('details', undefined, 'delivery-list-popover');
-      details.append(el('summary', 'Delivery · ' + receipt.health_status, 'delivery-badge ' + receipt.health_status));
+      const summary = el('summary', 'Delivery · ' + receipt.health_status, 'delivery-badge ' + receipt.health_status);
+      summary.setAttribute('data-place', 'delivery:' + task.id);
+      details.append(summary);
       const content = el('div', undefined, 'delivery-list-content');
       const facts = [['Commit', receipt.commit_sha], ['Branch', receipt.branch], ['Release', receipt.release_id], ['Health', receipt.health_status]];
       facts.filter(([, value]) => value).forEach(([label, value]) => content.append(el('div', label + ': ' + value)));

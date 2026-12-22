@@ -55,6 +55,7 @@
 				article.append(link);
 			}
 			const done = el("button", "Done: hand back to the agent", "primary");
+			done.setAttribute("data-place", "done:" + item.id);
 			done.onclick = () => deps.markDone(item, done);
 			article.append(done);
 			return article;

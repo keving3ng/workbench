@@ -502,6 +502,14 @@ Bullpen does not start a ticket filed unauthenticated until Kevin approves it. W
 - `GET /api/okr/auth-coverage` (BENCH-212) returns one row per UTC day: `authenticated` and `unauthenticated` API request counts (reads included; static files, health checks and sign-in excluded) and `coverage_pct`. Counts are kept in memory and written every scheduler tick (30 s), so a restart loses at most one tick. The OKR page at `/okr` shows it.
 - Mint and revoke are recorded as `auth_token_minted` / `auth_token_revoked` events with the token id, agent, scope and label.
 
+### Write access (BENCH-240)
+
+A token minted through `POST /api/auth/tokens` or `python3 -m workbench.admin mint` starts with no writes. It can read, and every write returns 403 `write_access_required` until Kevin grants it. Grant ordinary writes with the `workbench_write` capability (`--capability workbench_write`). A named capability such as `boardroom_write` covers only its own endpoints.
+
+Tokens that predate this rule have no recorded capabilities and keep full access. Reconcile them before relying on the rule: `python3 -m workbench.admin list --db PATH` shows each token, and a token with `"capabilities": null` is one of them. Grant it `workbench_write` by minting a replacement, or revoke it. Nothing is elevated automatically.
+
+Recovery: a refused agent keeps its work in its own worktree or message; Kevin grants the token, and the agent retries the write.
+
 ### Migration
 
 Start in `off`, mint tokens for your clients, switch to `warn`, and once `unauthenticated_writes` shows no live client left, switch to `enforce`. Rolling back is the same environment change. The schema change is additive, so the previous release also runs on the migrated database.

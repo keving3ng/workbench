@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import socket
@@ -62,10 +63,10 @@ def tool_projects(call: ToolCall) -> object:
 
 def tool_save_project(call: ToolCall) -> object:
     args = call.args
-    update = args.pop('update', False)
-    if not update:
+    updating = args.pop('update', False) is True
+    if not updating:
         args['id'] = call.key
-    return request('PATCH' if update else 'POST', '/api/projects' + ('/' + call.key if update else ''), args)
+    return request('PATCH' if updating else 'POST', '/api/projects' + ('/' + call.key if updating else ''), args)
 
 
 def tool_tasks(call: ToolCall) -> object:
@@ -130,7 +131,7 @@ def tool_schedules(call: ToolCall) -> object:
 def tool_update_schedule(call: ToolCall) -> object:
     args = call.args
     trigger = args.pop('trigger', False)
-    if trigger:
+    if trigger is True:
         return request('POST', '/api/schedules/' + call.key + '/trigger', args)
     return request('PATCH', '/api/schedules/' + call.key, args)
 
@@ -258,6 +259,10 @@ SCHEMA_PROBE = ServerSchemaProbe(fetch_server_meta)
 CATALOG = ToolCatalog(TOOLS, ROUTES, fetch_tool_catalog)
 
 
+CUT_OFF_NOTE = ('The response was cut off, so the change may already have been saved. '
+                'Read the ticket before you try again. ')
+
+
 def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | None = None) -> dict:
     catalog = catalog or ToolCatalog(TOOLS, ROUTES)
     name = params.get('name')
@@ -288,6 +293,10 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
         content=[{'type':'text','text':value if name=='agent_loop' else json.dumps(value)}]
         content.extend({'type':'text','text':note} for note in notes)
         return {'content':content,'isError':False}
+    except http.client.HTTPException as error:
+        content=[{'type':'text','text':CUT_OFF_NOTE+str(error)}]
+        content.extend({'type':'text','text':note} for note in notes)
+        return {'content':content,'isError':True}
     except (OSError,RuntimeError,ValueError) as error:
         content=[{'type':'text','text':str(error)}]
         content.extend({'type':'text','text':note} for note in notes)
