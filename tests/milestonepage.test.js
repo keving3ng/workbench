@@ -68,3 +68,20 @@ test('BENCH-245: dependency and analytics tabs work without an add-on and fall b
   page.registerTab('analytics', target => target.append('Burn-up chart'));
   assert.equal(text(panel('analytics')), 'Burn-up chart');
 });
+
+const pageHooks = {
+  href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: {}, statusNames: {}, summaryLines: () => ['']
+};
+const nextStepText = milestone => text(page.render(doc, milestone, { tab: 'overview', filters: {} }, pageHooks).children[0].children[6]);
+
+test('BENCH-245 regression: an empty open milestone asks for a first ticket instead of reading as finished', () => {
+  const cases = [
+    [{ status: 'planned', tasks: [], summary: { open: 0 } }, /Add a first ticket/],
+    [{ status: 'active', tasks: [tasks[3]], summary: { open: 0 } }, /Nothing left to do here/],
+    [{ status: 'done', tasks: [], summary: { open: 0 } }, /Nothing left to do here/],
+    [{ status: 'active', tasks: [tasks[1]], summary: { open: 1 } }, /Nothing you can act on yet/]
+  ];
+  for (const [fields, expected] of cases) {
+    assert.match(nextStepText({ id: 'I-M4', title: 'Empty', projects: [], ...fields }), expected, JSON.stringify(fields));
+  }
+});

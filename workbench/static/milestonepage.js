@@ -92,13 +92,20 @@
     return 'Workspace initiative' + (names ? ' · ' + names : '');
   }
 
+  function idleStepText(m) {
+    if (m.summary?.open) return 'Nothing you can act on yet.';
+    const closed = ['done', 'cancelled'].includes(m.status);
+    if (!(m.tasks || []).length && !closed) return 'Add a first ticket to start this milestone.';
+    return 'Nothing left to do here.';
+  }
+
   function nextAction(doc, m, hooks) {
     const box = make(doc, 'section', undefined, 'milestone-next');
     box.setAttribute('aria-label', 'Highest-impact next action');
     box.append(make(doc, 'span', 'Next action', 'eyebrow'));
     const step = m.summary?.next_action;
     if (!step) {
-      box.append(make(doc, 'p', m.summary?.open ? 'Nothing you can act on yet.' : 'Nothing left to do here.', 'milestone-next-title'));
+      box.append(make(doc, 'p', idleStepText(m), 'milestone-next-title'));
       return box;
     }
     const title = make(doc, 'p', undefined, 'milestone-next-title');
