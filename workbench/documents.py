@@ -36,7 +36,8 @@ BULLPEN_AGENT_PREFIX='bullpen-'
 SUBMIT_ACTIONS=('submit',ROUTINE_SUBMIT)
 
 def is_bullpen_actor(actor: str) -> bool:
-    return actor==BULLPEN_AGENT or actor.startswith(BULLPEN_AGENT_PREFIX)
+    name=actor.strip().casefold()
+    return name==BULLPEN_AGENT or name.startswith(BULLPEN_AGENT_PREFIX)
 
 def require_own_document_for_bullpen(actor: str, created_by: str) -> None:
     require(

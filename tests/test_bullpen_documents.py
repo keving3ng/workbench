@@ -32,7 +32,7 @@ class BullpenDocumentOwnership(unittest.TestCase):
         own=self.document('bullpen-audit')
         other=self.document('writer')
         self.assertEqual(self.edit(own,'bullpen-audit')['content'],'# Revised')
-        for actor in ['bullpen-audit', 'bullpen']:
+        for actor in ['bullpen-audit', 'bullpen', 'Bullpen-Audit', ' BULLPEN ']:
             with self.subTest(actor=actor), self.assertRaises(Problem) as refused:
                 self.edit(other,actor)
             self.assertEqual(refused.exception.status,403)
