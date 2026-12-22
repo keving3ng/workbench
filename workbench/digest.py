@@ -10,7 +10,7 @@ AWAITING_STATUSES = ('in_review',)
 PUBLISHED_STATUSES = ('published',)
 NONE_LINE = 'None.'
 MARKDOWN_SPECIALS = re.compile(r'([\\`*_\[\]#<>|])')
-CONTROL_CHARACTERS = re.compile(r'[\x00-\x1f\x7f]')
+CONTROL_CHARACTERS = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]')
 
 
 class DigestStore(Protocol):
