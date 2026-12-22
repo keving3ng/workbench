@@ -21,6 +21,9 @@ FENCED_ACTIONS=('heartbeat','release','transfer','checkpoint','delivery','submit
 TOKEN_ROUTES=('claim','heartbeat')
 HIDDEN_TOKEN='(kept in the claim cache)'
 CREATE_ROUTES=('/api/tasks','/api/tasks/batch')
+TASK_SCOPED_CREATES=('/api/artifacts','/api/documents')
+DOCUMENT_ROUTE=re.compile(r'^/api/documents/([^/?#]+)(?:/(reviews))?/?(?:[?#].*)?$')
+FENCED_DOCUMENT_CALLS=(('PATCH', None), ('POST', 'reviews'))
 
 MAC_AGENT='claude-mac'
 
@@ -115,9 +118,17 @@ def fenced_task(method: str, path: str, data: dict | None) -> str:
         return match[1]
     if match and method == 'POST' and match[2] in FENCED_ACTIONS:
         return match[1]
-    if method == 'POST' and path.split('?')[0].rstrip('/') == '/api/artifacts' and isinstance(data, dict):
+    if method == 'POST' and path.split('?')[0].rstrip('/') in TASK_SCOPED_CREATES and isinstance(data, dict):
         return str(data.get('task_id') or '')
     return ''
+
+
+def document_task(method: str, path: str) -> str:
+    match = DOCUMENT_ROUTE.match(path)
+    if not match or (method, match[2]) not in FENCED_DOCUMENT_CALLS:
+        return ''
+    document = request('GET', '/api/documents/' + match[1])
+    return str(document.get('task_id') or '') if isinstance(document, dict) else ''
 
 
 def remember_tokens(cache: ClaimCache, method: str, path: str, data: dict | None, result: object) -> None:
@@ -154,8 +165,8 @@ def cached_request(method: str, path: str, data: dict | None) -> object:
         cached = cache.get(current.get('id', '')) if current.get('id') and not current.get('claim_token') else None
         if cached:
             body = {**data, 'complete_current': {**current, 'claim_token': cached}}
-    task_id = fenced_task(method, path, data)
     explicit = os.getenv('WORKBENCH_CLAIM_TOKEN', '')
+    task_id = fenced_task(method, path, data) or ('' if explicit else document_task(method, path))
     cached = None if explicit or not task_id else cache.get(task_id)
     try:
         result = request(method, path, body, cached)

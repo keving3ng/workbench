@@ -317,7 +317,7 @@ t ON t.id=d.task_id WHERE 1=1'''
         ]:
             if filters.get(key):
                 sql+=f' AND {column}=?'
-                args.append(filters[key])
+                args.append(filters[key].upper() if key == 'task_id' else filters[key])
         if filters.get('q'):
             sql+=' AND (d.title LIKE ? OR d.content LIKE ? OR d.task_id LIKE ?)'
             args.extend(['%'+filters['q']+'%']*3)
@@ -624,6 +624,12 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         db.execute(
             "UPDATE tasks SET status='done',result=?,review_reason=NULL,completed_at=? WHERE id=?",
             (result, time.time(), task_id),
+        )
+        parts = (task['description'], task['acceptance'], result)
+        body_text = '\n'.join(part for part in parts if part and part.strip())
+        self.index_search_item(
+            db, 'tasks', task_id, task['project_id'], task_id, '', '', task['created_by'], time.time(),
+            task['title'].strip(), body_text,
         )
         self.event(db,task_id,task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':PROPOSAL_REVIEW,'actor':actor}))
         self.release_dependants(db,task_id,actor)

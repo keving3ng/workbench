@@ -536,6 +536,22 @@ class Coordination(unittest.TestCase):
         self.assertEqual(res['next_task']['id'], t2['id'])
         self.assertEqual(res['next_task']['status'], 'in_progress')
 
+    def test_bughunt_next_task_complete_current_indexes_result_for_search(self) -> None:
+        ticket = self.task(title='Searchable work')
+        claimed = self.store.claim({}, 'agent-1', ticket['id'])
+        self.store.next_task({'complete_current': {
+            'id': ticket['id'], 'version': claimed['version'], 'claim_token': claimed['claim_token'],
+            'result': 'Shipped the zebracorn exporter',
+        }}, 'agent-1')
+        found = self.store.search_content({'q': 'zebracorn'})['items']
+        self.assertEqual([item['id'] for item in found], [ticket['id']])
+
+    def test_bughunt_parent_filter_matches_task_ids_in_any_case(self) -> None:
+        parent = self.task(title='Parent')
+        child = self.task(title='Child', parent_id=parent['id'])
+        listed = self.store.listing({'parent_id': parent['id'].lower()})
+        self.assertEqual([item['id'] for item in listed], [child['id']])
+
     def test_next_task_concurrency_and_fencing(self) -> None:
         t1 = self.task(title='Fenced task')
         claim1 = self.store.claim({'project_id': 'app'}, 'agent-fence')

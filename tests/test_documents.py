@@ -150,6 +150,41 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(listing[0]['id'],doc['id'])
         self.assertNotIn('content',listing[0])
 
+    def test_bughunt_investigation_closed_by_its_document_is_searchable_by_result(self) -> None:
+        research = self.store.create_task(
+            {'project_id': 'app', 'title': 'Compare queues', 'status': 'ready', 'work_type': 'research'}, 'human'
+        )
+        claimed = self.store.claim({}, 'writer', research['id'])
+        doc = self.store.save_document(
+            {'task_id': research['id'], 'title': 'Queue notes', 'content': 'Findings', 'kind': 'research'},
+            'writer', token=claimed['claim_token'],
+        )
+        self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'},
+            'writer', claimed['claim_token'],
+        )
+        closed = self.store.detail(research['id'])
+        self.assertEqual(closed['status'], 'done')
+        found = self.store.search_content({'q': closed['result'], 'kind': 'tasks'})['items']
+        self.assertEqual([item['id'] for item in found], [research['id']])
+
+    def test_bughunt_task_id_filters_match_task_ids_in_any_case(self) -> None:
+        doc = self.create()
+        artifact = self.store.save_artifact(
+            {'project_id': 'app', 'task_id': self.task['id'], 'document_id': doc['id'], 'filename': 'notes.txt',
+             'content_base64': 'aGk='},
+            'human',
+        )
+        lookups = (
+            (self.store.list_documents, 'task_id', self.task['id'], doc['id']),
+            (self.store.list_artifacts, 'task_id', self.task['id'], artifact['id']),
+            (self.store.list_artifacts, 'document_id', doc['id'], artifact['id']),
+        )
+        for lookup, key, value, expected in lookups:
+            with self.subTest(lookup=lookup.__name__, key=key):
+                listed = lookup({key: value.lower()})
+                self.assertEqual([item['id'] for item in listed], [expected])
+
     def ask(self, decision: str, doc: dict | None = None) -> dict:
         doc=doc or self.create()
         return self.store.review_document(

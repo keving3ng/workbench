@@ -45,8 +45,11 @@ class SurfaceBugs(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def over_http(self, method: str, path: str, body: dict | None = None, claim_token: str | None = None) -> object:
-        headers = {'Host': 'localhost', 'Connection': 'close', 'X-Agent': 'agent-a'}
+    def over_http(
+            self, method: str, path: str, body: dict | None = None, claim_token: str | None = None,
+            extra_headers: dict | None = None,
+    ) -> object:
+        headers = {'Host': 'localhost', 'Connection': 'close', 'X-Agent': 'agent-a', **(extra_headers or {})}
         raw = json.dumps(body).encode() if body is not None else b''
         if raw:
             headers['Content-Length'] = str(len(raw))
@@ -80,6 +83,27 @@ class SurfaceBugs(unittest.TestCase):
             )
             self.assertEqual(result['title'], 'Renamed')
             self.assertIsNone(ClaimCache(cache_path_for('agent-a')).get(self.ticket['id']))
+
+    def test_bughunt_cli_sends_cached_claim_token_for_task_documents(self) -> None:
+        environment = {
+            'WORKBENCH_DB': str(self.database),
+            'WORKBENCH_AGENT': 'agent-a',
+            'WORKBENCH_CLAIM_CACHE': str(Path(self.directory.name) / 'claims.json'),
+        }
+        with mock.patch.dict(os.environ, environment):
+            os.environ.pop('WORKBENCH_CLAIM_TOKEN', None)
+            client.cached_request('POST', '/api/tasks/' + self.ticket['id'] + '/claim', {})
+            created = client.cached_request('POST', '/api/documents', {
+                'project_id': 'app', 'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'First',
+                'kind': 'proposal',
+            })
+            revised = client.cached_request(
+                'PATCH', '/api/documents/' + created['id'], {'version': created['version'], 'content': 'Second'}
+            )
+            submitted = client.cached_request('POST', '/api/documents/' + created['id'] + '/reviews', {
+                'action': 'submit', 'version': revised['version'], 'revision': revised['revision'],
+            })
+        self.assertEqual(submitted['status'], 'in_review')
 
     def test_truncated_response_kills_mcp_session(self) -> None:
         session = mcp.Session()
@@ -120,6 +144,12 @@ class SurfaceBugs(unittest.TestCase):
         with self.assertRaises(RuntimeError) as refused:
             self.over_http('GET', '/api/%2e%2e/projects')
         self.assertIn('400', str(refused.exception))
+
+    def test_bughunt_non_numeric_content_length_is_a_client_error(self) -> None:
+        schedule = self.store.create_schedule({'project_id': 'app', 'title': 'Nightly', 'interval_hours': 24})
+        with self.assertRaises(RuntimeError) as refused:
+            self.over_http('POST', f"/api/schedules/{schedule['id']}/trigger", extra_headers={'Content-Length': 'abc'})
+        self.assertIn('HTTP 400', str(refused.exception))
 
     def test_encoded_api_prefix_is_not_routed_as_an_api_call(self) -> None:
         with self.assertRaises(RuntimeError) as refused:

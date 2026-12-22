@@ -52,7 +52,7 @@ class Artifacts:
         for name in ('project_id','task_id','document_id'):
             if filters.get(name):
                 sql+=f' AND {name}=?'
-                args.append(filters[name])
+                args.append(filters[name] if name == 'project_id' else filters[name].upper())
         if filters.get('q'):
             sql+=' AND filename LIKE ?'
             args.append('%'+filters['q']+'%')

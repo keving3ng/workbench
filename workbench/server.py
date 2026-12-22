@@ -329,7 +329,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, body, mime, headers)
 
     def has_body(self) -> bool:
-        return int(self.headers.get('Content-Length', '0') or '0') > 0
+        try:
+            return int(self.headers.get('Content-Length', '0') or '0') > 0
+        except ValueError as parse_error:
+            raise Problem(400, 'Content-Length must be a whole number') from parse_error
 
     def reads_identity_only(self) -> bool:
         return self.capabilities() == () and self.command in READ_METHODS

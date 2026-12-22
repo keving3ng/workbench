@@ -1698,7 +1698,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         ):
             if filters.get(key):
                 sql += f' AND {key}=?'
-                args.append(filters[key])
+                args.append(filters[key].upper() if key == 'parent_id' else filters[key])
         complexity = self._listing_complexity(filters)
         if complexity is not None:
             sql += ' AND complexity=?'
@@ -3458,8 +3458,18 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
         if complexity is not None:
             changes['complexity'] = complexity
         self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
+        self.reindex_task(db, key, now)
         self.release_dependants(db, key, actor)
         return self.task(db, key)
+
+    def reindex_task(self, db: sqlite3.Connection, key: str, now: float) -> None:
+        task = self.task(db, key, lean=True)
+        body_text = '\n'.join(
+            part for part in (task['description'], task['acceptance'], task['result']) if part and part.strip()
+        )
+        self.index_search_item(
+            db, 'tasks', key, task['project_id'], key, '', '', task['created_by'], now, task['title'].strip(), body_text
+        )
 
     @staticmethod
     def _next_task_query(
