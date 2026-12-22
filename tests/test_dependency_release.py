@@ -146,6 +146,48 @@ class DependencyReleaseBench118(unittest.TestCase):
             self.assertEqual(detail['depends_on'], [])
             self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
 
+    def wait_on(self, task_id: str) -> dict:
+        return self.store.create_task({
+            'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
+            'blocker': {'cause': 'external_system', 'reason': 'Waiting', 'resolution': {
+                'owner': 'agent', 'action': 'Wait', 'task_id': task_id}},
+        }, 'agent')
+
+    def cancel_as(self, task: dict, resolution: str, reason: str) -> None:
+        current = self.store.detail(task['id'])
+        self.store.update_task(task['id'], {
+            'version': current['version'], 'status': 'cancelled',
+            'cancellation': {'resolution': resolution, 'reason': reason},
+        }, 'human', '')
+
+    def test_bench_252_prerequisite_cancelled_as_duplicate_repoints_to_the_named_successor(self) -> None:
+        waiting = self.wait_on(self.first['id'])
+        self.cancel_as(self.first, 'duplicate', f"Duplicate of {self.second['id']}")
+        current = self.store.detail(waiting['id'])
+        self.assertEqual((current['status'], current['depends_on']), ('blocked', [self.second['id']]))
+        self.assertEqual(current['blocker']['resolution']['task_id'], self.second['id'])
+        self.assertIn('prerequisite_repointed', [e['kind'] for e in current['events']])
+        self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+
+    def test_bench_252_prerequisite_cancelled_as_superseded_without_successor_holds_the_dependant(self) -> None:
+        waiting = self.wait_on(self.first['id'])
+        self.cancel_as(self.first, 'superseded', 'Replaced by a plan we have not written')
+        current = self.store.detail(waiting['id'])
+        self.assertEqual((current['status'], current['depends_on']), ('blocked', [self.first['id']]))
+        self.assertIn('prerequisite_held', [e['kind'] for e in current['events']])
+
+    def test_bench_252_vivi_111_shaped_wait_is_not_redispatched_or_claimed_before_its_prerequisite_finishes(
+            self) -> None:
+        waiting = self.wait_on(self.first['id'])
+        self.assertEqual(self.store.expire_blocks(2**33), [])
+        with self.assertRaises(Problem):
+            self.store.claim({}, 'worker', waiting['id'])
+        self.finish(self.first)
+        self.assertEqual(self.store.detail(waiting['id'])['status'], 'ready')
+        self.assertIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+        kinds = [e['kind'] for e in self.store.detail(waiting['id'])['events']]
+        self.assertLess(kinds.index('dependency_added'), kinds.index('dependencies_released'))
+
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])
         self.refuse_claim(self.second, 'user_input', self.first['id'])

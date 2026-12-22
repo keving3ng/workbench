@@ -217,6 +217,16 @@ SWEEP_ACTOR = 'lease-sweep'
 LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 BLOCK_EXPIRED = 'block_expired'
 BLOCK_EXPIRY_LIMIT = 3
+BLOCK_BACKOFF_SECONDS = 24 * 3600
+BLOCK_STALE_REPORTED = 'stale_wait_reported'
+PREREQUISITE_REPOINTED = 'prerequisite_repointed'
+PREREQUISITE_HELD = 'prerequisite_held'
+HELD_CANCELLATIONS = ('duplicate', 'superseded')
+TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
+
+
+def evidence_of(blocker: dict) -> tuple:
+    return (blocker.get('reason'), (blocker.get('resolution') or {}).get('action'))
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
@@ -2635,6 +2645,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             result_task['auto_done']=not outcome.submit_problems
             result_task['auto_done_problems']=outcome.submit_problems
         if values['status'] in TERMINAL and old['status']!=values['status']:
+            self.reroute_held_dependants(db,key,actor,values.get('cancellation'))
             self.release_dependants(db,key,actor)
         if values['status']=='cancelled' and old['status']!='cancelled':
             warning=self.cancelled_dependants_warning(db,key)
@@ -2992,8 +3003,9 @@ ORDER BY e.id DESC LIMIT ?""",
             if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
                 continue
             if db.execute(
-                "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND dep.status "
-                "NOT IN ('done','cancelled')",
+                "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
+                "(dep.status NOT IN ('done','cancelled') OR (dep.status='cancelled' AND "
+                "json_extract(dep.cancellation,'$.resolution') IN ('duplicate','superseded')))",
                 (row['id'],),
             ).fetchone():
                 continue
@@ -3605,36 +3617,124 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 (now, *TERMINAL),
             ).fetchall()
             for row in rows:
-                blocker = json.loads(row['blocker'])
-                expiry = 1 + db.execute(
-                    'SELECT count(*) FROM events WHERE kind=? AND task_id=? AND json_valid(body) '
-                    "AND json_extract(body,'$.reason')=?",
-                    (BLOCK_EXPIRED, row['id'], blocker['reason']),
-                ).fetchone()[0]
-                stays = expiry >= BLOCK_EXPIRY_LIMIT
-                if stays:
-                    db.execute(
-                        'UPDATE tasks SET blocker=?,version=version+1,updated_at=?,updated_by=? WHERE id=?',
-                        (json.dumps({**blocker, 'check_after': None, 'keeps_coming_back': True}), now, SWEEP_ACTOR,
-                         row['id']),
-                    )
-                else:
-                    db.execute(
-                        "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-                        'WHERE id=?',
-                        (now, SWEEP_ACTOR, row['id']),
-                    )
-                body = {
-                    'reason': blocker['reason'],
-                    'check_after': blocker['check_after'],
-                    'expiry': expiry,
-                    'to': 'blocked' if stays else 'ready',
-                    'keeps_coming_back': stays,
-                    'blocker': blocker,
-                }
-                self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
-                expired.append({'id': row['id'], **body})
+                expired.append(self._reassess_expired_block(db, row, now))
         return expired
+
+    def _last_block_expiry(self, db: sqlite3.Connection, key: str) -> dict | None:
+        row = db.execute(
+            'SELECT body FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1', (key, BLOCK_EXPIRED)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
+        blocker = json.loads(row['blocker'])
+        expiry = 1 + db.execute(
+            'SELECT count(*) FROM events WHERE kind=? AND task_id=? AND json_valid(body) '
+            "AND json_extract(body,'$.reason')=?",
+            (BLOCK_EXPIRED, row['id'], blocker['reason']),
+        ).fetchone()[0]
+        prior = self._last_block_expiry(db, row['id'])
+        changed = prior is None or evidence_of(prior['blocker']) != evidence_of(blocker)
+        if changed:
+            result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
+        elif expiry >= BLOCK_EXPIRY_LIMIT:
+            result, stays, check_after = 'stale', True, None
+        else:
+            result, stays = 'backed_off', True
+            check_after = now + BLOCK_BACKOFF_SECONDS * 2 ** (expiry - 1)
+        if stays:
+            db.execute(
+                'UPDATE tasks SET blocker=?,version=version+1,updated_at=?,updated_by=? WHERE id=?',
+                (json.dumps({**blocker, 'check_after': check_after, 'keeps_coming_back': result == 'stale'}),
+                 now, SWEEP_ACTOR, row['id']),
+            )
+        else:
+            db.execute(
+                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+                'WHERE id=?',
+                (now, SWEEP_ACTOR, row['id']),
+            )
+        body = {
+            'reason': blocker['reason'],
+            'check_after': blocker['check_after'],
+            'expiry': expiry,
+            'to': 'blocked' if stays else 'ready',
+            'keeps_coming_back': result == 'stale',
+            'result': result,
+            'next_check_after': check_after,
+            'blocker': blocker,
+        }
+        self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
+        return {'id': row['id'], **body}
+
+    def report_stale_waits(self, now: float | None = None) -> list[dict]:
+        now = time.time() if now is None else float(now)
+        reported = []
+        with self.transaction() as db:
+            rows = db.execute(
+                "SELECT id, project_id, blocker FROM tasks WHERE status='blocked' AND json_valid(blocker) "
+                "AND json_extract(blocker,'$.keeps_coming_back')=1 ORDER BY id"
+            ).fetchall()
+            for row in rows:
+                if db.execute(
+                    'SELECT 1 FROM events WHERE task_id=? AND kind=? AND created_at>?',
+                    (row['id'], BLOCK_STALE_REPORTED, now - BLOCK_BACKOFF_SECONDS),
+                ).fetchone():
+                    continue
+                blocker = json.loads(row['blocker'])
+                body = {'reason': blocker['reason'], 'action': blocker['resolution']['action'], 'reported_at': now}
+                self.event(db, row['id'], row['project_id'], BLOCK_STALE_REPORTED, SWEEP_ACTOR, json.dumps(body))
+                reported.append({'id': row['id'], **body})
+        return reported
+
+    def reroute_held_dependants(self, db: sqlite3.Connection, key: str, actor: str, cancellation: dict | None) -> None:
+        if not cancellation or cancellation.get('resolution') not in HELD_CANCELLATIONS:
+            return
+        successor = self._successor_id(db, key, cancellation)
+        dependants = db.execute(
+            "SELECT t.id, t.project_id, t.blocker FROM dependencies d JOIN tasks t ON t.id=d.task_id "
+            "WHERE d.depends_on=? AND t.status='blocked' ORDER BY t.id",
+            (key,),
+        ).fetchall()
+        for row in dependants:
+            if successor and self._repoint_dependant(db, row, key, successor, actor):
+                continue
+            self.event(db, row['id'], row['project_id'], PREREQUISITE_HELD, actor, json.dumps({
+                'prerequisite': key,
+                'resolution': cancellation['resolution'],
+                'reason': f"{key} was cancelled as {cancellation['resolution']} with no successor named; "
+                          're-point this ticket to its successor or cancel it.',
+            }))
+
+    @staticmethod
+    def _successor_id(db: sqlite3.Connection, key: str, cancellation: dict) -> str:
+        for found in TASK_ID_PATTERN.findall((cancellation.get('reason') or '').upper()):
+            if found != key and db.execute('SELECT 1 FROM tasks WHERE id=?', (found,)).fetchone():
+                return found
+        return ''
+
+    def _repoint_dependant(
+            self, db: sqlite3.Connection, row: sqlite3.Row, key: str, successor: str, actor: str
+    ) -> bool:
+        graph = wait_graph.edges(db)
+        graph[row['id']].discard(key)
+        if successor == row['id'] or wait_graph.reaches(graph, successor, row['id']):
+            return False
+        db.execute('INSERT OR IGNORE INTO dependencies VALUES(?,?)', (row['id'], successor))
+        db.execute('DELETE FROM dependencies WHERE task_id=? AND depends_on=?', (row['id'], key))
+        blocker = json.loads(row['blocker']) if row['blocker'] else None
+        if blocker and (blocker.get('resolution') or {}).get('task_id') == key:
+            blocker['resolution']['task_id'] = successor
+            db.execute(
+                'UPDATE tasks SET blocker=?,version=version+1,updated_at=?,updated_by=? WHERE id=?',
+                (json.dumps(blocker), time.time(), actor, row['id']),
+            )
+        self.event(db, row['id'], row['project_id'], PREREQUISITE_REPOINTED, actor, json.dumps({
+            'from': key,
+            'to': successor,
+            'reason': f"{key} was cancelled; re-pointed to {successor}",
+        }))
+        return True
 
     def return_due_results(self, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else float(now)
