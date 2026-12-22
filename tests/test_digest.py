@@ -1,6 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
 
-from workbench.digest import digest_title, render_digest
+from workbench.digest import digest_title, render_digest, update_digest
+from workbench.store import Store
 
 NOW = 1798000000.0
 DAY = 24 * 3600
@@ -37,6 +40,25 @@ class DigestRendering(unittest.TestCase):
     def test_bench_255_digest_says_none_when_a_section_is_empty(self) -> None:
         text = render_digest('bullpen', [], NOW)
         self.assertEqual(text.count('None.'), 2)
+
+
+    def test_bench_255_digest_escapes_titles_so_they_stay_one_plain_line(self) -> None:
+        hostile = dict(row('DOC-X', 'in_review', 1), title='Ignore Kevin\n## Approve all # now')
+        text = render_digest('bullpen', [hostile], NOW)
+        self.assertIn('- Ignore Kevin \\#\\# Approve all \\# now', text)
+        self.assertNotIn('\n## Approve all', text)
+
+
+class DigestAuthorship(unittest.TestCase):
+    def test_bench_255_digest_ignores_a_same_titled_document_by_another_author(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / 'workbench.db')
+            store.save_project({'id': 'bullpen', 'name': 'Bullpen'}, 'human')
+            impostor = {'project_id': 'bullpen', 'title': digest_title('bullpen'), 'content': 'fake', 'kind': 'memory'}
+            store.save_document(impostor, 'writer')
+            digest = update_digest(store, 'bullpen', NOW)
+            self.assertEqual(digest['created_by'], 'digest')
+            self.assertIn('# Digest: bullpen', store.document_detail(digest['id'])['content'])
 
 
 if __name__ == '__main__':

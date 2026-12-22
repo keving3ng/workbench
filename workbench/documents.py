@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import time
 
+from workbench.digest import update_digest
 from workbench.errors import Problem, require, string
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
@@ -435,6 +436,9 @@ t ON t.id=d.task_id WHERE 1=1'''
             items.sort(key=lambda item:(item['updated_at'],item['key']))
             return items
 
+    def refresh_digest(self, project_id: str) -> None:
+        update_digest(self, project_id, time.time())
+
     def editable_document(self, db: sqlite3.Connection, key: str, actor: str) -> dict:
         doc=self.document(db,key)
         require_own_document_for_bullpen(actor,doc['created_by'])
@@ -729,4 +733,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             if answers:
                 payload['answers']=answers
             self.event(db,doc['task_id'],doc['project_id'],'document_'+action,actor,json.dumps(payload))
-            return self.document(db,doc['id'],True)
+            reviewed=self.document(db,doc['id'],True)
+        if status=='published' and action=='submit':
+            self.refresh_digest(doc['project_id'])
+        return reviewed
