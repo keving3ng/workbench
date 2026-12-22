@@ -62,10 +62,10 @@ def tool_projects(call: ToolCall) -> object:
 
 def tool_save_project(call: ToolCall) -> object:
     args = call.args
-    update = args.pop('update', False)
-    if not update:
+    updating = args.pop('update', False) is True
+    if not updating:
         args['id'] = call.key
-    return request('PATCH' if update else 'POST', '/api/projects' + ('/' + call.key if update else ''), args)
+    return request('PATCH' if updating else 'POST', '/api/projects' + ('/' + call.key if updating else ''), args)
 
 
 def tool_tasks(call: ToolCall) -> object:
@@ -130,7 +130,7 @@ def tool_schedules(call: ToolCall) -> object:
 def tool_update_schedule(call: ToolCall) -> object:
     args = call.args
     trigger = args.pop('trigger', False)
-    if trigger:
+    if trigger is True:
         return request('POST', '/api/schedules/' + call.key + '/trigger', args)
     return request('PATCH', '/api/schedules/' + call.key, args)
 
