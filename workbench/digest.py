@@ -18,7 +18,7 @@ class DigestStore(Protocol):
 
     def document_detail(self, key: str) -> dict: ...
 
-    def save_document(self, data: dict, actor: str, key: str | None = None) -> dict: ...
+    def save_document(self, data: dict, actor: str, key: str | None = None, reserved_ok: bool = False) -> dict: ...
 
 
 def digest_title(project_id: str) -> str:
@@ -83,6 +83,7 @@ def update_digest(store: DigestStore, project_id: str, now: float) -> dict:
         return store.save_document(
             {'project_id': project_id, 'title': digest_title(project_id), 'kind': 'memory', 'content': content},
             DIGEST_ACTOR,
+            reserved_ok=True,
         )
     if store.document_detail(current['id'])['content'] == content:
         return current
@@ -96,4 +97,5 @@ def update_digest(store: DigestStore, project_id: str, now: float) -> dict:
         },
         DIGEST_ACTOR,
         current['id'],
+        reserved_ok=True,
     )

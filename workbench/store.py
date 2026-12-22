@@ -159,7 +159,7 @@ def priority_input(data: dict) -> dict:
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
-RESERVED_AGENT_NAMES = frozenset({'human'})
+RESERVED_AGENT_NAMES = frozenset({'human', 'digest'})
 HUMAN_ACTOR = 'human'
 RESULT_HINT = (
     'send result as one text string (summary and evidence) in the same update that sets status=done, '

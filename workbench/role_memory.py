@@ -7,7 +7,8 @@ PROFILE_KIND = 'document'
 MEMORY_KIND = 'memory'
 PROFILE_PREFIX = 'Role profile: '
 MEMORY_PREFIX = 'Role memory: '
-RESERVED_PREFIXES = (PROFILE_PREFIX, MEMORY_PREFIX)
+DIGEST_PREFIX = 'Digest:'
+RESERVED_PREFIXES = (PROFILE_PREFIX, MEMORY_PREFIX, DIGEST_PREFIX)
 
 
 def ensure_role_table(db: sqlite3.Connection) -> None:

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from workbench.digest import digest_title, render_digest, update_digest
+from workbench.errors import Problem
 from workbench.store import Store
 
 NOW = 1798000000.0
@@ -55,7 +56,9 @@ class DigestAuthorship(unittest.TestCase):
             store = Store(Path(directory) / 'workbench.db')
             store.save_project({'id': 'bullpen', 'name': 'Bullpen'}, 'human')
             impostor = {'project_id': 'bullpen', 'title': digest_title('bullpen'), 'content': 'fake', 'kind': 'memory'}
-            store.save_document(impostor, 'writer')
+            with self.assertRaises(Problem) as refused:
+                store.save_document(impostor, 'writer')
+            self.assertEqual(refused.exception.status, 403)
             digest = update_digest(store, 'bullpen', NOW)
             self.assertEqual(digest['created_by'], 'digest')
             self.assertIn('# Digest: bullpen', store.document_detail(digest['id'])['content'])
