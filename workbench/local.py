@@ -11,6 +11,12 @@ from workbench.store import Store
 LOCAL_NOT_FOUND = 'Unsupported local agent operation'
 
 
+class LocalRequestError(RuntimeError):
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 def local_context(database: str | Path, query: dict, data: dict, actor: str, token: str) -> routes.RouteContext:
     body = data or {}
     return routes.RouteContext(
@@ -40,7 +46,7 @@ def dispatch_request(database: str | Path, request: LocalRequest, actor: str, to
     except Problem as error:
         extra = {**({'code': error.code} if error.code else {}), **error.details}
         suffix = f' {json.dumps(extra)}' if extra else ''
-        raise RuntimeError(f'HTTP {error.status}: {error.message}{suffix}') from None
+        raise LocalRequestError(f'HTTP {error.status}: {error.message}{suffix}', error.code or '') from None
 
 
 def dispatch(database: str | Path, method: str, path: str, data: dict, actor: str) -> object:

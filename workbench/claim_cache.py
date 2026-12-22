@@ -16,6 +16,8 @@ NAME_DIGEST_LENGTH = 12
 
 
 def is_stale_token_error(error: Exception) -> bool:
+    if getattr(error, 'code', '') in STALE_TOKEN_CODES:
+        return True
     message = str(error)
     if not message.startswith(HTTP_CONFLICT_PREFIX):
         return False

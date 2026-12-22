@@ -8,7 +8,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
@@ -290,7 +290,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.handle_auth(path, self.command):
             return None
         self.authorize(path)
-        response = routes.handle(self.command, path.strip('/').split('/'), self.route_context())
+        parts = [unquote(part) for part in path.strip('/').split('/')]
+        response = routes.handle(self.command, parts, self.route_context())
         self.send(response.status, response.data, response.content_type, response.headers)
 
     def send_health(self) -> None:
