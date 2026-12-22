@@ -21,7 +21,7 @@ class RoutineDocuments(unittest.TestCase):
             'human',
         )
 
-    def submit(self, task: dict, kind: str, **kwargs) -> dict:
+    def submit(self, task: dict, kind: str, actor: str = 'writer', **kwargs) -> dict:
         doc=self.store.save_document(
             {'task_id':task['id'],'title':'Caching options','content':'# Options\nUse local storage.','kind':kind},
             'writer',
@@ -29,7 +29,7 @@ class RoutineDocuments(unittest.TestCase):
         return self.store.review_document(
             doc['id'],
             {'version':doc['version'],'revision':doc['revision'],'action':'submit',**kwargs},
-            'writer',
+            actor,
         )
 
     def test_bench_255_routine_publishes_and_only_unset_or_false_goes_to_review(self) -> None:
@@ -61,10 +61,12 @@ class RoutineDocuments(unittest.TestCase):
             ('document kind', self.ticket('Investigate kind', []), 'document', 'in_review'),
             ('security ticket', self.ticket('Investigate tokens', ['security']), 'proposal', 'in_review'),
             ('held label', self.ticket('Investigate payouts', ['design-choice']), 'proposal', 'in_review'),
+            ('not the author', self.ticket('Investigate authors', []), 'proposal', 'in_review'),
         ]
         for name,task,kind,status in cases:
             with self.subTest(case=name):
-                submitted=self.submit(task,kind,routine=True)
+                actor='other-agent' if name=='not the author' else 'writer'
+                submitted=self.submit(task,kind,actor,routine=True)
                 self.assertEqual(submitted['status'],status)
                 self.assertEqual(self.store.detail(task['id'])['status'],'review')
 

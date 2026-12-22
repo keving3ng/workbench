@@ -606,10 +606,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         self.release_dependants(db,task_id,actor)
 
     @staticmethod
-    def is_routine_submission(task: dict | None, doc: dict, action: str, data: dict) -> bool:
+    def is_routine_submission(task: dict | None, doc: dict, action: str, actor: str, data: dict) -> bool:
         if action != 'submit' or data.get('routine') is not True:
             return False
-        if doc['kind'] not in ROUTINE_DOCUMENT_KINDS:
+        if doc['kind'] not in ROUTINE_DOCUMENT_KINDS or doc['created_by'] != actor:
             return False
         if task is None:
             return True
@@ -659,7 +659,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 409,
             )
             answers=None
-            routine=self.is_routine_submission(task,doc,action,data)
+            routine=self.is_routine_submission(task,doc,action,actor,data)
             if action in ('submit','publish'):
                 if task:
                     require(task['status'] not in TERMINAL,'Reopen the task before submitting a document',409)
