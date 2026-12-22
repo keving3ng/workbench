@@ -7,7 +7,7 @@ from workbench import server
 
 
 class StaticDigestTests(unittest.TestCase):
-    def test_an_unchanged_file_is_not_read_again_and_keeps_its_etag(self):
+    def test_an_unchanged_file_is_not_read_again_and_keeps_its_etag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'app.js').write_bytes(b'console.log(1);')
@@ -17,7 +17,7 @@ class StaticDigestTests(unittest.TestCase):
                     second_etag, second_body = server.static_digest('app.js')
                 self.assertEqual((first_etag, first_body), (second_etag, second_body))
 
-    def test_a_changed_file_is_read_and_gets_a_new_etag(self):
+    def test_a_changed_file_is_read_and_gets_a_new_etag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'app.js').write_bytes(b'console.log(1);')
