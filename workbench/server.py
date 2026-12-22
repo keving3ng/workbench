@@ -85,7 +85,7 @@ _STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
 def static_digest(name: str) -> tuple[str, bytes]:
     path = STATIC / name
     stat = path.stat()
-    key = (stat.st_mtime_ns, stat.st_size)
+    key = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
     cached = _STATIC_DIGESTS.get(name)
     if cached is not None and cached[0] == key:
         return cached[1], cached[2]
