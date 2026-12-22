@@ -1723,6 +1723,9 @@
         "revision": {
           "type": "integer"
         },
+        "routine": {
+          "type": "boolean"
+        },
         "version": {
           "type": "integer"
         }

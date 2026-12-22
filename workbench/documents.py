@@ -11,6 +11,7 @@ from workbench.planning import gating
 from workbench.review_reasons import (
     HUMAN_ACTOR,
     PROPOSAL_REVIEW,
+    ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
     held_labels,
     is_security_ticket,
@@ -27,6 +28,18 @@ KINDS=('document','memory','proposal','research','decision')
 DECISION_ACTIONS=('approve','reject','request_changes')
 MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,300,80,200,2000
 ANSWER_ID=re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
+
+ROUTINE_SUBMIT='routine_submit'
+SUBMIT_ACTIONS=('submit',ROUTINE_SUBMIT)
+
+def task_status_after(action: str, current: str) -> str:
+    if action==ROUTINE_SUBMIT:
+        return 'ready'
+    if action=='submit':
+        return 'review'
+    if action=='request_changes':
+        return 'ready'
+    return current
 
 def _text(value: object, name: str, limit: int, required: bool = True) -> str:
     if value is None and not required:
@@ -553,11 +566,11 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         if task['status']=='done' and action!='request_changes':
             return
         working=task['status']=='in_progress' or task['claim_active']
-        if action!='submit' and (task['status']=='cancelled' or working):
+        if action not in SUBMIT_ACTIONS and (task['status']=='cancelled' or working):
             return
-        if task['status']=='review' and action=='submit':
+        if task['status']=='review' and action in SUBMIT_ACTIONS:
             return
-        status='review' if action=='submit' else ('ready' if action=='request_changes' else task['status'])
+        status=task_status_after(action,task['status'])
         now=time.time()
         db.execute(
             'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
@@ -566,7 +579,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         )
         if status!=task['status']:
             self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':status}))
-        if action=='submit':
+        if action in SUBMIT_ACTIONS:
+            if action=='submit' or is_security_ticket(task):
+                reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
+                db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(reason,task['id']))
             claimed=task['status']=='in_progress'
             self.close_investigation_on_submit(db,task['id'],doc,actor,claimed)
         else:
@@ -577,8 +593,6 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, claimed: bool
     ) -> None:
         task=self.task(db,task_id)
-        reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
-        db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(reason,task_id))
         if actor==HUMAN_ACTOR or not claimed or proposal_close_problems(db,task):
             return
         result=task['result'].strip() or (
@@ -592,11 +606,34 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         self.release_dependants(db,task_id,actor)
 
     @staticmethod
+    def is_routine_submission(task: dict | None, doc: dict, action: str, data: dict) -> bool:
+        if action != 'submit' or data.get('routine') is not True:
+            return False
+        if doc['kind'] not in ROUTINE_DOCUMENT_KINDS:
+            return False
+        if task is None:
+            return True
+        return not (is_security_ticket(task) or held_labels(task))
+
+    @staticmethod
     def check_review_request(data: dict, human: bool) -> tuple[str, str]:
         action=string(data,'action',required=True)
         require(
             action in ('submit', 'publish', 'approve', 'answer', 'request_changes', 'reject'),
             'Invalid document review action',
+        )
+        require(
+            action == 'submit' or data.get('routine') is None,
+            'Only a submission can be routine',
+        )
+        require(
+            data.get('routine') is None or type(data.get('routine')) is bool,
+            'routine must be true or false',
+        )
+        require(
+            data.get('routine') is not True or data.get('decision') is None,
+            'A routine document asks Kevin nothing, so it cannot carry a decision. Remove decision, or leave '
+            'routine unset to send it for review',
         )
         feedback=string(data,'feedback',required=action in ('request_changes','reject'))
         require(action in ('submit','publish') or human,'Review decisions require a signed-in human in the web UI',403)
@@ -622,6 +659,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 409,
             )
             answers=None
+            routine=self.is_routine_submission(task,doc,action,data)
             if action in ('submit','publish'):
                 if task:
                     require(task['status'] not in TERMINAL,'Reopen the task before submitting a document',409)
@@ -639,7 +677,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                         'Publish is for general project knowledge. This document belongs to a task: call '
                         'submit_document so Kevin can approve it from the review screen',
                     )
-                status='published' if action=='publish' else 'in_review'
+                status='published' if action=='publish' or routine else 'in_review'
             else:
                 require(doc['status']=='in_review','Only a submitted document can receive a review decision',409)
                 asked=doc['review_request']
@@ -668,7 +706,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 ),
             )
             if task:
-                self.move_task_with_document(db,task,doc,action,actor)
+                self.move_task_with_document(db,task,doc,ROUTINE_SUBMIT if routine else action,actor)
             payload={'document_id':doc['id'],'revision':doc['revision'],'feedback':feedback}
             if answers:
                 payload['answers']=answers

@@ -659,7 +659,10 @@ TOOLS = [
         'Submit a specific current document revision for human review. This moves the task to review and releases its '
         'claim. Human decisions happen in the web UI; requested changes requeue the task. Optional decision asks for '
         'specific buttons and/or single-choice or multi-select questions (see docs/documents.md); it is fixed for '
-        'this revision. Read the human answers from the document tool (answers, reviews[].answers).',
+        'this revision. Read the human answers from the document tool (answers, reviews[].answers). Set routine true '
+        'for a research or proposal document that asks Kevin nothing: it is published without review. Use it only when '
+        'the document holds no decision and touches no money, security, access, public or launch matter; security '
+        'and held tickets always go to review. Without routine, the document goes to review.',
         {
             'id': TEXT,
             'version': {'type': 'integer'},
@@ -667,6 +670,7 @@ TOOLS = [
             'feedback': TEXT,
             'claim_token': TEXT,
             'decision': DECISION,
+            'routine': {'type': 'boolean'},
         },
         ['id', 'version', 'revision'],
     ),
