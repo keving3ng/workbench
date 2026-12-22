@@ -2,6 +2,7 @@ import base64
 import inspect
 import json
 import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -218,6 +219,7 @@ LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 BLOCK_EXPIRED = 'block_expired'
 BLOCK_EXPIRY_LIMIT = 3
 BLOCK_BACKOFF_SECONDS = 24 * 3600
+BLOCK_EDGE_BACKFILL_ENV = 'WORKBENCH_BACKFILL_BLOCK_EDGES'
 BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
@@ -783,6 +785,8 @@ idempotency_key FROM milestones''')
             )
 
     def _migrate_block_edges(self, db: sqlite3.Connection) -> None:
+        if os.environ.get(BLOCK_EDGE_BACKFILL_ENV) != '1':
+            return
         rows = db.execute(
             """SELECT id, project_id, blocker FROM tasks WHERE status='blocked' AND json_valid(blocker)
             AND json_extract(blocker,'$.resolution.owner')!='user'

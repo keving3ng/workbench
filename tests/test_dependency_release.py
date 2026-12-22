@@ -1,9 +1,16 @@
+import os
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from workbench.store import Problem, Store
+from workbench.store import BLOCK_EDGE_BACKFILL_ENV, Problem, Store
+
+
+def reopen_with_backfill(path: Path) -> Store:
+    with mock.patch.dict(os.environ, {BLOCK_EDGE_BACKFILL_ENV: '1'}):
+        return Store(path)
 
 
 def blocker(cause: str, task_id: str = '') -> dict:
@@ -122,10 +129,27 @@ class DependencyReleaseBench118(unittest.TestCase):
             }, 'agent')
             with sqlite3.connect(path) as db:
                 db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
-            reopened = Store(path)
+            reopened = reopen_with_backfill(path)
             self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [first['id']])
             kinds = [e['kind'] for e in reopened.detail(waiting['id'])['events']]
             self.assertIn('dependency_added', kinds)
+
+    def test_bench_254_backfill_is_off_by_default_and_changes_no_existing_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'db'
+            store = Store(path)
+            store.save_project({'id': 'app', 'name': 'App'}, 'human')
+            first = store.create_task({'project_id': 'app', 'title': 'First'}, 'agent')
+            waiting = store.create_task({
+                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
+                'blocker': {**blocker('external_system', first['id']),
+                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': first['id']}},
+            }, 'agent')
+            with sqlite3.connect(path) as db:
+                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
+            with mock.patch.dict(os.environ, {BLOCK_EDGE_BACKFILL_ENV: ''}):
+                reopened = Store(path)
+            self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [])
 
     def test_bench_252_backfill_skips_an_edge_that_would_complete_a_cycle(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -141,7 +165,7 @@ class DependencyReleaseBench118(unittest.TestCase):
             with sqlite3.connect(path) as db:
                 db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
                 db.execute('INSERT INTO dependencies VALUES(?,?)', (other['id'], waiting['id']))
-            reopened = Store(path)
+            reopened = reopen_with_backfill(path)
             detail = reopened.detail(waiting['id'])
             self.assertEqual(detail['depends_on'], [])
             self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
