@@ -47,7 +47,7 @@ from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
-from workbench.errors import Problem, require, string
+from workbench.errors import Problem, ReopenRefused, require, string
 from workbench.heartbeats import ensure_heartbeat_table
 from workbench.idea_to_live import idea_to_live_report
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -2479,21 +2479,14 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         ancestor=values.get('parent_id')
         while ancestor:
             parent=self.task(db,ancestor)
-            require(
-                parent['status'] not in TERMINAL,
-                'Reopen the parent hierarchy before reopening a subticket',
-                409,
-            )
+            if parent['status'] in TERMINAL:
+                raise ReopenRefused('Reopen the parent hierarchy before reopening a subticket', values['id'])
             ancestor=parent['parent_id']
         milestone = values.get('milestone_id') or (
             self.task(db, values['parent_id'])['effective_milestone_id'] if values.get('parent_id') else None
         )
-        if milestone:
-            require(
-                self.milestone(db, milestone)['status'] not in TERMINAL,
-                'Reopen the milestone before reopening its work',
-                409,
-            )
+        if milestone and self.milestone(db, milestone)['status'] in TERMINAL:
+            raise ReopenRefused('Reopen the milestone before reopening its work', values['id'])
 
     def _update_write_columns(
         self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, retroactive_reason: str

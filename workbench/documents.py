@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from workbench.digest import update_digest
-from workbench.errors import Problem, require, string
+from workbench.errors import Problem, ReopenRefused, require, string
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
@@ -677,6 +677,20 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         return action,feedback
 
     def review_document(self, key: str, data: dict, actor: str, token: str = '', human: bool = False) -> dict:
+        try:
+            return self.decide_document(key, data, actor, token, human)
+        except ReopenRefused as refused:
+            self.keep_refused_feedback(refused, key, data, actor)
+            raise
+
+    def keep_refused_feedback(self, refused: ReopenRefused, key: str, data: dict, actor: str) -> None:
+        body = (
+            f"Change request on document {key.upper()} (revision {data['revision']}) was refused: {refused.message}\n\n"
+            f"Feedback:\n{string(data, 'feedback')}"
+        )
+        self.comment(refused.task_id, {'body': body}, actor)
+
+    def decide_document(self, key: str, data: dict, actor: str, token: str, human: bool) -> dict:
         action,feedback=self.check_review_request(data,human)
         request=review_request(data.get('decision')) if action=='submit' else None
         with self.transaction() as db:

@@ -14,3 +14,9 @@ def string(data: dict, key: str, default: str = '', required: bool = False, limi
     require(isinstance(value, str) and len(value) <= limit, f'{key} must be text (maximum {limit} characters)')
     require(not required or bool(value.strip()), f'{key} is required')
     return value.strip()
+
+
+class ReopenRefused(Problem):
+    def __init__(self, message: str, task_id: str) -> None:
+        super().__init__(409, message)
+        self.task_id = task_id

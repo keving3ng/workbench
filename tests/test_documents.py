@@ -408,6 +408,11 @@ class DocumentWorkflow(unittest.TestCase):
                 self.assertEqual(raised.exception.status, 409)
                 self.assertEqual(self.store.detail(self.task['id'])['status'], 'done')
                 self.assertEqual(self.store.document_detail(submitted['id'])['status'], 'in_review')
+                comments=[event['body'] for event in self.store.detail(self.task['id'])['events']
+                          if event['kind']=='comment']
+                self.assertEqual(len(comments), 1)
+                self.assertIn('More evidence', comments[0])
+                self.assertIn(submitted['id'], comments[0])
 
     def closed_container(self, scope: str) -> dict:
         if scope=='parent':
