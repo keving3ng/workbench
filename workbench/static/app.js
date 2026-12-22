@@ -416,6 +416,7 @@ function drawPage(){
   const project=projects.find(p=>p.id===selected);
   $('#home-dashboard').hidden=true;
   $('.content').toggleAttribute('data-milestone-page',view==='milestones'&&Boolean(milestonePage));
+  $('#load-more').hidden=true;
   renderHomeTabs();
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
   $('#tokens-view-link').classList.toggle('active',view==='tokens');
@@ -757,6 +758,7 @@ $('#task-dialog').addEventListener('close',()=>{
 document.querySelectorAll('dialog').forEach(WorkbenchDialogs.bindBackdropClose);
 document.querySelectorAll('dialog:not(#omnibox-dialog):not(#login-dialog)').forEach(dialog=>WorkbenchDialogs.guardTypedText(dialog,message=>confirm(message)));
 let searchTimer;
+$('#search').value=search;
 $('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{search=$('#search').value;resource='';writeRoute('replace');load(true).catch(e=>toast(e.message));},220);};
 $('#load-more').onclick=()=>{page++;load().catch(e=>toast(e.message));};
 function finishStart(){
@@ -1066,7 +1068,6 @@ function taskHierarchy(task){
 }
 async function renderBoardroomView(){
   const list=$('#task-list');
-  $('#load-more').hidden=true;
   let summary;
   try {
     summary=await api('/boardroom/summary');
@@ -1095,7 +1096,7 @@ function renderMilestoneList(){
   const filtered=milestones.filter(m=>(!selected||(m.project_ids||[m.project_id]).includes(selected))&&(!search||[m.title,m.description,m.id].some(text=>text.toLowerCase().includes(search.toLowerCase()))));
   filtered.forEach(m=>{const card=el('button',undefined,'milestone-card');card.dataset.milestoneId=m.id;const head=el('div',undefined,'milestone-card-heading');head.append(el('span',m.id,'ticket-key'),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold_active)head.append(el('span','Dispatch hold','pill'));card.append(head,el('p',(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||(m.project_id?m.project_name||m.project_id:'')),'project-context-repo'),el('h2',m.title),el('p',m.outcome||m.description,'muted'));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;card.append(bar,...milestoneSummaryLines(m,false));card.onclick=()=>openMilestone(m.id);list.append(card);});
   if(!filtered.length)list.append(empty('Plan the bigger picture','Create a milestone for a feature or outcome, then organize its tickets and subtickets.'));
-  $('#load-more').hidden=true;$('#list-summary').textContent=`${filtered.length} milestones shown`;
+  $('#list-summary').textContent=`${filtered.length} milestones shown`;
 }
 function milestoneSummaryLines(m,full){
   const rows=WorkbenchMilestoneSummary.lines(m.summary,full);
@@ -1283,7 +1284,6 @@ function renderScheduleList(){
   if(!filtered.length){
     list.append(empty(search?'No matching schedules':'Automate recurring work','Create a schedule template to spawn ready tasks automatically on an interval, daily time, or cron rule.'));
   }
-  $('#load-more').hidden=true;
   $('#list-summary').textContent=`${filtered.length} schedules shown`;
 }
 function syncScheduleRecurrenceFields(){
@@ -1376,7 +1376,6 @@ $('#home-dashboard').addEventListener('click',event=>{
 function renderTokenStatus(){
   $('#tokens-view-link').setAttribute('aria-current','page');
   $('#page-title')?.replaceChildren(document.createTextNode('Token status'),el('span','.','title-dot'));
-  $('#load-more').hidden=true;
   $('#task-list').replaceChildren(...tokenView.render(tokenStatus));
 }
 $('#tokens-view-link').addEventListener('click',event=>{
@@ -1427,7 +1426,7 @@ function renderStatsBreakdownList(entries,total,emptyText){
 }
 
 function renderStatsDashboard(){
-  const root=$('#task-list');root.replaceChildren();$('#load-more').hidden=true;
+  const root=$('#task-list');root.replaceChildren();
   const data=statsData||{total_tasks:0,completed_tasks:0,active_tasks:0,cancelled_tasks:0,completion_percent:0,by_status:{},by_priority:{},by_work_type:{},turnaround:{},blockers:{total_blocked:0,by_cause:{}},dispatches:{total_dispatches:0,by_model:{},by_coordinator:{},by_phase:{}}};
   const wrap=el('div',undefined,'stats-dashboard');
 

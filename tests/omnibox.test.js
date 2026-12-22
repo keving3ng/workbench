@@ -58,7 +58,7 @@ class MockNode {
   scrollIntoView() {}
 }
 
-function loadOmniboxContext(storage = makeStorage()) {
+function loadOmniboxContext(storage = makeStorage(), api = async () => ({ items: [] })) {
   const nodes = {
     '#workspace': new MockNode('div'),
     '#omnibox-dialog': new MockNode('dialog'),
@@ -105,7 +105,7 @@ function loadOmniboxContext(storage = makeStorage()) {
       if (cls) n.className = cls;
       return n;
     },
-    api: async () => ({ items: [] }),
+    api,
     toast: () => {},
     document: { activeElement: nodes['#omnibox-trigger'] },
     window: new MockNode('window'),
@@ -247,4 +247,27 @@ test('BENCH-56: keyboard navigation (ArrowDown, ArrowUp, Enter, Escape) and sele
   assert.equal(dialog.open, true);
   input.dispatch('keydown', { key: 'Escape', preventDefault() {} });
   assert.equal(dialog.open, false);
+});
+
+test('omnibox stale cache: a ticket cancelled after the first open no longer shows under :ready', async () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 300));
+  const remote = { id: 'OTHER-7', project_id: 'other', title: 'Ticket outside the loaded list', priority: 2, labels: [] };
+  let status = 'ready';
+  const api = async path => {
+    if (path.startsWith('/documents')) return { items: [{ id: 'DOC-9', project_id: 'other', title: 'Notes', status: 'draft', revision: 1 }] };
+    const wanted = new URLSearchParams(path.split('?')[1]).get('status');
+    return { items: wanted === 'all' || wanted === status ? [{ ...remote, status }] : [] };
+  };
+  const ctx = loadOmniboxContext(makeStorage(), api);
+  const input = ctx.nodes['#omnibox-input'];
+  ctx.openOmnibox();
+  await settle();
+  ctx.nodes['#omnibox-dialog'].close();
+  status = 'cancelled';
+  ctx.openOmnibox();
+  input.value = ':ready';
+  input.dispatch('input');
+  await settle();
+  const shown = ctx.nodes['#omnibox-results'].children.map(option => option.getAttribute('aria-label') || '');
+  assert.equal(shown.some(label => label.includes('OTHER-7')), false, shown.join('\n'));
 });

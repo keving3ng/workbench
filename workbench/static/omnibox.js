@@ -425,11 +425,13 @@
       }
       input.value = '';
       state.index = 0;
+      state.remoteTasks = [];
+      state.remoteDocs = [];
       showStatus(status, '');
       renderOmniboxResults();
       input.focus();
       input.select?.();
-      if (!state.remoteDocs.length || !state.remoteTasks.length) preloadRemote(dialog, status);
+      preloadRemote(dialog, status);
     }
 
     async function searchRemote(parsed, raw, status) {

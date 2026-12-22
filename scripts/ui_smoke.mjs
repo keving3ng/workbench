@@ -17,6 +17,8 @@ const LOCAL_PORT = 8591;
 const CHROME_PORT = 9331;
 const START_TIMEOUT_MS = 15000;
 const LONG_DOCUMENT_REPEATS = 40;
+const LONG_LIST_PROJECT = 'zz';
+const LONG_LIST_TASKS = 101;
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
@@ -57,6 +59,8 @@ function seedLocalDatabase(directory) {
     `body = ('A long paragraph of proposal text for the smoke check. ' * 25 + '\\n\\n') * ${LONG_DOCUMENT_REPEATS}`,
     "doc = store.save_document({'task_id': task['id'], 'kind': 'proposal', 'title': 'Long proposal document', 'content': body}, 'agent-three', token=claim['claim_token'])",
     "store.review_document(doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent-three', claim['claim_token'])",
+    `store.save_project({'id': '${LONG_LIST_PROJECT}', 'name': 'Zz long list', 'locations': {'mac': '/code/zz'}}, 'human')`,
+    `for number in range(${LONG_LIST_TASKS}): store.create_task({'project_id': '${LONG_LIST_PROJECT}', 'title': f'Long list task {number}', 'status': 'ready'}, 'human')`,
   ].join('\n');
   execFileSync('python3', ['-c', script], { stdio: 'inherit' });
 }
@@ -184,6 +188,12 @@ const FILTER_MENU_BOUNDS_CHECK = `(() => {
   return { width, menus, ok: menus.every(entry => entry.left >= 0 && entry.right <= width && entry.scrollWidth <= width) };
 })()`;
 
+const SEARCH_TERM = 'feature';
+const SEARCH_BOX_CHECK = `(() => {
+  const shown = document.querySelector('#search').value;
+  return { shown, ok: shown === '${SEARCH_TERM}' };
+})()`;
+
 const FAIL_UNTIL_RELEASED = `(() => {
   const realFetch = window.fetch;
   window.smokeServerDown = true;
@@ -221,12 +231,26 @@ const LAST_CLICK_CHECK = `(async () => {
   return { first, second, ok: shown.includes(second) && location.hash === '#' + second };
 })()`;
 
+const LOAD_MORE_LEAK_CHECK = `(async () => {
+  const shownOnList = !document.querySelector('#load-more').hidden;
+  const leaks = [];
+  for (const next of ['reviews', 'actions']) {
+    navigateView('tasks');
+    await new Promise(done => setTimeout(done, ${SETTLE_MS}));
+    navigateView(next);
+    await new Promise(done => setTimeout(done, ${SETTLE_MS}));
+    if (!document.querySelector('#load-more').hidden) leaks.push(next);
+  }
+  return { shownOnList, leaks, ok: shownOnList && leaks.length === 0 };
+})()`;
+
 function recoveryViews(base, found) {
   const project = `${base}/?project=${found.project}`;
   return [
     { name: 'start-while-down', url: `${project}#${found.task}`, before: FAIL_UNTIL_RELEASED, expect: '#connection-banner:not([hidden])', extra: startRecoveryCheck },
     { name: 'focus-after-refresh', url: project, expect: '[data-place]', extra: page => page.evaluate(FOCUS_CHECK) },
     { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
+    { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
   ];
 }
 
@@ -242,6 +266,7 @@ function viewsFor(base, found) {
   const views = [
     { name: 'dashboard', url: base + '/', expect: ".stat, .task-row, .empty" },
     { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])', extra: page => page.evaluate(FILTER_MENU_BOUNDS_CHECK) },
+    { name: 'search-link', url: `${base}/?project=${found.project}&q=${SEARCH_TERM}`, expect: '#task-list', extra: page => page.evaluate(SEARCH_BOX_CHECK) },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
     { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions' },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
