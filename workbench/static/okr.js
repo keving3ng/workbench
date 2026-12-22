@@ -2,6 +2,15 @@ const NOT_INSTRUMENTED = 'not instrumented yet';
 const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
 const ROWS = [
   {
+    title: 'Redispatches against unchanged blockers',
+    ticket: 'BENCH-253',
+    live: '/api/okr/redispatches',
+    value: redispatchDays,
+    note: 'Target is zero over seven UTC days, including today. Counts a dispatched attempt once when it ends '
+      + 'on the same dependency, container environment error or matching blocker reason as the previous attempt. '
+      + 'Wording changes can hide repeats. A dash means no dispatched runs ended blocked.',
+  },
+  {
     title: 'Bullpen commits touching supervisor.ts',
     ticket: 'BENCH-232 · I-M4',
     live: '/api/okr/history?metric=bullpen_supervisor_touch_pct',
@@ -95,6 +104,14 @@ function supervisorShare(rows) {
   const age = Date.now() - Date.parse(sample.sampled_at);
   const freshness = age > 36 * 60 * 60 * 1000 ? ' · overdue' : '';
   return sample.value + '% · ' + status + '\n' + touches + ' of ' + commits + ' commits\n' + sample.day + freshness;
+}
+
+function redispatchDays(report) {
+  if (!report) return 'Report unavailable';
+  if (!report.observed) return 'No blocked dispatches observed';
+  const lines = report.daily.map((d) => d.day + ' · ' + (d.repeats ?? '—'));
+  const status = report.repeats === 0 ? 'On target' : 'Off target';
+  return [report.repeats + ' repeats · ' + status, 'Across ' + report.observed + ' blocked runs', ...lines].join('\n');
 }
 
 function restrictionDays(report) {

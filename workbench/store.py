@@ -3205,6 +3205,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             )
         elif action=='transfer':
             self.event(db,key,task['project_id'],'claim_transferred',actor,json.dumps({'old_owner':actor,'new_owner':req.new_owner,'reason':string(req.data,'reason',limit=2000)}))
+        elif action == 'release' and (req.data.get('to_status') or 'ready') == 'blocked':
+            blocker = json.loads(db.execute('SELECT blocker FROM tasks WHERE id=?', (key,)).fetchone()[0])
+            body = {'status': 'blocked', 'blocker': blocker, 'reason': string(req.data, 'reason') or action}
+            self.event(db, key, task['project_id'], action, actor, json.dumps(body))
         elif action != 'heartbeat':
             if action=='claim' and task['status']=='in_progress':
                 self.record_recovery(db,task,actor,reason)

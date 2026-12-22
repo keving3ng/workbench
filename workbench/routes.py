@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.errors import Problem, require
@@ -370,6 +371,11 @@ def record_restart(c: RouteContext) -> Response:
     return created(c.store.record_restart(c.body(), c.actor))
 
 
+def redispatch_report(c: RouteContext) -> Response:
+    with c.store.connect() as db:
+        return ok(redispatches.report(db))
+
+
 def test_restrictions(c: RouteContext) -> Response:
     return ok(c.store.test_restriction_report())
 
@@ -629,6 +635,7 @@ ROUTES = (
     route('GET', '/api/your-actions', your_actions),
     route('GET', '/api/task-counts', task_counts, server_only=True),
     route('GET', '/api/stats', stats, server_only=True),
+    route('GET', '/api/okr/redispatches', redispatch_report, server_only=True),
     route('GET', '/api/okr/test-restrictions', test_restrictions, server_only=True),
     route('GET', '/api/okr/auth-coverage', auth_coverage, server_only=True),
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
