@@ -120,6 +120,21 @@ class ScheduleTests(unittest.TestCase):
         self.assertLessEqual(repaired, 100_000_000_000)
         self.assertGreater(repaired, now)
 
+    def test_bench_270_never_matching_stored_schedule_is_paused_and_others_still_spawn(self) -> None:
+        now = 1790000000.0
+        broken = self.create_daily(now=now, title='Broken', recurrence={'kind': 'cron', 'cron': '0 0 * * *'})
+        healthy = self.create_daily(now=now, title='Healthy')
+        with self.store.transaction() as db:
+            db.execute("UPDATE schedules SET recurrence=json_set(recurrence, '$.cron', '0 0 30 2 *') WHERE id=?",
+                       (broken['id'],))
+            db.execute('UPDATE schedules SET next_run_at=? WHERE id IN (?, ?)', (now - 1, broken['id'], healthy['id']))
+        spawned = self.store.tick_schedules(now=now)
+        self.assertEqual([task['title'] for task in spawned], ['Healthy'])
+        paused = self.store.get_schedule(broken['id'])
+        self.assertEqual(paused['status'], 'paused')
+        self.assertIsNone(paused['next_run_at'])
+        self.assertEqual(paused['version'], broken['version'] + 1)
+
     def test_schedule_crud_and_validation(self) -> None:
         now = 1790000000.0
         sched = self.store.create_schedule({

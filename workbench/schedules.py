@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -11,6 +12,8 @@ from workbench.errors import Problem, require, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
+
+LOG = logging.getLogger('workbench.schedules')
 
 CRON_FIELD_COUNT = 5
 DECEMBER = 12
@@ -689,13 +692,21 @@ class Schedules:
             for row in due_rows:
                 sched = self.schedule(db, row['id'])
                 due_at = sched['next_run_at']
+                try:
+                    next_run = compute_next_run(sched['recurrence'], max(now_ts, due_at))
+                except Problem as problem:
+                    self._pause_broken_schedule(db, sched['id'], now_ts, problem)
+                    continue
                 idem = f"schedule:{sched['id']}:{round(due_at * 1000)}"
                 task, _ = self._spawn_scheduled_task(db, sched, now_ts, actor, _Spawn('scheduled', due_at, idem))
-                base_time = max(now_ts, due_at)
-                next_run = compute_next_run(sched['recurrence'], base_time)
                 self._record_schedule_run(db, sched, task, _ScheduleRun('scheduled', due_at, next_run, now_ts), actor)
                 spawned.append(task)
         return spawned
+
+    def _pause_broken_schedule(self, db: sqlite3.Connection, key: str, now_ts: float, problem: Problem) -> None:
+        LOG.warning('Pausing schedule %s: its recurrence has no next run (%s)', key, problem)
+        db.execute('''UPDATE schedules SET status='paused', enabled=0, next_run_at=NULL,
+            version=version+1, updated_at=? WHERE id=?''', (now_ts, key))
 
     def _repair_out_of_range_runs(self, db: sqlite3.Connection, now_ts: float) -> None:
         bad_rows = db.execute('''SELECT id FROM schedules
@@ -703,7 +714,11 @@ class Schedules:
             (MAX_CLOCK_SECONDS,)).fetchall()
         for row in bad_rows:
             sched = self.schedule(db, row['id'])
-            next_run = compute_next_run(sched['recurrence'], now_ts)
+            try:
+                next_run = compute_next_run(sched['recurrence'], now_ts)
+            except Problem as problem:
+                self._pause_broken_schedule(db, sched['id'], now_ts, problem)
+                continue
             db.execute('UPDATE schedules SET next_run_at=?, version=version+1, updated_at=? WHERE id=?',
                        (next_run, now_ts, sched['id']))
 
