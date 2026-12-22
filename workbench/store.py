@@ -2471,6 +2471,19 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             auto_done_via,submit_problems=self.review_submission(db,change,actor,review_reason)
         return ReviewOutcome(review_exit, auto_done_via, submit_problems)
 
+    @staticmethod
+    def _refuse_parking_another_claim(old: dict, new_status: str, actor: str) -> None:
+        parking = old['status'] == 'in_progress' and new_status in ('blocked', 'cancelled')
+        if not parking or actor == HUMAN_ACTOR or old['claim_owner'] in (None, actor):
+            return
+        raise Problem(
+            409,
+            f"Another worker ({old['claim_owner']}) holds this task's claim; re-queue it with status=ready or "
+            'claim it with a reason instead',
+            'owner_mismatch',
+            {'claim_owner': old['claim_owner'], 'next_action': f"set {old['id']} to ready, or claim it"},
+        )
+
     def _update_guard_claim(self, db: sqlite3.Connection, change: TaskChange, actor: str, token: str) -> None:
         old, values, data = change.old, change.values, change.data
         key = old['id']
@@ -2482,6 +2495,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             required=bool(token)
             or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
         )
+        self._refuse_parking_another_claim(old, values['status'], actor)
         require(
             values['status'] != 'in_progress' or old['claim_active'],
             'Claim this task before starting it',
