@@ -28,7 +28,7 @@ COOKIE_SECURE_ENV = 'COOKIE_SECURE'
 TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
-TOKEN_CAPABILITIES = ('boardroom_write', 'boardroom_approve', 'boardroom_sync', 'heartbeat_check')
+TOKEN_CAPABILITIES = ('workbench_write', 'boardroom_write', 'boardroom_approve', 'boardroom_sync', 'heartbeat_check')
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60
@@ -378,6 +378,12 @@ class AuthStore:
         return item
 
 
+def with_default_grant(data: dict) -> dict:
+    if data.get('capabilities') is None:
+        return {**data, 'capabilities': []}
+    return data
+
+
 def checked_capabilities(value: object) -> str | None:
     if value is None:
         return None
@@ -426,7 +432,7 @@ def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, au
     if raw_token:
         token = auth.lookup_token(raw_token)
         if token is not None:
-            return _token_identity(token, claimed)
+            return _token_identity(token, claimed, is_write)
         if is_write and settings.mode == 'enforce':
             raise Problem(401, 'Bearer token is unknown or revoked; ask Kevin for a Workbench token', 'invalid_token')
     if not claimed:
@@ -441,10 +447,17 @@ def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, au
     return Identity(actor=actor, authenticated=False, human=False, human_session=False)
 
 
-def _token_identity(token: dict, claimed: str) -> Identity:
+def _token_identity(token: dict, claimed: str, is_write: bool) -> Identity:
     if not token_allows(token, claimed):
         raise Problem(
             403, f"This token belongs to '{token['agent']}' and cannot act as X-Agent '{claimed}'", 'agent_mismatch'
+        )
+    if is_write and token.get('capabilities') == []:
+        raise Problem(
+            403,
+            'This agent has no Workbench write access yet. Ask Kevin to grant it '
+            '(workbench_write or a named capability); reads still work.',
+            'write_access_required',
         )
     return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False, token=token)
 

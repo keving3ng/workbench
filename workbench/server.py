@@ -22,6 +22,7 @@ from workbench.auth import (
     session_cookie_header,
     settings_from_environment,
     token_status_for,
+    with_default_grant,
 )
 from workbench.errors import Problem, string
 from workbench.restarts import RestartWatch, host_boot_time
@@ -240,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {'signed_in': False}, headers={'Set-Cookie': session_cookie_header('', settings, max_age=0)})
             return True
         if path == '/api/auth/tokens' and method == 'POST':
-            self.send(201, auth.mint_token(self.body(), self.identity.actor))
+            self.send(201, auth.mint_token(with_default_grant(self.body()), self.identity.actor))
             return True
         if (
             len(parts) == REVOKE_PATH_PARTS

@@ -12,7 +12,14 @@ from unittest import mock
 import test_http
 
 from workbench import client
-from workbench.auth import LOGIN_GATE, AuthSettings, AuthStore, hash_password, settings_from_environment
+from workbench.auth import (
+    LOGIN_GATE,
+    AuthSettings,
+    AuthStore,
+    hash_password,
+    settings_from_environment,
+    with_default_grant,
+)
 from workbench.server import ScheduleTicker
 from workbench.store import Store
 
@@ -513,7 +520,14 @@ class CredentialsBench85(unittest.TestCase):
         status, _, minted = self.call('POST', '/api/auth/tokens', request, auth=False, extra=admin)
         self.assertEqual(status, 201)
         self.assertTrue(minted['token'].startswith('wbt_'))
-        self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[2]['created_by'], 'agent-b')
+        self.assertEqual(self.create({'Authorization': 'Bearer ' + minted['token']})[0], 403)
+        granted = {**BROWSER, **self.login()}
+        status, _, granted_token = self.call(
+            'POST', '/api/auth/tokens', {'agent': 'agent-c', 'label': 'Keg', 'capabilities': ['workbench_write']},
+            auth=False, extra=granted,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(self.create({'Authorization': 'Bearer ' + granted_token['token']})[2]['created_by'], 'agent-c')
         listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
         exposed = json.dumps(
             [
@@ -646,3 +660,52 @@ class ClientTokenBench85(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WriteGrantBench240(unittest.TestCase):
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+
+    def setUp(self) -> None:
+        test_http.HTTP.setUp(self)
+        LOGIN_GATE.failure_delay = 0
+        self.server.auth_settings = AuthSettings(mode='off', password_hash='')
+        status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
+        self.assertEqual(status, 201)
+        self.server.auth_settings = AuthSettings(mode='enforce', password_hash='')
+
+    def mint(self, agent: str) -> dict:
+        return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': 'exact', 'label': 'test'}, 'test')
+
+    def bearer(self, token: dict, agent: str) -> dict:
+        return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
+
+    def create(self, headers: dict) -> tuple:
+        return self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 't'}, auth=False, extra=headers)
+
+    def grant(self, agent: str, capabilities: list[str]) -> dict:
+        return AuthStore(self.server.store).mint_token(
+            {'agent': agent, 'scope': 'exact', 'label': 'test', 'capabilities': capabilities}, 'test'
+        )
+
+    def test_bench_240_a_token_minted_without_a_grant_reads_but_cannot_write(self) -> None:
+        token = AuthStore(self.server.store).mint_token(
+            with_default_grant({'agent': 'new-agent', 'scope': 'exact', 'label': 'test'}), 'test'
+        )
+        status, _, body = self.create(self.bearer(token, 'new-agent'))
+        self.assertEqual(status, 403)
+        self.assertEqual(body['code'], 'write_access_required')
+        self.assertIn('Kevin', body['error'])
+        self.assertEqual(self.call('GET', '/api/tasks', extra=self.bearer(token, 'new-agent'))[0], 200)
+
+    def test_bench_240_a_granted_token_writes(self) -> None:
+        token = self.grant('granted-agent', ['workbench_write'])
+        status, _, _ = self.create(self.bearer(token, 'granted-agent'))
+        self.assertEqual(status, 201)
+
+    def test_bench_240_a_legacy_token_with_no_recorded_capabilities_still_writes(self) -> None:
+        token = self.mint('legacy-agent')
+        with self.server.store.connect() as db:
+            db.execute('UPDATE agent_tokens SET capabilities = NULL WHERE id = ?', (token['id'],))
+        status, _, _ = self.create(self.bearer(token, 'legacy-agent'))
+        self.assertEqual(status, 201)

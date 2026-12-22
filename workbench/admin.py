@@ -21,7 +21,7 @@ def command_list(args: argparse.Namespace) -> None:
 
 def command_mint(args: argparse.Namespace) -> None:
     minted = AuthStore(Store(args.db)).mint_token(
-        {'agent': args.agent, 'scope': args.scope, 'label': args.label}, ADMIN_ACTOR
+        {'agent': args.agent, 'scope': args.scope, 'label': args.label, 'capabilities': args.capability}, ADMIN_ACTOR
     )
     print(minted['token'])
     print(f"minted {minted['id']} for {minted['agent']} ({minted['scope']})", file=sys.stderr)
@@ -62,6 +62,10 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument('--agent', required=True)
             sub.add_argument('--scope', choices=TOKEN_SCOPES, default='exact')
             sub.add_argument('--label', default='')
+            sub.add_argument(
+                '--capability', action='append', default=[],
+                help='a grant, e.g. workbench_write; none means read-only',
+            )
         if name == 'revoke':
             sub.add_argument('--id', required=True)
     reevaluate = commands.add_parser(
