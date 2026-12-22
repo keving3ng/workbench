@@ -803,6 +803,8 @@ idempotency_key FROM milestones''')
         if db.execute('SELECT 1 FROM dependencies WHERE task_id=? AND depends_on=?', (key, named)).fetchone():
             return
         graph = wait_graph.edges(db)
+        for child, parent in db.execute('SELECT id,parent_id FROM tasks WHERE parent_id IS NOT NULL'):
+            graph.setdefault(parent, set()).add(child)
         graph[key].discard(named)
         if wait_graph.reaches(graph, named, key):
             already_logged = db.execute(
@@ -2995,8 +2997,8 @@ ORDER BY e.id DESC LIMIT ?""",
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         rows = db.execute(
             "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
-            "dependencies WHERE depends_on=?) OR blocker LIKE ?)",
-            (key, '%' + key + '%'),
+            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
+            (key, key),
         ).fetchall()
         released=[]
         for row in rows:

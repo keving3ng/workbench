@@ -494,7 +494,9 @@ t ON t.id=d.task_id WHERE 1=1'''
                 or kind in ('proposal', 'research')
                 or (
                     old
-                    and old['status'] in ('approved', 'answered', 'in_review', 'changes_requested', 'rejected', 'draft')
+                    and old['status'] in (
+                        'approved', 'answered', 'in_review', 'changes_requested', 'rejected', 'draft', 'published',
+                    )
                 )
                 else 'published'
             )
