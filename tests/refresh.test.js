@@ -105,3 +105,18 @@ test('BENCH-266: a redraw keeps the focused row, the caret and open sections', (
   Refresh.keepingPlace(page, () => draw(['APP-1']));
   assert.equal(page.activeElement, page.body);
 });
+
+test('BENCH-266: focus is dropped when a redraw leaves only another ticket with the same button', () => {
+  const { page, add } = fakePage();
+  const draw = count => {
+    page.nodes = [];
+    page.activeElement = page.body;
+    for (let index = 0; index < count; index += 1) add('BUTTON', {}, { textContent: 'Done' });
+  };
+  for (const [before, after] of [[3, 2], [2, 1], [2, 2]]) {
+    draw(before);
+    page.nodes[1].focus();
+    Refresh.keepingPlace(page, () => draw(after));
+    assert.equal(page.activeElement, page.body, `${before} to ${after}`);
+  }
+});

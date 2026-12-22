@@ -33,9 +33,9 @@ const toast = message => { const dialog=Array.from(document.querySelectorAll('di
 const date = value => new Date(value*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 const time = value => new Date(value*1000).toLocaleString();
 async function api(path,method='GET',body) {
-  const signal=AbortSignal.timeout(WorkbenchConnection.timeoutFor(method));
   const headers={'Content-Type':'application/json','X-Workbench-Request':'1'};
   const payload=body===undefined?undefined:JSON.stringify(body);
+  const signal=AbortSignal.timeout(WorkbenchConnection.timeoutFor(method,payload?.length));
   const {response,result}=await WorkbenchConnection.exchange(()=>fetch('/api'+path,{method,headers,body:payload,signal}));
   if(response.ok)return result;
   if(response.status===401&&result.code==='login_required')openLogin();
@@ -69,14 +69,19 @@ function showConnectionProblem(failed,message){
   banner.textContent=failed?message+'. Retrying every 15 seconds.':'';
   banner.hidden=!failed;
 }
-function refreshWorkspace(){load().then(()=>showConnectionProblem(false)).catch(error=>showConnectionProblem(true,error.message));}
+function refreshWorkspace(){load().catch(error=>showConnectionProblem(true,error.message));}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
 function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource};}
 function writeRoute(mode='push'){WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);resourceHistory=Boolean(resource);}
 function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog','milestone-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;currentMilestone=null;restoringLocation=wasRestoring;}
 function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
 async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(/-M\d+$/.test(id))await openMilestone(id,{writeHistory:false});else await openTask(id,{writeHistory:false});}
-window.addEventListener('popstate',applyLocation);window.addEventListener('hashchange',()=>{if(WorkbenchNavigation.parse(location.href).resource!==resource)applyLocation();});
+window.addEventListener('popstate',()=>{
+  const open=['task-dialog','document-dialog','milestone-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
+  if(open.every(WorkbenchDialogs.mayClose))applyLocation();
+  else writeRoute('push');
+});
+window.addEventListener('hashchange',()=>{if(WorkbenchNavigation.parse(location.href).resource!==resource)applyLocation();});
 function resourceHref(id){return WorkbenchNavigation.build({...routeState(),resource:id},location.pathname);}
 function leaveResourceRoute(){if(resourceHistory){resourceHistory=false;history.back();return;}resource='';writeRoute('replace');}
 function navigateView(next){view=next==='memories'?'documents':next;if(next==='memories')docKind='memory';else if(next!=='documents')docKind='';if(next==='reviews'){reviewIndex=0;reviewKey='';}resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
@@ -121,6 +126,10 @@ function showUnavailable(error){
   documents=[];
   dashboardData=null;
   render();
+  ['#stats','.table-head','.toolbar','.list-footer','#home-dashboard'].forEach(selector=>{
+    $(selector).hidden=true;
+  });
+  $('#task-list').hidden=false;
   $('#task-list').replaceChildren(empty('This page could not load',error.message+'. Trying again every 15 seconds.'));
   $('#list-summary').textContent='';
 }
@@ -555,7 +564,7 @@ function commentSender(task){
 }
 function renderDetail(){
   const task=detail,modalRoot=$('#task-detail');modalRoot.replaceChildren();
-  const heading=el('div',undefined,'dialog-heading task-modal-heading');heading.append(el('span',task.project.name+' / '+task.id,'eyebrow'));const controls=el('div',undefined,'task-modal-controls');const open=el('a','Open in new tab ↗','secondary');open.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);open.target='_blank';open.rel='noopener';const close=el('button','×','icon-button');close.setAttribute('aria-label','Close task');close.onclick=()=>$('#task-dialog').close();controls.append(open,close);heading.append(controls);const title=el('h2',task.title,'detail-title');title.id='task-dialog-title';title.tabIndex=-1;modalRoot.append(heading,title);
+  const heading=el('div',undefined,'dialog-heading task-modal-heading');heading.append(el('span',task.project.name+' / '+task.id,'eyebrow'));const controls=el('div',undefined,'task-modal-controls');const open=el('a','Open in new tab ↗','secondary');open.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);open.target='_blank';open.rel='noopener';const close=el('button','×','icon-button');close.setAttribute('aria-label','Close task');close.onclick=()=>WorkbenchDialogs.requestClose($('#task-dialog'));controls.append(open,close);heading.append(controls);const title=el('h2',task.title,'detail-title');title.id='task-dialog-title';title.tabIndex=-1;modalRoot.append(heading,title);
   const meta=el('div',undefined,'detail-meta');const status=el('span',undefined,'pill'+(task.status==='cancelled'?' cancellation-pill '+(task.cancellation?.resolution||'cancelled'):''));status.append(dot(task.status),document.createTextNode(task.status==='cancelled'?cancellationLabel(task):names[task.status]));meta.append(el('span',workTypes[task.work_type||'planned'],'pill'),status,priorityActions(task));
   if(task.complexity!==null&&task.complexity!==undefined)meta.append(el('span',`[C: ${task.complexity}]`,'pill complexity-pill'));
   const blockerBadges=WorkbenchBlockers.badges(document,task,id=>openTask(id),{compact:false,buildHref:id=>WorkbenchNavigation.build({...routeState(),resource:id},location.pathname)});if(blockerBadges)meta.append(blockerBadges);
@@ -758,6 +767,7 @@ function autoDoneRow(entry){
   const note=el('span',` ${entry.note} · ${time(entry.auto_done_at)} `,'muted');
   const reopen=el('button','Reopen','secondary');
   reopen.title='Send this task back to ready';
+  reopen.dataset.place='reopen:'+entry.task_id;
   reopen.onclick=()=>reopenAutoDone(entry);
   li.append(open,note,reopen);
   return li;
@@ -909,7 +919,7 @@ async function openDocument(id,{writeHistory=true}={}){
 }
 function renderDocument(revisionNumber){
   const doc=currentDocument,root=$('#document-detail');root.replaceChildren();const revision=doc.revisions.find(r=>r.revision===revisionNumber);const latest=revisionNumber===doc.revision;
-  const head=el('div',undefined,'dialog-heading');head.append(el('span',`${doc.task_id||doc.project_id} / ${doc.kind||'document'} / ${doc.id}`,'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close document');close.onclick=()=>$('#document-dialog').close();head.append(close);root.append(head,el('h1',revision.title));
+  const head=el('div',undefined,'dialog-heading');head.append(el('span',`${doc.task_id||doc.project_id} / ${doc.kind||'document'} / ${doc.id}`,'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close document');close.onclick=()=>WorkbenchDialogs.requestClose($('#document-dialog'));head.append(close);root.append(head,el('h1',revision.title));
   const meta=el('div',undefined,'document-toolbar');meta.append(el('span',latest?documentStates[doc.status]:'Historical revision','document-status '+(latest?doc.status:'draft')));const select=el('select');select.setAttribute('aria-label','Document revision');doc.revisions.forEach(r=>{const option=el('option',`Revision ${r.revision} · ${r.actor} · ${date(r.created_at)}`);option.value=r.revision;select.append(option);});select.value=revisionNumber;select.onchange=()=>{documentRevision=Number(select.value);writeRoute('push');renderDocument(documentRevision);};meta.append(select);const task=el('button','Open '+doc.task_id,'secondary');task.onclick=()=>{$('#document-dialog').close();openTask(doc.task_id);};if(doc.task_id)meta.append(task);const refresh=el('button','Refresh','secondary');refresh.onclick=()=>openDocument(doc.id);meta.append(refresh);root.append(meta);
   const closed=['done','cancelled'].includes(doc.task_status),busy=doc.task_status==='in_progress';
   if(latest&&doc.status==='in_review'){
@@ -1061,7 +1071,7 @@ function milestoneSummaryLines(m,full){
 }
 async function openMilestone(id,{writeHistory=true}={}){try{if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;currentMilestone=await api('/milestones/'+encodeURIComponent(id));renderMilestone();if(!$('#milestone-dialog').open)$('#milestone-dialog').showModal();}catch(error){toast(error.message);}}
 function renderMilestone(){
-  const m=currentMilestone,root=$('#milestone-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');head.append(el('span',m.id+' / '+(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||m.project_id||''),'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close milestone');close.onclick=()=>$('#milestone-dialog').close();head.append(close);root.append(head,el('h1',m.title),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold)root.append(' ',el('span',m.dispatch_hold_active?'Dispatch hold':'Dispatch hold (lifted while '+milestoneNames[m.status].toLowerCase()+')','pill'));
+  const m=currentMilestone,root=$('#milestone-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');head.append(el('span',m.id+' / '+(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||m.project_id||''),'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close milestone');close.onclick=()=>WorkbenchDialogs.requestClose($('#milestone-dialog'));head.append(close);root.append(head,el('h1',m.title),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold)root.append(' ',el('span',m.dispatch_hold_active?'Dispatch hold':'Dispatch hold (lifted while '+milestoneNames[m.status].toLowerCase()+')','pill'));
   if(m.target_date)root.append(section('Target date',m.target_date));root.append(section('Description',m.description),section('Desired outcome',m.outcome));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;root.append(bar,...milestoneSummaryLines(m,true));
   const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit milestone','secondary');edit.onclick=()=>editMilestone(m);const add=el('button','+ Add ticket','primary');add.disabled=['done','cancelled'].includes(m.status);add.onclick=()=>openTaskForm({projectId:m.project_id||selected||(m.project_ids||[])[0]||projects[0]?.id,milestoneId:m.id});actions.append(edit,add);root.append(actions);
   const sectionBox=el('section',undefined,'detail-section');sectionBox.append(el('h3','Tickets in this milestone'));(m.tasks||[]).forEach(task=>{const button=el('button',undefined,'task-document');button.append(el('span',`${task.parent_id?'↳ ':''}${task.id} · ${task.title}`),el('span',names[task.status],'muted'));button.onclick=()=>{closeOpenResource();openTask(task.id);};sectionBox.append(button);});if(!(m.tasks||[]).length)sectionBox.append(el('p','No tickets yet. Add a ticket or assign existing work from its editor.','muted'));root.append(sectionBox);

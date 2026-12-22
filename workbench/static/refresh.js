@@ -38,6 +38,9 @@
     return { remember, tick };
   }
 
+  const FIELD_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
+  const TICKET_NUMBER = /[A-Z]-\d/;
+
   function scopeOf(node) {
     const names = [];
     let holder = node.closest('[id],article[aria-label]');
@@ -68,14 +71,21 @@
   }
 
   function describe(page, node) {
-    return { id: node.id, tag: node.tagName, scope: scopeOf(node), name: exactName(node), index: peers(page, node).indexOf(node) };
+    const alike = peers(page, node);
+    return {
+      id: node.id, tag: node.tagName, scope: scopeOf(node), name: exactName(node), index: alike.indexOf(node), count: alike.length
+    };
   }
 
   function locate(page, place) {
     if (place.id) return page.getElementById(place.id);
     const nearby = Array.from(page.querySelectorAll(place.tag)).filter(node => scopeOf(node) === place.scope);
     const same = nearby.filter(node => exactName(node) === place.name);
-    if (same.length) return same[Math.min(place.index, same.length - 1)];
+    if (same.length) {
+      const orderIsSafe = place.count === 1 || FIELD_TAGS.includes(place.tag);
+      return same.length === place.count && orderIsSafe ? same[place.index] : null;
+    }
+    if (TICKET_NUMBER.test(place.name)) return null;
     const recounted = nearby.filter(node => withoutCounts(nameOf(node)) === withoutCounts(place.name));
     return recounted.length === 1 ? recounted[0] : null;
   }

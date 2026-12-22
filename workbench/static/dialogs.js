@@ -28,19 +28,23 @@
     });
     dialog.addEventListener('close', () => originals.clear());
     const hasTypedText = () => Array.from(originals).some(([field, value]) => dialog.contains(field) && field.value !== value);
-    const mayClose = () => !hasTypedText() || confirmDiscard('Discard what you typed?');
-    guards.set(dialog, mayClose);
+    const discardAllowed = () => !hasTypedText() || confirmDiscard('Discard what you typed?');
+    guards.set(dialog, discardAllowed);
     dialog.addEventListener('cancel', event => {
-      if (event.target === dialog && !mayClose()) event.preventDefault();
+      if (event.target === dialog && !discardAllowed()) event.preventDefault();
     });
   }
 
-  function requestClose(dialog) {
-    const mayClose = guards.get(dialog);
-    if (!mayClose || mayClose()) dialog.close();
+  function mayClose(dialog) {
+    const guard = guards.get(dialog);
+    return !guard || guard();
   }
 
-  const api = { isBackdropClick, bindBackdropClose, guardTypedText, requestClose };
+  function requestClose(dialog) {
+    if (mayClose(dialog)) dialog.close();
+  }
+
+  const api = { isBackdropClick, bindBackdropClose, guardTypedText, mayClose, requestClose };
   root.WorkbenchDialogs = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

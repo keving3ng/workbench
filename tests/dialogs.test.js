@@ -30,6 +30,7 @@ test('BENCH-266: leaving a dialog asks first only when text was typed', () => {
   typed.field.value = 'Half a comment';
   assert.equal(typed.escape(), true);
   Dialogs.requestClose(typed.dialog);
+  assert.equal(Dialogs.mayClose({}), true);
   assert.equal(typed.dialog.open, true);
   assert.equal(typed.asked.length, 2);
   const discarded = openDialog(true);

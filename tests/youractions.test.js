@@ -11,6 +11,7 @@ class Node {
 	append(...nodes) {
 		this.children.push(...nodes);
 	}
+	setAttribute() {}
 	replaceChildren() {
 		this.children = [];
 	}

@@ -64,3 +64,10 @@ test('BENCH-264: a page row can tell a failed read from one that needs a sign-in
   assert.deepEqual([failed, denied, loaded].map(entry => [entry.loaded, entry.denied]), [[false, false], [false, true], [true, false]]);
   assert.deepEqual(loaded.result, [1]);
 });
+
+test('BENCH-265: a large upload gets longer to finish than a small save', () => {
+  const megabyte = 1024 * 1024;
+  const slowLineMs = megabyte / 15;
+  assert.ok(Connection.timeoutFor('POST', megabyte) > slowLineMs);
+  assert.ok(Connection.timeoutFor('POST') < Connection.timeoutFor('POST', megabyte));
+});

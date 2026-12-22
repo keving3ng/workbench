@@ -5,6 +5,7 @@
   const STALE_MESSAGE = 'This changed after you opened it, maybe by your own last save. Copy anything you still need, then reopen it.';
   const READ_TIMEOUT_MS = 20000;
   const WRITE_TIMEOUT_MS = 60000;
+  const SLOW_UPLOAD_BYTES_PER_MS = 10;
   const RANDOM_WORDS = 4;
 
   function unreachable(message, cause) {
@@ -23,8 +24,8 @@
     }
   }
 
-  function timeoutFor(method) {
-    return method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  function timeoutFor(method, size = 0) {
+    return method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS + Math.ceil(size / SLOW_UPLOAD_BYTES_PER_MS);
   }
 
   async function exchange(request) {
