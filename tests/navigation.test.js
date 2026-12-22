@@ -135,3 +135,18 @@ test('bench 200 project pages open on Tasks and keep their own Stats choice', ()
   const html = require('../workbench/static/dashboard.js').render({ project_id: 'a&b', wip: { counts: { ready: 1 } } }, id => id);
   assert.match(html, /href="\/\?project=a%26b&amp;status=ready" data-state="ready"/);
 });
+
+test('BENCH-245: milestone pages keep old links and encode tab, ticket filters and an open ticket', () => {
+  const legacy = navigation.parse('/?view=milestones#I-M3');
+  assert.deepEqual([legacy.milestonePage, legacy.milestoneTab, legacy.resource], ['I-M3', 'overview', 'I-M3']);
+  const filters = { query: 'cache', project: 'jem', state: 'blocked' };
+  const page = { view: 'milestones', query: 'offline', resource: 'I-M3', milestonePage: 'I-M3', milestoneTab: 'tickets', ticketFilters: filters };
+  const url = navigation.build(page);
+  assert.equal(url, '/?view=milestones&q=offline&milestone_tab=tickets&ticket_q=cache&ticket_project=jem&ticket_state=blocked#I-M3');
+  assert.deepEqual(navigation.parse(url).ticketFilters, filters);
+  const ticket = navigation.parse(navigation.build({ ...page, resource: 'JEM-4' }));
+  assert.deepEqual([ticket.resource, ticket.milestonePage, ticket.ticketFilters], ['JEM-4', 'I-M3', filters]);
+  assert.equal(navigation.build({ ...page, resource: '', milestoneTab: 'analytics' }), '/?view=milestones&q=offline&milestone_tab=analytics#I-M3');
+  assert.equal(navigation.parse('/?view=milestones&milestone_tab=bogus&ticket_q=x#I-M3').milestoneTab, 'overview');
+  assert.equal(navigation.parse('/?view=milestones#JEM-4').milestonePage, undefined);
+});

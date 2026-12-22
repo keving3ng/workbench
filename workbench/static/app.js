@@ -16,6 +16,9 @@ let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=i
 let reviewLoad=null,yourActions={items:[],count:0};
 const projectTabs={};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
+const noTicketFilters={query:'',project:'',state:''};
+let milestonePage=initialRoute.milestonePage||'',milestoneTab=initialRoute.milestoneTab||'overview',ticketFilters=initialRoute.ticketFilters||noTicketFilters;
+let missingRow='',pendingPlace=null;
 let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
@@ -71,19 +74,37 @@ function showConnectionProblem(failed,message){
 }
 function refreshWorkspace(){load().catch(error=>showConnectionProblem(true,error.message));}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
-function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource};}
-function writeRoute(mode='push'){WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);resourceHistory=Boolean(resource);}
-function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog','milestone-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;currentMilestone=null;restoringLocation=wasRestoring;}
-function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
-async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(/-M\d+$/.test(id))await openMilestone(id,{writeHistory:false});else await openTask(id,{writeHistory:false});}
+function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters};}
+function writeRoute(mode='push'){
+  if(!resource)milestonePage='';
+  const depth=mode==='replace'&&milestonePage?history.state?.milestoneDepth:0;
+  WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);
+  if(depth)markHistory({milestoneDepth:depth});
+  resourceHistory=Boolean(resource);
+}
+function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;restoringLocation=wasRestoring;}
+function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
+async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(WorkbenchNavigation.isMilestone(id)){if(!milestonePage)await openMilestone(id,'replace');}else await openTask(id,{writeHistory:false});}
 window.addEventListener('popstate',()=>{
-  const open=['task-dialog','document-dialog','milestone-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
+  const open=['task-dialog','document-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
   if(open.every(WorkbenchDialogs.mayClose))applyLocation();
   else writeRoute('push');
 });
 window.addEventListener('hashchange',()=>{if(WorkbenchNavigation.parse(location.href).resource!==resource)applyLocation();});
 function resourceHref(id){return WorkbenchNavigation.build({...routeState(),resource:id},location.pathname);}
-function leaveResourceRoute(){if(resourceHistory){resourceHistory=false;history.back();return;}resource='';writeRoute('replace');}
+function leaveResourceRoute(){if(resourceHistory){resourceHistory=false;history.back();return;}resource=milestonePage;writeRoute('replace');}
+function markHistory(extra){history.replaceState({...history.state,...extra},'');}
+function restoreHistoryPlace(){
+  const place=pendingPlace;
+  pendingPlace=null;
+  window.scrollTo(0,place.scrollY||0);
+  const key=CSS.escape(place.focus||'');
+  const target=$(`#task-list a[data-ticket="${key}"],#task-list [data-milestone-id="${key}"]`);
+  if(target||!milestonePage){target?.focus({preventScroll:true});return;}
+  missingRow=place.focus;
+  render();
+  $('#milestone-panel')?.focus({preventScroll:true});
+}
 function navigateView(next){view=next==='memories'?'documents':next;if(next==='memories')docKind='memory';else if(next!=='documents')docKind='';if(next==='reviews'){reviewIndex=0;reviewKey='';}resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}
 function waitingPanel(wait){
   const box=el('section',undefined,'detail-section');
@@ -108,6 +129,14 @@ function hideChromeForActions(){
   });
 }
 function empty(title,text){const box=el('div',undefined,'empty');box.append(el('div','▤','empty-icon'),el('h3',title),el('p',text));return box;}
+async function fetchMilestonePage(id){
+  try{
+    return await api('/milestones/'+encodeURIComponent(id));
+  }catch(error){
+    if(error.status===404)return {id,missing:true};
+    throw error;
+  }
+}
 async function fetchMilestones(){
   const found=[];
   for(let offset=0;;offset+=500){
@@ -155,6 +184,7 @@ async function load(reset=false){
   if(sequence!==loadSequence)return;
   drawnRoute=drawingRoute();
   finishStart();
+  if(pendingPlace)restoreHistoryPlace();
   const missing=optional.firstFailure();
   if(missing){
     refresher.remember(null);
@@ -196,6 +226,7 @@ async function loadView(sequence,reset,optional){
   finishedTasks=showFinished?(await api('/tasks/probably-finished'+finishedQuery)).items:[];
   const milestonesRequest=fetchMilestones();
   milestones=view==='milestones'?await milestonesRequest:await optional.read(milestonesRequest,milestones);
+  if(view==='milestones'&&milestonePage)currentMilestone=await fetchMilestonePage(milestonePage);
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
   if(view==='schedules'){const schedQuery=new URLSearchParams({limit:'500'});if(selected)schedQuery.set('project_id',selected);if(search)schedQuery.set('q',search);schedules=(await api('/schedules?'+schedQuery)).items;}
@@ -384,6 +415,7 @@ function render(){WorkbenchRefresh.keepingPlace(document,drawPage);}
 function drawPage(){
   const project=projects.find(p=>p.id===selected);
   $('#home-dashboard').hidden=true;
+  $('.content').toggleAttribute('data-milestone-page',view==='milestones'&&Boolean(milestonePage));
   renderHomeTabs();
   $('#audit-view').classList.toggle('active',view==='audit');$('#audit-view').removeAttribute('aria-current');$('#review-view').classList.toggle('active',view==='reviews');$('#stats-view-link')?.classList.toggle('active',view==='stats');$('#stats-view-link')?.removeAttribute('aria-current');
   $('#tokens-view-link').classList.toggle('active',view==='tokens');
@@ -454,6 +486,7 @@ function drawPage(){
     renderYourActions();
     return;
   }
+  if(view==='milestones'&&milestonePage){renderMilestonePage();return;}
   if(view==='milestones'){renderMilestoneList();return;}
   if(view==='schedules'){renderScheduleList();return;}
   if(view==='boardroom'){
@@ -1060,7 +1093,7 @@ function boardroomSummaryPanel(summary){
 function renderMilestoneList(){
   const tabs=$('#tabs');tabs.replaceChildren(el('span','Larger project outcomes','tab active'));const list=$('#task-list');list.replaceChildren();
   const filtered=milestones.filter(m=>(!selected||(m.project_ids||[m.project_id]).includes(selected))&&(!search||[m.title,m.description,m.id].some(text=>text.toLowerCase().includes(search.toLowerCase()))));
-  filtered.forEach(m=>{const card=el('button',undefined,'milestone-card');const head=el('div',undefined,'milestone-card-heading');head.append(el('span',m.id,'ticket-key'),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold_active)head.append(el('span','Dispatch hold','pill'));card.append(head,el('p',(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||(m.project_id?m.project_name||m.project_id:'')),'project-context-repo'),el('h2',m.title),el('p',m.outcome||m.description,'muted'));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;card.append(bar,...milestoneSummaryLines(m,false));card.onclick=()=>openMilestone(m.id);list.append(card);});
+  filtered.forEach(m=>{const card=el('button',undefined,'milestone-card');card.dataset.milestoneId=m.id;const head=el('div',undefined,'milestone-card-heading');head.append(el('span',m.id,'ticket-key'),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold_active)head.append(el('span','Dispatch hold','pill'));card.append(head,el('p',(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||(m.project_id?m.project_name||m.project_id:'')),'project-context-repo'),el('h2',m.title),el('p',m.outcome||m.description,'muted'));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;card.append(bar,...milestoneSummaryLines(m,false));card.onclick=()=>openMilestone(m.id);list.append(card);});
   if(!filtered.length)list.append(empty('Plan the bigger picture','Create a milestone for a feature or outcome, then organize its tickets and subtickets.'));
   $('#load-more').hidden=true;$('#list-summary').textContent=`${filtered.length} milestones shown`;
 }
@@ -1069,12 +1102,87 @@ function milestoneSummaryLines(m,full){
   if(m.target_date&&!full)rows.push('Target '+m.target_date);
   return rows.map((text,index)=>el('div',text,index?'milestone-summary-line muted':'document-subtitle'));
 }
-async function openMilestone(id,{writeHistory=true}={}){try{if(writeHistory&&resource!==id){resource=id;writeRoute('push');}else resource=id;currentMilestone=await api('/milestones/'+encodeURIComponent(id));renderMilestone();if(!$('#milestone-dialog').open)$('#milestone-dialog').showModal();}catch(error){toast(error.message);}}
-function renderMilestone(){
-  const m=currentMilestone,root=$('#milestone-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');head.append(el('span',m.id+' / '+(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||m.project_id||''),'eyebrow'));const close=el('button','×','icon-button');close.setAttribute('aria-label','Close milestone');close.onclick=()=>WorkbenchDialogs.requestClose($('#milestone-dialog'));head.append(close);root.append(head,el('h1',m.title),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold)root.append(' ',el('span',m.dispatch_hold_active?'Dispatch hold':'Dispatch hold (lifted while '+milestoneNames[m.status].toLowerCase()+')','pill'));
-  if(m.target_date)root.append(section('Target date',m.target_date));root.append(section('Description',m.description),section('Desired outcome',m.outcome));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;root.append(bar,...milestoneSummaryLines(m,true));
-  const actions=el('div',undefined,'detail-actions');const edit=el('button','Edit milestone','secondary');edit.onclick=()=>editMilestone(m);const add=el('button','+ Add ticket','primary');add.disabled=['done','cancelled'].includes(m.status);add.onclick=()=>openTaskForm({projectId:m.project_id||selected||(m.project_ids||[])[0]||projects[0]?.id,milestoneId:m.id});actions.append(edit,add);root.append(actions);
-  const sectionBox=el('section',undefined,'detail-section');sectionBox.append(el('h3','Tickets in this milestone'));(m.tasks||[]).forEach(task=>{const button=el('button',undefined,'task-document');button.append(el('span',`${task.parent_id?'↳ ':''}${task.id} · ${task.title}`),el('span',names[task.status],'muted'));button.onclick=()=>{closeOpenResource();openTask(task.id);};sectionBox.append(button);});if(!(m.tasks||[]).length)sectionBox.append(el('p','No tickets yet. Add a ticket or assign existing work from its editor.','muted'));root.append(sectionBox);
+async function openMilestone(id,mode='push'){
+  const key=id.toUpperCase(),fromList=view==='milestones'&&!milestonePage;
+  if(fromList)markHistory({place:{scrollY:window.scrollY,focus:key}});
+  closeOpenResource();
+  view='milestones';
+  docKind='';
+  milestonePage=key;
+  resource=key;
+  milestoneTab='overview';
+  ticketFilters=noTicketFilters;
+  missingRow='';
+  writeRoute(mode);
+  if(fromList)markHistory({milestoneDepth:1});
+  try{
+    await load(true);
+  }catch(error){
+    toast(error.message);
+  }
+  window.scrollTo(0,0);
+  $('#milestone-page-title')?.focus({preventScroll:true});
+}
+function milestonePageRoute(changes){return WorkbenchNavigation.build({...routeState(),resource:milestonePage,...changes},location.pathname);}
+function leaveMilestonePage(){
+  const depth=history.state?.milestoneDepth;
+  if(depth){
+    history.go(-depth);
+    return;
+  }
+  resource='';
+  writeRoute('push');
+  load(true).catch(error=>toast(error.message));
+}
+function selectMilestoneTab(next,focus){
+  const depth=history.state?.milestoneDepth;
+  milestoneTab=next;
+  missingRow='';
+  resource=milestonePage;
+  writeRoute('push');
+  if(depth)markHistory({milestoneDepth:depth+1});
+  render();
+  if(focus)$('#milestone-tab-'+next)?.focus();
+}
+function changeTicketFilters(next){
+  ticketFilters=next;
+  missingRow='';
+  resource=milestonePage;
+  writeRoute('replace');
+  render();
+}
+function openMilestoneTicket(id){
+  markHistory({place:{scrollY:window.scrollY,focus:id}});
+  openTask(id);
+}
+const milestonePageHooks={
+  href:id=>resourceHref(id),
+  tabHref:next=>milestonePageRoute({milestoneTab:next}),
+  get listHref(){return WorkbenchNavigation.build({...routeState(),resource:'',milestonePage:''},location.pathname);},
+  back:leaveMilestonePage,
+  selectTab:selectMilestoneTab,
+  changeFilters:changeTicketFilters,
+  openTicket:openMilestoneTicket,
+  edit:()=>editMilestone(currentMilestone),
+  addTicket:()=>openTaskForm({projectId:currentMilestone.project_id||selected||(currentMilestone.project_ids||[])[0]||projects[0]?.id,milestoneId:currentMilestone.id}),
+  lifecycle:milestoneNames,
+  statusNames:names,
+  summaryLines:(summary,full)=>WorkbenchMilestoneSummary.lines(summary,full)
+};
+function renderMilestonePage(){
+  const list=$('#task-list');
+  $('#load-more').hidden=true;
+  $('#list-summary').textContent='';
+  if(currentMilestone?.id!==milestonePage){
+    list.replaceChildren(empty('Loading…','Getting this milestone.'));
+    return;
+  }
+  if(currentMilestone.missing){
+    list.replaceChildren(WorkbenchMilestonePage.missing(document,milestonePage,milestonePageHooks));
+    return;
+  }
+  const state={tab:milestoneTab,filters:ticketFilters,missingRow};
+  list.replaceChildren(WorkbenchMilestonePage.render(document,currentMilestone,state,milestonePageHooks));
 }
 function editMilestone(m=null){
   if(!projects.length){toast('Add a project first.');return;}
@@ -1082,7 +1190,7 @@ function editMilestone(m=null){
 }
 $('#milestone-form').onsubmit=async event=>{
   event.preventDefault();const form=event.target,button=$('.primary',form),body=Object.fromEntries(new FormData(form));body.project_id=form.elements.project_id.value;body.project_ids=[...(body.project_id?[body.project_id]:[]),...Array.from(form.querySelectorAll('input[name=project_scope]:checked')).map(input=>input.value)];if(!body.project_id)delete body.project_id;body.target_date=body.target_date||null;body.dispatch_hold=form.elements.dispatch_hold.checked;body.work_category=body.work_category||null;const id=form.dataset.id;if(id)body.version=Number(form.dataset.version);button.disabled=true;
-  try{const m=await api('/milestones'+(id?'/'+id:''),id?'PATCH':'POST',body);$('#milestone-editor').close();await load();await openMilestone(m.id);}catch(error){toast(error.message);}finally{button.disabled=false;}
+  try{const m=await api('/milestones'+(id?'/'+id:''),id?'PATCH':'POST',body);$('#milestone-editor').close();if(milestonePage===m.id)await load();else await openMilestone(m.id);}catch(error){toast(error.message);}finally{button.disabled=false;}
 };
 $('#milestones-view').onclick=()=>navigateView('milestones');
 $('#boardroom-view').onclick=()=>navigateView('boardroom');
@@ -1251,7 +1359,6 @@ bindFilterMenuKeys('work-type-trigger','work-type-menu');
 bindFilterMenuKeys('milestone-trigger','milestone-menu');
 document.addEventListener('click',event=>{if(!event.target.closest?.('.filter-dropdown'))closeFilterMenus();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeFilterMenus();});
-$('#milestone-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentMilestone?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 
 function duration(seconds){if(seconds===null)return 'duration unavailable';if(seconds<60)return Math.round(seconds)+'s';if(seconds<3600)return Math.floor(seconds/60)+'m';return Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';}
 async function reloadAuditType(){resource='';writeRoute('push');closeOpenResource();await load(true);}

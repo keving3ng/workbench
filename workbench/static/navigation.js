@@ -45,8 +45,33 @@
         reviewIndex: /^\d+$/.test(query.get('review_index') || '') ? Number(query.get('review_index')) : 0,
         reviewKey: query.get('review_item') || ''
       } : {}),
+      ...milestonePage(query, requestedView, hash),
       resource: hash.includes('/') ? '' : hash
     };
+  }
+
+  function isMilestone(id) {
+    return /-M\d+$/.test(id || '');
+  }
+
+  function milestonePage(query, requestedView, hash) {
+    if (requestedView !== 'milestones') return {};
+    const page = (query.get('milestone_page') || (isMilestone(hash) ? hash : '')).toUpperCase();
+    if (!isMilestone(page)) return {};
+    const tab = ['tickets', 'dependencies', 'analytics'].includes(query.get('milestone_tab')) ? query.get('milestone_tab') : 'overview';
+    const filters = { query: query.get('ticket_q') || '', project: query.get('ticket_project') || '', state: query.get('ticket_state') || '' };
+    return { milestonePage: page, milestoneTab: tab, ticketFilters: tab === 'tickets' ? filters : { query: '', project: '', state: '' } };
+  }
+
+  function setMilestonePage(query, state) {
+    if (state.view !== 'milestones' || !state.milestonePage) return '';
+    if (state.resource && state.resource !== state.milestonePage) query.set('milestone_page', state.milestonePage);
+    if (state.milestoneTab && state.milestoneTab !== 'overview') query.set('milestone_tab', state.milestoneTab);
+    const filters = state.milestoneTab === 'tickets' ? state.ticketFilters || {} : {};
+    if (filters.query) query.set('ticket_q', filters.query);
+    if (filters.project) query.set('ticket_project', filters.project);
+    if (filters.state) query.set('ticket_state', filters.state);
+    return state.resource || state.milestonePage;
   }
 
   function build(state, pathname = '/') {
@@ -66,8 +91,9 @@
     if (state.view === 'reviews' && state.reviewIndex > 0) query.set('review_index', String(state.reviewIndex));
     if (state.view === 'reviews' && state.reviewKey) query.set('review_item', state.reviewKey);
     if (state.resource?.startsWith('DOC-') && state.documentRevision) query.set('revision', String(state.documentRevision));
+    const hash = setMilestonePage(query, state) || state.resource;
     const search = query.toString();
-    return `${pathname}${search ? `?${search}` : ''}${state.resource ? `#${encodeURIComponent(state.resource)}` : ''}`;
+    return `${pathname}${search ? `?${search}` : ''}${hash ? `#${encodeURIComponent(hash)}` : ''}`;
   }
 
   function commit(history, state, mode = 'push', pathname = '/') {
@@ -91,7 +117,7 @@
     return projectChoices[project] === 'stats' ? 'stats' : 'tasks';
   }
 
-  const api = { parse, build, commit, opensAtList, homeTab, pageTab };
+  const api = { parse, build, commit, opensAtList, homeTab, pageTab, isMilestone };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

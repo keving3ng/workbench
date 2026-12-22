@@ -1,0 +1,70 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const page = require('../workbench/static/milestonepage.js');
+
+class Node {
+  constructor(tag) {
+    this.tagName = tag;
+    this.textContent = '';
+    this.children = [];
+    this.dataset = {};
+    this.attributes = {};
+  }
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+  replaceChildren(...nodes) {
+    this.children = nodes;
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+  }
+}
+const doc = { createElement: tag => new Node(tag) };
+const text = node => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(' '));
+
+const tasks = [
+  { id: 'JEM-1', project_id: 'jem', title: 'Cache menu', status: 'ready', priority: 2, claim_owner: null, blocked_by: [] },
+  { id: 'JEM-2', project_id: 'jem', title: 'Sync orders', status: 'blocked', priority: 0, blocker: { reason: 'Waiting on payment sandbox' } },
+  { id: 'KEG-1', project_id: 'keg', title: 'Open port', status: 'needs_spec', priority: 1, depends_on: ['JEM-1'], blocked_by: ['JEM-1'], claim_owner: 'codex' },
+  { id: 'JEM-3', project_id: 'jem', title: 'Old cache', status: 'done', priority: 0 },
+  { id: 'JEM-4', project_id: 'jem', title: 'Retry cache', status: 'ready', priority: 0, claim_owner: 'claude' }
+];
+const summary = {
+  member_states: {
+    'JEM-1': { state: 'executable' }, 'JEM-2': { state: 'blocked' }, 'KEG-1': { state: 'waiting_on_dependencies' }, 'JEM-4': { state: 'executable' }
+  }
+};
+
+test('BENCH-245: tickets filter by search, project and state and group by what happens next, most urgent first', () => {
+  const cases = [
+    [{}, [['executable', 'JEM-4', 'JEM-1'], ['blocked', 'JEM-2'], ['waiting_on_dependencies', 'KEG-1'], ['done', 'JEM-3']]],
+    [{ state: 'open', project: 'jem' }, [['executable', 'JEM-4', 'JEM-1'], ['blocked', 'JEM-2']]],
+    [{ query: 'cache' }, [['executable', 'JEM-4', 'JEM-1'], ['done', 'JEM-3']]],
+    [{ query: 'sandbox' }, [['blocked', 'JEM-2']]],
+    [{ query: 'codex' }, [['waiting_on_dependencies', 'KEG-1']]],
+    [{ state: 'waiting_on_dependencies' }, [['waiting_on_dependencies', 'KEG-1']]]
+  ];
+  for (const [filters, expected] of cases) {
+    const groups = page.groupTickets(tasks, filters, summary).map(group => [group.key, ...group.tasks.map(task => task.id)]);
+    assert.deepEqual(groups, expected, JSON.stringify(filters));
+  }
+  assert.deepEqual(tasks.map(page.blockerReason), ['', 'Waiting on payment sandbox', 'Waits on JEM-1', '', '']);
+});
+
+test('BENCH-245: dependency and analytics tabs work without an add-on and fall back when one fails', () => {
+  const milestone = { id: 'I-M3', title: 'Offline', status: 'active', projects: [], tasks, summary: { ...summary, states: { blocked: 1 }, done: 1, counted: 5 } };
+  const hooks = {
+    href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: { active: 'Active' }, statusNames: {}, summaryLines: () => ['1/5 done']
+  };
+  const panel = tab => page.render(doc, milestone, { tab, filters: {} }, hooks).children[2];
+  assert.match(text(panel('dependencies')), /KEG-1 · Open port.*Needs JEM-1/);
+  assert.match(text(panel('analytics')), /Blocked 1.*Done 1 of 5/);
+  page.registerTab('analytics', () => {
+    throw new Error('analytics offline');
+  });
+  assert.match(text(panel('analytics')), /could not load \(analytics offline\).*Blocked 1/);
+  page.registerTab('analytics', target => target.append('Burn-up chart'));
+  assert.equal(text(panel('analytics')), 'Burn-up chart');
+});
