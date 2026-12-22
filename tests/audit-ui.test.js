@@ -70,21 +70,21 @@ test('slate announcements render task links, complexity, time budget, and are fi
   assert.equal(c.request,'limit=50&project_id=bench&event_type=slate');
   assert.equal(navigation.parse(c.url).auditType,'slate');
 });
-test('BENCH-119: resumed, recovered and transferred claims get proper sentences, never "undefined"',()=>{
-  const {nodes,audit}=harness();
-  const base={actor:'agent-1',project_id:'bench',task_id:'BENCH-1',created_at:0};
-  const cases=[
-    {kind:'claim_resumed',metadata:{owner:'agent-1',via:'heartbeat'},expected:' resumed work'},
-    {kind:'claim_recovered',metadata:{old_owner:'agent-0',new_owner:'agent-1',reason:'lease expired'},expected:' recovered from agent-0'},
-    {kind:'claim_transferred',metadata:{old_owner:'agent-1',new_owner:'agent-2',reason:'handoff'},expected:' transferred to agent-2'},
-  ];
-  cases.forEach((item,index)=>{
-    audit.state.items=[{...base,id:index+1,kind:item.kind,metadata:item.metadata}];
-    audit.render();
-    const entry=find(nodes['#task-list'],'ol').children[0];
-    const title=entry.children[0];
-    const sentence=title.children.map(ch=>ch.textContent).join('');
-    assert.ok(!sentence.includes('undefined'),sentence);
-    assert.ok(sentence.includes(item.expected),sentence);
+test('BENCH-119/BENCH-251: claim and status events use the recorded destination label, never "undefined" or an invented status',()=>{
+  const {nodes,audit}=harness(),base={actor:'agent-1',project_id:'vivi',task_id:'VIVI-111',created_at:0};
+  [
+    ['claim_resumed',{owner:'agent-1',via:'heartbeat'},'VIVI-111 resumed work'],
+    ['claim_recovered',{old_owner:'agent-0',new_owner:'agent-1',reason:'lease expired'},'VIVI-111 recovered from agent-0'],
+    ['claim_transferred',{old_owner:'agent-1',new_owner:'agent-2',reason:'handoff'},'VIVI-111 transferred to agent-2'],
+    ['block_expired',{reason:'vendor',check_after:1,expiry:1,to:'ready',keeps_coming_back:false,blocker:{reason:'vendor'}},'VIVI-111 moved to Ready — blocker expired'],
+    ['block_expired',{reason:'vendor',expiry:3,to:'blocked',keeps_coming_back:true},'VIVI-111 stayed Blocked — blocker expired'],
+    ['block_expired',{reason:'vendor'},'VIVI-111 · blocker expired'],
+    ['dependencies_released',{trigger:'VIVI-110',from:'blocked',to:'ready'},'VIVI-111 moved to Ready'],
+    ['updated',{status:'in_progress'},'VIVI-111 moved to In progress'],
+    ['updated',{status:'cancelled',cancellation:{resolution:'duplicate'}},'VIVI-111 moved to Cancelled (Duplicate)'],
+    ['updated',{title:'renamed'},'VIVI-111 · updated'],
+    ['review_decided',{action:'request_changes',to:'ready'},'VIVI-111 requested changes for · moved to Ready'],
+  ].forEach(([kind,metadata,expected],index)=>{
+    audit.state.items=[{...base,id:10411+index,kind,metadata}];audit.render();assert.equal(find(nodes['#task-list'],'ol').children[0].children[0].children.map(ch=>ch.textContent).join(''),expected);
   });
 });

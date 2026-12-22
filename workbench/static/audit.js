@@ -96,9 +96,19 @@
         if (event.elapsed_seconds === null) return ' completed · duration unavailable';
         return ' completed in ' + deps.duration(event.elapsed_seconds);
       }
+      if (event.kind === 'block_expired') return blockExpiredSentence(meta);
+      const destination = meta.status || meta.to;
+      if (!destination) return ' · ' + event.kind.replaceAll('_', ' ');
       const resolution = meta.cancellation?.resolution;
-      const outcome = meta.status === 'cancelled' && resolution ? ` (${labels.cancellationResolutions[resolution] || resolution})` : '';
-      return ' moved to ' + (labels.names[meta.status] || meta.status) + outcome;
+      const outcome = destination === 'cancelled' && resolution ? ` (${labels.cancellationResolutions[resolution] || resolution})` : '';
+      return ' moved to ' + (labels.names[destination] || destination) + outcome;
+    }
+
+    function blockExpiredSentence(meta) {
+      if (!meta.to) return ' · blocker expired';
+      const label = labels.names[meta.to] || meta.to;
+      const move = meta.to === 'blocked' ? ' stayed ' : ' moved to ';
+      return move + label + ' — blocker expired';
     }
 
     function entryTitle(event, meta, link) {
