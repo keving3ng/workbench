@@ -14,11 +14,33 @@
   function bindBackdropClose(dialog) {
     if (!dialog) return;
     dialog.addEventListener('click', event => {
-      if (isBackdropClick(dialog, event)) dialog.close();
+      if (isBackdropClick(dialog, event)) requestClose(dialog);
     });
   }
 
-  const api = { isBackdropClick, bindBackdropClose };
+  const TEXT_FIELDS = 'textarea,input:not([type]),input[type="text"],input[type="url"],input[type="number"]';
+  const guards = new WeakMap();
+
+  function guardTypedText(dialog, confirmDiscard) {
+    const originals = new Map();
+    dialog.addEventListener('focusin', ({ target }) => {
+      if (target.matches(TEXT_FIELDS) && !originals.has(target)) originals.set(target, target.value);
+    });
+    dialog.addEventListener('close', () => originals.clear());
+    const hasTypedText = () => Array.from(originals).some(([field, value]) => dialog.contains(field) && field.value !== value);
+    const mayClose = () => !hasTypedText() || confirmDiscard('Discard what you typed?');
+    guards.set(dialog, mayClose);
+    dialog.addEventListener('cancel', event => {
+      if (event.target === dialog && !mayClose()) event.preventDefault();
+    });
+  }
+
+  function requestClose(dialog) {
+    const mayClose = guards.get(dialog);
+    if (!mayClose || mayClose()) dialog.close();
+  }
+
+  const api = { isBackdropClick, bindBackdropClose, guardTypedText, requestClose };
   root.WorkbenchDialogs = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

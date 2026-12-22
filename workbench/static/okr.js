@@ -1,5 +1,6 @@
 const NOT_INSTRUMENTED = 'not instrumented yet';
 const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
+const NOT_LOADED = 'could not load, reload the page to try again';
 const ROWS = [
   {
     title: 'Redispatches against unchanged blockers',
@@ -276,12 +277,16 @@ function restartLines(report) {
     + (report.not_recovered ? `, ${report.not_recovered} not recovered` : ''), ...lines].join('\n');
 }
 
+function liveValue(row, report) {
+  return report.loaded || report.denied ? row.value(report.loaded ? report.result : null) : NOT_LOADED;
+}
+
 function renderRows(snapshot, live) {
   const body = document.getElementById('rows');
   for (const row of ROWS) {
     const tr = document.createElement('tr');
     let value = NOT_INSTRUMENTED;
-    if (row.live) value = row.value(live[row.live]);
+    if (row.live) value = liveValue(row, live[row.live]);
     else if (snapshot) value = row.value(snapshot);
     tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
       + `<td></td><td class="muted">${row.note}</td>`;
@@ -290,13 +295,14 @@ function renderRows(snapshot, live) {
   }
 }
 
-async function api(path) {
-  const response = await fetch(path, { cache: 'no-store' });
-  return response.ok ? response.json() : null;
+function api(path) {
+  const signal = AbortSignal.timeout(WorkbenchConnection.timeoutFor('GET'));
+  return WorkbenchConnection.settle(() => fetch(path, { cache: 'no-store', signal }));
 }
 
 async function load() {
-  const snapshot = await api('/okr.json');
+  const stored = await api('/okr.json');
+  const snapshot = stored.loaded ? stored.result : null;
   document.getElementById('generated').textContent = snapshot
     ? `GitHub data generated ${snapshot.generated_at} (refresh: python3 scripts/okr_github.py workbench/static/okr.json)`
     : 'No snapshot loaded.';

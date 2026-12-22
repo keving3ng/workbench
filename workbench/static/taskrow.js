@@ -75,6 +75,7 @@
       const statusText = task.status === 'cancelled' ? labels.cancellationLabel(task) : labels.names[task.status];
       const row = el(review ? 'a' : 'button', undefined, 'task-row');
       row.setAttribute('aria-label', rowLabel(task, statusText));
+      row.setAttribute('data-place', task.id);
       if (review) {
         row.href = deps.taskHref(task.id);
         row.target = '_blank';

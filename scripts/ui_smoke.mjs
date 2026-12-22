@@ -124,11 +124,14 @@ async function connect(websocketUrl) {
   return { send, evaluate, problems, close: () => socket.close() };
 }
 
-async function visit(page, url) {
+async function visit(page, url, before) {
   page.problems.length = 0;
+  await page.send('Page.navigate', { url: 'about:blank' });
+  const script = before ? await page.send('Page.addScriptToEvaluateOnNewDocument', { source: before }) : null;
   await page.send('Page.navigate', { url });
   await waitFor(() => page.evaluate("document.readyState === 'complete' && document.querySelector('#page-title')?.textContent.length > 0"), 'the page title');
   await sleep(SETTLE_MS);
+  if (script) await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.identifier });
 }
 
 async function reviewExpansionCheck(page) {
@@ -181,6 +184,52 @@ const FILTER_MENU_BOUNDS_CHECK = `(() => {
   return { width, menus, ok: menus.every(entry => entry.left >= 0 && entry.right <= width && entry.scrollWidth <= width) };
 })()`;
 
+const FAIL_UNTIL_RELEASED = `(() => {
+  const realFetch = window.fetch;
+  window.smokeServerDown = true;
+  window.fetch = (...request) => (window.smokeServerDown ? Promise.reject(new TypeError('Failed to fetch')) : realFetch(...request));
+})()`;
+
+async function startRecoveryCheck(page) {
+  const down = await page.evaluate("document.querySelector('#task-list').textContent.includes('could not load')");
+  await page.evaluate('window.smokeServerDown = false');
+  await sleep(REFRESH_PERIOD_MS + REFRESH_MARGIN_MS);
+  const recovered = await page.evaluate("Boolean(document.querySelector('#task-dialog[open]')) && document.querySelector('#connection-banner').hidden");
+  return { down, recovered, ok: down && recovered };
+}
+
+const FOCUS_CHECK = `(async () => {
+  const row = document.querySelector('[data-place]');
+  const place = row.dataset.place;
+  row.focus();
+  refresher.remember(null);
+  await refresher.tick();
+  const kept = !row.isConnected && document.activeElement.dataset.place === place;
+  return { place, kept, ok: kept };
+})()`;
+
+const LAST_CLICK_CHECK = `(async () => {
+  const [first, second] = [...document.querySelectorAll('button[data-place]')].map(row => row.dataset.place);
+  const realFetch = window.fetch;
+  window.fetch = async (path, options) => {
+    if (String(path).includes('/tasks/' + first + '?')) await new Promise(done => setTimeout(done, ${SETTLE_MS}));
+    return realFetch(path, options);
+  };
+  await Promise.all([openTask(first), openTask(second)]);
+  window.fetch = realFetch;
+  const shown = document.querySelector('#task-dialog').textContent;
+  return { first, second, ok: shown.includes(second) && location.hash === '#' + second };
+})()`;
+
+function recoveryViews(base, found) {
+  const project = `${base}/?project=${found.project}`;
+  return [
+    { name: 'start-while-down', url: `${project}#${found.task}`, before: FAIL_UNTIL_RELEASED, expect: '#connection-banner:not([hidden])', extra: startRecoveryCheck },
+    { name: 'focus-after-refresh', url: project, expect: '[data-place]', extra: page => page.evaluate(FOCUS_CHECK) },
+    { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
+  ];
+}
+
 async function discover(base) {
   const projects = (await (await fetch(base + '/api/projects?compact=true')).json()).items;
   const project = projects.find(entry => entry.active_tasks > 0) || projects[0];
@@ -207,7 +256,7 @@ function viewsFor(base, found) {
 async function runView(page, view, outDirectory, index) {
   const record = { name: view.name, url: view.url, ok: true, problems: [] };
   try {
-    await visit(page, view.url);
+    await visit(page, view.url, view.before);
     const rendered = await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(view.expect)}))`);
     if (!rendered) record.problems.push(`nothing rendered for selector ${view.expect}`);
     const heading = await page.evaluate("document.querySelector('#page-title')?.textContent || ''");
@@ -239,7 +288,7 @@ async function main() {
   try {
     const page = await connect(chrome.websocketUrl);
     const found = await discover(base);
-    const views = viewsFor(base, found);
+    const views = [...viewsFor(base, found), ...(local ? recoveryViews(base, found) : [])];
     for (const [index, view] of views.entries()) results.push(await runView(page, view, outDirectory, index));
     page.close();
   } finally {
