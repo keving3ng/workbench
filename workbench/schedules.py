@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import sqlite3
 import time
@@ -12,11 +13,13 @@ from workbench.work_types import WORK_TYPES
 
 CRON_FIELD_COUNT = 5
 DECEMBER = 12
+MAX_CLOCK_SECONDS = 100_000_000_000
 MAX_COMPLEXITY = 10
 MAX_HOUR = 23
 MAX_LABELS = 30
 MAX_LABEL_LENGTH = 100
 MAX_MINUTE = 59
+MIN_CLOCK_SECONDS = 0
 MIN_INTERVAL_SECONDS = 60
 SUNDAY_ALIAS = 7
 
@@ -286,8 +289,15 @@ def _next_cron_run(spec: dict, now_ts: float) -> float:
     raise Problem(400, 'Cron expression does not match any date within the next 5 years')
 
 
+def clock_seconds(value: object, field: str) -> float:
+    valid = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    require(valid and MIN_CLOCK_SECONDS <= value <= MAX_CLOCK_SECONDS,
+            f'{field} must be a Unix timestamp in seconds')
+    return float(value)
+
+
 def compute_next_run(recurrence: str | dict, now: float | None = None) -> float:
-    now_ts = time.time() if now is None else float(now)
+    now_ts = time.time() if now is None else now
     spec = normalize_recurrence(recurrence)
     if spec['kind'] == 'interval':
         return now_ts + float(spec['seconds'])
@@ -478,7 +488,7 @@ class Schedules:
         require(isinstance(data, dict), 'Schedule payload must be a JSON object')
         project = string(data, 'project_id', required=True)
         idem = string(data, 'idempotency_key', limit=200) or None
-        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
+        now = time.time() if data.get('now') is None else clock_seconds(data['now'], 'now')
 
         with self.transaction() as db:
             if idem:
@@ -503,9 +513,7 @@ class Schedules:
             validated = self._validate_schedule_values({**defaults, **data})
             status, enabled_int = self._resolve_schedule_status(data, default_status='enabled')
             if 'next_run_at' in data and data['next_run_at'] is not None:
-                require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
-                        'next_run_at must be a timestamp or null')
-                next_run_at = float(data['next_run_at'])
+                next_run_at = clock_seconds(data['next_run_at'], 'next_run_at')
             else:
                 next_run_at = compute_next_run(validated['recurrence'], now) if enabled_int else None
 
@@ -534,7 +542,7 @@ class Schedules:
             return self._apply_schedule_update(db, key, data, actor)
 
     def _apply_schedule_update(self, db: sqlite3.Connection, key: str, data: dict, actor: str) -> dict:
-        now = float(data['now']) if isinstance(data.get('now'), (int, float)) else time.time()
+        now = time.time() if data.get('now') is None else clock_seconds(data['now'], 'now')
         old = self.schedule(db, key)
         key = old['id']
         if 'version' in data and data['version'] is not None:
@@ -558,12 +566,7 @@ class Schedules:
         recurrence_changed = validated['recurrence'] != old['recurrence']
         re_enabled = enabled_int == 1 and not old['enabled']
         if 'next_run_at' in data:
-            if data['next_run_at'] is None:
-                next_run_at = None
-            else:
-                require(isinstance(data['next_run_at'], (int, float)) and not isinstance(data['next_run_at'], bool),
-                        'next_run_at must be a timestamp or null')
-                next_run_at = float(data['next_run_at'])
+            next_run_at = None if data['next_run_at'] is None else clock_seconds(data['next_run_at'], 'next_run_at')
         elif not enabled_int:
             next_run_at = old['next_run_at']
         elif recurrence_changed or re_enabled or old['next_run_at'] is None:
@@ -673,9 +676,10 @@ class Schedules:
         return self.task(db, task_id), True
 
     def tick_schedules(self, now: float | None = None, actor: str = 'scheduler') -> list[dict]:
-        now_ts = time.time() if now is None else float(now)
+        now_ts = time.time() if now is None else clock_seconds(now, 'now')
         spawned = []
         with self.transaction() as db:
+            self._repair_out_of_range_runs(db, now_ts)
             due_rows = db.execute('''SELECT id FROM schedules
                 WHERE status='enabled' AND enabled=1 AND next_run_at IS NOT NULL AND next_run_at<=?
                 ORDER BY next_run_at ASC, id ASC''', (now_ts,)).fetchall()
@@ -690,9 +694,19 @@ class Schedules:
                 spawned.append(task)
         return spawned
 
+    def _repair_out_of_range_runs(self, db: sqlite3.Connection, now_ts: float) -> None:
+        bad_rows = db.execute('''SELECT id FROM schedules
+            WHERE enabled=1 AND next_run_at IS NOT NULL AND (next_run_at<0 OR next_run_at>?)''',
+            (MAX_CLOCK_SECONDS,)).fetchall()
+        for row in bad_rows:
+            sched = self.schedule(db, row['id'])
+            next_run = compute_next_run(sched['recurrence'], now_ts)
+            db.execute('UPDATE schedules SET next_run_at=?, version=version+1, updated_at=? WHERE id=?',
+                       (next_run, now_ts, sched['id']))
+
     def trigger_schedule(self, key: str, actor: str = 'human', now: float | None = None,
                          changes: dict | None = None) -> dict:
-        now_ts = time.time() if now is None else float(now)
+        now_ts = time.time() if now is None else clock_seconds(now, 'now')
         with self.transaction() as db:
             if changes:
                 self._apply_schedule_update(db, key, {**changes, 'now': now_ts}, actor)

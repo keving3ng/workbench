@@ -66,6 +66,43 @@ class ScheduleTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 normalize_recurrence(invalid)
 
+    def create_daily(self, **extra: object) -> dict:
+        data = {'project_id': 'app', 'title': 'Clock check', 'recurrence': 'daily at 01:00', **extra}
+        return self.store.create_schedule(data, 'human')
+
+    def test_bench_270_bad_clock_values_are_refused_before_anything_is_stored(self) -> None:
+        cases = (
+            ('now', float('nan')), ('now', float('inf')), ('now', float('-inf')),
+            ('now', 1e300), ('now', -5), ('now', True), ('now', 'soon'),
+            ('next_run_at', float('nan')), ('next_run_at', float('inf')), ('next_run_at', 1e300),
+            ('next_run_at', 'later'),
+        )
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(Problem) as caught:
+                    self.create_daily(**{field: value})
+                self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(self.store.list_schedules({}), [])
+
+    def test_bench_270_trigger_refuses_a_bad_now_with_a_400(self) -> None:
+        sched = self.create_daily(now=1790000000.0)
+        for value in (float('nan'), float('inf'), 'soon'):
+            with self.subTest(value=value):
+                with self.assertRaises(Problem) as caught:
+                    self.store.trigger_schedule(sched['id'], 'human', now=value)
+                self.assertEqual(caught.exception.status, 400)
+
+    def test_bench_270_stored_out_of_range_run_time_is_repaired_on_the_next_tick(self) -> None:
+        now = 1790000000.0
+        sched = self.create_daily(now=now)
+        with self.store.transaction() as db:
+            db.execute('UPDATE schedules SET next_run_at=? WHERE id=?', (1e300, sched['id']))
+        self.store.tick_schedules(now=now)
+        with self.store.transaction() as db:
+            repaired = self.store.schedule(db, sched['id'])['next_run_at']
+        self.assertLessEqual(repaired, 100_000_000_000)
+        self.assertGreater(repaired, now)
+
     def test_schedule_crud_and_validation(self) -> None:
         now = 1790000000.0
         sched = self.store.create_schedule({
