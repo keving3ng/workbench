@@ -41,7 +41,7 @@ BLOCKER = {
         'check_after': {
             'type': ['number', 'string', 'null'],
             'description': 'When to check again (epoch seconds or ISO 8601). An agent-owned block needs this or '
-            'resolution.task_id; without either it is set to 24 hours later. Then the block returns to ready.',
+            'resolution.task_id; without either it is set to 24 hours later. Unchanged waits back off.',
         },
         'resolution': {
             'type': 'object',

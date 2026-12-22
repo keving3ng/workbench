@@ -39,7 +39,7 @@ def check_after_warning(raw: object, blocker: dict | None) -> str:
         return ''
     return (
         'An agent-owned block needs check_after or resolution.task_id; check_after was set to '
-        f"{iso_time(blocker['check_after'])} (24 hours from now). The ticket returns to ready then."
+        f"{iso_time(blocker['check_after'])} (24 hours from now). The wait is reassessed then."
     )
 
 def validate_blocker(value: object) -> dict | None:
