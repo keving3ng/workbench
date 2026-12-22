@@ -215,9 +215,9 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .milestone-page-header progress{width:100%;height:10px}.milestone-progress-line{margin:0;font-weight:600}
 .milestone-next{border:1px solid #ccdabe;background:#f3f7ef;border-radius:8px;padding:12px 14px}.milestone-next-title{margin:4px 0;font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .milestone-next .muted{margin:0;font-size:12px}.milestone-page-header .detail-actions{margin:0}
-.milestone-tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);margin:0 0 16px;overflow-x:auto}
-.milestone-tabs a{padding:0 0 10px;font-size:14px;color:#62695f;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;text-decoration:none}
-.milestone-tabs a.active{border-bottom-color:#527b55;color:#385c3e;font-weight:600}.milestone-tabs a:focus-visible,.milestone-ticket-link:focus-visible{outline:2px solid #527b55;outline-offset:2px}
+.milestone-tabs{display:flex;gap:10px;border-bottom:1px solid var(--line);margin:0 0 16px;overflow-x:auto}
+.milestone-tabs a{padding:6px 6px 10px;font-size:14px;color:#62695f;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;text-decoration:none}
+.milestone-tabs a.active{border-bottom-color:#527b55;color:#385c3e;font-weight:600}.milestone-tabs a:focus-visible,.milestone-ticket-link:focus-visible{outline:2px solid #527b55;outline-offset:2px}.milestone-tabs a:focus-visible{outline-offset:-3px}
 .milestone-panel:focus{outline:none}.milestone-ticket-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.milestone-ticket-filters>*{width:auto;margin:0;min-width:0}.milestone-ticket-filters input{flex:2 1 220px}.milestone-ticket-filters select{flex:1 1 140px}
 .milestone-ticket-group h3{font-size:13px;margin:18px 0 6px;color:#62695f}.milestone-ticket-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;background:#fff}
 .milestone-ticket{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-top:1px solid var(--line)}.milestone-ticket:first-child{border-top:0}
