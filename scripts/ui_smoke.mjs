@@ -232,6 +232,41 @@ const LAST_CLICK_CHECK = `(async () => {
   return { first, second, ok: shown.includes(second) && location.hash === '#' + second };
 })()`;
 
+const LOST_REPLY_CHECK = `(async () => {
+  const realFetch = window.fetch;
+  const pause = () => new Promise(done => setTimeout(done, ${SETTLE_MS}));
+  const loseNextReply = (needle, method) => {
+    window.fetch = async (path, options = {}) => {
+      if (!String(path).includes(needle) || options.method !== method) return realFetch(path, options);
+      window.fetch = realFetch;
+      await realFetch(path, options);
+      throw new TypeError('Failed to fetch');
+    };
+  };
+  const title = 'Lost reply check ' + Date.now();
+  document.querySelector('#new-task').click();
+  const form = document.querySelector('#create-form');
+  form.elements.title.value = title;
+  loseNextReply('/api/tasks', 'POST');
+  form.requestSubmit();
+  await pause();
+  form.requestSubmit();
+  await pause();
+  const project = form.elements.project_id.value;
+  const listing = await (await realFetch('/api/tasks?compact=true&q=' + encodeURIComponent(title) + '&project_id=' + project)).json();
+  const made = listing.items.filter(task => task.title === title);
+  const comment = document.querySelector('#comment-body');
+  comment.value = title;
+  loseNextReply('/comments', 'POST');
+  comment.form.requestSubmit();
+  await pause();
+  document.querySelector('#comment-body').form.requestSubmit();
+  await pause();
+  const events = made[0] ? (await (await realFetch('/api/tasks/' + made[0].id + '?events=full')).json()).events : [];
+  const comments = events.filter(event => event.kind === 'comment' && event.body === title).length;
+  return { tickets: made.length, comments, ok: made.length === 1 && comments === 1 };
+})()`;
+
 const LOAD_MORE_LEAK_CHECK = `(async () => {
   const shownOnList = !document.querySelector('#load-more').hidden;
   const leaks = [];
@@ -250,6 +285,7 @@ function recoveryViews(base, found) {
   return [
     { name: 'start-while-down', url: `${project}#${found.task}`, before: FAIL_UNTIL_RELEASED, expect: '#connection-banner:not([hidden])', extra: startRecoveryCheck },
     { name: 'focus-after-refresh', url: project, expect: '[data-place]', extra: page => page.evaluate(FOCUS_CHECK) },
+    { name: 'lost-reply-saves-once', url: project, expect: '#new-task', extra: page => page.evaluate(LOST_REPLY_CHECK) },
     { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
     { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
   ];
