@@ -1,6 +1,8 @@
 import sqlite3
 from collections.abc import Iterator
 
+SEARCH_INDEX_VERSION = 1
+
 SearchEntry = tuple[str, str, str, str, str, str, str, float, str, str]
 SearchKey = tuple[str, str]
 
