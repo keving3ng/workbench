@@ -7,7 +7,7 @@ from urllib.parse import quote
 from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
-from workbench.errors import Problem, require
+from workbench.errors import Problem, page_numbers, require
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
     DEFAULT_EVENT_LIMIT,
@@ -16,7 +16,6 @@ from workbench.list_views import (
     compact_ready_queue,
     compact_view,
     events_page,
-    page_numbers,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.restarts import days_of
@@ -428,8 +427,7 @@ def search(c: RouteContext) -> Response:
 def list_tasks(c: RouteContext) -> Response:
     page = c.store.listing_page(c.query)
     items = page['items']
-    limit = min(MAX_LIST_LIMIT, max(1, int(c.query.get('limit', DEFAULT_LIST_LIMIT))))
-    offset = max(0, int(c.query.get('offset', 0)))
+    limit, offset = page_numbers(c.query, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT)
     next_offset = offset + len(items) if offset + len(items) < page['total'] else None
     return ok({'items': items, 'limit': limit, 'offset': offset, 'total': page['total'], 'next_offset': next_offset})
 

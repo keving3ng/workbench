@@ -16,6 +16,16 @@ def string(data: dict, key: str, default: str = '', required: bool = False, limi
     return value.strip()
 
 
+def page_numbers(query: dict, default: int, maximum: int) -> tuple[int, int]:
+    try:
+        limit, offset = int(query.get('limit', default)), int(query.get('offset', 0))
+    except (TypeError, ValueError) as parse_error:
+        raise Problem(400, 'limit and offset must be integers') from parse_error
+    require(limit >= 1, 'limit must be at least 1')
+    require(offset >= 0, 'offset must be at least 0')
+    return min(maximum, limit), offset
+
+
 class ReopenRefused(Problem):
     def __init__(self, message: str, task_id: str) -> None:
         super().__init__(409, message)

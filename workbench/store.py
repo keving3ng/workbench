@@ -47,7 +47,7 @@ from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
-from workbench.errors import Problem, ReopenRefused, require, string
+from workbench.errors import Problem, ReopenRefused, page_numbers, require, string
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -1305,11 +1305,7 @@ e.kind='completed_at_unknown')""").fetchall():
 
         project_id = string(filters, 'project_id', required=False, limit=32) if filters.get('project_id') else None
         selected_kinds = self._search_kinds(filters.get('kind'))
-        try:
-            limit = max(1, min(200, int(filters.get('limit', 50))))
-            offset = max(0, int(filters.get('offset', 0)))
-        except (TypeError, ValueError) as parse_error:
-            raise Problem(400, 'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 50, 200)
 
         with self.connect() as db:
             if project_id:
@@ -1596,11 +1592,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             sql, args = where
             list_view = filters.get('view') or 'full'
             require(list_view in LIST_VIEWS, 'view must be full or list')
-            try:
-                limit = max(1, min(500, int(filters.get('limit', 100))))
-                offset = max(0, int(filters.get('offset', 0)))
-            except (ValueError, TypeError) as parse_error:
-                raise Problem(400, 'limit and offset must be integers') from parse_error
+            limit, offset = page_numbers(filters, 100, 500)
             order = self._listing_order(filters, status)
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
             rows = db.execute(sql + ' ORDER BY '+order+' LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
@@ -3466,11 +3458,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
 
     def ready_queue(self, filters: dict | None = None) -> dict:
         filters=filters or {}
-        try:
-            limit=max(1,min(500,int(filters.get('limit',100))))
-            offset=max(0,int(filters.get('offset',0)))
-        except (TypeError,ValueError) as parse_error:
-            raise Problem(400,'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 100, 500)
         work_type=filters.get('work_type') or None
         require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
         project=filters.get('project_id') or None
@@ -3521,11 +3509,7 @@ AND dep.status NOT IN ('done','cancelled'))
 
     def interrupted_tasks(self, filters: dict | None = None) -> dict:
         filters=filters or {}
-        try:
-            limit=max(1,min(500,int(filters.get('limit',100))))
-            offset=max(0,int(filters.get('offset',0)))
-        except (TypeError,ValueError) as parse_error:
-            raise Problem(400,'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 100, 500)
         project=filters.get('project_id') or None
         with self.connect() as db:
             self.require_project(db,project)
@@ -4026,12 +4010,12 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'schedule': "e.kind='schedule_triggered'",
         }
         require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
+        limit, _offset = page_numbers(query, 50, 100)
         try:
             before=int(query.get('before',0))
-            limit=min(100,max(1,int(query.get('limit',50))))
-            require(before>=0,'before must be a nonnegative event ID')
         except (TypeError,ValueError) as parse_error:
-            raise Problem(400,'before and limit must be integers') from parse_error
+            raise Problem(400,'before must be an integer') from parse_error
+        require(before>=0,'before must be a nonnegative event ID')
         with self.connect() as db:
             self.require_project(db,query.get('project_id'))
             rows = db.execute(

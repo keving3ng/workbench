@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from workbench.errors import Problem, require, string
+from workbench.errors import Problem, page_numbers, require, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
@@ -414,11 +414,7 @@ class Schedules:
         if filters.get('q'):
             sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
             args.extend(['%' + str(filters['q']) + '%'] * 3)
-        try:
-            limit = max(1, min(500, int(filters.get('limit', 100))))
-            offset = max(0, int(filters.get('offset', 0)))
-        except (ValueError, TypeError) as parse_error:
-            raise Problem(400, 'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 100, 500)
         with self.connect() as db:
             self.require_project(db, str(filters.get('project_id') or '').strip())
             rows = db.execute(

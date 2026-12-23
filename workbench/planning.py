@@ -6,7 +6,7 @@ from datetime import date
 
 from workbench import initiative_slots, milestone_summary, preflight, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
-from workbench.errors import Problem, require, string
+from workbench.errors import page_numbers, require, string
 from workbench.paused import hides_paused
 from workbench.statuses import STATES, TERMINAL
 
@@ -305,11 +305,7 @@ JOIN tree ON tree.id=t.id''',
         if filters.get('q'):
             sql+=' AND (title LIKE ? OR description LIKE ?)'
             args.extend(['%'+filters['q']+'%']*2)
-        try:
-            limit=max(1,min(500,int(filters.get('limit',100))))
-            offset=max(0,int(filters.get('offset',0)))
-        except (ValueError,TypeError) as parse_error:
-            raise Problem(400,'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 100, 500)
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
             snap = milestone_summary.load(db)

@@ -351,6 +351,17 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
         self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
 
+    def test_bench_281_lists_refuse_a_limit_below_one_or_a_negative_offset(self) -> None:
+        lists = (
+            '/api/tasks', '/api/events', '/api/milestones', '/api/schedules', '/api/artifacts', '/api/documents',
+            '/api/search?q=x', '/api/tasks/ready-queue', '/api/tasks/interrupted', '/api/audit', '/api/your-actions',
+        )
+        for path in lists:
+            joiner = '&' if '?' in path else '?'
+            for page, status in (('limit=0', 400), ('limit=-1', 400), ('offset=-5', 400), ('limit=99999', 200)):
+                with self.subTest(path=path, page=page):
+                    self.assertEqual(self.call('GET', path + joiner + page)[0], status)
+
     def test_bench_suspect_trigger_with_non_numeric_now_answers_400(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/schedules',{'project_id':'app','title':'Nightly','interval_hours':12})

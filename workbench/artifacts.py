@@ -8,7 +8,7 @@ import time
 from collections.abc import Collection
 from pathlib import PurePath
 
-from workbench.errors import Problem, require, string
+from workbench.errors import page_numbers, require, string
 
 FIRST_PRINTABLE_ORD = 32
 MAX_SOURCE_JSON_CHARS = 10000
@@ -56,11 +56,7 @@ class Artifacts:
         if filters.get('q'):
             sql+=' AND filename LIKE ?'
             args.append('%'+filters['q']+'%')
-        try:
-            limit=max(1,min(500,int(filters.get('limit',100))))
-            offset=max(0,int(filters.get('offset',0)))
-        except (ValueError,TypeError) as parse_error:
-            raise Problem(400,'limit and offset must be integers') from parse_error
+        limit, offset = page_numbers(filters, 100, 500)
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
             return [

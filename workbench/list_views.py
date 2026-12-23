@@ -1,6 +1,6 @@
 import json
 
-from workbench.errors import Problem
+from workbench.errors import page_numbers
 from workbench.store import TASK_SUMMARY_FIELDS, is_truthy
 
 DEFAULT_EVENT_LIMIT = 100
@@ -24,13 +24,6 @@ COMPACT_FIELDS = {
     'audit': ('id', 'task_id', 'project_id', 'kind', 'actor', 'created_at', 'task_title', 'elapsed_seconds'),
     'actions': ('id', 'project_id', 'title', 'priority', 'version', 'owner', 'user_action'),
 }
-
-
-def page_numbers(query: dict, default: int, maximum: int) -> tuple[int, int]:
-    try:
-        return max(1, min(maximum, int(query.get('limit', default)))), max(0, int(query.get('offset', 0)))
-    except (TypeError, ValueError) as parse_error:
-        raise Problem(400, 'limit and offset must be integers') from parse_error
 
 
 def compact_view(query: dict, result: dict, kind: str) -> dict:
