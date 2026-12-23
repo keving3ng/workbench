@@ -93,6 +93,22 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertEqual(task['status'],'review')
         self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
 
+    def test_bench_273_another_agent_cannot_revise_a_document_in_review(self) -> None:
+        claim=self.store.claim({'project_id':'app'},'writer')
+        doc = self.store.save_document(
+            {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First'}, 'writer',
+            token=claim['claim_token'],
+        )
+        submitted = self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'writer', claim['claim_token']
+        )
+        with self.assertRaises(Problem) as refused:
+            self.store.save_document({'version': submitted['version'], 'content': 'Other'}, 'other', doc['id'])
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual([len(item['documents']) for item in self.store.review_entries()], [1])
+        revised = self.store.save_document({'version': submitted['version'], 'content': 'Second'}, 'writer', doc['id'])
+        self.assertEqual((revised['status'], self.store.detail(self.task['id'])['status']), ('draft', 'ready'))
+
     def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()
         with self.assertRaises(Problem):

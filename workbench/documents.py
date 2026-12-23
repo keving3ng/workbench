@@ -471,6 +471,12 @@ t ON t.id=d.task_id WHERE 1=1'''
                     'Document changed; reread it and send its current version',
                     409,
                 )
+                require(
+                    not (old['status'] == 'in_review' and task and task['status'] == 'review')
+                    or self.may_reopen_review(db, task, actor),
+                    'Document is in review; only its submitter or a human may revise it',
+                    409,
+                )
             values={**(old or {}),**data}
             title=string(values,'title',required=True,limit=300)
             refuse_reserved_title(title, old, reserved_ok)
