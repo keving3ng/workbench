@@ -86,7 +86,7 @@ from workbench.role_memory import ensure_role_documents, ensure_role_table, writ
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
-from workbench.search_index import index_search_item, rebuild_search_index
+from workbench.search_index import index_search_item, rebuild_search_index, stale_search_entries
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
@@ -633,6 +633,24 @@ class Store(Documents, Artifacts, Planning, Schedules):
             require(
                 not db.execute('PRAGMA foreign_key_check').fetchall(), 'Database migration has invalid references', 500
             )
+        self.repair_stale_search_index()
+
+    def repair_stale_search_index(self) -> None:
+        try:
+            stale = self._rebuild_if_search_index_is_stale()
+        except Exception as error:
+            LOG.error(
+                'Search index repair failed; startup continues: %s: %s', type(error).__name__, error, exc_info=True
+            )
+            return
+        LOG.info('Search index check: %d stale search entries found, %d rebuilt', stale, stale)
+
+    def _rebuild_if_search_index_is_stale(self) -> int:
+        with self.transaction() as db:
+            stale = stale_search_entries(db)
+            if stale:
+                rebuild_search_index(db)
+            return len(stale)
 
     def _create_base_schema(self, db: sqlite3.Connection) -> None:
         db.executescript('''
