@@ -100,3 +100,26 @@ test('BENCH-245 regression: Dependencies lists a parent that waits on its own op
   assert.deepEqual(rows, ['APP-2']);
   assert.match(text(panel), /APP-2 · Feedback inbox.*Waits on its own tickets: APP-3/);
 });
+
+const headerOf = milestone => page.render(doc, milestone, { tab: 'overview', filters: {} }, pageHooks).children[0];
+const analyticsOf = milestone => text(page.render(doc, milestone, { tab: 'analytics', filters: {} }, pageHooks).children[2]);
+
+test('BENCH-269 regression: missing or partial counts on the milestone page never read as zero', () => {
+  page.registerTab('analytics', undefined);
+  const unknown = { id: 'I-M6', title: 'Unknown', status: 'active', projects: [], tasks, summary: null };
+  const header = headerOf(unknown);
+  assert.equal(header.children.some(child => child.tagName === 'progress'), false);
+  assert.match(text(header), /Counts unavailable/);
+  assert.match(analyticsOf(unknown), /Counts unavailable/);
+  assert.doesNotMatch(analyticsOf(unknown), /Done 0 of 0|Blocked 0/);
+  const partial = { ...unknown, summary: { states: { blocked: 1 }, done: 1, counted: 5, percent: 20, partial: true, missing: ['OPS-9'] } };
+  assert.match(text(headerOf(partial)), /Some counts are missing: OPS-9/);
+  assert.match(analyticsOf(partial), /Blocked 1.*Done 1 of 5.*Some counts are missing: OPS-9/);
+});
+
+test('BENCH-269 regression: a next action owned by Kevin reads as for you', () => {
+  const step = { action: 'decide', id: 'JEM-2', title: 'Pick a sandbox', urgency: 0, owner: 'kevin' };
+  const milestone = { id: 'I-M7', title: 'Owner', status: 'active', projects: [], tasks, summary: { open: 1, next_action: step } };
+  assert.match(text(headerOf(milestone)), /for you/);
+  assert.doesNotMatch(text(headerOf(milestone)), /for kevin/);
+});

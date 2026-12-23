@@ -93,7 +93,8 @@
   }
 
   function idleStepText(m) {
-    if (m.summary?.open) return 'Nothing you can act on yet.';
+    if (!m.summary) return 'Next step unavailable.';
+    if (m.summary.open) return 'Nothing you can act on yet.';
     const closed = ['done', 'cancelled'].includes(m.status);
     if (!(m.tasks || []).length && !closed) return 'Add a first ticket to start this milestone.';
     return 'Nothing left to do here.';
@@ -111,7 +112,7 @@
     const title = make(doc, 'p', undefined, 'milestone-next-title');
     title.append(`${ACTIONS[step.action] || step.action} `, ticketLink(doc, hooks, step.id, step.id), ` · ${step.title}`);
     const unlocks = step.impact ? ` · frees ${step.impact} more` : '';
-    box.append(title, make(doc, 'p', `P${step.urgency}${unlocks} · for ${step.owner === 'human' ? 'you' : step.owner}`, 'muted'));
+    box.append(title, make(doc, 'p', `P${step.urgency}${unlocks} · for ${step.owner === 'kevin' ? 'you' : step.owner}`, 'muted'));
     return box;
   }
 
@@ -131,10 +132,6 @@
     pills.append(make(doc, 'span', hooks.lifecycle[m.status] || m.status, 'pill'));
     if (m.dispatch_hold) pills.append(make(doc, 'span', m.dispatch_hold_active ? 'Dispatch hold' : 'Dispatch hold (lifted)', 'pill'));
     if (m.target_date) pills.append(make(doc, 'span', 'Target ' + m.target_date, 'pill'));
-    const bar = make(doc, 'progress');
-    bar.max = 100;
-    bar.value = m.summary?.percent || 0;
-    bar.setAttribute('aria-label', `${m.summary?.percent || 0}% done`);
     const actions = make(doc, 'div', undefined, 'detail-actions');
     const edit = make(doc, 'button', 'Edit milestone', 'secondary');
     edit.type = 'button';
@@ -144,9 +141,25 @@
     add.disabled = ['done', 'cancelled'].includes(m.status);
     add.onclick = hooks.addTicket;
     actions.append(edit, add);
-    head.append(back, make(doc, 'span', `${m.id} / ${scopeText(m)}`, 'eyebrow'), title, pills, bar);
-    head.append(make(doc, 'p', hooks.summaryLines(m.summary, false)[0] || '', 'milestone-progress-line'), nextAction(doc, m, hooks), actions);
+    head.append(back, make(doc, 'span', `${m.id} / ${scopeText(m)}`, 'eyebrow'), title, pills);
+    head.append(...progress(doc, m, hooks), nextAction(doc, m, hooks), actions);
     return head;
+  }
+
+  function missingCounts(doc, summary) {
+    const ids = summary.missing?.length ? ': ' + summary.missing.join(', ') : '';
+    return make(doc, 'p', 'Some counts are missing' + ids, 'milestone-counts-unknown');
+  }
+
+  function progress(doc, m, hooks) {
+    if (!m.summary) return [make(doc, 'p', 'Counts unavailable', 'milestone-progress-line milestone-counts-unknown')];
+    const bar = make(doc, 'progress');
+    bar.max = 100;
+    bar.value = m.summary.percent;
+    bar.setAttribute('aria-label', `${m.summary.percent}% done`);
+    const parts = [bar, make(doc, 'p', hooks.summaryLines(m.summary, false)[0] || '', 'milestone-progress-line')];
+    if (m.summary.partial) parts.push(missingCounts(doc, m.summary));
+    return parts;
   }
 
   function tabList(doc, state, hooks) {
@@ -306,19 +319,25 @@
   }
 
   function analytics(doc, panel, m) {
+    if (!m.summary) {
+      panel.append(make(doc, 'p', 'Counts unavailable', 'milestone-counts-unknown'));
+      return;
+    }
     const table = make(doc, 'table', undefined, 'milestone-counts');
     const caption = make(doc, 'caption', 'Open tickets by state');
     table.append(caption);
     GROUPS.slice(0, 6).forEach(([key, label]) => {
       const row = make(doc, 'tr');
-      row.append(make(doc, 'th', label), make(doc, 'td', String(m.summary?.states?.[key] || 0)));
+      row.append(make(doc, 'th', label), make(doc, 'td', String(m.summary.states?.[key] ?? 0)));
       table.append(row);
     });
     const done = make(doc, 'tr');
-    done.append(make(doc, 'th', 'Done'), make(doc, 'td', `${m.summary?.done || 0} of ${m.summary?.counted || 0}`));
+    done.append(make(doc, 'th', 'Done'), make(doc, 'td', `${m.summary.done} of ${m.summary.counted}`));
     table.append(done);
     const note = 'Charts will appear here when milestone analytics are ready. These counts come from the milestone summary.';
-    panel.append(table, make(doc, 'p', note, 'muted'));
+    panel.append(table);
+    if (m.summary.partial) panel.append(missingCounts(doc, m.summary));
+    panel.append(make(doc, 'p', note, 'muted'));
   }
 
   const FALLBACKS = { dependencies, analytics };
