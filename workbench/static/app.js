@@ -748,12 +748,9 @@ $('#create-form').onsubmit=async e=>{e.preventDefault();const form=e.target,butt
     toast(asTyped?'Task created.':'Your first try had already created this ticket. Add your later changes with Edit.');
   }catch(error){toast(error.message);}finally{button.disabled=false;}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=$('.primary',form);button.disabled=true;const data=Object.fromEntries(new FormData(form));data.locations={...JSON.parse(form.dataset.locations||'{}'),[data.machine]:data.path};delete data.machine;delete data.path;const id=form.dataset.id;try{const project=await api(id?'/projects/'+id:'/projects',id?'PATCH':'POST',data);selected=project.id;resource='';writeRoute('push');$('#project-dialog').close();await load(true);toast('Project saved.');}catch(error){toast(error.message);}finally{button.disabled=false;}};
-function returnToOpener(){
-  if(openerPlace&&!WorkbenchRefresh.hasFocus(document))WorkbenchRefresh.restorePlace(document,openerPlace);
-  openerPlace=null;
-}
 $('#task-dialog').addEventListener('close',()=>{
-  returnToOpener();
+  WorkbenchRefresh.returnToRow(document,openerPlace,detail?.id);
+  openerPlace=null;
   if(restoringLocation)return;
   if(resource&&resource===detail?.id)leaveResourceRoute();
   refreshWorkspace();

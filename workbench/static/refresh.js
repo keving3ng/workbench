@@ -117,13 +117,21 @@
     if (place.selection) target.setSelectionRange(...place.selection);
   }
 
+  function returnToRow(page, place, key) {
+    if (hasFocus(page)) return;
+    if (place) restorePlace(page, place);
+    if (hasFocus(page)) return;
+    const row = Array.from(page.querySelectorAll('[data-place]')).find(node => node.getAttribute('data-place') === key);
+    if (row) row.focus();
+  }
+
   function keepingPlace(page, draw) {
     const place = capturePlace(page);
     draw();
     restorePlace(page, place);
   }
 
-  const api = { createRefresher, capturePlace, restorePlace, keepingPlace, hasFocus };
+  const api = { createRefresher, capturePlace, restorePlace, returnToRow, keepingPlace, hasFocus };
   root.WorkbenchRefresh = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

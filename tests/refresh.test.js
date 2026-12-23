@@ -77,8 +77,11 @@ function fakePage() {
     page.nodes.push(node);
     return node;
   };
-  page.querySelectorAll = selector => page.nodes.filter(node => (selector.startsWith('details')
-    ? node.parentElement?.open : node.tagName === selector));
+  const matches = {
+    'details[open]>summary': node => node.parentElement?.open,
+    '[data-place]': node => node.getAttribute('data-place') !== null,
+  };
+  page.querySelectorAll = selector => page.nodes.filter(matches[selector] || (node => node.tagName === selector));
   return { page, add };
 }
 
@@ -119,4 +122,22 @@ test('BENCH-266: focus is dropped when a redraw leaves only another ticket with 
     Refresh.keepingPlace(page, () => draw(after));
     assert.equal(page.activeElement, page.body, `${before} to ${after}`);
   }
+});
+
+test('BENCH-266: closing a ticket that was opened without focusing its row returns to that row', () => {
+  const { page, add } = fakePage();
+  const comment = add('TEXTAREA', { 'aria-label': 'Comment' });
+  ['APP-1', 'APP-2'].forEach(id => add('BUTTON', { 'data-place': id }));
+  const cases = [
+    ['nothing was focused', null, 'APP-2'],
+    ['the opener was the other row', Refresh.capturePlace(Object.assign(page, { activeElement: page.nodes[1] })), 'APP-1'],
+  ];
+  for (const [name, place, want] of cases) {
+    page.activeElement = page.body;
+    Refresh.returnToRow(page, place, 'APP-2');
+    assert.equal(page.activeElement.getAttribute('data-place'), want, name);
+  }
+  comment.focus();
+  Refresh.returnToRow(page, null, 'APP-2');
+  assert.equal(page.activeElement, comment);
 });

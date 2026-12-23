@@ -267,6 +267,38 @@ const LOST_REPLY_CHECK = `(async () => {
   return { tickets: made.length, comments, ok: made.length === 1 && comments === 1 };
 })()`;
 
+const DIALOG_FOCUS_CHECK = `(async () => {
+  const pause = () => new Promise(done => setTimeout(done, ${SETTLE_MS}));
+  document.querySelector('#new-task').click();
+  const createFocus = document.activeElement.name || document.activeElement.getAttribute('aria-label');
+  document.querySelector('#create-dialog').close();
+  const search = document.querySelector('#search');
+  search.focus();
+  const ring = getComputedStyle(search);
+  const searchRing = ring.outlineStyle !== 'none' && parseFloat(ring.outlineWidth) >= 2;
+  const row = document.querySelector('button[data-place]');
+  const ticket = row.dataset.place;
+  const comment = await api('/tasks/' + ticket + '/comments', 'POST', { body: 'Smoke reply target' });
+  search.blur();
+  row.click();
+  await pause();
+  const dialog = document.querySelector('#task-dialog');
+  const shown = [...dialog.querySelectorAll('button,a[href]')].filter(node => node.getClientRects().length);
+  const unnamed = shown.filter(node => !(node.getAttribute('aria-label') || node.textContent.trim())).length;
+  const replies = [...dialog.querySelectorAll('.reply-link')].map(node => node.getAttribute('aria-label') || '');
+  const replyNamed = replies.length > 0 && replies.every(label => /#\\d+/.test(label)) && replies.some(label => label.includes('#' + comment.id));
+  dialog.querySelector('[aria-label="Close task"]').click();
+  await pause();
+  const returned = document.activeElement.dataset?.place === ticket;
+  const ok = createFocus === 'title' && searchRing && unnamed === 0 && replyNamed && returned;
+  return { createFocus, searchRing, unnamed, replies, ticket, returned, ok };
+})()`;
+
+async function dialogFocusCheck(page) {
+  await page.send('Page.bringToFront');
+  return page.evaluate(DIALOG_FOCUS_CHECK);
+}
+
 const LOAD_MORE_LEAK_CHECK = `(async () => {
   const shownOnList = !document.querySelector('#load-more').hidden;
   const leaks = [];
@@ -286,6 +318,7 @@ function recoveryViews(base, found) {
     { name: 'start-while-down', url: `${project}#${found.task}`, before: FAIL_UNTIL_RELEASED, expect: '#connection-banner:not([hidden])', extra: startRecoveryCheck },
     { name: 'focus-after-refresh', url: project, expect: '[data-place]', extra: page => page.evaluate(FOCUS_CHECK) },
     { name: 'lost-reply-saves-once', url: project, expect: '#new-task', extra: page => page.evaluate(LOST_REPLY_CHECK) },
+    { name: 'dialog-focus-and-names', url: project, expect: 'button[data-place]', extra: dialogFocusCheck },
     { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
     { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
   ];
