@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from workbench.digest import update_digest
-from workbench.errors import Problem, ReopenRefused, page_numbers, require, string
+from workbench.errors import Problem, ReopenRefused, page_numbers, require, require_current_version, string
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
@@ -186,6 +186,11 @@ def _review_row(row: sqlite3.Row) -> dict:
 def refuse_reserved_title(title: str, old: dict | None, reserved_ok: bool) -> None:
     reserved = is_reserved_title(title) or bool(old and is_reserved_title(old['title']))
     require(reserved_ok or not reserved, 'Role documents are written only by their role', 403)
+
+
+def require_current_revision(data: dict, doc: dict) -> None:
+    require_current_version(data.get('version'), doc['version'], 'document')
+    require_current_version(data.get('revision'), doc['revision'], 'document', 'revision')
 
 
 class Documents:
@@ -466,11 +471,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             if task:
                 self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
             if old:
-                require(
-                    type(data.get('version')) is int and data['version'] == old['version'],
-                    'Document changed; reread it and send its current version',
-                    409,
-                )
+                require_current_version(data.get('version'), old['version'], 'document')
                 require(
                     not (old['status'] == 'in_review' and task and task['status'] == 'review')
                     or self.may_reopen_review(db, task, actor),
@@ -700,14 +701,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             doc=self.document(db,key)
             require_own_document_for_bullpen(actor,doc['created_by'])
             task=self.task(db,doc['task_id']) if doc['task_id'] else None
-            require(
-                type(data.get('version')) is int
-                and data['version'] == doc['version']
-                and type(data.get('revision')) is int
-                and data['revision'] == doc['revision'],
-                'Document changed; review its current revision before deciding',
-                409,
-            )
+            require_current_revision(data, doc)
             answers=None
             routine=self.is_routine_submission(task,doc,action,actor,data)
             if action in ('submit','publish'):

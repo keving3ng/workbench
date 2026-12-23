@@ -49,22 +49,39 @@ class ErrorTextsBench77(unittest.TestCase):
         self.assertEqual(raised.exception.code, 'stale_version')
         self.assertIn('version 99 is stale; the current version is 1', raised.exception.message)
 
-    def test_bench_189_update_task_tool_errors_name_the_fix(self) -> None:
+    def test_bench_189_bench_297_tool_errors_name_the_fix(self) -> None:
+        scope = {'project_id': 'app', 'title': 'x'}
+        task = {'id': self.ticket['id'], 'title': 'x'}
+        document = {'id': self.store.save_document({**scope, 'content': 'c'}, 'agent')['id']}
+        milestone = {'id': self.store.save_milestone(scope, 'human')['id'], 'title': 'x'}
+        schedule = {'id': self.store.create_schedule({**scope, 'interval_hours': 24}, 'human')['id'], 'title': 'x'}
+        version_required = '"code": "version_required", "field": "version", "current_version": 1'
+        revision_required = '"code": "revision_required", "field": "revision", "current_revision": 1'
+        stale = '"code": "stale_version", "field": "version", "sent_version": 9, "current_version": 1'
         cases = (
-            ({'title': 'x'}, '"code": "version_required", "field": "version", "current_version": 1'),
-            ({'version': 9, 'title': 'x'}, '"code": "stale_version", "field": "version", "sent_version": 9, '
-             '"current_version": 1'),
-            ({'version': 1, 'status': 'blocked', 'blocker': 'waiting'}, '"resolution": {"owner"'),
+            ('update_task', task, version_required),
+            ('update_task', {**task, 'version': 9}, stale),
+            ('update_task', {**task, 'version': 1, 'status': 'blocked', 'blocker': 'waiting'},
+             '"resolution": {"owner"'),
+            ('save_document', {**document, 'title': 'x', 'content': 'c'}, version_required),
+            ('save_document', {**document, 'title': 'x', 'content': 'c', 'version': 9}, stale),
+            ('save_milestone', milestone, version_required),
+            ('save_milestone', {**milestone, 'version': 9}, stale),
+            ('publish_document', {**document, 'version': '1', 'revision': 1}, version_required),
+            ('submit_document', {**document, 'version': 1, 'revision': '1'}, revision_required),
+            ('update_schedule', {**schedule, 'version': '1'}, version_required),
         )
         database = Path(self.directory.name) / 'names.db'
 
         def relay(method: str, path: str, data: dict | None = None, *rest: object, **options: object) -> object:
             return dispatch(database, method, path, data or {}, 'agent')
 
-        for arguments, expected in cases:
-            with self.subTest(arguments=arguments), patch('workbench.mcp.request', side_effect=relay):
-                result = mcp.call_tool({'name': 'update_task', 'arguments': {'id': self.ticket['id'], **arguments}},
-                                       CURRENT)
+        for tool, arguments, expected in cases:
+            with (
+                self.subTest(tool=tool, arguments=arguments),
+                patch('workbench.mcp.request', side_effect=relay),
+            ):
+                result = mcp.call_tool({'name': tool, 'arguments': arguments}, CURRENT)
                 self.assertTrue(result['isError'])
                 self.assertIn(expected, result['content'][0]['text'])
 

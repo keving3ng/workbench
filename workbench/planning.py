@@ -6,7 +6,7 @@ from datetime import date
 
 from workbench import initiative_slots, milestone_summary, preflight, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
-from workbench.errors import page_numbers, require, string
+from workbench.errors import page_numbers, require, require_current_version, string
 from workbench.paused import hides_paused
 from workbench.statuses import STATES, TERMINAL
 
@@ -363,11 +363,7 @@ JOIN tree ON tree.id=t.id''',
                     )
                     return self.milestone(db,existing['id'])
             if old:
-                require(
-                    type(data.get('version')) is int and data['version'] == old['version'],
-                    'Milestone changed; send its current version',
-                    409,
-                )
+                require_current_version(data.get('version'), old['version'], 'milestone')
             values, swap_with, activating = milestone_values(old, data, human)
             project_ids = self.milestone_project_ids(db, data, old, project)
             target = milestone_target_date(values)

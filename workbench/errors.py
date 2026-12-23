@@ -30,6 +30,24 @@ def page_numbers(query: dict, default: int, maximum: int) -> tuple[int, int]:
     return min(maximum, limit), offset
 
 
+def require_current_version(sent: object, current: int, item: str = 'task', field: str = 'version') -> None:
+    if type(sent) is not int:
+        raise Problem(
+            409,
+            f'{field} is required (integer); the current {field} is {current}. Read the {item} and send its {field}.',
+            f'{field}_required',
+            {'field': field, f'current_{field}': current},
+        )
+    if sent != current:
+        raise Problem(
+            409,
+            f'{field} {sent} is stale; the current {field} is {current}. Re-read '
+            f'the {item}, reapply your change, and retry.',
+            f'stale_{field}',
+            {'field': field, f'sent_{field}': sent, f'current_{field}': current},
+        )
+
+
 class ReopenRefused(Problem):
     def __init__(self, message: str, task_id: str) -> None:
         super().__init__(409, message)

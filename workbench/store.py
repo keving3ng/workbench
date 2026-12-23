@@ -48,7 +48,7 @@ from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
-from workbench.errors import Problem, ReopenRefused, page_numbers, require, string
+from workbench.errors import Problem, ReopenRefused, page_numbers, require, require_current_version, string
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -236,22 +236,6 @@ def evidence_of(blocker: dict) -> tuple:
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
-def require_current_version(sent: object, current: int) -> None:
-    if type(sent) is not int:
-        raise Problem(
-            409,
-            f'version is required (integer); the current version is {current}. Read the task and send its version.',
-            'version_required',
-            {'field': 'version', 'current_version': current},
-        )
-    if sent != current:
-        raise Problem(
-            409,
-            f'version {sent} is stale; the current version is {current}. Re-read '
-            'the task, reapply your change, and retry.',
-            'stale_version',
-            {'field': 'version', 'sent_version': sent, 'current_version': current},
-        )
 TASK_SUMMARY_FIELDS = (
     'dependencies_resolved',
     'id',

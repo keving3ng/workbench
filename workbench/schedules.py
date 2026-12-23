@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from workbench.errors import Problem, page_numbers, require, string
+from workbench.errors import Problem, page_numbers, require, require_current_version, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
@@ -547,12 +547,7 @@ class Schedules:
         old = self.schedule(db, key)
         key = old['id']
         if 'version' in data and data['version'] is not None:
-            require(
-                type(data['version']) is int and data['version'] == old['version'],
-                'Send the current version to prevent overwriting another edit (read the schedule and resend its '
-                'version)',
-                409,
-            )
+            require_current_version(data['version'], old['version'], 'schedule')
         require('project_id' not in data or data['project_id'] == old['project_id'],
                 'Schedule project_id cannot be changed')
 
