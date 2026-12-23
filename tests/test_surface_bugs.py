@@ -122,40 +122,32 @@ class SurfaceBugs(unittest.TestCase):
             })
         self.assertEqual(submitted['status'], 'in_review')
 
-    def test_truncated_response_kills_mcp_session(self) -> None:
+    def test_cut_off_responses_get_the_cut_off_note(self) -> None:
+        cases = (
+            (7, http.client.IncompleteRead(b'{"id"', 40)),
+            (8, http.client.RemoteDisconnected('Remote end closed connection without response')),
+        )
+        for request_id, failure in cases:
+            with self.subTest(failure=type(failure).__name__):
+                reply = self.reply_when_request_raises(request_id, failure)
+                self.assertEqual(reply['id'], request_id)
+                self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
+
+    def reply_when_request_raises(self, request_id: int, failure: Exception) -> dict:
         session = mcp.Session()
         session.initialized = True
         session.ready = True
 
-        def truncated(*args: object, **kwargs: object) -> object:
-            raise http.client.IncompleteRead(b'{"id"', 40)
+        def failing(*args: object, **kwargs: object) -> object:
+            raise failure
 
-        line = json.dumps({'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call',
+        line = json.dumps({'jsonrpc': '2.0', 'id': request_id, 'method': 'tools/call',
                            'params': {'name': 'task', 'arguments': {'id': 'APP-1'}}})
         output = io.StringIO()
-        with mock.patch.object(mcp, 'request', truncated), mock.patch.object(
+        with mock.patch.object(mcp, 'request', failing), mock.patch.object(
                 mcp.SCHEMA_PROBE, 'server_version', return_value=None), redirect_stdout(output):
             session.handle_line(line)
-        reply = json.loads(output.getvalue().splitlines()[0])
-        self.assertEqual(reply['id'], 7)
-        self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
-
-    def test_remote_disconnect_gets_the_cut_off_note(self) -> None:
-        session = mcp.Session()
-        session.initialized = True
-        session.ready = True
-
-        def disconnected(*args: object, **kwargs: object) -> object:
-            raise http.client.RemoteDisconnected('Remote end closed connection without response')
-
-        line = json.dumps({'jsonrpc': '2.0', 'id': 8, 'method': 'tools/call',
-                           'params': {'name': 'task', 'arguments': {'id': 'APP-1'}}})
-        output = io.StringIO()
-        with mock.patch.object(mcp, 'request', disconnected), mock.patch.object(
-                mcp.SCHEMA_PROBE, 'server_version', return_value=None), redirect_stdout(output):
-            session.handle_line(line)
-        reply = json.loads(output.getvalue().splitlines()[0])
-        self.assertIn('may already have been saved', reply['result']['content'][0]['text'])
+        return json.loads(output.getvalue().splitlines()[0])
 
     def test_encoded_traversal_segment_is_refused(self) -> None:
         with self.assertRaises(RuntimeError) as refused:
