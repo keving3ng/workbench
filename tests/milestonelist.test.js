@@ -30,10 +30,10 @@ const summary = (values = {}) => ({
   next_action: { id: 'APP-3', title: 'Pick a runner', action: 'decide', owner: 'kevin', urgency: 1, impact: 2 }, ...values
 });
 const milestones = [
-  { id: 'APP-M1', title: 'Launch', status: 'done', project_id: 'app', projects: [{ id: 'app', name: 'App' }], summary: summary({ open: 0, decisions_for_kevin: 0, next_action: null }) },
+  { id: 'APP-M1', title: 'Launch', status: 'done', project_id: 'app', projects: [{ id: 'app', name: 'App' }], summary: summary({ open: 0, states: states(), decisions_for_kevin: 0, next_action: null }) },
   { id: 'JEM-M1', title: 'Offline sync', status: 'planned', project_id: 'jem', projects: [{ id: 'jem', name: 'Jem' }], summary: summary({ members: 0, counted: 0, done: 0, open: 0, percent: 0, states: states(), decisions_for_kevin: 0, next_action: null }) },
   { id: 'APP-M2', title: 'Billing', status: 'active', project_id: 'app', projects: [{ id: 'app', name: 'App' }], summary: summary({ decisions_for_kevin: 0, next_action: null, states: states({ blocked: 2 }) }) },
-  { id: 'I-M1', title: 'Old initiative', status: 'cancelled', project_id: null, projects: [], summary: summary({ open: 0, decisions_for_kevin: 0, next_action: null }) },
+  { id: 'I-M1', title: 'Old initiative', status: 'cancelled', project_id: null, projects: [], summary: summary({ open: 0, states: states(), decisions_for_kevin: 0, next_action: null }) },
   { id: 'I-M3', title: 'Test quality', status: 'active', project_id: null, outcome: 'Catch regressions', projects: [{ id: 'jem', name: 'Jem' }, { id: 'keg', name: 'Keg' }], summary: summary() },
   { id: 'I-M4', title: 'Docs', status: 'planned', project_id: null, projects: [], summary: undefined }
 ];
@@ -101,4 +101,10 @@ test('BENCH-242: missing, empty and partial counts never read as zero progress',
   assert.equal(all(card('I-M4'), 'progress').length, 0);
   const partial = list.card(doc, { ...milestones[4], summary: summary({ partial: true, missing: ['OPS-9'] }) }, hooks);
   assert.match(text(partial), /Some counts are missing: OPS-9/);
+});
+
+test('Needs you filter regression: a milestone whose card says waiting on you matches Needs you', () => {
+  const review = { ...milestones[2], id: 'APP-M3', summary: summary({ decisions_for_kevin: 0, states: states({ awaiting_human: 1 }) }) };
+  assert.match(text(list.card(doc, review, hooks)), /1 waiting on you/);
+  assert.deepEqual(ids(list.arrange([review], { ...none, attention: 'you' }, '').shown), ['APP-M3']);
 });

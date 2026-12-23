@@ -24,7 +24,7 @@
     const summary = m.summary;
     if (attention === 'unclear') return !summary || summary.partial || summary.states.unknown > 0;
     if (!summary) return false;
-    if (attention === 'you') return summary.decisions_for_kevin + summary.actions_for_kevin > 0;
+    if (attention === 'you') return summary.decisions_for_kevin + summary.actions_for_kevin + summary.states.awaiting_human > 0;
     if (attention === 'stuck') return summary.open > 0 && !summary.next_action;
     return summary.states.executable > 0;
   }
