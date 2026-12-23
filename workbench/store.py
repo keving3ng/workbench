@@ -147,6 +147,8 @@ MIN_LEASE_SECONDS = 60
 SCHEDULES_SCHEMA_VERSION = 11
 SCHEMA_VERSION_BEFORE_SEARCH_INDEX_REBUILD = 5
 SEARCH_INDEX_SCHEMA_VERSION = 12
+HIGHLIGHT_START = '\ue000'
+HIGHLIGHT_END = '\ue001'
 DATABASE_SCHEMA_VERSION = 13
 
 STATUS_RANK_ORDER = (
@@ -1369,11 +1371,11 @@ e.kind='completed_at_unknown')""").fetchall():
         fts_query: str, project_id: str | None, selected_kinds: list[str] | None, limit: int, offset: int
     ) -> tuple[str, list]:
         sql = '''SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
-            snippet(search_index, 9, '[', ']', '...', 24) AS body_snippet,
-            snippet(search_index, 8, '[', ']', '...', 16) AS title_snippet,
+            snippet(search_index, 9, ?, ?, '...', 24) AS body_snippet,
+            snippet(search_index, 8, ?, ?, '...', 16) AS title_snippet,
             bm25(search_index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) AS score
             FROM search_index WHERE search_index MATCH ?'''
-        args: list = [fts_query]
+        args: list = [HIGHLIGHT_START, HIGHLIGHT_END, HIGHLIGHT_START, HIGHLIGHT_END, fts_query]
         if project_id:
             sql += ' AND project_id=?'
             args.append(project_id)
@@ -1390,7 +1392,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def _search_item(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
         body_snip = row['body_snippet'] or ''
         title_snip = row['title_snippet'] or ''
-        snippet = body_snip if ('[' in body_snip or not title_snip) else title_snip
+        marked = body_snip if (HIGHLIGHT_START in body_snip or not title_snip) else title_snip
+        snippet = marked.replace(HIGHLIGHT_START, '[').replace(HIGHLIGHT_END, ']')
         kind = row['kind']
         entity_id = row['entity_id']
         task_id = row['task_id'] or None
