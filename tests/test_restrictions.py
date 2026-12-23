@@ -2,7 +2,7 @@ import sqlite3
 import unittest
 from datetime import UTC, datetime
 
-from workbench import test_restrictions
+from workbench import restrictions
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 DAY = 24 * 60 * 60
@@ -27,7 +27,7 @@ class ClassificationTests(unittest.TestCase):
         ]
         for reason, expected in cases:
             with self.subTest(reason=reason):
-                self.assertEqual(test_restrictions.classification(reason), expected)
+                self.assertEqual(restrictions.classification(reason), expected)
 
 
 class RestrictionReportTests(unittest.TestCase):
@@ -37,20 +37,20 @@ class RestrictionReportTests(unittest.TestCase):
             (NOW.timestamp() - 2 * DAY, 'other'),
             (NOW.timestamp() - 9 * DAY, 'test_policy'),
         ])
-        report = test_restrictions.restriction_report(db, NOW)
+        report = restrictions.restriction_report(db, NOW)
         self.assertEqual((report['blocked'], report['observed']), (1, 2))
         self.assertEqual(len(report['daily']), 7)
 
     def test_zero_observed_reports_no_blocked_count(self) -> None:
-        report = test_restrictions.restriction_report(events_db([]), NOW)
+        report = restrictions.restriction_report(events_db([]), NOW)
         self.assertEqual(report['observed'], 0)
         self.assertIsNone(report['blocked'])
 
     def test_the_clock_is_the_one_passed_in(self) -> None:
         db = events_db([(NOW.timestamp() - 1 * DAY, 'test_policy')])
         later = datetime(2027, 1, 30, tzinfo=UTC)
-        self.assertEqual(test_restrictions.restriction_report(db, NOW)['observed'], 1)
-        self.assertEqual(test_restrictions.restriction_report(db, later)['observed'], 0)
+        self.assertEqual(restrictions.restriction_report(db, NOW)['observed'], 1)
+        self.assertEqual(restrictions.restriction_report(db, later)['observed'], 0)
 
 
 if __name__ == '__main__':
