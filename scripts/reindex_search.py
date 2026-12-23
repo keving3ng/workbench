@@ -7,22 +7,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workbench.search_index import rebuild_search_index
+from workbench.search_index import rebuild_search_index, stale_search_entries
 from workbench.store import DATABASE_SCHEMA_VERSION
-
-TASK_ENTRIES = (
-    "SELECT t.id, t.description, t.acceptance, t.result, s.body FROM tasks t "
-    "LEFT JOIN search_index s ON s.kind='tasks' AND s.entity_id=t.id ORDER BY t.id"
-)
-
-
-def expected_task_body(row: sqlite3.Row) -> str:
-    parts = (row['description'], row['acceptance'], row['result'])
-    return '\n'.join(part for part in parts if part and part.strip())
 
 
 def stale_task_ids(db: sqlite3.Connection) -> list[str]:
-    return [row['id'] for row in db.execute(TASK_ENTRIES) if row['body'] != expected_task_body(row)]
+    return [entity_id for kind, entity_id in stale_search_entries(db) if kind == 'tasks']
 
 
 def open_database(path: Path, read_only: bool) -> sqlite3.Connection:

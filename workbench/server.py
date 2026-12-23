@@ -27,6 +27,7 @@ from workbench.auth import (
 )
 from workbench.errors import Problem, string
 from workbench.restarts import RestartWatch, host_boot_time
+from workbench.search_repair import repair_search_index_at_startup
 from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
 
 REVOKE_PATH_PARTS = 5
@@ -467,6 +468,7 @@ def main() -> None:
     data.mkdir(parents=True, exist_ok=True)
     server = WorkbenchServer((args.host, args.port), Handler)
     server.store = Store(data / 'workbench.db')
+    repair_search_index_at_startup(server.store)
     server.restart_watch = RestartWatch(server.store, process_started_at, host_boot_time())
     server.auth_settings = settings_from_environment()
     if server.auth_settings.mode == 'enforce':
