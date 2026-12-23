@@ -137,6 +137,36 @@ class MilestoneSummaryBench241(unittest.TestCase):
         self.assertEqual(sum(looped['states'].values()), looped['open'])
         self.assertIn('break_cycle', {a['action'] for a in looped['next_actions']})
 
+    def test_bench_246_successors_in_other_milestones_are_listed_once_without_titles_or_progress(self) -> None:
+        outside = self.make('Outside blocker', project='ops')
+        member = self.make('Member', milestone_id='I-M1', depends_on=[outside['id']])
+        first = self.make('Elsewhere first', milestone_id='I-M2', depends_on=[member['id']])
+        shared = self.make('Elsewhere shared', milestone_id='I-M2', depends_on=[member['id'], first['id']])
+        looped = self.make('Elsewhere looped', milestone_id='I-M2', depends_on=[shared['id']])
+        partner = self.make('Elsewhere partner', milestone_id='I-M2', depends_on=[looped['id']])
+        sibling = self.make('Held only by the outside blocker', milestone_id='I-M3', depends_on=[outside['id']])
+        self.make('Finished elsewhere', milestone_id='I-M2', status='done', result='shipped',
+                  depends_on=[member['id']])
+        with sqlite3.connect(self.path) as db:
+            db.execute('PRAGMA foreign_keys=OFF')
+            db.execute('INSERT INTO dependencies(task_id,depends_on) VALUES(?,?)', (looped['id'], partner['id']))
+        summary = self.summary('I-M1')
+        self.assertEqual(summary['successors'], {
+            outside['id']: sorted([member['id'], sibling['id']]),
+            member['id']: sorted([first['id'], shared['id']]),
+            first['id']: [shared['id']],
+            shared['id']: [looped['id']],
+            looped['id']: [partner['id']],
+            partner['id']: [looped['id']],
+        })
+        elsewhere = summary['downstream_outside']
+        self.assertEqual([item['id'] for item in elsewhere],
+                         sorted([first['id'], shared['id'], looped['id'], partner['id'], sibling['id']]))
+        self.assertEqual({item['id']: item['milestone_id'] for item in elsewhere}[sibling['id']], 'I-M3')
+        self.assertTrue(all(set(item) == {'id', 'milestone_id', 'project_id', 'status'} for item in elsewhere))
+        self.assertEqual((summary['members'], summary['counted'], summary['open'], summary['percent']), (1, 1, 1, 0))
+        self.assertEqual(sum(summary['states'].values()), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

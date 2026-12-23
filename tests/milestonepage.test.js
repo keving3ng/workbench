@@ -110,3 +110,14 @@ test('BENCH-245 regression: Dependencies lists a parent that waits on its own op
   assert.deepEqual(rows, ['APP-2']);
   assert.match(text(panel), /APP-2 · Feedback inbox.*Waits on its own tickets: APP-3/);
 });
+
+test('BENCH-246: Dependencies names the other milestone of a downstream ticket and gives it no chain link', () => {
+  const own = [{ id: 'APP-1', title: 'Store rows', status: 'ready', priority: 2, depends_on: [], blocked_by: [] }];
+  const downstream = { successors: { 'APP-1': ['OPS-7'] }, downstream_outside: [{ id: 'OPS-7', milestone_id: 'I-M9', project_id: 'ops', status: 'ready' }] };
+  const rows = { member_states: { 'APP-1': { state: 'executable' } }, ...downstream };
+  const milestone = { id: 'I-M5', title: 'Rows', status: 'active', projects: [], tasks: own, summary: rows };
+  const panel = page.render(doc, milestone, { tab: 'dependencies', filters: {} }, pageHooks).children[2];
+  assert.match(text(panel), /holds up 0 tickets · 1 in other milestones.*OPS-7.*Title not available.*In I-M9 · not counted in progress/);
+  const focusTargets = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(focusTargets)];
+  assert.deepEqual([...new Set(focusTargets(panel))], ['?focus=APP-1']);
+});

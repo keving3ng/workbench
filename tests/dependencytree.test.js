@@ -78,3 +78,22 @@ test('BENCH-246: audit fixture AGENTCONFIG-53 holds up BULLPEN-269 and its 18 su
   assert.deepEqual(tree.focus(tasks, summary, 'BULLPEN-270').blockers.map(b => b.id), ['BULLPEN-264', 'BULLPEN-269']);
   assert.deepEqual(found.blockers.map(b => b.id), ['AGENTCONFIG-53', 'BULLPEN-269', 'BULLPEN-264']);
 });
+
+test('BENCH-246: successors in other milestones count once apart from this milestone, stop at a loop and show no title', () => {
+  const tasks = [open('M-1', ['OUT-1']), open('M-2', ['M-1'])];
+  const summary = {
+    member_states: states(['M-1', 'M-2'], 'waiting_on_dependencies'),
+    external_blockers: [{ id: 'OUT-1', title: 'Open the port', status: 'ready', blocks: ['M-1'] }],
+    successors: { 'OUT-1': ['M-1', 'X-9'], 'M-1': ['M-2', 'X-1', 'X-2'], 'X-1': ['X-2'], 'X-2': ['X-3'], 'X-3': ['X-2'] },
+    downstream_outside: ['X-1', 'X-2', 'X-3', 'X-9'].map(id => ({ id, milestone_id: 'I-M2', project_id: 'ops', status: 'ready' }))
+  };
+  const found = tree.forest(tasks, summary);
+  assert.deepEqual(found.roots.map(node => [node.id, node.affected, node.elsewhere]), [['OUT-1', 2, 4]]);
+  const member = found.roots[0].children[0];
+  assert.deepEqual([member.id, member.affected, member.elsewhere], ['M-1', 1, 3]);
+  const far = member.children.find(node => node.id === 'X-1');
+  assert.deepEqual([far.kind, far.title, far.counted, far.milestone], ['elsewhere', null, false, 'I-M2']);
+  assert.deepEqual(member.children.map(shape), [['M-2', []], ['X-1', [['X-2', [['X-3', [['X-2', 'loop']]]]]]], ['X-2', 'repeat']]);
+  assert.deepEqual(found.blockers.map(b => b.id), ['OUT-1', 'M-1']);
+  assert.deepEqual([tree.focus(tasks, summary, 'M-1').impact.elsewhere], [3]);
+});

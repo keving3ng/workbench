@@ -298,16 +298,26 @@
   const UNTITLED = 'Title not available';
 
   function stateName(node) {
+    if (node.kind === 'elsewhere') return `In ${node.milestone || 'no milestone'} · not counted in progress`;
     return KIND_NAMES[node.kind] || GROUP_NAMES[node.state] || node.state;
+  }
+
+  function heldUp(node) {
+    const here = 'holds up ' + count(node.affected, 'ticket');
+    return node.elsewhere ? `${here} · ${node.elsewhere} in other milestones` : here;
   }
 
   function nodeFacts(node) {
     if (node.loop) return 'Loops back · dependency cycle';
     if (node.repeat) return 'Shown above';
     const parts = [stateName(node)];
-    if (node.affected) parts.push('holds up ' + count(node.affected, 'ticket'));
+    if (node.affected || node.elsewhere) parts.push(heldUp(node));
     if (node.shared) parts.push('shared prerequisite');
     return parts.join(' · ');
+  }
+
+  function canFocus(node) {
+    return !node.repeat && !node.loop && node.kind !== 'unavailable' && node.kind !== 'elsewhere';
   }
 
   function focusLink(doc, hooks, id, from) {
@@ -332,7 +342,7 @@
     line.dataset.taskId = node.id;
     line.append(ticketName(doc, hooks, node), make(doc, 'span', node.title || UNTITLED, 'dependency-title'));
     line.append(make(doc, 'span', nodeFacts(node), 'dependency-facts'));
-    if (!node.repeat && !node.loop && node.kind !== 'unavailable') line.append(focusLink(doc, hooks, node.id, from));
+    if (canFocus(node)) line.append(focusLink(doc, hooks, node.id, from));
     return line;
   }
 
@@ -363,7 +373,7 @@
     const main = make(doc, 'div', undefined, 'milestone-ticket-main');
     const name = make(doc, 'span', undefined, 'dependency-node');
     name.append(ticketName(doc, hooks, blocker), make(doc, 'span', blocker.title || UNTITLED, 'dependency-title'));
-    const held = make(doc, 'span', `${stateName(blocker)} · holds up ${count(blocker.affected, 'ticket')} · directly: `, 'milestone-ticket-reason');
+    const held = make(doc, 'span', `${stateName(blocker)} · ${heldUp(blocker)} · directly: `, 'milestone-ticket-reason');
     blocker.direct.forEach((id, index) => held.append(index ? ', ' : '', ticketLink(doc, hooks, id, id)));
     main.append(name, held);
     const facts = make(doc, 'div', undefined, 'milestone-ticket-facts');
@@ -464,6 +474,8 @@
     panel.append(focusBack(doc, state, hooks), title, make(doc, 'p', readinessText(found, task), 'milestone-summary-line'));
     focusBlockers(doc, panel, found.blockers, hooks);
     panel.append(make(doc, 'h4', `Holds up ${count(found.impact.affected, 'ticket')} in this milestone`));
+    const elsewhere = `It also holds up ${count(found.impact.elsewhere, 'ticket')} in other milestones, not counted in progress.`;
+    if (found.impact.elsewhere) panel.append(make(doc, 'p', elsewhere, 'muted'));
     const held = found.impact.children;
     if (!held.length) return panel.append(make(doc, 'p', 'Nothing in this milestone waits on it.', 'muted'));
     return panel.append(treeList(doc, held, hooks, 'dependency-tree', state.focusFrom));
