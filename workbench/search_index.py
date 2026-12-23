@@ -14,8 +14,9 @@ COMMENT_ROWS = (
 )
 INDEXED_ROWS = (
     'SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title, body '
-    'FROM search_index'
+    "FROM search_index WHERE typeof(created_at) IN ('integer','real')"
 )
+UNDATED_KEYS = "SELECT kind, entity_id FROM search_index WHERE typeof(created_at) NOT IN ('integer','real')"
 
 
 def search_entry(kind: str, entity_id: str, *fields: str | float | None) -> SearchEntry:
@@ -108,8 +109,9 @@ def entries_by_key(entries: list[SearchEntry]) -> dict[SearchKey, list[tuple[str
 def stale_search_entries(db: sqlite3.Connection) -> list[SearchKey]:
     expected = entries_by_key(expected_search_entries(db))
     indexed = entries_by_key(indexed_search_entries(db))
-    keys = expected.keys() | indexed.keys()
-    return sorted(key for key in keys if expected.get(key) != indexed.get(key))
+    undated = {tuple(row) for row in db.execute(UNDATED_KEYS).fetchall()}
+    keys = expected.keys() | indexed.keys() | undated
+    return sorted(key for key in keys if key in undated or expected.get(key) != indexed.get(key))
 
 
 def postings_damaged(db: sqlite3.Connection) -> bool:

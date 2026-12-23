@@ -70,6 +70,14 @@ class StartupSearchRepair(unittest.TestCase):
         self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
         self.assertEqual(self.found(store, 'zebradocument'), [self.document['id']])
 
+    def test_bench_283_startup_rebuilds_a_row_with_a_non_numeric_created_at(self) -> None:
+        repair_search_index_at_startup(Store(self.copy))
+        with closing(sqlite3.connect(self.copy)) as db, db:
+            db.execute('DELETE FROM one_off_migrations WHERE name LIKE ?', ('search-index-check-%',))
+            db.execute("UPDATE search_index SET created_at='garbage' WHERE kind='documents'")
+        repair_search_index_at_startup(Store(self.copy))
+        self.assertEqual(self.found(Store(self.copy), 'zebradocument'), [self.document['id']])
+
     def test_failing_search_repair_is_logged_and_startup_continues(self) -> None:
         failure = sqlite3.OperationalError('disk I/O error')
         store = Store(self.copy)
