@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Iterator
 
-SEARCH_INDEX_VERSION = 1
+SEARCH_INDEX_VERSION = 2
 
 SearchEntry = tuple[str, str, str, str, str, str, str, float, str, str]
 SearchKey = tuple[str, str]
@@ -95,8 +95,8 @@ def indexed_search_entries(db: sqlite3.Connection) -> list[SearchEntry]:
 
 
 def searchable_fields(entry: SearchEntry) -> tuple[str, ...]:
-    kind, entity_id, project_id, task_id, document_id, doc_kind, _author, _created_at, title, body = entry
-    return (kind, entity_id, project_id, task_id, document_id, doc_kind, title, body)
+    kind, entity_id, project_id, task_id, document_id, doc_kind, author, _created_at, title, body = entry
+    return (kind, entity_id, project_id, task_id, document_id, doc_kind, author, title, body)
 
 
 def entries_by_key(entries: list[SearchEntry]) -> dict[SearchKey, list[tuple[str, ...]]]:
