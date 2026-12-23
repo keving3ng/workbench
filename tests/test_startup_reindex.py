@@ -62,6 +62,14 @@ class StartupSearchRepair(unittest.TestCase):
         self.assertEqual(self.found(store, 'zebradocument'), [self.document['id']])
         self.assertEqual(len(self.found(store, 'zebracomment')), 1)
 
+    def test_bench_282_startup_rebuilds_damaged_postings_before_writing_its_marker(self) -> None:
+        with closing(sqlite3.connect(self.copy)) as db, db:
+            db.execute('UPDATE search_index_data SET block=randomblob(length(block)) WHERE id>10')
+        repair_search_index_at_startup(Store(self.copy))
+        store = Store(self.copy)
+        self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
+        self.assertEqual(self.found(store, 'zebradocument'), [self.document['id']])
+
     def test_failing_search_repair_is_logged_and_startup_continues(self) -> None:
         failure = sqlite3.OperationalError('disk I/O error')
         store = Store(self.copy)

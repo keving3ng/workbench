@@ -112,6 +112,20 @@ def stale_search_entries(db: sqlite3.Connection) -> list[SearchKey]:
     return sorted(key for key in keys if expected.get(key) != indexed.get(key))
 
 
+def postings_damaged(db: sqlite3.Connection) -> bool:
+    try:
+        db.execute("INSERT INTO search_index(search_index) VALUES('integrity-check')")
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError:
+        return True
+    return False
+
+
+def rebuild_postings(db: sqlite3.Connection) -> None:
+    db.execute("INSERT INTO search_index(search_index) VALUES('rebuild')")
+
+
 def rebuild_search_index(db: sqlite3.Connection) -> None:
     db.execute('DELETE FROM search_index')
     for entry in expected_search_entries(db):

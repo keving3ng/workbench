@@ -3,7 +3,13 @@ import logging
 import time
 from contextlib import closing
 
-from workbench.search_index import SEARCH_INDEX_VERSION, rebuild_search_index, stale_search_entries
+from workbench.search_index import (
+    SEARCH_INDEX_VERSION,
+    postings_damaged,
+    rebuild_postings,
+    rebuild_search_index,
+    stale_search_entries,
+)
 from workbench.store import Store
 
 LOG = logging.getLogger('workbench.search_repair')
@@ -17,6 +23,9 @@ def has_marker(store: Store) -> bool:
 
 def rebuild_if_stale(store: Store) -> int:
     with store.transaction() as db:
+        if postings_damaged(db):
+            LOG.warning('Search index check: damaged postings found, rebuilding them')
+            rebuild_postings(db)
         stale = stale_search_entries(db)
         if stale:
             rebuild_search_index(db)
