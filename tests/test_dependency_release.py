@@ -193,6 +193,19 @@ class DependencyReleaseBench118(unittest.TestCase):
         self.assertIn('prerequisite_repointed', [e['kind'] for e in current['events']])
         self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
 
+    def test_bench_272_ready_dependant_of_a_replaced_prerequisite_waits_for_the_replacement(self) -> None:
+        for resolution in ('duplicate', 'superseded'):
+            with self.subTest(resolution=resolution):
+                prerequisite, replacement = self.make('Prerequisite'), self.make('Replacement')
+                dependant = self.make('Dependant', depends_on=[prerequisite['id']])
+                self.cancel_as(prerequisite, resolution, f"Replaced by {replacement['id']}")
+                self.assertEqual(self.store.detail(dependant['id'])['depends_on'], [replacement['id']])
+                self.assertNotIn(dependant['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+                with self.assertRaises(Problem):
+                    self.store.claim({}, 'worker', dependant['id'])
+                self.finish(replacement)
+                self.assertIn(dependant['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+
     def test_bench_252_prerequisite_cancelled_as_superseded_without_successor_holds_the_dependant(self) -> None:
         waiting = self.wait_on(self.first['id'])
         self.cancel_as(self.first, 'superseded', 'Replaced by a plan we have not written')

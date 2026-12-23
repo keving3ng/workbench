@@ -3672,7 +3672,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         successor = self._successor_id(db, key, cancellation)
         dependants = db.execute(
             "SELECT t.id, t.project_id, t.blocker FROM dependencies d JOIN tasks t ON t.id=d.task_id "
-            "WHERE d.depends_on=? AND t.status='blocked' ORDER BY t.id",
+            "WHERE d.depends_on=? AND t.status IN ('blocked','ready') ORDER BY t.id",
             (key,),
         ).fetchall()
         for row in dependants:
