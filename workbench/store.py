@@ -87,7 +87,7 @@ from workbench.role_memory import ensure_role_documents, ensure_role_table, writ
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
-from workbench.search_index import index_search_item, rebuild_search_index
+from workbench.search_index import index_search_item, rebuild_search_index, retitle_task_comments
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
@@ -2585,6 +2585,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             values['title'].strip(),
             body_text,
         )
+        if 'title' in changes:
+            retitle_task_comments(db, key)
         if changes.get('status') == 'blocked' and values['blocker']:
             self._classify_block(db, old, actor, values['blocker'])
         self.event(db,key,old['project_id'],'updated',actor,json.dumps(changes))

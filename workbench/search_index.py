@@ -54,6 +54,13 @@ def index_search_item(db: sqlite3.Connection, kind: str, entity_id: str, *fields
         insert_search_entry(db, entry)
 
 
+def retitle_task_comments(db: sqlite3.Connection, task_id: str) -> None:
+    db.execute(
+        "UPDATE search_index SET title=(SELECT title FROM tasks WHERE id=?) WHERE kind='comments' AND task_id=?",
+        (task_id, task_id),
+    )
+
+
 def task_body(row: sqlite3.Row) -> str:
     parts = (row['description'], row['acceptance'], row['result'])
     return '\n'.join(part for part in parts if part and part.strip())

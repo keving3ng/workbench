@@ -546,6 +546,18 @@ class Coordination(unittest.TestCase):
         found = self.store.search_content({'q': 'zebracorn'})['items']
         self.assertEqual([item['id'] for item in found], [ticket['id']])
 
+    def test_bench_274_renaming_a_task_moves_its_comments_to_the_new_title_in_search(self) -> None:
+        ticket = self.task(title='Aardvark rollout')
+        comment = self.store.comment(ticket['id'], {'body': 'Checked the logs'}, 'agent-1')
+        self.store.update_task(ticket['id'], {'title': 'Zebracorn rollout', 'version': ticket['version']}, 'human', '')
+
+        def comment_hits(query: str) -> list:
+            items = self.store.search_content({'q': query, 'kind': 'comments'})['items']
+            return [item['comment_id'] for item in items]
+
+        self.assertEqual(comment_hits('Zebracorn'), [comment['id']])
+        self.assertEqual(comment_hits('Aardvark'), [])
+
     def test_bughunt_parent_filter_matches_task_ids_in_any_case(self) -> None:
         parent = self.task(title='Parent')
         child = self.task(title='Child', parent_id=parent['id'])
