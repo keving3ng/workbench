@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -25,6 +26,7 @@ DEFAULT_AUTH_MODE = 'off'
 PASSWORD_HASH_ENV = 'WORKBENCH_ADMIN_PASSWORD_HASH'
 COOKIE_SECURE_ENV = 'COOKIE_SECURE'
 
+LOGGER = logging.getLogger(__name__)
 TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
@@ -32,6 +34,8 @@ TOKEN_CAPABILITIES = ('workbench_write', 'boardroom_write', 'boardroom_approve',
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60
+LAST_USED_BUSY_TIMEOUT_MS = 100
+DATABASE_BUSY_TIMEOUT_MS = 15000
 AGENT_NAME_LIMIT = 120
 TOKEN_LABEL_LIMIT = 200
 UNAUTHENTICATED_WRITE_ROWS_LIMIT = 1000
@@ -247,9 +251,20 @@ class AuthStore:
                 return None
             now = time.time()
             if row['last_used_at'] is None or now - row['last_used_at'] > TOKEN_LAST_USED_RESOLUTION_SECONDS:
-                db.execute('UPDATE agent_tokens SET last_used_at=? WHERE id=?', (now, row['id']))
-                db.commit()
+                self._save_last_used(db, row['id'], now)
             return self._public(row)
+
+    @staticmethod
+    def _save_last_used(db: sqlite3.Connection, token_id: str, now: float) -> None:
+        db.execute(f'PRAGMA busy_timeout={LAST_USED_BUSY_TIMEOUT_MS}')
+        try:
+            db.execute('UPDATE agent_tokens SET last_used_at=? WHERE id=?', (now, token_id))
+            db.commit()
+        except sqlite3.OperationalError as error:
+            db.rollback()
+            LOGGER.info('skipped saving last-used time for a token; database busy: %s', error)
+        finally:
+            db.execute(f'PRAGMA busy_timeout={DATABASE_BUSY_TIMEOUT_MS}')
 
     def create_session(self, password_hash: str) -> str:
         raw = secrets.token_urlsafe(SESSION_BYTES)
