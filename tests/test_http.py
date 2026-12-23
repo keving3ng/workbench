@@ -774,6 +774,28 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/search?q=starvation&kind=invalid')[0],400)
         self.assertEqual(self.call('GET','/api/search?q=starvation&project_id=missing')[0],404)
 
+    def test_bench_276_memory_kind_filters_search_on_document_kind(self) -> None:
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Plan quokka rollout'})[2]
+        self.call('POST','/api/tasks/'+task['id']+'/comments',{'body':'quokka comment'})
+        for kind in ('memory','proposal'):
+            created = self.call(
+                'POST','/api/documents',{'project_id':'app','kind':kind,'title':kind,'content':'quokka notes'}
+            )
+            self.assertEqual(created[0],201)
+        for query,expected in (
+            ('memory',[('documents','memory')]),
+            ('memories',[('documents','memory')]),
+            ('documents',[('documents','memory'),('documents','proposal')]),
+            ('memory,comments',[('comments',None),('documents','memory')]),
+            ('memory,documents',[('documents','memory'),('documents','proposal')]),
+        ):
+            with self.subTest(kind=query):
+                status,_,res = self.call('GET','/api/search?q=quokka&kind='+query)
+                self.assertEqual(status,200)
+                hits = sorted((item['kind'],item['document_kind']) for item in res['items'])
+                self.assertEqual(hits,expected)
+
     def test_workspace_initiative_without_project_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'api','name':'API'})

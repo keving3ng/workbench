@@ -1335,12 +1335,16 @@ e.kind='completed_at_unknown')""").fetchall():
         for p in parts:
             if p in ('comment', 'comments'):
                 normalized.append('comments')
-            elif p in ('document', 'documents', 'memory', 'memories'):
+            elif p in ('document', 'documents'):
                 normalized.append('documents')
+            elif p in ('memory', 'memories'):
+                normalized.append('memory')
             elif p in ('task', 'tasks'):
                 normalized.append('tasks')
             else:
-                raise Problem(400, 'kind must be comments, documents, tasks, or all')
+                raise Problem(400, 'kind must be comments, documents, memory, tasks, or all')
+        if 'documents' in normalized:
+            normalized = [k for k in normalized if k != 'memory']
         return list(dict.fromkeys(normalized))
 
     @staticmethod
@@ -1357,9 +1361,10 @@ e.kind='completed_at_unknown')""").fetchall():
             sql += ' AND project_id=?'
             args.append(project_id)
         if selected_kinds:
-            placeholders = ','.join('?' for _ in selected_kinds)
-            sql += f' AND kind IN ({placeholders})'
-            args.extend(selected_kinds)
+            memory_clause = "(kind='documents' AND doc_kind='memory')"
+            clauses = [memory_clause if k == 'memory' else 'kind=?' for k in selected_kinds]
+            sql += ' AND (' + ' OR '.join(clauses) + ')'
+            args.extend(k for k in selected_kinds if k != 'memory')
         sql += ' ORDER BY score ASC, created_at DESC LIMIT ? OFFSET ?'
         args.extend([limit, offset])
         return sql, args

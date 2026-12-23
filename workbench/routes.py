@@ -93,7 +93,10 @@ API_INDEX = {
             'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
             '(homepage chart aggregates)'
         ),
-        'GET /api/search?q=...&project_id=...&kind=...',
+        (
+            'GET /api/search?q=...&project_id=...&kind=comments|documents|memory|tasks|all '
+            '(memory: only documents whose kind is memory)'
+        ),
         'GET /api/projects/{id}/context',
         'GET/POST /api/artifacts',
         'GET /api/artifacts/{id}/download',

@@ -847,7 +847,10 @@ TOOLS = [
             'project_id': TEXT,
             'kind': {
                 'type': ['string', 'array'],
-                'description': 'Filter by content kind: comments, documents, tasks, or all.',
+                'description': (
+                    'Filter by content kind: comments, documents (every document kind), memory (only documents '
+                    'whose kind is memory), tasks, or all.'
+                ),
             },
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200},
             'offset': {'type': 'integer', 'minimum': 0},
