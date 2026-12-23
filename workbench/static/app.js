@@ -25,14 +25,7 @@ let dependencyFocus=initialRoute.dependencyFocus||'',dependencyFrom=initialRoute
 let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
-const projectSortModes=[
-  {key:'updated',label:'Last activity',symbol:'⇅',description:'latest ticket, comment or document change first'},
-  {key:'name',label:'A–Z',symbol:'↓',description:'by name, A to Z'},
-  {key:'name_desc',label:'Z–A',symbol:'↑',description:'by name, Z to A'},
-  {key:'active',label:'Most active',symbol:'★',description:'most open tickets first'},
-  {key:'created',label:'Newest',symbol:'✦',description:'by date created, newest first'}
-];
-const validProjectSorts=new Set(projectSortModes.map(m=>m.key));
+const validProjectSorts=new Set(WorkbenchProjectList.SORTS.map(m=>m.key));
 let projectSort=initialRoute.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');
 const colors=['#8fa68b','#c3a889','#93a6b9','#afa1b5','#b5b889','#9bb7aa'];
 const toast = message => { const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1); if(dialog){let note=$('.error-banner',dialog);if(!note){note=el('div',undefined,'error-banner');note.setAttribute('role','status');dialog.append(note);}note.textContent=message;setTimeout(()=>note.remove(),6000);return;} $('#toast').textContent=message; $('#toast').hidden=false; clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('#toast').hidden=true,6000); };
@@ -294,18 +287,11 @@ function projectNavRow(p){
     return button;
 }
 function updateProjectSortUI(){
-  const btn=$('#project-sort');
-  if(!btn)return;
-  const current=projectSortModes.find(m=>m.key===projectSort)||projectSortModes[0];
-  const idx=projectSortModes.indexOf(current);
-  const next=projectSortModes[(idx+1)%projectSortModes.length];
-  btn.textContent=current.symbol;
-  btn.setAttribute('aria-label',`Sort projects: ${current.label}, ${current.description}. Click to switch to ${next.label}.`);
-  btn.dataset.tooltip=`${current.label}: ${current.description}. Click for ${next.label}.`;
-  btn.removeAttribute('title');
+  const btn=$('#project-sort'),hint=$('#project-sort-hint');
+  if(!btn||!hint)return;
+  WorkbenchProjectList.showSort(btn,hint,projectSort);
   btn.dataset.sort=projectSort;
   btn.classList.toggle('active',projectSort!=='updated');
-  if('value' in btn)btn.value=projectSort;
 }
 const workTypeOptions=[['','All types'],['planned','Planned'],['experimental','Experimental'],['research','Research'],['proposal','Proposal']];
 function closeFilterMenus(exceptId=''){
@@ -720,9 +706,7 @@ function editProject(project){const form=$('#project-form');form.reset();form.da
 const projectSortBtn=$('#project-sort');
 if(projectSortBtn){
   projectSortBtn.onclick=()=>{
-    const idx=projectSortModes.findIndex(m=>m.key===projectSort);
-    const next=projectSortModes[(idx+1)%projectSortModes.length];
-    projectSort=next.key;
+    projectSort=WorkbenchProjectList.nextSort(projectSort);
     storage.setItem('workbench-project-sort',projectSort);
     writeRoute('push');
     render();

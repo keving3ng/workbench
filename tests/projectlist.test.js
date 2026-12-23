@@ -14,3 +14,16 @@ test('BENCH-150: paused and archived projects move to collapsed groups at the en
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/projectlist\.js.*app\.js/);
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/projectlist\.js'/);
 });
+test('bench_257 the project sort button names its order in visible text it is described by',()=>{
+  const button={attrs:{},setAttribute(k,v){this.attrs[k]=v;}},hint={id:'project-sort-hint'};
+  let key='updated';
+  for(const mode of P.SORTS){
+    P.showSort(button,hint,key);
+    assert.equal(key,mode.key);
+    assert.equal(button.attrs['aria-describedby'],hint.id);
+    assert.ok(hint.textContent.includes(mode.description));
+    assert.equal(button.textContent,mode.symbol);
+    key=P.nextSort(key);
+  }
+  assert.equal(key,'updated');
+});

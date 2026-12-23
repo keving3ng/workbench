@@ -1,6 +1,30 @@
 'use strict';
 (function (root) {
   const HELD = [['paused', 'Paused'], ['archived', 'Archived']];
+  const SORTS = [
+    { key: 'updated', label: 'Last activity', symbol: '⇅', description: 'latest ticket, comment or document change first' },
+    { key: 'name', label: 'A–Z', symbol: '↓', description: 'by name, A to Z' },
+    { key: 'name_desc', label: 'Z–A', symbol: '↑', description: 'by name, Z to A' },
+    { key: 'active', label: 'Most active', symbol: '★', description: 'most open tickets first' },
+    { key: 'created', label: 'Newest', symbol: '✦', description: 'by date created, newest first' },
+  ];
+
+  function sortAt(key, step) {
+    const index = Math.max(0, SORTS.findIndex(mode => mode.key === key));
+    return SORTS[(index + step) % SORTS.length];
+  }
+
+  function nextSort(key) {
+    return sortAt(key, 1).key;
+  }
+
+  function showSort(button, hint, key) {
+    const current = sortAt(key, 0);
+    button.textContent = current.symbol;
+    button.setAttribute('aria-label', `Sort projects: ${current.label}. Switch to ${sortAt(key, 1).label}.`);
+    button.setAttribute('aria-describedby', hint.id);
+    hint.textContent = `${current.label}: ${current.description}.`;
+  }
 
   function split(items) {
     const active = [];
@@ -23,7 +47,7 @@
     });
   }
 
-  const api = { split, render };
+  const api = { split, render, SORTS, nextSort, showSort };
   root.WorkbenchProjectList = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);
