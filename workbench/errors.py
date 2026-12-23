@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 
+SQLITE_MIN_INTEGER = -(2**63)
 SQLITE_MAX_INTEGER = 2**63 - 1
 
 
@@ -12,6 +13,10 @@ class Problem(Exception):
 def require(ok: object, message: str, status: int = 400, next_action: str = '') -> None:
     if not ok:
         raise Problem(status, message, None, {'next_action': next_action} if next_action else None)
+
+
+def require_sqlite_integer(value: int, name: str) -> None:
+    require(SQLITE_MIN_INTEGER <= value <= SQLITE_MAX_INTEGER, f'{name} is outside the 64-bit integer range')
 
 
 def string(data: dict, key: str, default: str = '', required: bool = False, limit: int = 50000) -> str:

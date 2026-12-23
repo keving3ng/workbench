@@ -7,6 +7,7 @@ from workbench.auth import AuthStore
 from workbench.errors import Problem
 from workbench.routes import RouteContext, handle
 from workbench.store import Store
+from workbench.sync_feed import START, encode_cursor
 
 
 def pull(store: Store, cursor: str | None = None, capabilities: tuple | None = ('boardroom_sync',),
@@ -64,7 +65,10 @@ class BoardroomSyncTestsBench222(unittest.TestCase):
         self.assertEqual(refused.exception.status, 403)
 
     def test_a_cursor_or_limit_the_feed_did_not_issue_is_refused(self) -> None:
-        for cursor, limit in (('not-a-cursor', None), ('e30=', None), (None, '0'), (None, 'many')):
+        beyond_sqlite = encode_cursor({**START, 'event': 2**63})
+        infinite = encode_cursor({**START, 'event': float('inf')})
+        for cursor, limit in (('not-a-cursor', None), ('e30=', None), (beyond_sqlite, None), (infinite, None),
+                              (None, '0'), (None, 'many')):
             with self.subTest(cursor=cursor, limit=limit), self.assertRaises(Problem) as refused:
                 pull(self.store, cursor, limit=limit)
             self.assertEqual(refused.exception.status, 400)

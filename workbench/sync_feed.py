@@ -3,7 +3,7 @@ import binascii
 import json
 import sqlite3
 
-from workbench.errors import Problem
+from workbench.errors import Problem, require_sqlite_integer
 from workbench.run_metrics import TABLE as RUN_TABLE
 
 DEFAULT_LIMIT = 200
@@ -22,12 +22,14 @@ def decode_cursor(value: str | None) -> dict:
         position = json.loads(base64.urlsafe_b64decode(value.encode()))
         task_at, task_id = position['task']
         run_at, run_agent, run_key = position['run']
+        event_id = int(position['event'])
+        require_sqlite_integer(event_id, 'cursor')
         return {
             'task': [float(task_at), str(task_id)],
-            'event': int(position['event']),
+            'event': event_id,
             'run': [float(run_at), str(run_agent), str(run_key)],
         }
-    except (binascii.Error, ValueError, TypeError, KeyError, AttributeError) as error:
+    except (binascii.Error, ValueError, OverflowError, TypeError, KeyError, AttributeError) as error:
         raise Problem(400, 'cursor is not one this feed issued') from error
 
 

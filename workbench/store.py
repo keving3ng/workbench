@@ -56,6 +56,7 @@ from workbench.errors import (
     require_choice,
     require_current_version,
     require_optional_choice,
+    require_sqlite_integer,
     string,
 )
 from workbench.filters import require_known_reference
@@ -4070,6 +4071,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         limit, _offset = page_numbers(query, 50, 100)
         try:
             before=int(query.get('before',0))
+            require_sqlite_integer(before, 'before')
         except (TypeError,ValueError) as parse_error:
             raise Problem(400,'before must be an integer') from parse_error
         require(before>=0,'before must be a nonnegative event ID')
@@ -4297,6 +4299,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
     def events(self, after: int | str, project: str | None = None, limit: int = 500) -> list[dict]:
         try:
             after = int(after)
+            require_sqlite_integer(after, 'after')
         except (TypeError,ValueError) as parse_error:
             raise Problem(400,'after must be an event ID') from parse_error
         with self.connect() as db:
