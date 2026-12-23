@@ -51,6 +51,14 @@ class Audit(unittest.TestCase):
         self.assertEqual(self.store.audit({'project_id':'other'})['items'],[])
         with self.assertRaises(Problem):
             self.store.audit({'before': 'invalid'})
+        with self.store.transaction() as db:
+            db.execute('DROP INDEX IF EXISTS event_project')
+        migrated = Store(self.store.path)
+        for query in ({}, {'before': 9}, {'project_id': 'app'}, {'event_type': 'status'}, {'event_type': 'completed'}):
+            sql = next(q for q in test_http.traced(migrated, migrated.audit, query) if 'task_title' in q)
+            with self.subTest(bench_302=query), migrated.connect() as db:
+                plan = [row[3] for row in db.execute('EXPLAIN QUERY PLAN ' + sql)]
+                self.assertNotIn('USE TEMP B-TREE FOR ORDER BY', plan)
 
     def test_filtered_http_and_mcp_contract(self) -> None:
         client = test_http.HTTP()
@@ -112,26 +120,16 @@ class Audit(unittest.TestCase):
 
     def test_record_slate_and_audit_filtering(self) -> None:
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')
-        slate = self.store.record_slate({
+        metadata = {
             'task_ids': [self.task['id'], t2['id']],
             'total_complexity': 7,
             'time_budget_hours': 3.0,
             'rationale': 'Planned primary and secondary features for 3-hour period'
-        }, 'worker-1')
-        self.assertEqual(slate['kind'], 'slate')
-        self.assertEqual(slate['actor'], 'worker-1')
-        self.assertEqual(slate['metadata']['task_ids'], [self.task['id'], t2['id']])
-        self.assertEqual(slate['metadata']['total_complexity'], 7)
-        self.assertEqual(slate['metadata']['time_budget_hours'], 3.0)
-
-        audit = self.store.audit({'event_type':'slate'})
-        self.assertEqual(len(audit['items']), 1)
-        item = audit['items'][0]
-        self.assertEqual(item['kind'], 'slate')
-        self.assertEqual(item['metadata']['task_ids'], [self.task['id'], t2['id']])
-        self.assertEqual(item['metadata']['total_complexity'], 7)
-        self.assertEqual(item['metadata']['time_budget_hours'], 3.0)
-        self.assertEqual(item['metadata']['rationale'], 'Planned primary and secondary features for 3-hour period')
+        }
+        slate = self.store.record_slate(metadata, 'worker-1')
+        self.assertEqual((slate['kind'], slate['actor'], slate['metadata']), ('slate', 'worker-1', metadata))
+        items = self.store.audit({'event_type':'slate'})['items']
+        self.assertEqual([(item['kind'], item['metadata']) for item in items], [('slate', metadata)])
 
         client = test_http.HTTP()
         client.server = type('Server', (), {'store': self.store})()
@@ -151,13 +149,9 @@ class Audit(unittest.TestCase):
             })
             self.assertEqual(request.call_args.args[1], '/api/slates')
 
-        with self.assertRaises(Problem):
-            self.store.record_slate({'task_ids': []}, 'worker-1')
-        with self.assertRaises(Problem):
-            self.store.record_slate({'task_ids': ['NONEXISTENT-99'], 'total_complexity': 3}, 'worker-1')
-        with self.assertRaises(Problem):
-            self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': -1}, 'worker-1')
-        with self.assertRaises(Problem):
-            self.store.record_slate(
-                {'task_ids': [self.task['id']], 'total_complexity': 3, 'time_budget_hours': -1}, 'worker-1'
-            )
+        key = self.task['id']
+        for body in ({'task_ids': []}, {'task_ids': ['NONEXISTENT-99'], 'total_complexity': 3},
+                     {'task_ids': [key], 'total_complexity': -1},
+                     {'task_ids': [key], 'total_complexity': 3, 'time_budget_hours': -1}):
+            with self.subTest(body=body), self.assertRaises(Problem):
+                self.store.record_slate(body, 'worker-1')

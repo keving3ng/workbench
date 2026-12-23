@@ -516,6 +516,7 @@ class ReviewOutcome:
     submit_problems: list | None
 
 
+RARE_AUDIT_TYPES = ('created', 'review', 'slate', 'schedule')
 AUDIT_METADATA_FIELDS = (
     'machine',
     'coordinator',
@@ -907,6 +908,7 @@ idempotency_key FROM milestones''')
         db.execute('CREATE INDEX IF NOT EXISTS task_completion ON tasks(status,completed_at,id)')
         db.execute('CREATE INDEX IF NOT EXISTS event_kind_ticket ON events(kind,task_id,id)')
         db.execute('CREATE INDEX IF NOT EXISTS event_project_time ON events(project_id,created_at)')
+        db.execute('CREATE INDEX IF NOT EXISTS event_project ON events(project_id,id)')
         if 'complexity' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN complexity INTEGER')
         for operation in ('INSERT','UPDATE OF complexity'):
@@ -4061,10 +4063,10 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             ),
             'release': "e.kind='release'",
             'created': "e.kind='created'",
-            'status': "e.kind IN ('updated','review_decided','block_expired')",
+            'status': "+e.kind IN ('updated','review_decided','block_expired')",
             'completed': (
-                "json_valid(e.body) AND ((e.kind='updated' AND json_extract(e.body,'$.status')='done') OR "
-                "(e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))"
+                "json_valid(e.body) AND ((+e.kind='updated' AND json_extract(e.body,'$.status')='done') OR "
+                "(+e.kind='review_decided' AND json_extract(e.body,'$.to')='done'))"
             ),
             'review': (
                 "e.kind IN ('review_decided','document_approve','document_answer','document_reject',"
@@ -4083,21 +4085,27 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         except (TypeError,ValueError) as parse_error:
             raise Problem(400,'before must be an integer') from parse_error
         require(before>=0,'before must be a nonnegative event ID')
+        project_id = query.get('project_id')
+        scope, params = '', []
+        if before:
+            scope, params = ' AND e.id<?', [before]
+        if project_id is not None:
+            scope += ' AND +e.project_id=?' if event_type in RARE_AUDIT_TYPES else ' AND e.project_id=?'
+            params.append(project_id)
         with self.connect() as db:
-            self.require_project(db,query.get('project_id'))
+            self.require_project(db, project_id)
             rows = db.execute(
                 """SELECT e.*,t.title AS task_title FROM events e LEFT JOIN tasks t ON t.id=e.task_id
-                WHERE (?=0 OR e.id<?) AND (? IS NULL OR e.project_id=?)
-                AND (e.kind IN \
+                WHERE (+e.kind IN \
 ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred',\
 'claim_expired_requeued','block_expired','release','created','review_decided','document_approve','document_answer','document_reject',\
 'document_request_changes','task_delivered','slate','schedule_triggered') OR
-                     (e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
+                     (+e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
 json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""
                 + filters[event_type]
-                + """) ORDER BY e.id DESC LIMIT ?""",
-                (before, before, query.get('project_id'), query.get('project_id'), limit + 1),
+                + ')' + scope + ' ORDER BY e.id DESC LIMIT ?',
+                (*params, limit + 1),
             ).fetchall()
             items=[self._audit_item(db, row) for row in rows[:limit]]
             return {'items':items,'next_before':items[-1]['id'] if len(rows)>limit else None}

@@ -1,11 +1,13 @@
 import io
 import json
 import re
+import sqlite3
 import tempfile
 import time
 import unicodedata
 import unittest
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -28,6 +30,20 @@ class Socket:
 
 class QuietHandler(Handler):
     def log_message(self,*args) -> None:pass
+
+def traced(store: Store, call: Callable[..., object], *args: object) -> list[str]:
+    statements: list[str] = []
+    connect = store.connect
+
+    def tracing() -> sqlite3.Connection:
+        db = connect()
+        db.set_trace_callback(statements.append)
+        return db
+
+    with patch.object(store, 'connect', tracing):
+        call(*args)
+    return statements
+
 
 class HTTP(unittest.TestCase):
     def setUp(self) -> None:
