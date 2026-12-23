@@ -22,18 +22,24 @@
     };
   }
 
-  function missingResolution(graph, task) {
+  function isOpenTarget(graph, id) {
+    const task = graph.byId.get(id);
+    if (task) return isOpen(task);
+    return graph.outside.has(id) || graph.missing.includes(id);
+  }
+
+  function resolutionTarget(graph, task) {
     if (task.status !== 'blocked') return [];
     const named = task.blocker?.resolution?.task_id;
     if (typeof named !== 'string') return [];
     const id = named.trim().toUpperCase();
-    return graph.missing.includes(id) ? [id] : [];
+    return isOpenTarget(graph, id) ? [id] : [];
   }
 
   function openPrerequisites(graph, task) {
     const children = graph.tasks.filter(child => child.parent_id === task.id && isOpen(child)).map(child => child.id);
-    const unavailable = missingResolution(graph, task);
-    return [...new Set([...(task.blocked_by || []), ...children, ...unavailable])].sort(byNumber);
+    const named = resolutionTarget(graph, task);
+    return [...new Set([...(task.blocked_by || []), ...children, ...named])].sort(byNumber);
   }
 
   function stateOf(graph, task) {

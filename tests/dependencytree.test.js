@@ -97,3 +97,10 @@ test('BENCH-246: successors in other milestones count once apart from this miles
   assert.deepEqual(found.blockers.map(b => b.id), ['OUT-1', 'M-1']);
   assert.deepEqual([tree.focus(tasks, summary, 'M-1').impact.elsewhere], [3]);
 });
+
+test('Resolution blocker regression: focus lists the open ticket a blocked ticket names as its resolution', () => {
+  const tasks = [open('M-1'), open('M-2', [], { status: 'blocked', blocker: { resolution: { task_id: 'm-1' } } })];
+  const summary = { member_states: { 'M-1': { state: 'executable', flags: [] }, 'M-2': { state: 'waiting_on_dependencies', flags: ['dependencies'] } } };
+  const found = tree.focus(tasks, summary, 'M-2');
+  assert.deepEqual([found.blockers.map(b => [b.id, b.open]), found.readiness], [[['M-1', true]], 'waiting']);
+});
