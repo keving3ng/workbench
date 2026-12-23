@@ -15,6 +15,7 @@ let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,stor
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
 const projectTabs={};
+let droppedFilters=initialRoute.droppedFilters||[];
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
 const noTicketFilters={query:'',project:'',state:''};
 const noMilestoneListFilters={scope:'',lifecycle:'',attention:''};
@@ -72,6 +73,7 @@ function refreshWorkspace(){load().catch(error=>showConnectionProblem(true,error
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
 function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters,milestoneListFilters,dependencyFocus,dependencyFrom};}
 function writeRoute(mode='push'){
+  droppedFilters=[];
   if(!resource)milestonePage='';
   const depth=mode==='replace'&&milestonePage?history.state?.milestoneDepth:0;
   WorkbenchNavigation.commit(history,routeState(),mode,location.pathname);
@@ -79,7 +81,7 @@ function writeRoute(mode='push'){
   resourceHistory=Boolean(resource);
 }
 function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;restoringLocation=wasRestoring;}
-function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;milestoneListFilters=route.milestoneListFilters||noMilestoneListFilters;dependencyFocus=route.dependencyFocus||'';dependencyFrom=route.dependencyFrom||'';missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
+function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;droppedFilters=route.droppedFilters||[];search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;milestoneListFilters=route.milestoneListFilters||noMilestoneListFilters;dependencyFocus=route.dependencyFocus||'';dependencyFrom=route.dependencyFrom||'';missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
 async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(WorkbenchNavigation.isMilestone(id)){if(!milestonePage)await openMilestone(id,'replace');}else await openTask(id,{writeHistory:false});}
 window.addEventListener('popstate',()=>{
   const open=['task-dialog','document-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
@@ -188,12 +190,20 @@ async function load(reset=false){
   }
   showConnectionProblem(false);
 }
+async function dropMissingMilestone(sequence){
+  const found=await fetchMilestonePage(milestoneFilter);
+  if(sequence!==loadSequence||!found.missing)return;
+  droppedFilters=[...droppedFilters,{name:'milestone',value:milestoneFilter}];
+  milestoneFilter='';
+}
 async function loadView(sequence,reset,optional){
   const seenMarker=(await api('/change-marker')).marker;
   if(reset){page=0;audit.reset();}
   updateReviewBadge();
   updateActionsCount();
   if(view==='audit'&&!audit.state.items.length){const result=await api('/audit?'+audit.query());if(sequence!==loadSequence)return;audit.receive(result);}
+  if(view==='tasks'&&milestoneFilter)await dropMissingMilestone(sequence);
+  if(sequence!==loadSequence)return;
   const query=new URLSearchParams({limit:String((page+1)*100)});
   if(selected)query.set('project_id',selected);
   if(search)query.set('q',search);
@@ -206,7 +216,7 @@ async function loadView(sequence,reset,optional){
   const dashboardRequest=view==='tasks'?optional.read(api('/dashboard?'+dashboardQuery),null):Promise.resolve(null);
   const projectsRequest=optional.read(api('/projects').then(found=>{projects=found.items;return found;}),{items:projects});
   const countsRequest=optional.read(api('/task-counts?'+countQuery),{});
-  const [dash,p,t,counts,reviews]=await settleAll([dashboardRequest,projectsRequest,WorkbenchTaskGroups.fetchPage(api,view,query,(page+1)*100),countsRequest,view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
+  const [dash,p,t,counts,reviews]=await settleAll([dashboardRequest,projectsRequest,WorkbenchTaskGroups.fetchPage(api,droppedFilters.length?'':view,query,(page+1)*100),countsRequest,view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
   if(sequence!==loadSequence)return;
   taskCounts=counts.counts||{};
   dashboardData=dash;
@@ -218,12 +228,12 @@ async function loadView(sequence,reset,optional){
   if(view==='actions')yourActions=await api('/your-actions'+(selected?'?'+new URLSearchParams({project_id:selected}):''));
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   const finishedQuery=selected?'?'+new URLSearchParams({project_id:selected}):'';
-  const showFinished=view==='tasks'&&tab==='blocked'&&!search;
+  const showFinished=view==='tasks'&&tab==='blocked'&&!search&&!droppedFilters.length;
   finishedTasks=showFinished?(await api('/tasks/probably-finished'+finishedQuery)).items:[];
   const milestonesRequest=fetchMilestones();
   milestones=view==='milestones'?await milestonesRequest:await optional.read(milestonesRequest,milestones);
   if(view==='milestones'&&milestonePage)currentMilestone=await fetchMilestonePage(milestonePage);
-  if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=(await api('/documents?'+query)).items;}
+  if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=droppedFilters.length?[]:(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
   if(view==='schedules'){const schedQuery=new URLSearchParams({limit:'500'});if(selected)schedQuery.set('project_id',selected);if(search)schedQuery.set('q',search);schedules=(await api('/schedules?'+schedQuery)).items;}
   if(view==='tokens')tokenStatus=await WorkbenchTokenStatus.fetchStatus(api);
@@ -503,7 +513,8 @@ function drawPage(){
     const heading=el('div',undefined,'group-title');heading.append(dot(state),document.createTextNode(state==='review'?'Needs attention (reviews)':names[state]),el('span',String(WorkbenchTaskGroups.headingCount(state,rows,taskCounts)),'count'));list.append(heading);
     rows.forEach(task=>list.append(taskRow(task)));
   });
-  if(!filtered.length&&!(tab==='blocked'&&finishedTasks.length)){const emptyCopy=tab==='blocked'?['No blocked tasks','Tasks waiting on another task or prerequisite will appear here.']:tab==='review'||tab==='attention'?['Nothing awaiting your review','When an agent submits work for review, it will appear here.']:['Room for your next idea','Create a task, give it context, and let an agent take it from here.'];list.append(empty(search?'No matching tasks':emptyCopy[0],search?'Try another search or project.':emptyCopy[1]));}
+  if(droppedFilters.length)list.append(empty('Nothing to show',WorkbenchNavigation.droppedNote(droppedFilters)));
+  else if(!filtered.length&&!(tab==='blocked'&&finishedTasks.length)){const emptyCopy=tab==='blocked'?['No blocked tasks','Tasks waiting on another task or prerequisite will appear here.']:tab==='review'||tab==='attention'?['Nothing awaiting your review','When an agent submits work for review, it will appear here.']:['Room for your next idea','Create a task, give it context, and let an agent take it from here.'];list.append(empty(search?'No matching tasks':emptyCopy[0],search?'Try another search or project.':emptyCopy[1]));}
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${filtered.length} tasks shown${more?' · Load more for remaining tasks':''}${search?' · Search results':''}`;
 }
 async function openTask(id,{writeHistory=true}={}){
@@ -767,7 +778,8 @@ function renderDocumentList(){
   });
   const list=$('#task-list');list.replaceChildren();
   documents.forEach(doc=>{const row=el('button',undefined,'document-row');const main=el('div');main.append(el('div',doc.title,'document-title'),el('div',`${doc.task_id||doc.project_id} · ${doc.kind||workTypes[doc.work_type]||'Document'} · Revision ${doc.revision}`,'document-subtitle'));row.append(main,el('span',documentStates[doc.status],'document-status '+doc.status),el('span',date(doc.updated_at),'updated'));row.onclick=()=>openDocument(doc.id);list.append(row);});
-  if(!documents.length)list.append(empty('Nothing here yet',documentTab==='in_review'?'Documents submitted by your agents will appear here for your review.':'Documents stay attached to their tasks, with every revision and decision preserved.'));
+  if(droppedFilters.length)list.append(empty('Nothing to show',WorkbenchNavigation.droppedNote(droppedFilters)));
+  else if(!documents.length)list.append(empty('Nothing here yet',documentTab==='in_review'?'Documents submitted by your agents will appear here for your review.':'Documents stay attached to their tasks, with every revision and decision preserved.'));
   $('#load-more').hidden=!more;$('#list-summary').textContent=`${documents.length} documents shown${more?' · Load more available':''}`;
 }
 let reviewConfirmation='';const reviewContentCache=new Map();

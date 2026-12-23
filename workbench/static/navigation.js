@@ -7,6 +7,7 @@
     'active', 'all', 'attention', 'needs_spec', 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done',
     'cancelled'
   ]);
+  const workTypes = ['planned', 'experimental', 'research', 'proposal'];
 
   function canonicalStatus(status) {
     if (status === 'backlog') return 'needs_spec';
@@ -21,21 +22,39 @@
     }
   }
 
+  function linkFilters(query, view) {
+    const milestone = query.get('milestone') || '';
+    const workType = query.get('work_type') || '';
+    const dropped = [];
+    if (view === 'tasks' && milestone && !isMilestone(milestone)) dropped.push({ name: 'milestone', value: milestone });
+    if (workType && !workTypes.includes(workType)) dropped.push({ name: 'work type', value: workType });
+    return {
+      milestone: isMilestone(milestone) ? milestone : '',
+      workType: workTypes.includes(workType) ? workType : '',
+      ...(dropped.length ? { droppedFilters: dropped } : {})
+    };
+  }
+
+  function droppedNote(droppedFilters) {
+    const missing = droppedFilters.map(({ name, value }) => `There is no ${name} called “${value}”.`);
+    return [...missing, 'Choose another filter to see the list.'].join(' ');
+  }
+
   function parse(urlLike) {
     const url = new URL(urlLike, 'http://workbench.local');
     const query = url.searchParams;
     const requestedView = query.get('view');
+    const view = views.has(requestedView) ? requestedView : 'tasks';
     const requestedStatus = canonicalStatus(query.get('status'));
     const hash = decodeOrKeep(url.hash.slice(1));
     return {
-      view: views.has(requestedView) ? requestedView : 'tasks',
+      view,
       project: query.get('project') || '',
       status: statuses.has(requestedStatus) ? requestedStatus : 'active',
       sort: ['name', 'updated', 'name_desc', 'active', 'created'].includes(query.get('sort')) ? query.get('sort') : null,
       taskSort: ['task','priority','agent','updated','completed'].includes(query.get('task_sort')) ? query.get('task_sort') : '',
       taskDirection: ['asc','desc'].includes(query.get('task_order')) ? query.get('task_order') : '',
-      milestone: query.get('milestone') || '',
-      workType: query.get('work_type') || '',
+      ...linkFilters(query, view),
       query: query.get('q') || '',
       documentStatus: ['in_review', 'draft', 'published', 'approved', 'answered', 'changes_requested', 'rejected', 'all'].includes(query.get('document_status')) ? query.get('document_status') : 'in_review',
       documentRevision: /^[1-9]\d*$/.test(query.get('revision') || '') ? Number(query.get('revision')) : null,
@@ -139,7 +158,7 @@
   }
 
   function homeTab(urlLike, navigationType, stored) {
-    if (opensAtList(urlLike, navigationType)) return 'tasks';
+    if (opensAtList(urlLike, navigationType) || parse(urlLike).droppedFilters) return 'tasks';
     return stored === 'tasks' ? 'tasks' : 'stats';
   }
 
@@ -148,7 +167,7 @@
     return projectChoices[project] === 'stats' ? 'stats' : 'tasks';
   }
 
-  const api = { parse, build, commit, opensAtList, homeTab, pageTab, isMilestone };
+  const api = { parse, build, commit, opensAtList, homeTab, pageTab, isMilestone, droppedNote };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

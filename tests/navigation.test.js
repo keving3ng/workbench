@@ -22,10 +22,17 @@ test('round trips task-list state and keeps deep links encoded', () => {
 });
 
 test('old backlog bookmarks open the needs_spec list', () => {
-  assert.equal(navigation.parse('/?status=backlog').status, 'needs_spec');
-  assert.equal(navigation.parse('/?status=needs_spec').status, 'needs_spec');
-  assert.equal(navigation.parse('/?status=attention').status, 'review');
-  assert.equal(navigation.parse('/?status=bogus').status, 'active');
+  const opened = { backlog: 'needs_spec', needs_spec: 'needs_spec', attention: 'review', bogus: 'active' };
+  for (const [status, list] of Object.entries(opened)) assert.equal(navigation.parse(`/?status=${status}`).status, list);
+});
+
+test('BENCH-298: a mistyped link filter is dropped and named, and every server work type is kept', () => {
+  const source = require('node:fs').readFileSync(`${__dirname}/../workbench/work_types.py`, 'utf8');
+  for (const [, type] of source.matchAll(/'(\w+)'/g)) assert.equal(navigation.parse(`/?work_type=${type}`).workType, type);
+  const { milestone, workType, droppedFilters } = navigation.parse('/?milestone=bogus&work_type=zzz');
+  assert.deepEqual([milestone, workType, navigation.homeTab('/?work_type=zzz', 'navigate', 'stats')], ['', '', 'tasks']);
+  assert.equal(navigation.parse('/?view=documents&milestone=bogus').droppedFilters, undefined);
+  assert.match(navigation.droppedNote(droppedFilters), /milestone called “bogus”.*work type called “zzz”/);
 });
 
 test('restores a selected document revision from a copied URL', () => {
@@ -60,20 +67,16 @@ test('uses push entries for navigation and replace entries for in-place refineme
   const state = { view: 'tasks', status: 'review', resource: 'BENCH-19' };
   navigation.commit(history, state, 'push', '/');
   navigation.commit(history, { ...state, resource: '' }, 'replace', '/');
-  assert.equal(calls[0][0], 'push');
-  assert.equal(calls[0][3], '/?status=review#BENCH-19');
-  assert.equal(calls[0][1].workbenchResource, true);
-  assert.equal(calls[1][0], 'replace');
-  assert.equal(calls[1][3], '/?status=review');
-  assert.equal(calls[1][1].workbenchResource, false);
+  assert.deepEqual(calls, [
+    ['push', { workbenchResource: true }, '', '/?status=review#BENCH-19'],
+    ['replace', { workbenchResource: false }, '', '/?status=review']
+  ]);
 });
-
 
 test('audit event filter survives reload/history URLs and rejects unknown values', () => {
   const url=navigation.build({view:'audit',project:'bench',auditType:'completed',resource:''});
   assert.equal(url,'/?view=audit&project=bench&audit_type=completed');
-  assert.equal(navigation.parse(url).auditType,'completed');
-  assert.equal(navigation.parse(url).project,'bench');
+  assert.deepEqual([navigation.parse(url).auditType, navigation.parse(url).project], ['completed', 'bench']);
   assert.equal(navigation.parse('/?view=audit&audit_type=invalid').auditType,'');
   assert.equal(navigation.build({view:'audit',auditType:''}),'/?view=audit');
 });
