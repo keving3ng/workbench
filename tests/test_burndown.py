@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from workbench import burndown, dashboard
 from workbench.errors import Problem
@@ -184,7 +185,9 @@ class BurndownBench153(unittest.TestCase):
     def test_bench_164_replay_scores_each_past_day_against_what_happened(self) -> None:
         self.history(days=40, complexity=2)
         self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 6 * DAY + 3600})
-        data = self.build()
+        with patch.object(burndown, 'day_index', wraps=burndown.day_index) as bench_304_day_index:
+            data = self.build()
+        self.assertLess(bench_304_day_index.call_count, 1000)
         self.assertEqual((data['queues']['ready']['error_days'], data['queues']['urgent']['error_days']), (0.0, 2.5))
         db = self.store.connect()
         try:

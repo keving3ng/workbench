@@ -4,9 +4,12 @@ import math
 import random
 import sqlite3
 import statistics
+import threading
 from bisect import bisect_left
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from itertools import accumulate, islice
+from itertools import accumulate, count, islice
+from operator import attrgetter
 
 from workbench.dashboard import CLAIM_KINDS, DAY, blocked_owner, day_index, day_label
 
@@ -16,6 +19,7 @@ RUNS = 500
 SEED = 153
 CAP_DAYS = 365
 CHUNK_DAYS = 32
+PICK_CACHE_SIZE = 8
 BULK_SIZE = 5
 BULK_SECONDS = 600
 DEFAULT_POINTS = 1.0
@@ -65,6 +69,8 @@ class Ticket:
     priority: int = 2
     work_type: str = 'planned'
     usage: float | None = None
+    created_day: int = 0
+    done_day: int | None = None
 
 
 @dataclass
@@ -107,18 +113,23 @@ def size_by_complexity(tickets: list[Ticket], learned: bool, before: float | Non
     groups = SIZE_GROUPS if learned else (('project_id',),)
     tables = []
     for fields in groups:
-        found: dict[tuple, list[int]] = {}
+        group_of = attrgetter(*fields)
+        found: dict[object, list[int]] = {}
         for ticket in finished:
-            found.setdefault(tuple(getattr(ticket, f) for f in fields), []).append(ticket.complexity)
+            found.setdefault(group_of(ticket), []).append(ticket.complexity)
         least = MIN_MATCHES if learned else 1
-        tables.append((fields, {key: float(statistics.median(v)) for key, v in found.items() if len(v) >= least}))
+        tables.append((group_of, {key: float(statistics.median(v)) for key, v in found.items() if len(v) >= least}))
     for ticket in tickets:
         ticket.estimated = ticket.complexity is None
         if ticket.complexity is not None:
             ticket.size = float(ticket.complexity)
             continue
-        matches = (table.get(tuple(getattr(ticket, f) for f in fields)) for fields, table in tables)
-        ticket.size = next((size for size in matches if size), overall)
+        ticket.size = overall
+        for group_of, table in tables:
+            size = table.get(group_of(ticket))
+            if size:
+                ticket.size = size
+                break
 
 
 def bulk_closed(tickets: list[Ticket]) -> set[str]:
@@ -162,7 +173,7 @@ def attach_usage(db: sqlite3.Connection, tickets: dict[str, Ticket]) -> None:
             ticket.usage = float(turns)
 
 
-def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
+def load(db: sqlite3.Connection, project_id: str | None, clock: 'Clock') -> Facts:
     clause, params = ('AND t.project_id=?', (project_id,)) if project_id else ('', ())
     rows = db.execute(
         f"""SELECT t.id, t.project_id, t.title, t.status, t.complexity, t.created_at, t.completed_at, t.blocker,
@@ -182,6 +193,9 @@ def load(db: sqlite3.Connection, project_id: str | None) -> Facts:
     bulk = bulk_closed(values)
     excluded = {'cancelled': 0, 'retroactive': 0, 'bulk': 0, 'umbrella': 0}
     for ticket in values:
+        ticket.created_day = clock.day(ticket.created_at)
+        if ticket.status == 'done' and ticket.completed_at is not None:
+            ticket.done_day = clock.day(ticket.completed_at)
         reason = exclusion(ticket, retroactive, reevaluated | bulk, parents)
         if reason:
             ticket.counted = False
@@ -231,7 +245,7 @@ def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = Non
     counted = [t for t in facts.tickets if t.counted]
     if not counted:
         return []
-    first = max(clock.today - HISTORY_DAYS, min(clock.day(t.created_at) for t in counted))
+    first = max(clock.today - HISTORY_DAYS, min(t.created_day for t in counted))
     days = [day for day in range(first, clock.today) if day not in skip]
     done = dict.fromkeys(days, 0.0)
     arrived = dict.fromkeys(days, 0.0)
@@ -239,13 +253,13 @@ def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = Non
     for ticket in counted:
         if priorities is not None and ticket.priority not in priorities:
             continue
-        if ticket.status == 'done' and ticket.completed_at is not None and clock.day(ticket.completed_at) in skip:
+        if ticket.done_day in skip:
             continue
-        if ticket.status == 'done' and ticket.completed_at is not None and clock.day(ticket.completed_at) in done:
-            done[clock.day(ticket.completed_at)] += ticket.size
-            finished[clock.day(ticket.completed_at)] += 1
-        if ticket.active and clock.day(ticket.created_at) in arrived:
-            arrived[clock.day(ticket.created_at)] += ticket.size
+        if ticket.done_day in done:
+            done[ticket.done_day] += ticket.size
+            finished[ticket.done_day] += 1
+        if ticket.active and ticket.created_day in arrived:
+            arrived[ticket.created_day] += ticket.size
     return [(done[day], arrived[day], finished[day]) for day in days]
 
 
@@ -270,13 +284,36 @@ def first_reach(peaks: list[float], target: float) -> float:
     return math.inf if index >= len(peaks) else index + 1
 
 
-def sample_path(rng: random.Random, days: list[tuple[float, float]], cum_weights: list[float], goal: float,
+class DayPicks:
+    def __init__(self, day_count: int, seed: int) -> None:
+        self.rng = random.Random(seed)
+        self.indexes = range(day_count)
+        self.cum_weights = list(accumulate(weights(day_count)))
+        self.chunks: list[bytes] = []
+        self.lock = threading.Lock()
+
+    def chunk(self, position: int) -> bytes:
+        with self.lock:
+            while len(self.chunks) <= position:
+                self.chunks.append(bytes(self.rng.choices(self.indexes, cum_weights=self.cum_weights, k=CHUNK_DAYS)))
+            return self.chunks[position]
+
+    def stream(self) -> Iterator[bytes]:
+        return map(self.chunk, count())
+
+
+@functools.lru_cache(maxsize=PICK_CACHE_SIZE)
+def day_picks(day_count: int, seed: int) -> DayPicks:
+    return DayPicks(day_count, seed)
+
+
+def sample_path(chunks: Iterator[bytes], days: tuple[tuple[float, float], ...], goal: float,
                 arrivals: bool) -> tuple[list[float], list[float]]:
     done_path: list[float] = [0.0]
     net_path: list[float] = [0.0]
     peaks: list[float] = [0.0]
     while len(done_path) <= CAP_DAYS and (done_path[-1] < goal or (arrivals and peaks[-1] < goal)):
-        picks = rng.choices(days, cum_weights=cum_weights, k=CHUNK_DAYS)
+        picks = [days[index] for index in next(chunks)]
         done_path += islice(accumulate([p[0] for p in picks], initial=done_path[-1]), 1, None)
         if arrivals:
             net = list(islice(accumulate([p[0] - p[1] for p in picks], initial=net_path[-1]), 1, None))
@@ -294,15 +331,14 @@ def simulate(days: list[tuple[float, float]], targets: dict[str, float], arrival
 def simulate_inputs(days: tuple[tuple[float, float], ...], target_items: tuple[tuple[str, float], ...], arrivals: bool,
                     runs: int, seed: int) -> dict:
     targets = dict(target_items)
-    rng = random.Random(seed)
-    cum_weights = list(accumulate(weights(len(days))))
+    chunks = day_picks(len(days), seed).stream()
     goal = max(targets.values(), default=0)
     smallest = min(targets.values(), default=0)
     results: dict[str, dict[str, list[float]]] = {key: {'alone': [], 'arrivals': []} for key in targets}
     stuck = 0
     for _ in range(runs):
         with_arrivals = arrivals and stuck * 2 <= runs
-        done_path, net_peaks = sample_path(rng, days, cum_weights, goal, with_arrivals)
+        done_path, net_peaks = sample_path(chunks, days, goal, with_arrivals)
         stuck += with_arrivals and first_reach(net_peaks, smallest) == math.inf
         for key, target in targets.items():
             results[key]['alone'].append(first_reach(done_path, target))
@@ -584,7 +620,7 @@ def most_accurate(errors: dict[str, float | None]) -> Method:
 def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
           method: Method | None = None) -> dict:
     clock = Clock(now, offset_minutes * 60)
-    facts = load(db, project_id)
+    facts = load(db, project_id, clock)
     scores = unit_errors(facts, clock) if method is None else {}
     method = method or most_accurate(scores)
     errors = {URGENT: typical_error(replay(facts, clock, method, URGENT)),
@@ -757,7 +793,7 @@ def most_blocked(facts: Facts) -> dict | None:
 def compare(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
             days: int = REPLAY_DAYS) -> list[dict]:
     clock = Clock(now, offset_minutes * 60)
-    facts = load(db, project_id)
+    facts = load(db, project_id, clock)
     rows = []
     for method in METHODS:
         row = {'key': method.key, 'label': method.label}
