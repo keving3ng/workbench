@@ -46,6 +46,7 @@
         reviewKey: query.get('review_item') || ''
       } : {}),
       ...milestonePage(query, requestedView, hash),
+      ...milestoneList(query, requestedView),
       resource: hash.includes('/') ? '' : hash
     };
   }
@@ -61,6 +62,27 @@
     const tab = ['tickets', 'dependencies', 'analytics'].includes(query.get('milestone_tab')) ? query.get('milestone_tab') : 'overview';
     const filters = { query: query.get('ticket_q') || '', project: query.get('ticket_project') || '', state: query.get('ticket_state') || '' };
     return { milestonePage: page, milestoneTab: tab, ticketFilters: tab === 'tickets' ? filters : { query: '', project: '', state: '' } };
+  }
+
+  const LIST_FILTERS = [
+    ['scope', 'milestone_scope', ['workspace', 'project']],
+    ['lifecycle', 'milestone_lifecycle', ['planned', 'active', 'done', 'cancelled']],
+    ['attention', 'milestone_attention', ['you', 'stuck', 'startable', 'unclear']]
+  ];
+
+  function milestoneList(query, requestedView) {
+    if (requestedView !== 'milestones') return {};
+    const filters = {};
+    for (const [key, name, allowed] of LIST_FILTERS) filters[key] = allowed.includes(query.get(name)) ? query.get(name) : '';
+    return { milestoneListFilters: filters };
+  }
+
+  function setMilestoneList(query, state) {
+    if (state.view !== 'milestones') return;
+    const filters = state.milestoneListFilters || {};
+    for (const [key, name] of LIST_FILTERS) {
+      if (filters[key]) query.set(name, filters[key]);
+    }
   }
 
   function setMilestonePage(query, state) {
@@ -91,6 +113,7 @@
     if (state.view === 'reviews' && state.reviewIndex > 0) query.set('review_index', String(state.reviewIndex));
     if (state.view === 'reviews' && state.reviewKey) query.set('review_item', state.reviewKey);
     if (state.resource?.startsWith('DOC-') && state.documentRevision) query.set('revision', String(state.documentRevision));
+    setMilestoneList(query, state);
     const hash = setMilestonePage(query, state) || state.resource;
     const search = query.toString();
     return `${pathname}${search ? `?${search}` : ''}${hash ? `#${encodeURIComponent(hash)}` : ''}`;

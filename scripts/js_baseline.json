@@ -2,8 +2,8 @@
   "exceptions": [],
   "layout": {
     "workbench/static/app.js": {
-      "long_lines": 176,
-      "multi_statement_lines": 253
+      "long_lines": 164,
+      "multi_statement_lines": 242
     },
     "workbench/static/blockers.js": {
       "long_lines": 5,

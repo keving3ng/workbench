@@ -17,6 +17,8 @@ let reviewLoad=null,yourActions={items:[],count:0};
 const projectTabs={};
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
 const noTicketFilters={query:'',project:'',state:''};
+const noMilestoneListFilters={scope:'',lifecycle:'',attention:''};
+let milestoneListFilters=initialRoute.milestoneListFilters||noMilestoneListFilters,milestoneHistoryOpen=false;
 let milestonePage=initialRoute.milestonePage||'',milestoneTab=initialRoute.milestoneTab||'overview',ticketFilters=initialRoute.ticketFilters||noTicketFilters;
 let missingRow='',pendingPlace=null;
 let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
@@ -74,7 +76,7 @@ function showConnectionProblem(failed,message){
 }
 function refreshWorkspace(){load().catch(error=>showConnectionProblem(true,error.message));}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
-function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters};}
+function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters,milestoneListFilters};}
 function writeRoute(mode='push'){
   if(!resource)milestonePage='';
   const depth=mode==='replace'&&milestonePage?history.state?.milestoneDepth:0;
@@ -83,7 +85,7 @@ function writeRoute(mode='push'){
   resourceHistory=Boolean(resource);
 }
 function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;restoringLocation=wasRestoring;}
-function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
+function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;milestoneListFilters=route.milestoneListFilters||noMilestoneListFilters;missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
 async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(WorkbenchNavigation.isMilestone(id)){if(!milestonePage)await openMilestone(id,'replace');}else await openTask(id,{writeHistory:false});}
 window.addEventListener('popstate',()=>{
   const open=['task-dialog','document-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
@@ -1092,18 +1094,53 @@ function boardroomSummaryPanel(summary){
   return panel;
 }
 function renderMilestoneList(){
-  const tabs=$('#tabs');tabs.replaceChildren(el('span','Larger project outcomes','tab active'));const list=$('#task-list');list.replaceChildren();
-  const filtered=milestones.filter(m=>(!selected||(m.project_ids||[m.project_id]).includes(selected))&&(!search||[m.title,m.description,m.id].some(text=>text.toLowerCase().includes(search.toLowerCase()))));
-  filtered.forEach(m=>{const card=el('button',undefined,'milestone-card');card.dataset.milestoneId=m.id;const head=el('div',undefined,'milestone-card-heading');head.append(el('span',m.id,'ticket-key'),el('span',milestoneNames[m.status],'pill'));if(m.dispatch_hold_active)head.append(el('span','Dispatch hold','pill'));card.append(head,el('p',(m.project_id?'':'Workspace initiative'+((m.projects||[]).length?' · ':''))+((m.projects||[]).map(p=>p.name).join(' · ')||(m.project_id?m.project_name||m.project_id:'')),'project-context-repo'),el('h2',m.title),el('p',m.outcome||m.description,'muted'));const bar=el('progress');bar.max=100;bar.value=m.summary.percent;card.append(bar,...milestoneSummaryLines(m,false));card.onclick=()=>openMilestone(m.id);list.append(card);});
-  if(!filtered.length)list.append(empty('Plan the bigger picture','Create a milestone for a feature or outcome, then organize its tickets and subtickets.'));
-  $('#list-summary').textContent=`${filtered.length} milestones shown`;
+  const tabs=$('#tabs');
+  tabs.replaceChildren(WorkbenchMilestoneList.filterBar(document,milestoneListFilters,milestoneListHooks));
+  const list=$('#task-list');
+  list.replaceChildren();
+  const arranged=WorkbenchMilestoneList.arrange(milestones,{...milestoneListFilters,query:search},selected||'');
+  arranged.shown.forEach(m=>list.append(WorkbenchMilestoneList.card(document,m,milestoneListHooks)));
+  const returning=arranged.history.some(m=>m.id===pendingPlace?.focus);
+  if(arranged.history.length)list.append(WorkbenchMilestoneList.historySection(document,arranged.history,milestoneListHooks,milestoneHistoryOpen||returning));
+  const filtering=Boolean(search||Object.values(milestoneListFilters).some(Boolean));
+  const total=arranged.shown.length+arranged.history.length;
+  if(!total&&filtering)list.append(WorkbenchMilestoneList.nothingMatches(document,milestoneListHooks));
+  if(!total&&!filtering)list.append(empty('Plan the bigger picture','Create a milestone for a feature or outcome, then organize its tickets and subtickets.'));
+  $('#list-summary').textContent=`${total} milestones shown`;
 }
-function milestoneSummaryLines(m,full){
-  const rows=WorkbenchMilestoneSummary.lines(m.summary,full);
-  if(m.target_date&&!full)rows.push('Target '+m.target_date);
-  return rows.map((text,index)=>el('div',text,index?'milestone-summary-line muted':'document-subtitle'));
+function milestoneHref(id,tab,state){
+  const filters=state?{...noTicketFilters,state}:noTicketFilters;
+  return WorkbenchNavigation.build({...routeState(),resource:id,milestonePage:id,milestoneTab:tab,ticketFilters:filters},location.pathname);
 }
-async function openMilestone(id,mode='push'){
+function changeMilestoneListFilters(next){
+  const focused=document.activeElement?.name;
+  milestoneListFilters=next;
+  resource='';
+  writeRoute('replace');
+  render();
+  if(focused)$(`#tabs select[name="${focused}"]`)?.focus();
+}
+function resetMilestoneListFilters(){
+  search='';
+  $('#search').value='';
+  changeMilestoneListFilters(noMilestoneListFilters);
+}
+function openMilestoneListTicket(id){
+  markHistory({place:{scrollY:window.scrollY,focus:id}});
+  openTask(id);
+}
+const milestoneListHooks={
+  summary:WorkbenchMilestoneSummary,
+  lifecycle:milestoneNames,
+  milestoneHref,
+  ticketHref:id=>resourceHref(id),
+  openMilestone:(id,tab,state)=>openMilestone(id,'push',{tab,state}),
+  openTicket:openMilestoneListTicket,
+  changeFilters:changeMilestoneListFilters,
+  resetFilters:resetMilestoneListFilters,
+  toggleHistory:open=>{milestoneHistoryOpen=open;}
+};
+async function openMilestone(id,mode='push',place={}){
   const key=id.toUpperCase(),fromList=view==='milestones'&&!milestonePage;
   if(fromList)markHistory({place:{scrollY:window.scrollY,focus:key}});
   closeOpenResource();
@@ -1111,8 +1148,8 @@ async function openMilestone(id,mode='push'){
   docKind='';
   milestonePage=key;
   resource=key;
-  milestoneTab='overview';
-  ticketFilters=noTicketFilters;
+  milestoneTab=place.tab||'overview';
+  ticketFilters=place.state?{...noTicketFilters,state:place.state}:noTicketFilters;
   missingRow='';
   writeRoute(mode);
   if(fromList)markHistory({milestoneDepth:1});

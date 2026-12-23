@@ -150,3 +150,16 @@ test('BENCH-245: milestone pages keep old links and encode tab, ticket filters a
   assert.equal(navigation.parse('/?view=milestones&milestone_tab=bogus&ticket_q=x#I-M3').milestoneTab, 'overview');
   assert.equal(navigation.parse('/?view=milestones#JEM-4').milestonePage, undefined);
 });
+
+test('BENCH-242: milestone list filters survive the URL, the milestone page and Back', () => {
+  const listFilters = { scope: 'workspace', lifecycle: 'active', attention: 'you' };
+  const list = { view: 'milestones', query: 'tests', milestoneListFilters: listFilters };
+  const url = navigation.build(list);
+  assert.equal(url, '/?view=milestones&q=tests&milestone_scope=workspace&milestone_lifecycle=active&milestone_attention=you');
+  assert.deepEqual(navigation.parse(url).milestoneListFilters, listFilters);
+  const page = navigation.parse(navigation.build({ ...list, resource: 'I-M3', milestonePage: 'I-M3' }));
+  assert.deepEqual([page.milestonePage, page.milestoneListFilters], ['I-M3', listFilters]);
+  const bogus = navigation.parse('/?view=milestones&milestone_scope=x&milestone_lifecycle=y&milestone_attention=z');
+  assert.deepEqual(bogus.milestoneListFilters, { scope: '', lifecycle: '', attention: '' });
+  assert.equal(navigation.parse('/?milestone_scope=workspace').milestoneListFilters, undefined);
+});

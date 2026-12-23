@@ -22,31 +22,44 @@
   };
 
   function progressLine(summary) {
+    if (summary.members === 0) return 'No tickets yet';
     const cancelled = summary.cancelled ? ` · ${summary.cancelled} cancelled` : '';
     return `${summary.done}/${summary.counted} done · ${summary.percent}%${cancelled} · ${summary.open} open`;
   }
 
+  function stateCounts(summary) {
+    return STATES.filter(([key]) => summary.states[key]).map(([key, label]) => ({ key, count: summary.states[key], text: `${summary.states[key]} ${label}` }));
+  }
+
   function stateLine(summary) {
-    const parts = STATES.filter(([key]) => summary.states[key]).map(([key, label]) => `${summary.states[key]} ${label}`);
+    const parts = stateCounts(summary).map(part => part.text);
     return parts.length ? parts.join(' · ') : 'Nothing open';
+  }
+
+  function actionName(action) {
+    return ACTIONS[action] || action;
   }
 
   function count(n, word) {
     return `${n} ${word}${n === 1 ? '' : 's'}`;
   }
 
-  function kevinLine(summary) {
+  function kevinParts(summary) {
     const parts = [];
     if (summary.decisions_for_kevin) parts.push(count(summary.decisions_for_kevin, 'decision') + ' for you');
     if (summary.actions_for_kevin) parts.push(count(summary.actions_for_kevin, 'step') + ' for you');
-    return parts.join(' · ');
+    return parts;
+  }
+
+  function kevinLine(summary) {
+    return kevinParts(summary).join(' · ');
   }
 
   function nextLine(summary) {
     const step = summary.next_action;
     if (!step) return summary.open ? 'Next: nothing you can act on yet' : '';
     const unlocks = step.impact ? ` · frees ${step.impact} more` : '';
-    return `Next: ${ACTIONS[step.action] || step.action} ${step.id} · ${step.title} (P${step.urgency}${unlocks})`;
+    return `Next: ${actionName(step.action)} ${step.id} · ${step.title} (P${step.urgency}${unlocks})`;
   }
 
   function noteLines(summary) {
@@ -65,7 +78,7 @@
     return [...head, ...(full ? noteLines(summary) : [])].filter(Boolean);
   }
 
-  const api = { lines, progressLine, stateLine, nextLine };
+  const api = { lines, progressLine, stateLine, nextLine, stateCounts, kevinParts, actionName };
   root.WorkbenchMilestoneSummary = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);
