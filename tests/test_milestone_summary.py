@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from workbench import milestone_summary
 from workbench.store import Store
 
 DECIDE = {'review_reason': 'decision', 'reason': 'Ship option A or B?'}
@@ -187,6 +188,15 @@ class MilestoneSummaryBench241(unittest.TestCase):
         current = self.store.milestone_detail(milestone['id'])
         closed = self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', milestone['id'])
         self.assertEqual(closed['status'], 'done')
+
+    def test_percent_regression_one_open_ticket_in_two_hundred_never_reads_as_100(self) -> None:
+        total = 200
+        tasks = {f'APP-{n}': dict.fromkeys(milestone_summary.TASK_COLUMNS) | {'id': f'APP-{n}', 'status': 'done'}
+                 for n in range(total)}
+        tasks['APP-0']['status'] = 'ready'
+        snap = milestone_summary.Snapshot(tasks, {}, {}, {}, set(), 0.0, False)
+        summary = milestone_summary.summarize(snap, list(tasks))
+        self.assertEqual((summary['done'], summary['open'], summary['percent']), (total - 1, 1, 99))
 
 
 if __name__ == '__main__':

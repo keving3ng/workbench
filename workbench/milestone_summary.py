@@ -16,6 +16,7 @@ ACTION_ORDER = ('decide', 'act', 'break_cycle', 'resolve_external', 'start', 'un
                 'resume_project', 'check')
 ACTION_OWNER = {'decide': 'kevin', 'act': 'kevin', 'lift_hold': 'kevin', 'resume_project': 'kevin'}
 CAPABILITY_EVIDENCE = 'not_integrated'
+FULL_PERCENT = 100
 
 
 @dataclass
@@ -229,6 +230,13 @@ def outside_successors(snap: Snapshot, successors: dict[str, list[str]], members
     ]
 
 
+def percent_done(done: int, counted: int) -> int:
+    if not counted:
+        return 0
+    percent = round(FULL_PERCENT * done / counted)
+    return min(percent, FULL_PERCENT - 1) if done < counted else percent
+
+
 def priority_of(task: dict) -> int:
     return task['priority'] if task['priority'] is not None else DEFAULT_PRIORITY
 
@@ -285,7 +293,7 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
         'done': done,
         'cancelled': cancelled,
         'counted': counted,
-        'percent': round(100 * done / counted) if counted else 0,
+        'percent': percent_done(done, counted),
         'open': len(open_rows),
         'states': states,
         'flags': flag_counts,
