@@ -169,3 +169,8 @@ test('BENCH-242: milestone list filters survive the URL, the milestone page and 
   assert.deepEqual(bogus.milestoneListFilters, { scope: '', lifecycle: '', attention: '' });
   assert.equal(navigation.parse('/?milestone_scope=workspace').milestoneListFilters, undefined);
 });
+
+test('Lowercase milestone link regression: #app-m1 opens the APP-M1 milestone page', () => {
+  const route = navigation.parse('/?view=milestones#app-m1');
+  assert.deepEqual([route.milestonePage, navigation.isMilestone(route.resource)], ['APP-M1', true]);
+});

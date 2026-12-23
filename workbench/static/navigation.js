@@ -52,7 +52,7 @@
   }
 
   function isMilestone(id) {
-    return /-M\d+$/.test(id || '');
+    return /-M\d+$/i.test(id || '');
   }
 
   function milestonePage(query, requestedView, hash) {
