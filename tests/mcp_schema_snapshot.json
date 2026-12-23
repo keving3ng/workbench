@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 35,
+  "mcp_schema_version": 36,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1462,6 +1462,9 @@
         "idempotency_key": {
           "type": "string"
         },
+        "major_initiative": {
+          "type": "boolean"
+        },
         "outcome": {
           "type": "string"
         },
@@ -1482,6 +1485,12 @@
             "cancelled"
           ],
           "type": "string"
+        },
+        "swap_with": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "target_date": {
           "type": [

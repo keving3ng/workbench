@@ -50,6 +50,7 @@ from workbench.documents import Documents
 from workbench.errors import Problem, ReopenRefused, require, string
 from workbench.heartbeats import ensure_heartbeat_table
 from workbench.idea_to_live import idea_to_live_report
+from workbench.initiative_slots import ensure_slot_schema
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
@@ -608,6 +609,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_documents(db)
             self._migrate_artifacts_and_milestones(db)
             ensure_hold_column(db)
+            ensure_slot_schema(db)
             work_categories.ensure_category_columns(db)
             self._migrate_task_columns(db)
             self._migrate_block_dates(db)
@@ -630,6 +632,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             db.execute(f'PRAGMA user_version={DATABASE_SCHEMA_VERSION}')
             self.schema_version=13
             self.migrate_reevaluate_reviews(db)
+            self.migrate_major_initiatives(db)
             require(
                 not db.execute('PRAGMA foreign_key_check').fetchall(), 'Database migration has invalid references', 500
             )

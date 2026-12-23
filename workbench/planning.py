@@ -4,7 +4,7 @@ import time
 from collections.abc import Iterable
 from datetime import date
 
-from workbench import milestone_summary, work_categories
+from workbench import initiative_slots, milestone_summary, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
 from workbench.errors import Problem, require, string
 from workbench.paused import hides_paused
@@ -54,6 +54,63 @@ def milestone_target_date(values: dict) -> str | None:
         except ValueError:
             require(False,'target_date must be YYYY-MM-DD')
     return target
+
+
+def milestone_values(old: dict | None, data: dict, human: bool) -> tuple[dict, object, bool]:
+    defaults = dict(
+        title='', description='', outcome='', status='planned', target_date=None, dispatch_hold=False,
+        major_initiative=False,
+    )
+    values = {**defaults, **(old or {}), **data}
+    swap_with = values.pop('swap_with', None)
+    require(type(values['dispatch_hold']) is bool, 'dispatch_hold must be true or false')
+    require(
+        human or not lifts_hold(old, values),
+        'Only Kevin can lift an initiative dispatch hold (activate it or clear dispatch_hold)',
+        403,
+    )
+    initiative_slots.check_designation(old, values, human)
+    activating = initiative_slots.takes_slot(values) and not initiative_slots.takes_slot(old or {})
+    require(
+        activating or swap_with is None,
+        'swap_with only applies when this change activates a major factory initiative',
+    )
+    require(
+        values['status'] in MILESTONE_STATES,
+        f"Invalid milestone status '{values['status']}'; use one of: {', '.join(MILESTONE_STATES)}",
+    )
+    require(
+        values['target_date'] is None or isinstance(values['target_date'], str),
+        'target_date must be YYYY-MM-DD or null',
+    )
+    return values, swap_with, activating
+
+
+def next_milestone_key(db: sqlite3.Connection, project: str | None) -> tuple[str, int]:
+    number = db.execute(
+        'SELECT coalesce(max(number),0)+1 FROM milestones WHERE project_id IS ?', (project,)
+    ).fetchone()[0]
+    return f'{(project or INITIATIVE_PREFIX).upper()}-M{number}', number
+
+
+UPDATED_MILESTONE_FIELDS = (
+    'title', 'description', 'outcome', 'status', 'target_date', 'dispatch_hold', 'major_initiative', 'updated_at'
+)
+
+
+def write_milestone(db: sqlite3.Connection, key: str, old: dict | None, row: dict) -> None:
+    if old:
+        assignments = ','.join(f'{field}=?' for field in UPDATED_MILESTONE_FIELDS)
+        db.execute(
+            f'UPDATE milestones SET {assignments},version=version+1 WHERE id=?',
+            (*(row[field] for field in UPDATED_MILESTONE_FIELDS), key),
+        )
+        return
+    inserted = {'id': key, **row, 'version': 1}
+    db.execute(
+        f"INSERT INTO milestones({','.join(inserted)}) VALUES({','.join('?' * len(inserted))})",
+        tuple(inserted.values()),
+    )
 
 
 class Planning:
@@ -191,6 +248,7 @@ JOIN tree ON tree.id=t.id''',
         item.pop('idempotency_key',None)
         item['dispatch_hold']=bool(item.get('dispatch_hold'))
         item['dispatch_hold_active']=is_holding(item)
+        item['major_initiative']=bool(item.get('major_initiative'))
         projects = [
             dict(r)
             for r in db.execute(
@@ -314,23 +372,8 @@ JOIN tree ON tree.id=t.id''',
                     'Milestone changed; send its current version',
                     409,
                 )
-            defaults=dict(title='',description='',outcome='',status='planned',target_date=None,dispatch_hold=False)
-            values={**defaults,**(old or {}),**data}
-            require(type(values['dispatch_hold']) is bool,'dispatch_hold must be true or false')
-            require(
-                human or not lifts_hold(old, values),
-                'Only Kevin can lift an initiative dispatch hold (activate it or clear dispatch_hold)',
-                403,
-            )
+            values, swap_with, activating = milestone_values(old, data, human)
             project_ids = self.milestone_project_ids(db, data, old, project)
-            require(
-                values['status'] in MILESTONE_STATES,
-                f"Invalid milestone status '{values['status']}'; use one of: {', '.join(MILESTONE_STATES)}",
-            )
-            require(
-                values['target_date'] is None or isinstance(values['target_date'], str),
-                'target_date must be YYYY-MM-DD or null',
-            )
             target = milestone_target_date(values)
             if old and values['status'] in TERMINAL:
                 self.require_own_tickets_closed(db,old['id'])
@@ -346,42 +389,15 @@ JOIN tree ON tree.id=t.id''',
             )
             now=time.time()
             title=string(values,'title',required=True,limit=300)
-            description=string(values,'description')
-            outcome=string(values,'outcome')
-            if old:
-                key=old['id']
-                db.execute(
-                    'UPDATE milestones SET title=?,description=?,outcome=?,status=?,target_date=?,dispatch_hold=?,'
-                    'version=version+1,updated_at=? WHERE id=?',
-                    (title, description, outcome, values['status'], target, int(values['dispatch_hold']), now, key),
-                )
-            else:
-                number = db.execute(
-                    'SELECT coalesce(max(number),0)+1 FROM milestones WHERE project_id IS ?', (project,)
-                ).fetchone()[0]
-                key=f'{(project or INITIATIVE_PREFIX).upper()}-M{number}'
-                db.execute(
-                    'INSERT INTO milestones(id,project_id,number,title,description,outcome,status,target_date,version,'
-                    'created_by,created_at,updated_at,idempotency_key,dispatch_hold) '
-                    'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    (
-                        key,
-                        project,
-                        number,
-                        title,
-                        description,
-                        outcome,
-                        values['status'],
-                        target,
-                        1,
-                        actor,
-                        now,
-                        now,
-                        idem,
-                        int(values['dispatch_hold']),
-                    ),
-                )
+            row = {'title': title, 'description': string(values, 'description'), 'outcome': string(values, 'outcome'),
+                   'status': values['status'], 'target_date': target, 'dispatch_hold': int(values['dispatch_hold']),
+                   'major_initiative': int(values['major_initiative']), 'updated_at': now}
+            key, number = (old['id'], old['number']) if old else next_milestone_key(db, project)
+            swapped = initiative_slots.claim_slot(db, key, swap_with, actor) if activating else None
+            write_milestone(db, key, old, row | {'project_id': project, 'number': number, 'created_by': actor,
+                                                 'created_at': now, 'idempotency_key': idem})
             category = work_categories.save_default(db, ('milestones', key), old, values, human)
+            restored = initiative_slots.restore_deferrals(db, key, now) if activating and old else None
             db.execute('DELETE FROM milestone_projects WHERE milestone_id=?',(key,))
             db.executemany(
                 'INSERT INTO milestone_projects(milestone_id,project_id) VALUES(?,?)', [(key, p) for p in project_ids]
@@ -394,9 +410,45 @@ JOIN tree ON tree.id=t.id''',
                 actor,
                 json.dumps(
                     {'milestone_id': key, 'title': title, 'status': values['status'],
-                     'dispatch_hold': values['dispatch_hold'], 'work_category': category}
+                     'dispatch_hold': values['dispatch_hold'], 'work_category': category,
+                     'major_initiative': values['major_initiative']}
                     | ({'work_category_from': old.get('work_category')}
                        if old and old.get('work_category') != category else {})
+                    | ({'swapped_out': swapped['milestone_id']} if swapped else {})
+                    | ({'priorities': restored} if restored and (restored['restored'] or restored['kept']) else {})
                 ),
             )
-            return self.milestone(db,key)
+            self.record_rotation(db, swapped, restored, actor)
+            saved = self.milestone(db, key)
+            if values['major_initiative'] or (old or {}).get('major_initiative'):
+                saved['initiative_slots'] = initiative_slots.slot_report(db)
+            if restored:
+                saved['priorities'] = restored
+            return saved
+
+    def record_rotation(self, db: sqlite3.Connection, swapped: dict | None, restored: dict | None, actor: str) -> None:
+        if swapped:
+            self.event(
+                db, None, swapped['project_id'], 'milestone_updated', actor,
+                json.dumps({'milestone_id': swapped['milestone_id'], 'status': 'planned', 'dispatch_hold': True,
+                            'major_initiative': True, 'paused_for': swapped['paused_for']}),
+            )
+        for entry in (restored or {}).get('restored', []):
+            self.event(
+                db, entry['task_id'], entry['project_id'], 'updated', actor,
+                json.dumps({'priority': entry['priority'], 'priority_from': entry['from'],
+                            'reason': 'restored on approved reactivation of its major factory initiative'}),
+            )
+
+    def migrate_major_initiatives(self, db: sqlite3.Connection) -> None:
+        name = initiative_slots.MIGRATION
+        if db.execute('SELECT 1 FROM one_off_migrations WHERE name=?', (name,)).fetchone():
+            return
+        detail, events = initiative_slots.wire_decisions(db)
+        if 'skipped' in detail:
+            return
+        for kind, body in events:
+            self.event(db, body.get('task_id'), body.get('project_id'), kind, 'schema-migration', json.dumps(body))
+        db.execute(
+            'INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)', (name, time.time(), json.dumps(detail))
+        )

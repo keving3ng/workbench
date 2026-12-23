@@ -307,7 +307,10 @@ TOOLS = [
         '(project_ids adds more projects). Without project_id it is a workspace-level initiative (ID I-M<n>) that '
         'tickets from any project can join. Closing requires its tickets to be done/cancelled; progress counts leaf '
         'work without double-counting parent tickets. dispatch_hold=true keeps its own and inherited tickets out of '
-        'ready_queue, next_task and claims while it is planned (P0 exempt); only Kevin can lift a hold.',
+        'ready_queue, next_task and claims while it is planned (P0 exempt); only Kevin can lift a hold. '
+        'major_initiative=true marks sustained, coordinated multi-ticket factory work (work_category factory); at '
+        'most two can be active, only Kevin designates or activates one, and swap_with names an active one to pause '
+        'in the same change. Product milestones and small independent fixes stay ordinary and take no slot.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -318,6 +321,8 @@ TOOLS = [
             'status': {'type': 'string', 'enum': ['planned', 'active', 'done', 'cancelled']},
             'target_date': {'type': ['string', 'null']},
             'dispatch_hold': {'type': 'boolean'},
+            'major_initiative': {'type': 'boolean'},
+            'swap_with': {'type': ['string', 'null']},
             'version': {'type': 'integer'},
             'work_category': default_category('tickets under this milestone'),
             'idempotency_key': TEXT,
