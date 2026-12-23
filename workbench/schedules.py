@@ -1,6 +1,5 @@
 import json
 import logging
-import math
 import re
 import sqlite3
 import time
@@ -117,6 +116,7 @@ INTERVAL_RE = re.compile(
     r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)'
 )
 MAX_INTERVAL_SECONDS = 366 * 86400
+INTERVAL_RANGE = 'Interval recurrence must be between 60 seconds and 366 days'
 SECONDS_PER_HOUR = 3600
 SECONDS_PER_MINUTE = 60
 
@@ -140,8 +140,13 @@ def _recurrence_from_string(raw: str) -> dict:
     return {'kind': 'interval', 'minutes': amount}
 
 
+def _recurrence_text(value: object, field: str) -> str:
+    require(value is None or isinstance(value, str), f'{field} must be text')
+    return (value or '').strip()
+
+
 def _recurrence_kind(raw: dict) -> str:
-    kind = (raw.get('kind') or raw.get('type') or '').strip().lower()
+    kind = _recurrence_text(raw.get('kind') or raw.get('type'), 'recurrence.kind').lower()
     if kind:
         return kind
     if any(key in raw for key in INTERVAL_KEYS):
@@ -155,6 +160,7 @@ def _recurrence_kind(raw: dict) -> str:
 
 def _positive_number(value: object, message: str) -> float:
     require(isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0, message)
+    require(value <= MAX_INTERVAL_SECONDS, INTERVAL_RANGE)
     return float(value)
 
 
@@ -179,7 +185,7 @@ def _normalize_interval(raw: dict) -> dict:
     total_seconds = _interval_total_seconds(raw)
     require(
         MIN_INTERVAL_SECONDS <= total_seconds <= MAX_INTERVAL_SECONDS,
-        'Interval recurrence must be between 60 seconds and 366 days',
+        INTERVAL_RANGE,
     )
     total_seconds_int = round(total_seconds)
     result = {'kind': 'interval', 'seconds': total_seconds_int}
@@ -228,7 +234,7 @@ def normalize_recurrence(raw: str | dict) -> dict:
     if kind == 'daily':
         hhmm, _, _ = _parse_hhmm(raw.get('time') or raw.get('at'))
         return _with_zone({'kind': 'daily', 'time': hhmm, 'label': f'Daily at {hhmm}'}, _zone_name(raw))
-    expr = (raw.get('cron') or raw.get('expression') or '').strip()
+    expr = _recurrence_text(raw.get('cron') or raw.get('expression'), 'cron')
     parse_cron(expr)
     return _with_zone({
         'kind': 'cron',
@@ -294,7 +300,7 @@ def _next_cron_run(spec: dict, now_ts: float) -> float:
 
 
 def clock_seconds(value: object, field: str) -> float:
-    valid = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    valid = isinstance(value, (int, float)) and not isinstance(value, bool)
     require(valid and MIN_CLOCK_SECONDS <= value <= MAX_CLOCK_SECONDS,
             f'{field} must be a Unix timestamp in seconds')
     return float(value)

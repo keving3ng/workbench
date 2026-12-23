@@ -30,6 +30,8 @@ from workbench.work_types import WORK_TYPES
 JSON = 'application/json'
 ARTIFACT_BODY_BYTES = 15 * 1024 * 1024
 DEFAULT_LIST_LIMIT = 100
+MAX_SQLITE_INTEGER = 2**63 - 1
+ROW_NUMBER_FIELDS = ('limit', 'offset', 'before', 'after')
 MAX_LIST_LIMIT = 500
 CLAIM_ACTIONS = ('claim', 'heartbeat', 'release', 'transfer')
 
@@ -759,6 +761,18 @@ def resolve(method: str, parts: Sequence[str], local: bool = False) -> tuple[Rou
     return best, best_params
 
 
+def is_oversized(value: object) -> bool:
+    try:
+        return abs(int(value)) > MAX_SQLITE_INTEGER
+    except (TypeError, ValueError):
+        return False
+
+
+def refuse_oversized_numbers(query: dict) -> None:
+    for name in ROW_NUMBER_FIELDS:
+        require(not is_oversized(query.get(name)), f'{name} is too large; the maximum is {MAX_SQLITE_INTEGER}')
+
+
 def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool = False,
            not_found: str = 'Endpoint not found') -> Response:
     found = resolve(method, parts, local)
@@ -766,6 +780,7 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
         raise Problem(404, not_found)
     selected, params = found
     require_capability(selected, context)
+    refuse_oversized_numbers(context.query)
     context.params = params
     return selected.handler(context)
 

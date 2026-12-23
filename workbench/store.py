@@ -3387,6 +3387,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
         current_id = string(complete_current, 'id', required=True)
         version = complete_current.get('version')
         require(type(version) is int, 'version must be an integer')
+        require(
+            complete_current.get('claim_token'),
+            'complete_current.claim_token is required; send the claim_token that claim or next_task returned',
+        )
         token = string(complete_current, 'claim_token', required=True)
         result = string(complete_current, 'result', required=True)
         require(bool(result.strip()), 'Completing a task requires result (summary and evidence)')

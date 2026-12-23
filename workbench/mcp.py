@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
+from workbench.argument_values import refuse_invalid_values
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
@@ -20,6 +21,7 @@ from workbench.tool_arguments import (
     describe_argument_problems,
     unknown_tool_message,
 )
+from workbench.waiting import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
 
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024
@@ -145,9 +147,17 @@ def tool_next_task(call: ToolCall) -> object:
     return request('POST', '/api/tasks/next', dict(call.data))
 
 
+def whole_seconds(value: object, name: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(f'{name} must be a whole number of seconds') from error
+
+
 def tool_wait_for_work(call: ToolCall) -> object:
     args = call.args
-    wait = int(args.get('timeout_s', 60))
+    asked = whole_seconds(args.get('timeout_s', DEFAULT_WAIT_SECONDS), 'timeout_s')
+    wait = max(0, min(MAX_WAIT_SECONDS, asked))
     return request('GET', '/api/tasks/wait?' + urlencode(args), timeout=wait + 15)
 
 
@@ -304,6 +314,7 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
         notes.append(
             'Forwarded argument(s) this adapter does not know: ' + ', '.join(unknown) + '. ' + probe.stale_message()
         )
+    refuse_invalid_values(definition, args, probe.adapter_is_stale())
     outdated = None if name == 'agent_loop' else probe.outdated_warning()
     if outdated:
         notes.append(json.dumps(outdated))
