@@ -140,6 +140,8 @@
     const rest = m.summary.states.awaiting_human - m.summary.decisions_for_kevin - m.summary.actions_for_kevin;
     if (rest > 0) yours.push(`${rest} ${yours.length ? 'more ' : ''}waiting on you`);
     yours.forEach(text => box.append(countLink(doc, m, hooks, text, 'awaiting_human')));
+    const evidence = hooks.summary.evidenceLine(m.summary);
+    if (evidence) box.append(make(doc, 'span', evidence, 'milestone-card-evidence'));
     if (m.summary.partial) {
       const missing = m.summary.missing.length ? ': ' + m.summary.missing.join(', ') : '';
       box.append(make(doc, 'span', 'Some counts are missing' + missing, 'milestone-card-unknown'));

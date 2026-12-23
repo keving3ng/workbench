@@ -237,6 +237,7 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .milestone-card-progress progress{margin:14px 0 6px}.milestone-card .milestone-card-progress .document-subtitle{margin-top:8px}.milestone-card-unknown,.milestone-counts-unknown{margin:10px 0 0;color:#8a5a1c;font-size:12px}
 .milestone-card-next{margin:10px 0 0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.milestone-card-next .eyebrow{display:inline;margin:0 8px 0 0}.milestone-card-next a,.milestone-card-counts a,.milestone-card-more a{color:#527b55}
 .milestone-card-counts{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:12px}.milestone-card-counts a{padding:4px 0}
+.milestone-card-evidence{flex-basis:100%;color:var(--muted)}
 .milestone-card-more{margin-top:10px;font-size:12px}.milestone-card-more summary{cursor:pointer;color:var(--muted);padding:4px 0}.milestone-card-more p{margin:6px 0 0}
 .milestone-list-filters{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:10px}.milestone-list-filters select{flex:0 1 210px;width:auto;min-width:0;margin:0}
 .milestone-history{margin-top:28px}.milestone-history>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--muted);padding:8px 0}.milestone-list-empty{padding:40px 0;text-align:center}

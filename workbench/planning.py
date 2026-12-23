@@ -4,7 +4,7 @@ import time
 from collections.abc import Iterable
 from datetime import date
 
-from workbench import initiative_slots, milestone_summary, work_categories
+from workbench import initiative_slots, milestone_summary, preflight, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
 from workbench.errors import Problem, require, string
 from workbench.paused import hides_paused
@@ -452,3 +452,14 @@ JOIN tree ON tree.id=t.id''',
         db.execute(
             'INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)', (name, time.time(), json.dumps(detail))
         )
+
+    def record_preflight(self, data: dict, actor: str, now: float | None = None) -> dict:
+        now_ts = time.time() if now is None else float(now)
+        batch = preflight.validate_batch(data, now_ts)
+        with self.transaction() as db:
+            return preflight.record(db, batch, actor, now_ts)
+
+    def invalidate_preflight(self, data: dict, now: float | None = None) -> dict:
+        now_ts = time.time() if now is None else float(now)
+        with self.transaction() as db:
+            return preflight.invalidate(db, data, now_ts)

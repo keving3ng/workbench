@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const list = require('../workbench/static/milestonelist.js');
 const summaryText = require('../workbench/static/milestonesummary.js');
+const page = require('../workbench/static/milestonepage.js');
 
 class Node {
   constructor(tag) {
@@ -112,4 +113,26 @@ test('Needs you filter regression: a milestone whose card says waiting on you ma
 test('Waiting on you undercount regression: a card with a decision also counts a review that has no reason', () => {
   const mixed = { ...milestones[2], id: 'APP-M4', summary: summary({ decisions_for_kevin: 1, states: states({ awaiting_human: 2 }) }) };
   assert.match(text(list.card(doc, mixed, hooks)), /1 decision for you.*1 more waiting on you/);
+});
+
+test('BENCH-243: card, page lines and ticket groups show unchecked, stale and refused Bullpen evidence apart from can start', () => {
+  const preflight = {
+    runner: { status: 'offline', last_check_at: 1798000000 }, counts: { executable: 0, stale: 1, omitted: 1, unsupported: 0, refused: 1 }, more_items: 0,
+    items: [
+      { id: 'APP-7', verdict: 'refused', cause: 'missing_project', owner: 'kevin', checked_at: 1798000000, reasons: [{ code: 'missing_project', message: '' }] },
+      { id: 'APP-8', verdict: 'stale', cause: 'permission', owner: 'bullpen', checked_at: 1798000000, reasons: [] },
+      { id: 'APP-9', verdict: 'omitted', cause: 'runner_offline', owner: 'bullpen', checked_at: null, reasons: [] }
+    ]
+  };
+  const checked = summary({ states: states({ blocked: 1, stale_evidence: 1, omitted: 1 }), evidence: { preflight } });
+  const node = list.card(doc, { ...milestones[4], summary: checked }, hooks);
+  assert.ok(hrefs(node).some(([label, href]) => label === '1 ready, not checked by Bullpen' && href === '/m/I-M3/tickets/omitted'));
+  assert.ok(!hrefs(node).some(([label]) => label.includes('can start now')));
+  assert.match(text(node), /Bullpen checks offline since/);
+  const lines = summaryText.lines(checked, true);
+  assert.ok(lines.some(line => /^APP-7 · Bullpen cannot start it · Bullpen does not know this project · for you · checked /.test(line)));
+  assert.ok(lines.includes('APP-9 · Not checked · not checked, Bullpen is offline · for bullpen · never checked'));
+  assert.ok(lines.some(line => line.startsWith('APP-8 · Check out of date · permissions changed')));
+  const rows = [{ id: 'APP-9', project_id: 'app', title: 'New', status: 'ready', priority: 2 }];
+  assert.deepEqual(page.groupTickets(rows, {}, { member_states: { 'APP-9': { state: 'omitted' } } }).map(g => g.key), ['omitted']);
 });

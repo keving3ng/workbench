@@ -42,6 +42,10 @@ API_INDEX = {
         'GET/POST /api/schedules',
         'GET/PATCH /api/schedules/{id}',
         'POST /api/schedules/{id}/trigger',
+        'POST /api/preflight {runner?, checked_at?, ttl_seconds?, next_check_seconds?, results: [{task_id, '
+        'task_version, outcome: executable|refused|unsupported, reasons?: [{code, owner?, message?}]}]}',
+        'POST /api/preflight/invalidate {cause: permission|infrastructure|scope|dependency, '
+        'project_id | task_ids | all: true}',
         'GET /api/heartbeats?grace_seconds=300 (schedule runs and job heartbeats; late lists missed runs)',
         'POST /api/heartbeats {name, next_due_at | every_seconds, detail?} (a job reports a finished run)',
         'GET/POST /api/projects (GET ?compact=true: id, name, active_tasks)',
@@ -304,6 +308,14 @@ def trigger_schedule(c: RouteContext) -> Response:
     payload = c.body() if c.has_body() else {}
     changes = {k: v for k, v in payload.items() if k != 'now'}
     return created(c.store.trigger_schedule(c.params['id'], c.actor, now=payload.get('now'), changes=changes))
+
+
+def record_preflight(c: RouteContext) -> Response:
+    return ok(c.store.record_preflight(c.body(), c.actor))
+
+
+def invalidate_preflight(c: RouteContext) -> Response:
+    return ok(c.store.invalidate_preflight(c.body()))
 
 
 def list_heartbeats(c: RouteContext) -> Response:
@@ -660,6 +672,8 @@ ROUTES = (
     route('GET', '/api/schedules/{id}', schedule_detail),
     route('PATCH', '/api/schedules/{id}', update_schedule),
     route('POST', '/api/schedules/{id}/trigger', trigger_schedule),
+    route('POST', '/api/preflight', record_preflight),
+    route('POST', '/api/preflight/invalidate', invalidate_preflight),
     route('GET', '/api/heartbeats', list_heartbeats, capability='heartbeat_check'),
     route('POST', '/api/heartbeats', record_heartbeat),
     route('GET', '/api/review-count', review_count, server_only=True),

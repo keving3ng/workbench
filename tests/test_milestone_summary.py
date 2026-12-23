@@ -36,6 +36,11 @@ class MilestoneSummaryBench241(unittest.TestCase):
     def summary(self, key: str, **filters) -> dict:
         return self.store.milestone_detail(key, filters)['summary']
 
+    def confirm(self, *tasks: dict) -> None:
+        results = [{'task_id': t['id'], 'task_version': self.store.detail(t['id'], 'summary')['version'],
+                    'outcome': 'executable'} for t in tasks]
+        self.store.record_preflight({'results': results}, 'bullpen')
+
     def test_bench_241_i_m2_fixture_counts_each_member_once_in_both_views(self) -> None:
         self.assertEqual(self.initiatives[1]['id'], 'I-M2')
         parent = self.make('Parent with its own work', milestone_id='I-M2')
@@ -57,13 +62,14 @@ class MilestoneSummaryBench241(unittest.TestCase):
             self.assertEqual({k: v for k, v in view['summary'].items() if k != 'freshness'},
                              {k: v for k, v in summary.items() if k != 'freshness'})
         self.assertGreaterEqual(summary['freshness']['as_of'], summary['freshness']['latest_change_at'])
-        self.assertEqual(summary['evidence'], {'bullpen_capability': 'not_integrated'})
+        self.assertEqual(summary['evidence']['preflight']['counts']['omitted'], summary['states']['omitted'])
 
     def test_bench_241_i_m3_fixture_twenty_ready_but_one_dependency_clear(self) -> None:
         chain = [self.make('Step 0', milestone_id='I-M3', priority=3)]
         for n in range(1, STEPS):
             chain.append(self.make(f'Step {n}', milestone_id='I-M3', priority=3 if n < STEPS - 1 else 0,
                                    depends_on=[chain[-1]['id']]))
+        self.confirm(chain[0])
         summary = self.summary('I-M3')
         waiting = STEPS - 1
         self.assertEqual(sum(s['state'] != 'executable' for s in summary['member_states'].values()), waiting)
@@ -97,8 +103,9 @@ class MilestoneSummaryBench241(unittest.TestCase):
         for key, state in expected.items():
             with self.subTest(key=key):
                 self.assertEqual(summary['member_states'][key]['state'], state)
-        self.assertEqual(summary['states'], {'running': 1, 'executable': 1, 'waiting_on_dependencies': 0,
-                                             'blocked': 2, 'awaiting_human': 2, 'unknown': 1})
+        self.assertEqual(summary['states'], {'running': 1, 'executable': 0, 'stale_evidence': 0, 'omitted': 1,
+                                             'unsupported': 0, 'waiting_on_dependencies': 0, 'blocked': 2,
+                                             'awaiting_human': 2, 'unknown': 1})
         self.assertEqual((summary['decisions_for_kevin'], summary['actions_for_kevin']), (1, 1))
         self.assertEqual(summary['next_action']['action'], 'decide')
         self.make('Held start', milestone_id=held['id'])
@@ -110,6 +117,7 @@ class MilestoneSummaryBench241(unittest.TestCase):
         outside = self.make('Outside blocker', project='ops', priority=3)
         gated = [self.make(f'Gated {n}', milestone_id='I-M1', depends_on=[outside['id']]) for n in range(3)]
         lone = self.make('Lone urgent-ish', milestone_id='I-M1', priority=1)
+        self.confirm(lone)
         summary = self.summary('I-M1')
         self.assertEqual(summary['members'], 4)
         self.assertEqual([b['id'] for b in summary['external_blockers']], [outside['id']])

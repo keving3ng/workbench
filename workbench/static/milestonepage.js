@@ -9,6 +9,9 @@
   const GROUPS = [
     ['awaiting_human', 'Waiting on you'],
     ['executable', 'Can start now'],
+    ['stale_evidence', 'Ready, Bullpen check out of date'],
+    ['omitted', 'Ready, not checked by Bullpen'],
+    ['unsupported', 'Ready, Bullpen cannot run'],
     ['running', 'Running'],
     ['blocked', 'Blocked'],
     ['waiting_on_dependencies', 'Waiting on other tickets'],
@@ -26,7 +29,10 @@
     lift_hold: 'Lift the hold on',
     spec: 'Write the spec for',
     resume_project: 'Resume the project of',
-    check: 'Check'
+    check: 'Check',
+    clear_preflight: 'Clear what stops Bullpen on',
+    start_by_hand: 'Start by hand',
+    confirm: 'Wait for a Bullpen check of'
   };
   const renderers = {};
 
@@ -505,7 +511,7 @@
     const table = make(doc, 'table', undefined, 'milestone-counts');
     const caption = make(doc, 'caption', 'Open tickets by state');
     table.append(caption);
-    GROUPS.slice(0, 6).forEach(([key, label]) => {
+    GROUPS.slice(0, -2).forEach(([key, label]) => {
       const row = make(doc, 'tr');
       row.append(make(doc, 'th', label), make(doc, 'td', String(m.summary.states?.[key] ?? 0)));
       table.append(row);

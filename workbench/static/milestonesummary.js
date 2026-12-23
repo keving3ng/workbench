@@ -3,6 +3,9 @@
   const STATES = [
     ['running', 'running'],
     ['executable', 'can start now'],
+    ['stale_evidence', 'ready, Bullpen check out of date'],
+    ['omitted', 'ready, not checked by Bullpen'],
+    ['unsupported', 'ready, Bullpen cannot run'],
     ['waiting_on_dependencies', 'waiting on other tickets'],
     ['blocked', 'blocked'],
     ['awaiting_human', 'waiting on you'],
@@ -18,8 +21,25 @@
     lift_hold: 'Lift the hold on',
     spec: 'Write the spec for',
     resume_project: 'Resume the project of',
-    check: 'Check'
+    check: 'Check',
+    clear_preflight: 'Clear what stops Bullpen on',
+    start_by_hand: 'Start by hand',
+    confirm: 'Wait for a Bullpen check of'
   };
+  const CAUSES = {
+    scope: 'ticket changed since the check',
+    dependency: 'dependencies changed since the check',
+    permission: 'permissions changed',
+    infrastructure: 'infrastructure changed',
+    expired: 'check expired',
+    not_checked: 'not checked yet',
+    runner_offline: 'not checked, Bullpen is offline',
+    held: 'held',
+    missing_project: 'Bullpen does not know this project',
+    unsupported: 'Bullpen cannot run this kind of ticket',
+    other: 'other reason'
+  };
+  const VERDICTS = { stale: 'Check out of date', omitted: 'Not checked', unsupported: 'Bullpen cannot run it', refused: 'Bullpen cannot start it' };
 
   function progressLine(summary) {
     if (summary.members === 0) return 'No tickets yet';
@@ -72,13 +92,51 @@
     return notes;
   }
 
-  function lines(summary, full) {
-    if (!summary) return [];
-    const head = [progressLine(summary), stateLine(summary), kevinLine(summary), nextLine(summary)];
-    return [...head, ...(full ? noteLines(summary) : [])].filter(Boolean);
+  function when(seconds) {
+    return new Date(seconds * 1000).toLocaleString();
   }
 
-  const api = { lines, progressLine, stateLine, nextLine, stateCounts, kevinParts, actionName };
+  function ownerName(owner) {
+    return owner === 'kevin' ? 'you' : owner;
+  }
+
+  function evidenceLine(summary) {
+    const found = summary.evidence?.preflight;
+    if (!found) return '';
+    const checked = Object.values(found.counts || {}).reduce((a, b) => a + b, 0);
+    const runner = found.runner || {};
+    if (runner.status === 'offline') return `Bullpen checks offline since ${when(runner.last_check_at)}; counts use its last results`;
+    if (!checked) return '';
+    if (runner.status !== 'online') return 'Bullpen has not checked these tickets yet';
+    const last = found.last_check_at ? ` · last result ${when(found.last_check_at)}` : '';
+    return `Bullpen checks online${last}`;
+  }
+
+  function reasonText(item) {
+    const reasons = (item.reasons || []).map(r => r.message || CAUSES[r.code] || r.code);
+    if (item.verdict === 'refused' || item.verdict === 'unsupported') return reasons.join('; ') || CAUSES[item.cause] || '';
+    return CAUSES[item.cause] || item.cause || '';
+  }
+
+  function evidenceNotes(summary) {
+    const found = summary.evidence?.preflight;
+    if (!found) return [];
+    const notes = (found.items || []).map(item => {
+      const reason = reasonText(item);
+      const checked = item.checked_at ? `checked ${when(item.checked_at)}` : 'never checked';
+      return [`${item.id} · ${VERDICTS[item.verdict] || item.verdict}`, reason, `for ${ownerName(item.owner)}`, checked].filter(Boolean).join(' · ');
+    });
+    if (found.more_items) notes.push(`${count(found.more_items, 'more ticket')} without a current Bullpen check`);
+    return notes;
+  }
+
+  function lines(summary, full) {
+    if (!summary) return [];
+    const head = [progressLine(summary), stateLine(summary), kevinLine(summary), nextLine(summary), evidenceLine(summary)];
+    return [...head, ...(full ? [...evidenceNotes(summary), ...noteLines(summary)] : [])].filter(Boolean);
+  }
+
+  const api = { lines, progressLine, stateLine, nextLine, stateCounts, kevinParts, actionName, evidenceLine, evidenceNotes };
   root.WorkbenchMilestoneSummary = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

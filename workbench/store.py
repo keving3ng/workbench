@@ -48,7 +48,6 @@ from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
 from workbench.errors import Problem, ReopenRefused, require, string
-from workbench.heartbeats import ensure_heartbeat_table
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -62,6 +61,7 @@ from workbench.paused import (
     visible_task_sql,
 )
 from workbench.planning import Planning, listed_ids, progress
+from workbench.preflight import ensure_runner_tables
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
@@ -161,7 +161,7 @@ def priority_input(data: dict) -> dict:
 
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
-CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules')
+CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules', 'preflight_results')
 RESERVED_AGENT_NAMES = frozenset({'human', 'digest'})
 HUMAN_ACTOR = 'human'
 RESULT_HINT = (
@@ -618,7 +618,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self._migrate_completed_at(db)
             self._migrate_task_extras(db)
             self._migrate_schedules(db)
-            ensure_heartbeat_table(db)
+            ensure_runner_tables(db)
             ensure_restart_table(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
@@ -1742,9 +1742,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def change_marker(self) -> str:
         with self.connect() as db:
             newest_event = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
+            present = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             stamps = [
                 db.execute(f'SELECT coalesce(max(updated_at),0) FROM {table}').fetchone()[0]
-                for table in CHANGE_MARKER_TABLES
+                for table in CHANGE_MARKER_TABLES if table in present
             ]
         return f"{newest_event}-{max(stamps):.6f}"
 

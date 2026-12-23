@@ -4,18 +4,21 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from workbench import preflight
 from workbench.dispatch_hold import EXPEDITED_PRIORITY, is_holding
 from workbench.review_reasons import REVIEW_REASONS, USER_OWNERS
 from workbench.statuses import NEEDS_SPEC, STATES, TERMINAL
 
-STATE_ORDER = ('running', 'executable', 'waiting_on_dependencies', 'blocked', 'awaiting_human', 'unknown')
+STATE_ORDER = ('running', 'executable', 'stale_evidence', 'omitted', 'unsupported', 'waiting_on_dependencies',
+               'blocked', 'awaiting_human', 'unknown')
 DEFAULT_PRIORITY = 2
 TASK_COLUMNS = ('id', 'parent_id', 'milestone_id', 'title', 'status', 'project_id', 'priority', 'claim_until',
                 'blocker', 'review_reason', 'updated_at')
-ACTION_ORDER = ('decide', 'act', 'break_cycle', 'resolve_external', 'start', 'unblock', 'lift_hold', 'spec',
-                'resume_project', 'check')
-ACTION_OWNER = {'decide': 'kevin', 'act': 'kevin', 'lift_hold': 'kevin', 'resume_project': 'kevin'}
-CAPABILITY_EVIDENCE = 'not_integrated'
+ACTION_ORDER = ('decide', 'act', 'break_cycle', 'resolve_external', 'start', 'clear_preflight', 'unblock',
+                'lift_hold', 'spec', 'resume_project', 'start_by_hand', 'confirm', 'check')
+ACTION_OWNER = {'decide': 'kevin', 'act': 'kevin', 'lift_hold': 'kevin', 'resume_project': 'kevin',
+                'start_by_hand': 'kevin', 'confirm': 'bullpen'}
+EVIDENCE_ACTION = {'stale_evidence': 'confirm', 'omitted': 'confirm', 'unsupported': 'start_by_hand'}
 FULL_PERCENT = 100
 
 
@@ -30,6 +33,7 @@ class Snapshot:
     partial_schema: bool
     owners: dict[str, str | None] = field(default_factory=dict)
     waiters: dict[str, set[str]] | None = None
+    evidence: preflight.Evidence = field(default_factory=preflight.Evidence)
 
     def effective(self, key: str) -> str | None:
         if key not in self.owners:
@@ -74,8 +78,9 @@ def load(db: sqlite3.Connection) -> Snapshot:
     milestone_columns = {r[1] for r in db.execute('PRAGMA table_info(milestones)')}
     holding = {r['id'] for r in db.execute('SELECT * FROM milestones') if is_holding(dict(r))} \
         if 'dispatch_hold' in milestone_columns else set()
-    return Snapshot(tasks, depends, children, project_status, holding, time.time(),
-                    len(columns) < len(TASK_COLUMNS))
+    now = time.time()
+    return Snapshot(tasks, depends, children, project_status, holding, now, len(columns) < len(TASK_COLUMNS),
+                    evidence=preflight.load_evidence(db, now))
 
 
 def blocker_of(task: dict) -> dict:
@@ -167,8 +172,12 @@ def state_of(flags: list[str]) -> str:
     return 'executable' if has('ready') else 'unknown'
 
 
-def action_of(state: str, flags: list[str]) -> str | None:
+def action_of(state: str, flags: list[str], check: dict | None = None) -> str | None:
     has = set(flags).__contains__
+    if state in EVIDENCE_ACTION:
+        return EVIDENCE_ACTION[state]
+    if check and check['verdict'] == 'refused':
+        return 'clear_preflight'
     if state == 'awaiting_human':
         return 'decide' if has('decision') else 'act' if has('user_action') else 'check'
     if state == 'unknown':
@@ -241,6 +250,19 @@ def priority_of(task: dict) -> int:
     return task['priority'] if task['priority'] is not None else DEFAULT_PRIORITY
 
 
+def checked_state(snap: Snapshot, key: str, state: str) -> tuple[str, dict | None]:
+    if state != 'executable':
+        return state, None
+    check = preflight.verdict(snap.evidence, key, snap.depends.get(key, set()), snap.now)
+    return preflight.VERDICT_STATE[check['verdict']], check
+
+
+def owned_by_check(ranked: list[dict], checks: dict[str, dict]) -> None:
+    for item in ranked:
+        if item['action'] == 'clear_preflight':
+            item['owner'] = checks[item['id']]['owner']
+
+
 def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) -> dict:
     members = list(dict.fromkeys(member_ids))
     member_set = set(members)
@@ -262,15 +284,18 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
     states = dict.fromkeys(STATE_ORDER, 0)
     flag_counts: dict[str, int] = {}
     member_states = {}
+    checks: dict[str, dict] = {}
     candidates = []
     for row in open_rows:
         flags = flags_of(snap, row, (graph[row['id']], missing_by[row['id']]), member_set, loops)
-        state = state_of(flags)
+        state, check = checked_state(snap, row['id'], state_of(flags))
+        if check:
+            checks[row['id']] = check
         states[state] += 1
         for flag in flags:
             flag_counts[flag] = flag_counts.get(flag, 0) + 1
-        member_states[row['id']] = {'state': state, 'flags': flags}
-        action = action_of(state, flags)
+        member_states[row['id']] = {'state': state, 'flags': flags, **({'evidence': check} if check else {})}
+        action = action_of(state, flags, check)
         if action:
             candidates.append((row, action))
     candidates += [(snap.tasks[key], 'resolve_external') for key in external]
@@ -280,6 +305,7 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
         (rank(snap, reverse, row, action, member_set) for row, action in visible),
         key=lambda item: (item['urgency'], -item['impact'], ACTION_ORDER.index(item['action']), item['id']),
     )
+    owned_by_check(ranked, checks)
     missing = sorted({t for found in missing_by.values() for t in found})
     successors = successors_from(snap, [*members, *sorted(external)])
     done = sum(r['status'] == 'done' for r in rows)
@@ -320,7 +346,7 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
         },
         'partial': bool(missing) or snap.partial_schema,
         'missing': missing,
-        'evidence': {'bullpen_capability': CAPABILITY_EVIDENCE},
+        'evidence': {'preflight': preflight.report(snap.evidence, checks, {k: snap.tasks[k]['title'] for k in checks})},
     }
 
 
