@@ -3,7 +3,9 @@ import json
 import re
 import tempfile
 import time
+import unicodedata
 import unittest
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -795,6 +797,17 @@ class HTTP(unittest.TestCase):
                 self.assertEqual(status,200)
                 hits = sorted((item['kind'],item['document_kind']) for item in res['items'])
                 self.assertEqual(hits,expected)
+
+    def test_bench_284_decomposed_unicode_query_finds_composed_title(self) -> None:
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Update r\u00e9sum\u00e9 template'})[2]
+        hits = {}
+        for form in ('NFC','NFD'):
+            query = urllib.parse.quote(unicodedata.normalize(form,'r\u00e9sum\u00e9'))
+            status,_,res = self.call('GET','/api/search?q='+query)
+            self.assertEqual(status,200)
+            hits[form] = [item['parent_id'] for item in res['items']]
+        self.assertEqual(hits,{'NFC':[task['id']],'NFD':[task['id']]})
 
     def test_workspace_initiative_without_project_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})

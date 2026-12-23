@@ -7,6 +7,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -1299,7 +1300,7 @@ e.kind='completed_at_unknown')""").fetchall():
         filters = filters or {}
         raw_q = filters.get('q') if 'q' in filters else filters.get('query', '')
         q = string({'q': raw_q if raw_q is not None else ''}, 'q', required=True, limit=500)
-        tokens = re.findall(r'\w+', q, flags=re.UNICODE)
+        tokens = re.findall(r'\w+', unicodedata.normalize('NFC', q))
         require(bool(tokens), 'Search query must contain at least one alphanumeric token')
         fts_query = ' AND '.join(f'"{tok}"*' for tok in tokens[:24])
 
