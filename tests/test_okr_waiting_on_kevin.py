@@ -82,7 +82,5 @@ class WaitingOnKevinBench248(unittest.TestCase):
         lost_ticket = last_week['tickets'][0]
         self.assertEqual((last_week['mean_hours'], lost_ticket['id'], lost_ticket['unknown_hours']), (None, lost, 6.0))
         self.assertEqual((oldest['shipped'], oldest['mean_hours']), (0, None))
-
-
-if __name__ == '__main__':
-    unittest.main()
+        store = self.server.store
+        self.assertEqual(len(test_http.traced(store, store.waiting_on_kevin)), 2)

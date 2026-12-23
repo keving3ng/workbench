@@ -53,7 +53,5 @@ class ReworkRateBench249(unittest.TestCase):
         self.assertEqual(tickets, expected)
         self.assertEqual((last_week['tickets'][0]['id'], last_week['rework_pct']), (older, 100.0))
         self.assertEqual((oldest['shipped'], oldest['rework_pct']), (0, None))
-
-
-if __name__ == '__main__':
-    unittest.main()
+        store = self.server.store
+        self.assertEqual(len(test_http.traced(store, store.rework_rate)), 2)

@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import statistics
 import time
@@ -24,6 +25,19 @@ FROM tasks t WHERE t.status='done' AND t.completed_at>=:start AND t.completed_at
   AND ''' + BULLPEN_CLAIMED + '''
 ORDER BY t.completed_at
 '''
+
+
+def events_by_task(db: sqlite3.Connection, task_ids: list[str], kinds: tuple[str, ...]) -> dict[str, list[sqlite3.Row]]:
+    marks = ','.join('?' * len(kinds))
+    rows = db.execute(
+        f'''SELECT task_id, kind, body, created_at FROM events
+            WHERE task_id IN (SELECT value FROM json_each(?)) AND kind IN ({marks}) ORDER BY id''',
+        (json.dumps(task_ids), *kinds),
+    )
+    grouped: dict[str, list[sqlite3.Row]] = {task_id: [] for task_id in task_ids}
+    for row in rows:
+        grouped[row['task_id']].append(row)
+    return grouped
 
 
 def week_start(timestamp: float) -> float:

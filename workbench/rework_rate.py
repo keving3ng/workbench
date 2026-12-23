@@ -2,7 +2,7 @@ import json
 import re
 import sqlite3
 
-from workbench.idea_to_live import BULLPEN_CLAIMED, WEEK_SECONDS, WEEKS, day_label, week_start
+from workbench.idea_to_live import BULLPEN_CLAIMED, WEEK_SECONDS, WEEKS, day_label, events_by_task, week_start
 
 REVIEW_FINDING = re.compile(r'\b(findings?|gauntlet|reviewer|code review)\b', re.IGNORECASE)
 REWORK = 'rework'
@@ -26,10 +26,6 @@ WHERE ''' + BULLPEN_CLAIMED + '''
               AND ''' + DONE_EVENT + '''))
 ORDER BY t.id
 '''
-HISTORY = (
-    'SELECT kind, body, created_at FROM events WHERE task_id=? AND kind IN ('
-    + ','.join('?' * len(STATUS_KINDS)) + ') ORDER BY id'
-)
 
 
 def parsed(body: str | None) -> dict:
@@ -66,10 +62,10 @@ def reopening(status: str, body: dict) -> str | None:
     return REWORK if REVIEW_FINDING.search(words) else None
 
 
-def ticket_row(db: sqlite3.Connection, task_id: str, completed_at: float | None) -> dict:
+def ticket_row(events: list[sqlite3.Row], task_id: str, completed_at: float | None) -> dict:
     first_done = None
     signals: list[dict] = []
-    for event in db.execute(HISTORY, (task_id, *STATUS_KINDS)):
+    for event in events:
         body = parsed(event['body'])
         status = status_of(event['kind'], body)
         if first_done is None:
@@ -105,8 +101,10 @@ def rework_report(db: sqlite3.Connection, now: float) -> dict:
     starts = [current - WEEK_SECONDS * back for back in range(WEEKS - 1, -1, -1)]
     weeks = {start: week_row(start) for start in starts}
     window = {'start': starts[0], 'end': current + WEEK_SECONDS}
-    for task in db.execute(CANDIDATES, window).fetchall():
-        ticket = ticket_row(db, task['id'], task['completed_at'])
+    tasks = db.execute(CANDIDATES, window).fetchall()
+    events = events_by_task(db, [task['id'] for task in tasks], STATUS_KINDS)
+    for task in tasks:
+        ticket = ticket_row(events[task['id']], task['id'], task['completed_at'])
         if ticket['first_done'] is None or not window['start'] <= ticket['first_done'] < window['end']:
             continue
         weeks[week_start(ticket['first_done'])]['tickets'].append(ticket)
