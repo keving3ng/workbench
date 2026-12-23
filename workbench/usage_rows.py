@@ -15,6 +15,7 @@ SESSION_LIMIT = 200
 TASK_LIMIT = 80
 MODEL_LIMIT = 300
 FLAG_LIMIT = 10
+INTERRUPTED = 'interrupted'
 FUTURE_SKEW = timedelta(minutes=10)
 BODY_LIMIT = 16 * 1024
 DEFAULT_DAYS = 7
@@ -138,15 +139,33 @@ def public(row: dict) -> dict:
     return {**row, 'quality_flags': json.loads(flags) if flags else flags}
 
 
+def interrupted(flags: str | None) -> bool:
+    return INTERRUPTED in json.loads(flags or '[]')
+
+
+def resumes(stored: dict, row: dict) -> bool:
+    return interrupted(stored['quality_flags']) and not interrupted(row['quality_flags']) \
+        and row['output_tokens'] is not None
+
+
+def resumed_fields(stored: dict, row: dict) -> dict:
+    return {field: row[field] for field in DETAIL_FIELDS
+            if (row[field] is not None or field == 'quality_flags') and row[field] != stored[field]}
+
+
 def reconcile(db: sqlite3.Connection, stored: dict, row: dict, now: float) -> dict:
+    resumed = resumes(stored, row)
+    compared = () if resumed else DETAIL_FIELDS
     clashes = sorted(
-        field for field in ('session_id', 'task_id', 'source', 'recorded_at', *DETAIL_FIELDS)
+        field for field in ('session_id', 'task_id', 'source', 'recorded_at', *compared)
         if stored[field] is not None and row[field] is not None and stored[field] != row[field]
     )
     if clashes:
         raise Problem(409, 'A different usage row already holds this idempotency_key; the first one is kept',
                       'usage_row_conflict', {'idempotency_key': row['idempotency_key'], 'fields': clashes})
-    filled = {field: row[field] for field in DETAIL_FIELDS if stored[field] is None and row[field] is not None}
+    filled = resumed_fields(stored, row) if resumed else {
+        field: row[field] for field in DETAIL_FIELDS if stored[field] is None and row[field] is not None
+    }
     if not filled:
         raise Problem(409, 'This usage row is already recorded', 'usage_row_duplicate',
                       {'idempotency_key': row['idempotency_key']})

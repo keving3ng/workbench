@@ -124,6 +124,26 @@ class UsageRowsBench237(unittest.TestCase):
                          (1200, 340, 0.42))
         self.assertEqual(self.read(actor='bullpen', human_session=False)['tickets'][0]['rows'], 1)
 
+    def test_bench_279_a_rerun_with_a_result_replaces_the_interrupted_row(self) -> None:
+        interrupted = usage(input_tokens=900, output_tokens=None, estimated_cost_usd=None,
+                            quality_flags=['interrupted'])
+        self.post(interrupted)
+        still_interrupted = [
+            ('same report', interrupted, 'usage_row_duplicate'),
+            ('more streamed input', {**interrupted, 'input_tokens': 1000}, 'usage_row_conflict'),
+            ('no result line', {**interrupted, 'input_tokens': 1000, 'quality_flags': None}, 'usage_row_conflict'),
+        ]
+        for name, row, code in still_interrupted:
+            with self.subTest(name), self.assertRaises(Problem) as refused:
+                self.post(row)
+            self.assertEqual((refused.exception.status, refused.exception.code), (409, code))
+        status, measured = self.post(usage())
+        self.assertEqual(status, 200)
+        [stored] = self.read()['items']
+        self.assertEqual((stored['input_tokens'], stored['output_tokens'], stored['estimated_cost_usd'],
+                          stored['quality_flags']), (1200, 340, 0.42, None))
+        self.assertEqual(measured['input_tokens'], 1200)
+
     def test_bench_237_malformed_rows_are_refused(self) -> None:
         bad = [
             (usage(idempotency_key='sess-9:BENCH-237'), 400),

@@ -464,7 +464,9 @@ Bullpen reports one Claude usage row per attempt (session) and ticket, or per SD
 - Missing or null counts are stored as unknown, never as zero. Other fields (prompts, credentials) are never stored.
 - 201: stored. 409 `usage_row_duplicate`: the key is already held with the same or less detail. 409
   `usage_row_conflict`: the key is held with different known values; the first row is kept. 200 with
-  `reconciled`: a later post of the same key filled fields that were unknown; known values never change.
+  `reconciled`: a later post of the same key filled fields that were unknown; known values never change, except that
+  a row flagged `interrupted` is replaced (BENCH-279) by a later post of the same key with a known
+  `output_tokens` and no `interrupted` flag: its known values and its `quality_flags` win.
   400: malformed (the sender refuses the row for good).
 - `GET /api/usage-rows?days=7&idempotency_key=...` returns `tickets` (per ticket, `unattributed` for no ticket:
   rows, sessions, sums of known values and `<field>_unknown` counts, `flagged_rows`) and the latest 100 `items`.
