@@ -1370,22 +1370,27 @@ e.kind='completed_at_unknown')""").fetchall():
     def _search_sql(
         fts_query: str, project_id: str | None, selected_kinds: list[str] | None, limit: int, offset: int
     ) -> tuple[str, list]:
-        sql = '''SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
-            snippet(search_index, 9, ?, ?, '...', 24) AS body_snippet,
-            snippet(search_index, 8, ?, ?, '...', 16) AS title_snippet,
+        page = '''SELECT rowid AS entry, created_at AS entry_created_at,
             bm25(search_index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0) AS score
             FROM search_index WHERE search_index MATCH ?'''
-        args: list = [HIGHLIGHT_START, HIGHLIGHT_END, HIGHLIGHT_START, HIGHLIGHT_END, fts_query]
+        args: list = [fts_query]
         if project_id:
-            sql += ' AND project_id=?'
+            page += ' AND project_id=?'
             args.append(project_id)
         if selected_kinds:
             memory_clause = "(kind='documents' AND doc_kind='memory')"
             clauses = [memory_clause if k == 'memory' else 'kind=?' for k in selected_kinds]
-            sql += ' AND (' + ' OR '.join(clauses) + ')'
+            page += ' AND (' + ' OR '.join(clauses) + ')'
             args.extend(k for k in selected_kinds if k != 'memory')
-        sql += ' ORDER BY score ASC, created_at DESC LIMIT ? OFFSET ?'
+        page += ' ORDER BY score ASC, entry_created_at DESC, entry LIMIT ? OFFSET ?'
         args.extend([limit, offset])
+        sql = f'''WITH page AS MATERIALIZED ({page})
+            SELECT kind, entity_id, project_id, task_id, document_id, doc_kind, author, created_at, title,
+            snippet(search_index, 9, ?, ?, '...', 24) AS body_snippet,
+            snippet(search_index, 8, ?, ?, '...', 16) AS title_snippet
+            FROM search_index CROSS JOIN page ON page.entry=search_index.rowid
+            WHERE search_index MATCH ? ORDER BY score ASC, entry_created_at DESC, entry'''
+        args.extend([HIGHLIGHT_START, HIGHLIGHT_END, HIGHLIGHT_START, HIGHLIGHT_END, fts_query])
         return sql, args
 
     @staticmethod
