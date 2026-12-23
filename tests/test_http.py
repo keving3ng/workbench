@@ -809,6 +809,16 @@ class HTTP(unittest.TestCase):
             hits[form] = [item['parent_id'] for item in res['items']]
         self.assertEqual(hits,{'NFC':[task['id']],'NFD':[task['id']]})
 
+    def test_bench_285_underscore_only_term_is_ignored_and_other_terms_match(self) -> None:
+        self.call('POST','/api/projects',{'id':'app','name':'App'})
+        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Fix the parser'})[2]
+        for query in ('fix%20_%20parser','fix%20__%20parser'):
+            with self.subTest(query=query):
+                status,_,res = self.call('GET','/api/search?q='+query)
+                self.assertEqual(status,200)
+                self.assertEqual([item['parent_id'] for item in res['items']],[task['id']])
+        self.assertEqual(self.call('GET','/api/search?q=___')[0],400)
+
     def test_workspace_initiative_without_project_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'api','name':'API'})

@@ -1300,7 +1300,7 @@ e.kind='completed_at_unknown')""").fetchall():
         filters = filters or {}
         raw_q = filters.get('q') if 'q' in filters else filters.get('query', '')
         q = string({'q': raw_q if raw_q is not None else ''}, 'q', required=True, limit=500)
-        tokens = re.findall(r'\w+', unicodedata.normalize('NFC', q))
+        tokens = [tok for tok in re.findall(r'\w+', unicodedata.normalize('NFC', q)) if tok.strip('_')]
         require(bool(tokens), 'Search query must contain at least one alphanumeric token')
         fts_query = ' AND '.join(f'"{tok}"*' for tok in tokens[:24])
 
