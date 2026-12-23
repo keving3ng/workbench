@@ -108,3 +108,8 @@ test('Needs you filter regression: a milestone whose card says waiting on you ma
   assert.match(text(list.card(doc, review, hooks)), /1 waiting on you/);
   assert.deepEqual(ids(list.arrange([review], { ...none, attention: 'you' }, '').shown), ['APP-M3']);
 });
+
+test('Waiting on you undercount regression: a card with a decision also counts a review that has no reason', () => {
+  const mixed = { ...milestones[2], id: 'APP-M4', summary: summary({ decisions_for_kevin: 1, states: states({ awaiting_human: 2 }) }) };
+  assert.match(text(list.card(doc, mixed, hooks)), /1 decision for you.*1 more waiting on you/);
+});

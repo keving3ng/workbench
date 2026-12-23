@@ -137,8 +137,8 @@
     const states = hooks.summary.stateCounts(m.summary).filter(part => part.key !== 'awaiting_human');
     states.forEach(part => box.append(countLink(doc, m, hooks, part.text, part.key)));
     const yours = hooks.summary.kevinParts(m.summary);
-    const waiting = m.summary.states.awaiting_human;
-    if (!yours.length && waiting) yours.push(`${waiting} waiting on you`);
+    const rest = m.summary.states.awaiting_human - m.summary.decisions_for_kevin - m.summary.actions_for_kevin;
+    if (rest > 0) yours.push(`${rest} ${yours.length ? 'more ' : ''}waiting on you`);
     yours.forEach(text => box.append(countLink(doc, m, hooks, text, 'awaiting_human')));
     if (m.summary.partial) {
       const missing = m.summary.missing.length ? ': ' + m.summary.missing.join(', ') : '';
