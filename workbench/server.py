@@ -429,8 +429,8 @@ class LeaseSweeper(ScheduleTicker):
         for item in self.store.requeue_expired_claims(grace_seconds=self.grace_seconds):
             LOG.info('Requeued %s: lease of %s expired', item['id'], item['old_owner'])
         for item in self.store.expire_blocks():
-            LOG.info('Block on %s expired (%s, expiry %s)', item['id'], 'kept blocked' if item['keeps_coming_back']
-                     else 'back to ready', item['expiry'])
+            LOG.info('Block on %s expired (%s, to %s, expiry %s)', item['id'], item['result'], item['to'],
+                     item['expiry'])
         for item in self.store.report_stale_waits():
             LOG.info('Stale wait on %s: %s', item['id'], item['reason'])
         for item in self.store.return_due_results():
