@@ -104,3 +104,13 @@ test('Resolution blocker regression: focus lists the open ticket a blocked ticke
   const found = tree.focus(tasks, summary, 'M-2');
   assert.deepEqual([found.blockers.map(b => [b.id, b.open]), found.readiness], [[['M-1', true]], 'waiting']);
 });
+
+test('Outside root regression: an outside blocker that waits on a member is not repeated as a top-level root', () => {
+  const tasks = [open('M-1'), open('M-2', ['OUT-1'])];
+  const summary = {
+    member_states: { 'M-1': { state: 'executable', flags: [] }, 'M-2': { state: 'waiting_on_dependencies', flags: [] } },
+    external_blockers: [{ id: 'OUT-1', title: 'Open the port', status: 'ready', blocks: ['M-2'] }],
+    successors: { 'M-1': ['OUT-1'], 'OUT-1': ['M-2'] }
+  };
+  assert.deepEqual(tree.forest(tasks, summary).roots.map(shape), [['M-1', [['OUT-1', [['M-2', []]]]]]]);
+});

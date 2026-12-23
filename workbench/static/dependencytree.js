@@ -112,9 +112,10 @@
     return { ...node, children, repeat: false, loop: false };
   }
 
-  function waitsOnOthers(graph, id) {
-    const task = graph.byId.get(id);
-    return Boolean(task && isOpen(task) && openPrerequisites(graph, task).length);
+  function waitsOnOthers(context, id) {
+    const task = context.graph.byId.get(id);
+    if (!task) return [...context.next.values()].some(list => list.includes(id));
+    return Boolean(isOpen(task) && openPrerequisites(context.graph, task).length);
   }
 
   function rankedBlockers(context) {
@@ -126,7 +127,7 @@
   function forest(tasks, summary) {
     const context = contextOf(tasks, summary);
     const ranked = rankedBlockers(context);
-    const roots = ranked.filter(id => !waitsOnOthers(context.graph, id)).map(id => expand(context, id, []));
+    const roots = ranked.filter(id => !waitsOnOthers(context, id)).map(id => expand(context, id, []));
     ranked.forEach(id => {
       if (!context.seen.has(id)) roots.push(expand(context, id, []));
     });
