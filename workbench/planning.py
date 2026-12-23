@@ -224,7 +224,7 @@ JOIN tree ON tree.id=t.id''',
         item['progress']=progress(scoped+unassigned)
         item['summary']=milestone_summary.summarize(snap,[r['id'] for r in scoped+unassigned],show_paused)
         if with_tasks:
-            item['tasks']=[self.task(db,r['id']) for r in scoped]
+            item['tasks']=[self.task(db,r['id']) for r in scoped+unassigned]
         return item
 
     def milestones(self, filters: dict) -> list[dict]:
@@ -285,6 +285,12 @@ JOIN tree ON tree.id=t.id''',
             self.project(db,project_id)
         return project_ids
 
+    def require_own_tickets_closed(self, db: sqlite3.Connection, key: str) -> None:
+        tasks=self.milestone(db,key,True)['tasks']
+        own_tasks=[t for t in tasks if t['effective_milestone_id']==key]
+        require(not any(t['status'] not in TERMINAL for t in own_tasks),
+                'Finish or cancel the milestone tickets before closing it',409)
+
     def save_milestone(self, data: dict, actor: str, key: str | None = None, human: bool = False) -> dict:
         with self.transaction() as db:
             old=self.milestone(db,key) if key else None
@@ -327,8 +333,7 @@ JOIN tree ON tree.id=t.id''',
             )
             target = milestone_target_date(values)
             if old and values['status'] in TERMINAL:
-                require(not any(t['status'] not in TERMINAL for t in self.milestone(db,old['id'],True)['tasks']),
-                        'Finish or cancel the milestone tickets before closing it',409)
+                self.require_own_tickets_closed(db,old['id'])
             assigned_projects = (
                 {r[0] for r in db.execute('SELECT DISTINCT project_id FROM tasks WHERE milestone_id=?', (old['id'],))}
                 if old

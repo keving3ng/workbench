@@ -167,6 +167,27 @@ class MilestoneSummaryBench241(unittest.TestCase):
         self.assertEqual((summary['members'], summary['counted'], summary['open'], summary['percent']), (1, 1, 1, 0))
         self.assertEqual(sum(summary['states'].values()), 1)
 
+    def test_outside_blocker_that_follows_a_member_is_an_outside_blocker_not_elsewhere(self) -> None:
+        first = self.make('Member first', milestone_id='I-M1')
+        outside = self.make('Outside between', project='ops', depends_on=[first['id']])
+        self.make('Member after', milestone_id='I-M1', depends_on=[outside['id']])
+        summary = self.summary('I-M1')
+        self.assertEqual([item['id'] for item in summary['external_blockers']], [outside['id']])
+        self.assertEqual(summary['downstream_outside'], [])
+
+    def test_open_project_milestone_lists_unassigned_project_tickets_it_counts(self) -> None:
+        milestone = self.store.save_milestone({'title': 'Project milestone', 'project_id': 'app'}, 'human')
+        unassigned = self.make('Unassigned prerequisite')
+        member = self.make('Member', milestone_id=milestone['id'], depends_on=[unassigned['id']])
+        detail = self.store.milestone_detail(milestone['id'])
+        self.assertEqual(sorted(task['id'] for task in detail['tasks']), sorted([unassigned['id'], member['id']]))
+        self.assertEqual(sorted(detail['summary']['member_states']), sorted(task['id'] for task in detail['tasks']))
+        self.assertEqual(detail['summary']['external_blockers'], [])
+        self.update(member, status='cancelled', cancellation={'resolution': 'wont_do', 'reason': 'Dropped'})
+        current = self.store.milestone_detail(milestone['id'])
+        closed = self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', milestone['id'])
+        self.assertEqual(closed['status'], 'done')
+
 
 if __name__ == '__main__':
     unittest.main()

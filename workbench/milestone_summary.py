@@ -300,7 +300,7 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
             if show_paused or snap.project_status.get(snap.tasks[key]['project_id'], 'active') == 'active'
         ],
         'successors': successors,
-        'downstream_outside': outside_successors(snap, successors, member_set),
+        'downstream_outside': outside_successors(snap, successors, member_set | external),
         'cycles': sorted(loops & member_set),
         'next_action': ranked[0] if ranked else None,
         'next_actions': ranked[:5],
