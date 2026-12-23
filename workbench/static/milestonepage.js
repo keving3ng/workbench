@@ -291,7 +291,7 @@
     return tasks.filter(task => task.parent_id === parent.id && isOpen(task)).map(task => task.id);
   }
 
-  function waitReasons(task, children) {
+  function waitReasons(task, children, named) {
     const reasons = [];
     if (task.depends_on?.length) {
       const open = task.blocked_by || [];
@@ -299,6 +299,7 @@
       reasons.push(`Needs ${task.depends_on.join(', ')}${still}`);
     }
     if (children.length) reasons.push('Waits on its own tickets: ' + children.join(', '));
+    if (named.length) reasons.push('Blocked until ' + named.join(', ') + ' is finished');
     return reasons.join(' · ');
   }
 
@@ -395,15 +396,17 @@
     return row;
   }
 
-  function waitingList(doc, panel, all, hooks) {
-    const waiting = all.filter(isOpen).map(task => ({ task, children: openChildIds(all, task) }))
-      .filter(({ task, children }) => task.depends_on?.length || children.length);
+  function waitingList(doc, panel, m, hooks) {
+    const all = m.tasks || [];
+    const targets = hooks.dependencyTree.resolutionTargets(all, m.summary);
+    const waiting = all.filter(isOpen).map(task => ({ task, children: openChildIds(all, task), named: targets.get(task.id) }))
+      .filter(({ task, children, named }) => task.depends_on?.length || children.length || named.length);
     const list = make(doc, 'ul', undefined, 'milestone-ticket-list dependency-waiting');
-    waiting.forEach(({ task, children }) => {
+    waiting.forEach(({ task, children, named }) => {
       const row = make(doc, 'li', undefined, 'milestone-ticket');
       row.dataset.taskId = task.id;
       row.append(ticketLink(doc, hooks, task.id, `${task.id} · ${task.title}`, 'milestone-ticket-link'));
-      row.append(make(doc, 'span', waitReasons(task, children), 'milestone-ticket-reason'));
+      row.append(make(doc, 'span', waitReasons(task, children, named), 'milestone-ticket-reason'));
       list.append(row);
     });
     panel.append(make(doc, 'h3', 'Open tickets that wait on others'), waiting.length ? list : make(doc, 'p', 'No open ticket waits on another.', 'muted'));
@@ -431,7 +434,7 @@
   function dependencies(doc, panel, m, hooks, state) {
     if (state?.focus) return dependencyFocus(doc, panel, m, state, hooks);
     dependencyTree(doc, panel, hooks.dependencyTree.forest(m.tasks || [], m.summary), hooks);
-    waitingList(doc, panel, m.tasks || [], hooks);
+    waitingList(doc, panel, m, hooks);
     dependencyNotes(doc, panel, m.summary);
   }
 

@@ -144,3 +144,15 @@ test('BENCH-246: Dependencies names the other milestone of a downstream ticket a
   const focusTargets = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(focusTargets)];
   assert.deepEqual([...new Set(focusTargets(panel))], ['?focus=APP-1']);
 });
+
+test('Resolution waiter regression: Dependencies lists a blocked ticket that waits on the open ticket its blocker names', () => {
+  const pair = [
+    { id: 'APP-1', title: 'Fix login', status: 'ready', priority: 2, depends_on: [], blocked_by: [] },
+    { id: 'APP-2', title: 'Ship app', status: 'blocked', priority: 2, depends_on: [], blocked_by: [], blocker: { resolution: { task_id: 'APP-1' } } }
+  ];
+  const milestone = { id: 'I-M6', title: 'Pair', status: 'active', projects: [], tasks: pair, summary: {} };
+  const panel = page.render(doc, milestone, { tab: 'dependencies', filters: {} }, pageHooks).children[2];
+  const waiting = panel.children.find(node => (node.className || '').includes('dependency-waiting'));
+  assert.deepEqual(waiting?.children.map(row => row.dataset.taskId), ['APP-2']);
+  assert.match(text(panel), /APP-2 · Ship app.*APP-1/);
+});

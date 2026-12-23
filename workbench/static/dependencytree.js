@@ -166,7 +166,12 @@
     return ids;
   }
 
-  const api = { forest, focus, involved };
+  function resolutionTargets(tasks, summary) {
+    const graph = graphOf(tasks || [], summary);
+    return new Map(graph.tasks.filter(isOpen).map(task => [task.id, resolutionTarget(graph, task)]));
+  }
+
+  const api = { forest, focus, involved, resolutionTargets };
   root.WorkbenchDependencyTree = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);
