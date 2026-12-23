@@ -3,7 +3,7 @@ import time
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from workbench.errors import require, string
+from workbench.errors import require, require_choice, string
 
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
@@ -48,7 +48,7 @@ def validate_blocker(value: object) -> dict | None:
     require(isinstance(value, dict), 'blocker must be an object or null. ' + BLOCKER_SHAPE)
     require(not set(value) - {'cause', 'reason', 'resolution', 'check_after'}, 'Unknown blocker field')
     cause = string(value, 'cause', required=True)
-    require(cause in CAUSES, 'Invalid blocker cause')
+    require_choice(cause, CAUSES, 'blocker cause')
     reason = string(value, 'reason', required=True)
     resolution = value.get('resolution')
     require(isinstance(resolution, dict), 'blocker resolution must be an object')
@@ -56,7 +56,7 @@ def validate_blocker(value: object) -> dict | None:
         not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url'}, 'Unknown blocker resolution field'
     )
     owner = string(resolution, 'owner', required=True)
-    require(owner in OWNERS, 'Invalid blocker resolution owner')
+    require_choice(owner, OWNERS, 'blocker resolution owner')
     action = string(resolution, 'action', required=True)
     user_action = string(resolution, 'user_action', required=owner == 'shared')
     require(owner in ('user', 'shared') or not user_action,

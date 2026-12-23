@@ -6,7 +6,14 @@ from datetime import date
 
 from workbench import initiative_slots, milestone_summary, preflight, work_categories
 from workbench.dispatch_hold import is_holding, lifts_hold
-from workbench.errors import page_numbers, require, require_current_version, string
+from workbench.errors import (
+    page_numbers,
+    require,
+    require_choice,
+    require_current_version,
+    require_optional_choice,
+    string,
+)
 from workbench.paused import hides_paused
 from workbench.statuses import STATES, TERMINAL
 
@@ -75,10 +82,7 @@ def milestone_values(old: dict | None, data: dict, human: bool) -> tuple[dict, o
         activating or swap_with is None,
         'swap_with only applies when this change activates a major factory initiative',
     )
-    require(
-        values['status'] in MILESTONE_STATES,
-        f"Invalid milestone status '{values['status']}'; use one of: {', '.join(MILESTONE_STATES)}",
-    )
+    require_choice(values['status'], MILESTONE_STATES, 'milestone status')
     require(
         values['target_date'] is None or isinstance(values['target_date'], str),
         'target_date must be YYYY-MM-DD or null',
@@ -288,16 +292,14 @@ JOIN tree ON tree.id=t.id''',
     def milestones(self, filters: dict) -> list[dict]:
         if self.schema_version<MILESTONES_SCHEMA_VERSION:
             return []
+        require_optional_choice(filters.get('status') or None, MILESTONE_STATES, 'milestone status')
         sql='SELECT id FROM milestones WHERE 1=1'
         args=[]
         if filters.get('project_id'):
             sql+=' AND id IN (SELECT milestone_id FROM milestone_projects WHERE project_id=?)'
             args.append(filters['project_id'])
         if filters.get('scope'):
-            require(
-                filters['scope'] in MILESTONE_SCOPES,
-                f"Invalid milestone scope '{filters['scope']}'; use one of: {', '.join(MILESTONE_SCOPES)}",
-            )
+            require_choice(filters['scope'], MILESTONE_SCOPES, 'milestone scope')
             sql+=' AND project_id IS NULL' if filters['scope']=='workspace' else ' AND project_id IS NOT NULL'
         if filters.get('status'):
             sql+=' AND status=?'

@@ -1,5 +1,6 @@
 NEEDS_SPEC = 'needs_spec'
 STATES = (NEEDS_SPEC, 'ready', 'in_progress', 'waiting_for_results', 'blocked', 'review', 'done', 'cancelled')
+NEW_TASK_STATES = (NEEDS_SPEC, 'ready', 'blocked', 'done', 'cancelled')
 TERMINAL = ('done', 'cancelled')
 DEFAULT_NEW_STATUS = 'ready'
 LEGACY_NEEDS_SPEC = 'backlog'

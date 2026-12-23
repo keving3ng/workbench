@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from workbench.errors import Problem, page_numbers, require, require_current_version, string
+from workbench.errors import Problem, page_numbers, require, require_choice, require_current_version, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
@@ -396,7 +396,7 @@ class Schedules:
             args.append(str(filters['project_id']).strip())
         if filters.get('status') and filters['status'] != 'all':
             status = str(filters['status']).strip().lower()
-            require(status in SCHEDULE_STATES, 'Invalid schedule status')
+            require_choice(status, (*SCHEDULE_STATES, 'all'), 'schedule status')
             sql += ' AND status=?'
             args.append(status)
         if filters.get('enabled') is not None and filters.get('enabled') != '':

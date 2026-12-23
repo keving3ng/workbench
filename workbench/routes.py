@@ -7,6 +7,7 @@ from urllib.parse import quote
 from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
+from workbench.documents import DOCUMENT_STATES, KINDS
 from workbench.errors import Problem, page_numbers, require
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
@@ -201,16 +202,8 @@ def api_meta(c: RouteContext) -> Response:
             'task_model_selection': True,
             'dispatch_phases': ['planning', 'implementation'],
             'work_types': WORK_TYPES,
-            'document_kinds': ['document', 'memory', 'proposal', 'research', 'decision'],
-            'document_states': [
-                'published',
-                'draft',
-                'in_review',
-                'approved',
-                'answered',
-                'changes_requested',
-                'rejected',
-            ],
+            'document_kinds': list(KINDS),
+            'document_states': list(DOCUMENT_STATES),
             'claim_lease_seconds': 1800,
             'auth_mode': c.auth_mode,
         }

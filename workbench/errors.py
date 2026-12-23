@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 SQLITE_MAX_INTEGER = 2**63 - 1
 
 
@@ -46,6 +48,16 @@ def require_current_version(sent: object, current: int, item: str = 'task', fiel
             f'stale_{field}',
             {'field': field, f'sent_{field}': sent, f'current_{field}': current},
         )
+
+
+def require_choice(value: object, choices: Iterable[str], label: str) -> None:
+    allowed = tuple(choices)
+    require(value in allowed, f"Invalid {label} '{value}'; use one of: {', '.join(allowed)}")
+
+
+def require_optional_choice(value: object, choices: Iterable[str], label: str) -> None:
+    if value is not None:
+        require_choice(value, choices, label)
 
 
 class ReopenRefused(Problem):

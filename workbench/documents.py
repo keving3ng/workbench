@@ -6,7 +6,17 @@ import sqlite3
 import time
 
 from workbench.digest import update_digest
-from workbench.errors import Problem, ReopenRefused, page_numbers, require, require_current_version, string
+from workbench.errors import (
+    Problem,
+    ReopenRefused,
+    page_numbers,
+    require,
+    require_choice,
+    require_current_version,
+    require_optional_choice,
+    string,
+)
+from workbench.filters import require_known_reference
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
@@ -22,12 +32,14 @@ from workbench.role_memory import is_reserved_title
 from workbench.search_index import index_search_item
 from workbench.statuses import TERMINAL
 from workbench.verified_done import AUTO_DONE_NOTE
+from workbench.work_types import WORK_TYPES
 
 KEPT_FEEDBACK_CHARS = 49000
 MAX_SOURCE_JSON_CHARS = 10000
 MIN_OPTIONS = 2
 
 KINDS=('document','memory','proposal','research','decision')
+DOCUMENT_STATES = ('published', 'draft', 'in_review', 'approved', 'answered', 'changes_requested', 'rejected')
 DECISION_ACTIONS=('approve','reject','request_changes')
 MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,300,80,200,2000
 ANSWER_ID=re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
@@ -311,6 +323,9 @@ class Documents:
             }
 
     def list_documents(self, filters: dict) -> list[dict]:
+        require_optional_choice(filters.get('kind') or None, KINDS, 'document kind')
+        require_optional_choice(filters.get('status') or None, DOCUMENT_STATES, 'document status')
+        require_optional_choice(filters.get('work_type') or None, WORK_TYPES, 'work_type')
         sql = '''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
             d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks \
 t ON t.id=d.task_id WHERE 1=1'''
@@ -331,6 +346,7 @@ t ON t.id=d.task_id WHERE 1=1'''
         limit, offset = page_numbers(filters, 100, 500)
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
+            require_known_reference(db, filters, 'task_id')
             return [
                 dict(r)
                 for r in db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', [*args, limit, offset])
@@ -484,7 +500,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             string(values,'content',required=True,limit=1000000)
             content=values['content']
             kind=values.get('kind','document')
-            require(kind in KINDS,'Invalid document kind')
+            require_choice(kind, KINDS, 'document kind')
             source=values.get('source',{})
             require(
                 isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
@@ -654,9 +670,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     @staticmethod
     def check_review_request(data: dict, human: bool) -> tuple[str, str]:
         action=string(data,'action',required=True)
-        require(
-            action in ('submit', 'publish', 'approve', 'answer', 'request_changes', 'reject'),
-            'Invalid document review action',
+        require_choice(
+            action,
+            ('submit', 'publish', 'approve', 'answer', 'request_changes', 'reject'),
+            'document review action',
         )
         require(
             action == 'submit' or data.get('routine') is None,

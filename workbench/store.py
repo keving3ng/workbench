@@ -48,7 +48,17 @@ from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
 from workbench.documents import Documents
-from workbench.errors import Problem, ReopenRefused, page_numbers, require, require_current_version, string
+from workbench.errors import (
+    Problem,
+    ReopenRefused,
+    page_numbers,
+    require,
+    require_choice,
+    require_current_version,
+    require_optional_choice,
+    string,
+)
+from workbench.filters import require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -92,6 +102,7 @@ from workbench.search_index import index_search_item, rebuild_search_index, reti
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
+    NEW_TASK_STATES,
     STATES,
     TERMINAL,
     canonical_status,
@@ -160,6 +171,7 @@ def priority_input(data: dict) -> dict:
         values['priority'] = LEGACY_PRIORITIES[old]
     return values
 
+BATCH_TITLE_CHARS = 80
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules', 'preflight_results')
@@ -443,6 +455,17 @@ def resolve_batch_ref(ref: object, ref_map: dict, count: int, field_name: str) -
         require(alias in ref_map, f'Unknown batch reference: {s}')
         return ref_map[alias]
     return s.upper()
+
+
+@contextmanager
+def batch_item(idx: int, raw_item: object) -> Iterator[None]:
+    title = raw_item.get('title') if isinstance(raw_item, dict) else None
+    name = f' "{title[:BATCH_TITLE_CHARS]}"' if isinstance(title, str) and title.strip() else ''
+    try:
+        yield
+    except Problem as problem:
+        problem.message = f'tasks[{idx}]{name}: {problem.message}'
+        raise
 
 
 def batch_ref_id(item: dict) -> str | None:
@@ -1418,7 +1441,7 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def task(self, db: sqlite3.Connection, key: str, lean: bool = False) -> dict:
         row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
-        require(row is not None, 'Task not found', 404)
+        require(row is not None, f'Task not found: {key}', 404)
         item = dict(row)
         item.pop('idempotency_key')
         item.pop('claim_token')
@@ -1583,6 +1606,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def listing_page(self, filters: dict) -> dict:
         with self.connect() as db:
             self.require_project(db, filters.get('project_id'))
+            self._require_known_listing_filters(db, filters)
             status=canonical_status(filters.get('status'))
             where = self._listing_where(filters, status)
             if where is None:
@@ -1601,12 +1625,18 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 return {'items': [task_list_item(t) for t in self.list_rows(db, ids)], 'total': total}
             return {'items': [self.task(db, key) for key in ids], 'total': total}
 
+    def _require_known_listing_filters(self, db: sqlite3.Connection, filters: dict) -> None:
+        require_optional_choice(filters.get('work_type') or None, WORK_TYPES, 'work_type')
+        if self.schema_version >= MILESTONES_SCHEMA_VERSION:
+            require_known_reference(db, filters, 'parent_id')
+            require_known_reference(db, filters, 'milestone_id')
+
     def _listing_where(self, filters: dict, status: str | None) -> tuple[str, list] | None:
         sql, args = 'SELECT id FROM tasks WHERE 1=1', []
         if status=='active':
             sql+=" AND status NOT IN ('done','cancelled')"
         elif status and status!='all':
-            require(status in STATES,'Invalid task status')
+            require_choice(status, (*STATES, 'active', 'all'), 'task status')
             sql+=' AND status=?'+(visible_task_sql(filters) if status in PAUSED_HIDDEN_STATES else '')
             args.append(status)
         for key in (
@@ -1672,7 +1702,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             if self.schema_version >= COMPLETED_AT_SCHEMA_VERSION
             else 'updated_at',
         }
-        require(not sort_by or sort_by in sort_columns,'Invalid task sort column')
+        require_optional_choice(sort_by or None, sort_columns, 'task sort column')
         if not sort_by:
             return STATUS_RANK_ORDER+',priority,created_at,id'
         column=sort_columns[sort_by]
@@ -1775,7 +1805,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             'complexity must be an integer from 1 to 10 or null',
         )
         data['complexity'] = complexity
-        require(data['status'] in STATES, 'Invalid status')
+        require_choice(data['status'], STATES, 'status')
         require(
             data['status'] == 'cancelled' or data['cancellation'] is None,
             'cancellation only applies when status is cancelled',
@@ -1880,6 +1910,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 ),
                 **data,
             }
+            require_choice(values['status'], NEW_TASK_STATES, 'new task status')
             self.validate_task(values)
             self.require_blocker_to_block(values)
             park_new_task(db, project, values)
@@ -1946,10 +1977,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.dependencies(db,key,project,data.get('depends_on',[]))
             if values['status'] == 'blocked':
                 self.record_blocking_dependency(db, key, values['blocker'], actor)
-            require(
-                values['status'] not in ('in_progress', 'review', WAITING_STATUS),
-                'New tasks must be ready, needs_spec, blocked, done or cancelled',
-            )
             body_text = '\n'.join(
                 part
                 for part in (values['description'], values['acceptance'], values['result'])
@@ -2005,38 +2032,46 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.project(db, default_project)
             state = BatchState(default_project, batch_idem)
             for idx, raw_item in enumerate(tasks_input):
-                self._batch_prepare_item(db, idx, raw_item, state)
+                with batch_item(idx, raw_item):
+                    self._batch_prepare_item(db, idx, raw_item, state)
             prepared = state.prepared
             if state.existing_hits == len(prepared):
                 return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
             require(state.existing_hits == 0, 'Idempotency key conflict with a previously created task', 409)
 
             now = time.time()
-            entries = [
-                self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
-                for p in prepared
-            ]
+            entries = []
+            for p in prepared:
+                with batch_item(p['idx'], p['raw']):
+                    entries.append(
+                        self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
+                    )
             for entry in entries:
-                park_new_task(db, entry.prepared['project'], entry.values)
-                self._batch_insert(db, entry, actor, now, authenticated)
+                with batch_item(entry.prepared['idx'], entry.prepared['raw']):
+                    park_new_task(db, entry.prepared['project'], entry.values)
+                    self._batch_insert(db, entry, actor, now, authenticated)
             for entry in entries:
-                self.task_scope(db, entry.prepared['key'], entry.prepared['project'], entry.scope, actor, entry.token)
+                with batch_item(entry.prepared['idx'], entry.prepared['raw']):
+                    self.task_scope(
+                        db, entry.prepared['key'], entry.prepared['project'], entry.scope, actor, entry.token
+                    )
                 db.execute(
                     'UPDATE tasks SET parent_id=?, milestone_id=? WHERE id=?',
                     (entry.scope['parent_id'], entry.scope['milestone_id'], entry.prepared['key']),
                 )
             for entry in entries:
-                self._batch_record(db, entry, actor, now)
+                with batch_item(entry.prepared['idx'], entry.prepared['raw']):
+                    self._batch_record(db, entry, actor, now)
 
             self.validate_work_graph(db)
             wait_graph.refuse_cycle(db, [p['key'] for p in prepared], 'Cannot create this batch: ')
             return {'items': [self.task(db, p['key']) for p in prepared], 'count': len(prepared)}
 
     def _batch_prepare_item(self, db: sqlite3.Connection, idx: int, raw_item: object, state: BatchState) -> None:
-        require(isinstance(raw_item, dict), f'tasks[{idx}] must be an object')
+        require(isinstance(raw_item, dict), 'must be an object')
         item = status_input(priority_input(raw_item))
         project = string(item, 'project_id', required=False, limit=32) or state.default_project
-        require(bool(project), f'tasks[{idx}]: project_id is required')
+        require(bool(project), 'project_id is required')
         self.project(db, project)
 
         item_idem = string(item, 'idempotency_key', required=False, limit=200) or (
@@ -2130,12 +2165,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             **item,
             'blocker': raw_blocker,
         }
+        require_choice(values['status'], NEW_TASK_STATES, 'new task status')
         self.validate_task(values)
         self.require_blocker_to_block(values)
-        require(
-            values['status'] not in ('in_progress', 'review', WAITING_STATUS),
-            'New tasks must be ready, needs_spec, blocked, done or cancelled',
-        )
         source = item.get('source', {})
         require(
             isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
@@ -2996,7 +3028,7 @@ ORDER BY e.id DESC LIMIT ?""",
     def review_task(self, key: str, data: dict, actor: str, human: bool = False) -> dict:
         require(human,'Task review decisions require a signed-in human in the web UI',403)
         action=string(data,'action',required=True)
-        require(action in ('approve','reject','request_changes'),'Invalid task review action')
+        require_choice(action, ('approve', 'reject', 'request_changes'), 'task review action')
         feedback=string(data,'feedback',required=action in ('reject','request_changes'))
         with self.transaction() as db:
             old=self.task(db,key)
@@ -3073,7 +3105,7 @@ ORDER BY e.id DESC LIMIT ?""",
             self, data: dict, actor: str, key: str | None = None, token: str | None = None, action: str = 'claim'
     ) -> dict:
         work_type = data.get('work_type')
-        require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
+        require_optional_choice(work_type, WORK_TYPES, 'work_type')
         ttl = data.get('lease_seconds',1800)
         require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
         with self.transaction() as db:
@@ -3322,7 +3354,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
         project_id = string(data, 'project_id') if data.get('project_id') else None
         milestone_id = string(data, 'milestone_id').upper() if data.get('milestone_id') else None
         work_type = data.get('work_type')
-        require(work_type is None or work_type in WORK_TYPES, 'Invalid work_type')
+        require_optional_choice(work_type, WORK_TYPES, 'work_type')
         ttl = data.get('lease_seconds', 1800)
         require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
 
@@ -3479,7 +3511,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         filters=filters or {}
         limit, offset = page_numbers(filters, 100, 500)
         work_type=filters.get('work_type') or None
-        require(work_type is None or work_type in WORK_TYPES,'Invalid work_type')
+        require_optional_choice(work_type, WORK_TYPES, 'work_type')
         project=filters.get('project_id') or None
         sql = """SELECT t.id FROM tasks t WHERE t.status='ready' AND (t.claim_until IS NULL OR t.claim_until<=?)
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id \
@@ -3505,6 +3537,7 @@ AND dep.status NOT IN ('done','cancelled'))
         with self.connect() as db:
             if project:
                 self.project(db,project)
+            require_known_reference(db, filters, 'milestone_id')
             sql+=dispatchable_sql(db)
             total=db.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
             items = [
@@ -4028,7 +4061,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'slate': "e.kind='slate'",
             'schedule': "e.kind='schedule_triggered'",
         }
-        require(isinstance(event_type,str) and event_type in filters,'Unknown audit event_type')
+        if event_type != '':
+            require_choice(event_type, [name for name in filters if name], 'audit event_type')
         limit, _offset = page_numbers(query, 50, 100)
         try:
             before=int(query.get('before',0))
