@@ -327,33 +327,33 @@
     return ticketLink(doc, hooks, node.id, node.id, 'milestone-ticket-link dependency-id');
   }
 
-  function nodeLine(doc, node, hooks) {
+  function nodeLine(doc, node, hooks, from) {
     const line = make(doc, 'span', undefined, 'dependency-node dependency-' + node.kind);
     line.dataset.taskId = node.id;
     line.append(ticketName(doc, hooks, node), make(doc, 'span', node.title || UNTITLED, 'dependency-title'));
     line.append(make(doc, 'span', nodeFacts(node), 'dependency-facts'));
-    if (!node.repeat && !node.loop && node.kind !== 'unavailable') line.append(focusLink(doc, hooks, node.id, ''));
+    if (!node.repeat && !node.loop && node.kind !== 'unavailable') line.append(focusLink(doc, hooks, node.id, from));
     return line;
   }
 
-  function treeItem(doc, node, hooks) {
+  function treeItem(doc, node, hooks, from) {
     const item = make(doc, 'li', undefined, 'dependency-item');
     if (!node.children.length) {
-      item.append(nodeLine(doc, node, hooks));
+      item.append(nodeLine(doc, node, hooks, from));
       return item;
     }
     const box = make(doc, 'details');
     box.open = true;
     const label = make(doc, 'summary');
-    label.append(nodeLine(doc, node, hooks));
-    box.append(label, treeList(doc, node.children, hooks, 'dependency-branch'));
+    label.append(nodeLine(doc, node, hooks, from));
+    box.append(label, treeList(doc, node.children, hooks, 'dependency-branch', from));
     item.append(box);
     return item;
   }
 
-  function treeList(doc, nodes, hooks, className) {
+  function treeList(doc, nodes, hooks, className, from) {
     const list = make(doc, 'ul', undefined, className);
-    nodes.forEach(node => list.append(treeItem(doc, node, hooks)));
+    nodes.forEach(node => list.append(treeItem(doc, node, hooks, from)));
     return list;
   }
 
@@ -398,7 +398,7 @@
     if (!found.roots.length) return;
     const outsideNote = found.blockers.some(b => !b.counted) ? ' Outside tickets are shown but not counted in milestone progress.' : '';
     panel.append(make(doc, 'p', `${count(found.blockers.length, 'ticket')} hold up others.${outsideNote}`, 'muted'));
-    const tree = treeList(doc, found.roots, hooks, 'dependency-tree');
+    const tree = treeList(doc, found.roots, hooks, 'dependency-tree', '');
     tree.setAttribute('aria-label', 'Dependency tree: each blocker and the tickets it holds up');
     const list = make(doc, 'ul', undefined, 'milestone-ticket-list dependency-blockers');
     found.blockers.forEach(blocker => list.append(blockerRow(doc, blocker, hooks)));
@@ -447,7 +447,8 @@
       row.dataset.taskId = blocker.id;
       const name = make(doc, 'span', undefined, 'dependency-node');
       name.append(ticketName(doc, hooks, blocker), make(doc, 'span', blocker.title || UNTITLED, 'dependency-title'));
-      row.append(name, make(doc, 'span', blocker.open ? stateName(blocker) : 'Finished', blocker.open ? 'milestone-ticket-reason' : 'muted'));
+      const known = blocker.open || blocker.kind === 'member';
+      row.append(name, make(doc, 'span', known ? stateName(blocker) : 'Finished', blocker.open ? 'milestone-ticket-reason' : 'muted'));
       list.append(row);
     });
     return panel.append(list);
@@ -464,7 +465,8 @@
     focusBlockers(doc, panel, found.blockers, hooks);
     panel.append(make(doc, 'h4', `Holds up ${count(found.impact.affected, 'ticket')} in this milestone`));
     const held = found.impact.children;
-    panel.append(held.length ? treeList(doc, held, hooks, 'dependency-tree') : make(doc, 'p', 'Nothing in this milestone waits on it.', 'muted'));
+    if (!held.length) return panel.append(make(doc, 'p', 'Nothing in this milestone waits on it.', 'muted'));
+    return panel.append(treeList(doc, held, hooks, 'dependency-tree', state.focusFrom));
   }
 
   function analytics(doc, panel, m) {

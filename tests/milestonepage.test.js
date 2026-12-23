@@ -58,13 +58,16 @@ test('BENCH-245: dependency and analytics tabs work without an add-on and fall b
   const milestone = { id: 'I-M3', title: 'Offline', status: 'active', projects: [], tasks, summary: { ...summary, states: { blocked: 1 }, done: 1, counted: 5 } };
   const hooks = {
     href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: { active: 'Active' }, statusNames: {}, summaryLines: () => ['1/5 done'],
-    dependencyTree, focusHref: id => '?focus=' + id, unfocusHref: '?dependencies'
+    dependencyTree, focusHref: (id, from) => `?focus=${id}&from=${from}`, unfocusHref: '?dependencies'
   };
   const panel = tab => page.render(doc, milestone, { tab, filters: {} }, hooks).children[2];
   assert.match(text(panel('dependencies')), /KEG-1 · Open port.*Needs JEM-1/);
   const focused = page.render(doc, milestone, { tab: 'dependencies', filters: {}, focus: 'KEG-1', focusFrom: 'tickets' }, hooks).children[2];
   const blockerRows = focused.children.filter(node => node.tagName === 'ul').flatMap(list => list.children.map(row => row.dataset.taskId));
   assert.deepEqual([focused.children[0].href, blockerRows], ['?dependencies', ['JEM-1']]);
+  const held = page.render(doc, milestone, { tab: 'dependencies', filters: {}, focus: 'JEM-1', focusFrom: 'tickets' }, hooks).children[2];
+  const links = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(links)];
+  assert.deepEqual(links(held), ['?focus=KEG-1&from=tickets']);
   assert.match(text(panel('analytics')), /Blocked 1.*Done 1 of 5/);
   page.registerTab('analytics', () => {
     throw new Error('analytics offline');

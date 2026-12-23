@@ -36,21 +36,25 @@ test('BENCH-246: finished prerequisites are told apart from a ticket that can st
 });
 
 test('BENCH-246: outside, hidden and missing blockers show no title they lack and never count as milestone work', () => {
-  const tasks = [open('M-1', ['OUT-1']), open('M-2', ['SECRET-9']), open('M-3', [], { status: 'blocked', blocked_by: [] }), open('M-4', ['M-1'])];
+  const tasks = [open('M-1', ['OUT-1']), open('M-2', ['SECRET-9']), open('M-4', ['M-1'])];
+  const missing = id => ({ status: 'blocked', blocked_by: [], blocker: { resolution: { task_id: id } } });
+  tasks.push(open('M-3', [], missing('gone-1')), open('M-5', [], missing('GONE-2')));
   const summary = {
     member_states: {
       'M-1': { state: 'waiting_on_dependencies', flags: ['external_dependency'] },
       'M-2': { state: 'waiting_on_dependencies', flags: ['external_dependency'] },
       'M-3': { state: 'unknown', flags: ['missing_dependency'] },
-      'M-4': { state: 'waiting_on_dependencies', flags: ['dependencies'] }
+      'M-4': { state: 'waiting_on_dependencies', flags: ['dependencies'] },
+      'M-5': { state: 'unknown', flags: ['missing_dependency'] }
     },
     external_blockers: [{ id: 'OUT-1', title: 'Open the port', status: 'ready', blocks: ['M-1'] }],
-    missing: ['GONE-1']
+    missing: ['GONE-1', 'GONE-2']
   };
   const roots = tree.forest(tasks, summary).roots.map(node => [node.id, node.kind, node.title, node.counted, node.affected]);
   assert.deepEqual(roots, [
     ['OUT-1', 'outside', 'Open the port', false, 2],
     ['GONE-1', 'unavailable', null, false, 1],
+    ['GONE-2', 'unavailable', null, false, 1],
     ['SECRET-9', 'outside', null, false, 1]
   ]);
 });

@@ -20,10 +20,17 @@
     };
   }
 
+  function missingResolution(graph, task) {
+    if (task.status !== 'blocked') return [];
+    const named = task.blocker?.resolution?.task_id;
+    if (typeof named !== 'string') return [];
+    const id = named.trim().toUpperCase();
+    return graph.missing.includes(id) ? [id] : [];
+  }
+
   function openPrerequisites(graph, task) {
     const children = graph.tasks.filter(child => child.parent_id === task.id && isOpen(child)).map(child => child.id);
-    const flags = graph.states[task.id]?.flags || [];
-    const unavailable = flags.includes('missing_dependency') ? graph.missing : [];
+    const unavailable = missingResolution(graph, task);
     return [...new Set([...(task.blocked_by || []), ...children, ...unavailable])].sort(byNumber);
   }
 
