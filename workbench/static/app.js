@@ -19,6 +19,7 @@ let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,s
 const noTicketFilters={query:'',project:'',state:''};
 let milestonePage=initialRoute.milestonePage||'',milestoneTab=initialRoute.milestoneTab||'overview',ticketFilters=initialRoute.ticketFilters||noTicketFilters;
 let missingRow='',pendingPlace=null;
+let dependencyFocus=initialRoute.dependencyFocus||'',dependencyFrom=initialRoute.dependencyFrom||'';
 let projects=[], tasks=[], finishedTasks=[], reviewTasks=[], taskCounts={}, selected=initialRoute.project||null, tab=initialRoute.status, search=initialRoute.query, page=0, more=false, detail=null, detailTab='overview', replyTo=null, refreshTimer;
 let resource=initialRoute.resource, resourceHistory=Boolean(history.state?.workbenchResource), restoringLocation=false;
 let taskSort=initialRoute.taskSort||'',taskDirection=initialRoute.taskDirection||'';
@@ -74,7 +75,7 @@ function showConnectionProblem(failed,message){
 }
 function refreshWorkspace(){load().catch(error=>showConnectionProblem(true,error.message));}
 async function updateReviewBadge(){const badge=$('#review-badge'),count=$('#review-count');try{const result=await api('/review-count');const value=Number(result.count);if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid review count');count.textContent=String(value);badge.setAttribute('aria-label',`${value} review item${value===1?'':'s'} awaiting your decision`);badge.title=`Open ${value} review item${value===1?'':'s'} awaiting your decision`;badge.hidden=value===0;}catch{badge.hidden=true;}}
-function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters};}
+function routeState(){return {view:view==='documents'&&docKind==='memory'?'memories':view,project:selected||'',status:tab,sort:projectSort,taskSort,taskDirection,milestone:milestoneFilter,workType,query:search,documentStatus:documentTab,documentRevision,auditType:audit.state.type,reviewFilter,reviewIndex,reviewKey,resource,milestonePage,milestoneTab,ticketFilters,dependencyFocus,dependencyFrom};}
 function writeRoute(mode='push'){
   if(!resource)milestonePage='';
   const depth=mode==='replace'&&milestonePage?history.state?.milestoneDepth:0;
@@ -83,7 +84,7 @@ function writeRoute(mode='push'){
   resourceHistory=Boolean(resource);
 }
 function closeOpenResource(){const wasRestoring=restoringLocation;restoringLocation=true;for(const id of ['task-dialog','document-dialog']){const dialog=$('#'+id);if(dialog.open)dialog.close();}detail=null;currentDocument=null;restoringLocation=wasRestoring;}
-function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
+function applyLocation(){const route=WorkbenchNavigation.parse(location.href);audit.state.type=route.auditType||'';view=route.view==='memories'?'documents':route.view;selected=route.project||null;tab=route.status;taskSort=route.taskSort||'';taskDirection=route.taskDirection||'';milestoneFilter=route.milestone;workType=route.workType;search=route.query;documentTab=route.documentStatus;documentRevision=route.documentRevision;reviewFilter=route.reviewFilter||'all';reviewIndex=route.reviewIndex||0;reviewKey=route.reviewKey||'';docKind=route.view==='memories'?'memory':'';resource=route.resource;milestonePage=route.milestonePage||'';milestoneTab=route.milestoneTab||'overview';ticketFilters=route.ticketFilters||noTicketFilters;dependencyFocus=route.dependencyFocus||'';dependencyFrom=route.dependencyFrom||'';missingRow='';resourceHistory=Boolean(history.state?.workbenchResource);projectSort=route.sort||(validProjectSorts.has(storage.getItem('workbench-project-sort'))?storage.getItem('workbench-project-sort'):'updated');storage.setItem('workbench-project-sort',projectSort);updateProjectSortUI();$('#search').value=search;$('#work-type-filter').value=workType;restoringLocation=true;closeOpenResource();restoringLocation=false;pendingPlace=history.state?.place||null;load(true).then(()=>openRouteResource()).catch(error=>toast(error.message));}
 async function openRouteResource(){if(!resource)return;const id=resource;if(id.startsWith('DOC-'))await openDocument(id,{writeHistory:false});else if(WorkbenchNavigation.isMilestone(id)){if(!milestonePage)await openMilestone(id,'replace');}else await openTask(id,{writeHistory:false});}
 window.addEventListener('popstate',()=>{
   const open=['task-dialog','document-dialog'].map(id=>$('#'+id)).filter(dialog=>dialog.open);
@@ -1113,6 +1114,8 @@ async function openMilestone(id,mode='push'){
   resource=key;
   milestoneTab='overview';
   ticketFilters=noTicketFilters;
+  dependencyFocus='';
+  dependencyFrom='';
   missingRow='';
   writeRoute(mode);
   if(fromList)markHistory({milestoneDepth:1});
@@ -1136,14 +1139,7 @@ function leaveMilestonePage(){
   load(true).catch(error=>toast(error.message));
 }
 function selectMilestoneTab(next,focus){
-  const depth=history.state?.milestoneDepth;
-  milestoneTab=next;
-  missingRow='';
-  resource=milestonePage;
-  writeRoute('push');
-  if(depth)markHistory({milestoneDepth:depth+1});
-  render();
-  if(focus)$('#milestone-tab-'+next)?.focus();
+  moveMilestoneView(next,'','',focus?'#milestone-tab-'+next:'');
 }
 function changeTicketFilters(next){
   ticketFilters=next;
@@ -1151,6 +1147,32 @@ function changeTicketFilters(next){
   resource=milestonePage;
   writeRoute('replace');
   render();
+}
+function moveMilestoneView(tab,focus,from,target){
+  const depth=history.state?.milestoneDepth;
+  milestoneTab=tab;
+  dependencyFocus=focus;
+  dependencyFrom=from;
+  missingRow='';
+  resource=milestonePage;
+  writeRoute('push');
+  if(depth)markHistory({milestoneDepth:depth+1});
+  render();
+  if(target)$(target)?.focus();
+}
+function focusDependency(id,from){
+  moveMilestoneView('dependencies',id,from,'#dependency-focus-title');
+}
+function leaveDependencyFocus(){
+  const tab=dependencyFrom==='tickets'?'tickets':'dependencies';
+  moveMilestoneView(tab,'','','#milestone-tab-'+tab);
+}
+function focusDependencyHref(id,from){
+  return milestonePageRoute({milestoneTab:'dependencies',dependencyFocus:id,dependencyFrom:from});
+}
+function leaveDependencyHref(){
+  if(dependencyFrom==='tickets')return milestonePageRoute({milestoneTab:'tickets',dependencyFocus:'',dependencyFrom:''});
+  return milestonePageRoute({milestoneTab:'dependencies',dependencyFocus:'',dependencyFrom:''});
 }
 function openMilestoneTicket(id){
   markHistory({place:{scrollY:window.scrollY,focus:id}});
@@ -1168,7 +1190,12 @@ const milestonePageHooks={
   addTicket:()=>openTaskForm({projectId:currentMilestone.project_id||selected||(currentMilestone.project_ids||[])[0]||projects[0]?.id,milestoneId:currentMilestone.id}),
   lifecycle:milestoneNames,
   statusNames:names,
-  summaryLines:(summary,full)=>WorkbenchMilestoneSummary.lines(summary,full)
+  summaryLines:(summary,full)=>WorkbenchMilestoneSummary.lines(summary,full),
+  dependencyTree:WorkbenchDependencyTree,
+  focusHref:focusDependencyHref,
+  focusTicket:focusDependency,
+  get unfocusHref(){return leaveDependencyHref();},
+  unfocus:leaveDependencyFocus
 };
 function renderMilestonePage(){
   const list=$('#task-list');
@@ -1182,7 +1209,7 @@ function renderMilestonePage(){
     list.replaceChildren(WorkbenchMilestonePage.missing(document,milestonePage,milestonePageHooks));
     return;
   }
-  const state={tab:milestoneTab,filters:ticketFilters,missingRow};
+  const state={tab:milestoneTab,filters:ticketFilters,missingRow,focus:dependencyFocus,focusFrom:dependencyFrom};
   list.replaceChildren(WorkbenchMilestonePage.render(document,currentMilestone,state,milestonePageHooks));
 }
 function editMilestone(m=null){
