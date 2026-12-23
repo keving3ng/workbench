@@ -1,6 +1,7 @@
 const NOT_INSTRUMENTED = 'not instrumented yet';
 const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
-const NOT_LOADED = 'could not load, reload the page to try again';
+const RETRY_MS = 15000;
+const NOT_LOADED = 'could not load, trying again every 15 seconds';
 const ROWS = [
   {
     title: 'Redispatches against unchanged blockers',
@@ -278,11 +279,16 @@ function restartLines(report) {
 }
 
 function liveValue(row, report) {
-  return report.loaded || report.denied ? row.value(report.loaded ? report.result : null) : NOT_LOADED;
+  return answered(report) ? row.value(report.loaded ? report.result : null) : NOT_LOADED;
+}
+
+function answered(report) {
+  return report.loaded || report.denied;
 }
 
 function renderRows(snapshot, live) {
   const body = document.getElementById('rows');
+  body.replaceChildren();
   for (const row of ROWS) {
     const tr = document.createElement('tr');
     let value = NOT_INSTRUMENTED;
@@ -309,5 +315,11 @@ async function load() {
   const paths = ROWS.filter((row) => row.live).map((row) => row.live);
   const reports = await Promise.all(paths.map(api));
   renderRows(snapshot, Object.fromEntries(paths.map((path, index) => [path, reports[index]])));
+  return [stored, ...reports].every(answered);
 }
-load();
+
+function scheduleRetry(again) {
+  setTimeout(again, RETRY_MS);
+}
+
+WorkbenchConnection.keepTrying(load, scheduleRetry);

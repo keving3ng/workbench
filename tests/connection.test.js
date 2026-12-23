@@ -71,3 +71,13 @@ test('BENCH-265: a large upload gets longer to finish than a small save', () => 
   assert.ok(Connection.timeoutFor('POST', megabyte) > slowLineMs);
   assert.ok(Connection.timeoutFor('POST') < Connection.timeoutFor('POST', megabyte));
 });
+
+test('BENCH-264: a page whose reads failed keeps trying until every read answers, then stops', async () => {
+  const answers = [false, false, true];
+  const scheduled = [];
+  const attempt = async () => answers.shift();
+  await Connection.keepTrying(attempt, again => scheduled.push(again));
+  while (scheduled.length < 3 && answers.length) await scheduled.at(-1)();
+  assert.equal(answers.length, 0);
+  assert.equal(scheduled.length, 2);
+});

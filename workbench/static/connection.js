@@ -103,8 +103,12 @@
     };
   }
 
+  async function keepTrying(attempt, schedule) {
+    if (!(await attempt())) schedule(() => keepTrying(attempt, schedule));
+  }
+
   const api = {
-    readJson, timeoutFor, exchange, refusal, settle, createOptionalReads, createOnceSender, requestKey, safeStorage,
+    readJson, timeoutFor, exchange, refusal, settle, createOptionalReads, createOnceSender, requestKey, safeStorage, keepTrying,
     UNREACHABLE_MESSAGE, TIMEOUT_MESSAGE, STALE_MESSAGE
   };
   root.WorkbenchConnection = api;

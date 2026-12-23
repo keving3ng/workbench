@@ -34,6 +34,9 @@ TIMER_OWNERS = {
     'omnibox.js': {
         'scheduleRemoteSearch': 'omnibox debounce',
     },
+    'okr.js': {
+        'scheduleRetry': 'retries OKR reads that failed until the server answers',
+    },
 }
 
 REGEX_PRECEDERS = set('(,=:[!&|?{};+-*%<>~^')
