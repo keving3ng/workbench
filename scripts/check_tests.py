@@ -4,8 +4,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 708
-MAX_TEST_LINES = 14667
+MAX_TEST_CASES = 777
+MAX_TEST_LINES = 16117
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
@@ -53,7 +53,8 @@ def main() -> int:
         print('check_tests:', problem, file=sys.stderr)
     if problems:
         print(
-            'check_tests: see "Testing" in AGENTS.md; raise a ceiling in scripts/check_tests.py only on purpose.',
+            'check_tests: see "Testing" in AGENTS.md; the ceilings are a fixed baseline plus 10%, '
+            'so trim or table tests instead of raising them.',
             file=sys.stderr,
         )
         return 1

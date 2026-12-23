@@ -37,7 +37,15 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - Regression tests name their bug or ticket in the test or class name (for example `test_bench_91_...`).
 - A new test must fail without the change it guards; check that before committing.
 - Contract tests stay: MCP tool contracts, claims and leases, auth, idempotency, migrations, and claim-token redaction.
-- `python3 tools/slopkit/slop.py check` (the slopkit ruff ratchet against `slop-baseline.json`; install ruff with `pip install -r scripts/requirements-dev.txt`; `slop.py fix`, `baseline --tighten` and `report --by-rule` are in `tools/slopkit/`; the kit copy and `ruff.toml` are changed only by Kevin) runs first in `npm test`, then `scripts/check_imports.py` (no nested imports, no store cycles), then `scripts/check_comments.py` (no comments), then `scripts/check_js.py` (static JS rules and layout ratchet against `scripts/js_baseline.json`; JS tests `require()` the `workbench/static` module under test and never read `app.js`), then `scripts/check_tests.py`, which rejects shadowed duplicate test methods and caps total test cases and lines. When you add many tests, review the suite size first, and raise a ceiling only on purpose, in the same commit.
+- `python3 tools/slopkit/slop.py check` (the slopkit ruff ratchet against `slop-baseline.json`; install ruff with `pip install -r scripts/requirements-dev.txt`; `slop.py fix`, `baseline --tighten` and `report --by-rule` are in `tools/slopkit/`; the kit copy and `ruff.toml` are changed only by Kevin) runs first in `npm test`, then `scripts/check_imports.py` (no nested imports, no store cycles), then `scripts/check_comments.py` (no comments), then `scripts/check_js.py` (static JS rules and layout ratchet against `scripts/js_baseline.json`; JS tests `require()` the `workbench/static` module under test and never read `app.js`), then `scripts/check_tests.py`, which rejects shadowed duplicate test methods and caps total test cases and lines. The caps are one fixed baseline plus 10%, rounded up (BENCH-230: 706 cases and 14651 lines, so 777 and 16117); do not raise them per change. Hitting a cap means trimming duplicates or folding cases into a `subTest` table.
+
+### Adding or removing a test (BENCH-230)
+
+- Before adding a case, cite the existing test that comes closest (`file:Class.test_name`) and say why it does not already cover the behaviour. "Existing coverage is enough, no new test" is an acceptable outcome when you cite it.
+- A new regression test needs a distinct failure through a public interface: show it red on the parent commit (or against a scratch copy with the fix reverted, never by editing shared state) and green on the branch.
+- Prefer folding near-duplicates into one `subTest` table over deleting them; delete only exact duplicates. Before folding, check each row guards its own branch (BENCH-230 example: the `RemoteDisconnected` row in `test_surface_bugs.py` fails alone when `mcp.py` catches `OSError` before `HTTPException`).
+- Leave security, auth, approval and contract tests as they are, even when they look alike, unless an equivalent public-interface test is cited.
+- Check runtime and flakes with `python3 -m unittest discover -s tests --durations 15`, run more than once.
 
 ## Using Workbench itself
 
