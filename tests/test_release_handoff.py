@@ -36,10 +36,19 @@ class ReleaseHandoffBench78(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.claim({'project_id': 'app'}, 'other')
 
-    def test_release_to_blocked_requires_blocker(self) -> None:
-        with self.assertRaises(Problem) as raised:
-            self.release(to_status='blocked')
-        self.assertIn('blocker', raised.exception.message)
+    def test_bench_295_blocker_and_to_status_blocked_need_each_other(self) -> None:
+        cases = (
+            ({'to_status': 'blocked'}, 'blocker'),
+            ({'blocker': BLOCKER}, 'to_status=blocked'),
+            ({'to_status': 'ready', 'blocker': BLOCKER}, 'to_status=blocked'),
+        )
+        for data, expected in cases:
+            with self.subTest(data=data):
+                with self.assertRaises(Problem) as raised:
+                    self.release(**data)
+                self.assertEqual(raised.exception.status, 400)
+                self.assertIn(expected, raised.exception.message)
+                self.assertEqual(self.store.detail(self.ticket['id'])['claim_owner'], 'worker')
 
     def test_invalid_to_status_lists_choices(self) -> None:
         with self.assertRaises(Problem) as raised:

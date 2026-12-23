@@ -3291,6 +3291,11 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 (json.dumps(blocker), req.now, req.actor, key),
             )
         else:
+            require(
+                req.data.get('blocker') is None,
+                'A blocker is kept only with to_status=blocked: add to_status=blocked to park the task, '
+                'or omit blocker to return it to ready',
+            )
             db.execute(
                 "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
                 "version=version+1,updated_at=?,updated_by=? WHERE id=?",
