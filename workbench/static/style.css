@@ -205,7 +205,7 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .disabled-reason{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
 .boot-message{margin:0;padding:48px 24px;text-align:center;font-size:15px;line-height:1.5}
 .search-wrap input:focus-visible,.toolbar .search-wrap input:focus-visible{outline:2px solid #5d9277;outline-offset:2px;border-radius:4px;box-shadow:none}
-@media(max-width:1050px){.host-label,.live-dot{display:none}.header-right a{margin-left:12px;padding-left:12px}}
+@media(max-width:1050px){.host-label,.live-dot{display:none}.header-right a{margin-left:12px;padding-left:12px}}@media(min-width:721px) and (max-width:1050px){header{gap:10px}.breadcrumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.header-right{flex-shrink:0;white-space:nowrap}.header-right a.review-badge{margin-left:8px;padding:6px 8px}.review-badge-label{display:none}.brand{font-size:17px}}
 @media(max-width:720px),(pointer:coarse){input,textarea,select,#omnibox-input,.search-wrap input,.toolbar .search-wrap input{font-size:16px}}
 @media(max-width:720px){.stats-panels-grid{grid-template-columns:minmax(0,1fr)}}
 ::placeholder{color:#626b61;opacity:1}

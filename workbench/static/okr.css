@@ -4,3 +4,11 @@
 .okr-page { padding: 16px; max-width: 960px; margin: 0 auto; }
 .okr-page td:nth-child(2) { white-space: pre-line; }
 .okr-page td { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .okr-page thead { display: none; }
+  .okr-page tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--border, #ddd); }
+  .okr-page td { display: block; padding: 2px 0; border: 0; overflow-wrap: break-word; }
+  .okr-page td:first-child { font-weight: 600; }
+  .okr-page td:first-child .muted { font-weight: 400; }
+  .okr-page td:nth-child(2) { margin: 6px 0 4px; }
+}
