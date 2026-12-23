@@ -353,14 +353,15 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
         self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
 
-    def test_bench_281_lists_refuse_a_limit_below_one_or_a_negative_offset(self) -> None:
+    def test_bench_281_286_lists_refuse_a_limit_below_one_or_an_offset_outside_sqlite_range(self) -> None:
         lists = (
             '/api/tasks', '/api/events', '/api/milestones', '/api/schedules', '/api/artifacts', '/api/documents',
             '/api/search?q=x', '/api/tasks/ready-queue', '/api/tasks/interrupted', '/api/audit', '/api/your-actions',
         )
         for path in lists:
             joiner = '&' if '?' in path else '?'
-            for page, status in (('limit=0', 400), ('limit=-1', 400), ('offset=-5', 400), ('limit=99999', 200)):
+            for page, status in (('limit=0', 400), ('limit=-1', 400), ('offset=-5', 400), ('limit=99999', 200),
+                                 ('offset=99999999999999999999', 400), ('offset=9223372036854775807', 200)):
                 with self.subTest(path=path, page=page):
                     self.assertEqual(self.call('GET', path + joiner + page)[0], status)
 

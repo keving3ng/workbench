@@ -1,3 +1,6 @@
+SQLITE_MAX_INTEGER = 2**63 - 1
+
+
 class Problem(Exception):
     def __init__(self, status: int, message: str, code: str | None = None, details: dict | None = None) -> None:
         self.status, self.message = status, message
@@ -23,6 +26,7 @@ def page_numbers(query: dict, default: int, maximum: int) -> tuple[int, int]:
         raise Problem(400, 'limit and offset must be integers') from parse_error
     require(limit >= 1, 'limit must be at least 1')
     require(offset >= 0, 'offset must be at least 0')
+    require(offset <= SQLITE_MAX_INTEGER, f'offset must be at most {SQLITE_MAX_INTEGER}')
     return min(maximum, limit), offset
 
 
