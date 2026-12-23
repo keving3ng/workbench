@@ -11,7 +11,7 @@ STALE_LAST_USED_AT = 0.0
 MAX_READ_SECONDS = 2.0
 
 
-class TokenLastUsedTests(unittest.TestCase):
+class Bench270TokenLastUsedTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / 'workbench.db'
@@ -47,26 +47,18 @@ class TokenLastUsedTests(unittest.TestCase):
         self.assertIsNotNone(token)
         self.assertLess(elapsed, MAX_READ_SECONDS)
 
-    def test_a_revoked_token_is_still_refused_while_another_write_holds_the_database(self) -> None:
+    def test_revoked_and_unknown_tokens_are_still_refused_while_another_write_holds_the_database(self) -> None:
         self.auth.revoke_token(self.token_id, 'kevin')
-        locker = sqlite3.connect(self.path, isolation_level=None)
-        locker.execute('BEGIN IMMEDIATE')
-        try:
-            token = self.auth.lookup_token(self.raw)
-        finally:
-            locker.execute('ROLLBACK')
-            locker.close()
-        self.assertIsNone(token)
-
-    def test_an_unknown_token_is_still_refused_while_another_write_holds_the_database(self) -> None:
-        locker = sqlite3.connect(self.path, isolation_level=None)
-        locker.execute('BEGIN IMMEDIATE')
-        try:
-            token = self.auth.lookup_token('wbt_not-a-real-token')
-        finally:
-            locker.execute('ROLLBACK')
-            locker.close()
-        self.assertIsNone(token)
+        for case, raw in (('revoked', self.raw), ('unknown', 'wbt_not-a-real-token')):
+            with self.subTest(case=case):
+                locker = sqlite3.connect(self.path, isolation_level=None)
+                locker.execute('BEGIN IMMEDIATE')
+                try:
+                    token = self.auth.lookup_token(raw)
+                finally:
+                    locker.execute('ROLLBACK')
+                    locker.close()
+                self.assertIsNone(token)
 
     def test_last_used_is_saved_when_the_database_is_free(self) -> None:
         before = time.time()
