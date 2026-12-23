@@ -149,6 +149,12 @@ test('BENCH-245: milestone pages keep old links and encode tab, ticket filters a
   assert.equal(navigation.build({ ...page, resource: '', milestoneTab: 'analytics' }), '/?view=milestones&q=offline&milestone_tab=analytics#I-M3');
   assert.equal(navigation.parse('/?view=milestones&milestone_tab=bogus&ticket_q=x#I-M3').milestoneTab, 'overview');
   assert.equal(navigation.parse('/?view=milestones#JEM-4').milestonePage, undefined);
+  const chain = { ...page, milestoneTab: 'dependencies', dependencyFocus: 'KEG-1', dependencyFrom: 'tickets' };
+  const chainUrl = navigation.build(chain);
+  assert.equal(chainUrl, '/?view=milestones&q=offline&milestone_tab=dependencies&dep_focus=KEG-1&dep_from=tickets&ticket_q=cache&ticket_project=jem&ticket_state=blocked#I-M3');
+  const parsed = navigation.parse(chainUrl);
+  assert.deepEqual([parsed.dependencyFocus, parsed.dependencyFrom, parsed.ticketFilters], ['KEG-1', 'tickets', filters]);
+  assert.equal(navigation.build({ ...chain, dependencyFrom: '' }), '/?view=milestones&q=offline&milestone_tab=dependencies&dep_focus=KEG-1#I-M3');
 });
 
 test('BENCH-242: milestone list filters survive the URL, the milestone page and Back', () => {

@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const page = require('../workbench/static/milestonepage.js');
+const dependencyTree = require('../workbench/static/dependencytree.js');
 
 class Node {
   constructor(tag) {
@@ -56,10 +57,17 @@ test('BENCH-245: tickets filter by search, project and state and group by what h
 test('BENCH-245: dependency and analytics tabs work without an add-on and fall back when one fails', () => {
   const milestone = { id: 'I-M3', title: 'Offline', status: 'active', projects: [], tasks, summary: { ...summary, states: { blocked: 1 }, done: 1, counted: 5 } };
   const hooks = {
-    href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: { active: 'Active' }, statusNames: {}, summaryLines: () => ['1/5 done']
+    href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: { active: 'Active' }, statusNames: {}, summaryLines: () => ['1/5 done'],
+    dependencyTree, focusHref: (id, from) => `?focus=${id}&from=${from}`, unfocusHref: '?dependencies'
   };
   const panel = tab => page.render(doc, milestone, { tab, filters: {} }, hooks).children[2];
   assert.match(text(panel('dependencies')), /KEG-1 · Open port.*Needs JEM-1/);
+  const focused = page.render(doc, milestone, { tab: 'dependencies', filters: {}, focus: 'KEG-1', focusFrom: 'tickets' }, hooks).children[2];
+  const blockerRows = focused.children.filter(node => node.tagName === 'ul').flatMap(list => list.children.map(row => row.dataset.taskId));
+  assert.deepEqual([focused.children[0].href, blockerRows], ['?dependencies', ['JEM-1']]);
+  const held = page.render(doc, milestone, { tab: 'dependencies', filters: {}, focus: 'JEM-1', focusFrom: 'tickets' }, hooks).children[2];
+  const links = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(links)];
+  assert.deepEqual(links(held), ['?focus=KEG-1&from=tickets']);
   assert.match(text(panel('analytics')), /Blocked 1.*Done 1 of 5/);
   page.registerTab('analytics', () => {
     throw new Error('analytics offline');
@@ -70,7 +78,8 @@ test('BENCH-245: dependency and analytics tabs work without an add-on and fall b
 });
 
 const pageHooks = {
-  href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: {}, statusNames: {}, summaryLines: () => ['']
+  href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: {}, statusNames: {}, summaryLines: () => [''],
+  dependencyTree, focusHref: id => '?focus=' + id
 };
 const nextStepText = milestone => text(page.render(doc, milestone, { tab: 'overview', filters: {} }, pageHooks).children[0].children[6]);
 
@@ -96,7 +105,8 @@ test('BENCH-245 regression: Dependencies lists a parent that waits on its own op
   ];
   const milestone = { id: 'I-M5', title: 'Family', status: 'active', projects: [], tasks: family, summary: {} };
   const panel = page.render(doc, milestone, { tab: 'dependencies', filters: {} }, pageHooks).children[2];
-  const rows = panel.children[1].children.map(row => row.dataset.taskId);
+  const waiting = panel.children.find(node => (node.className || '').includes('dependency-waiting'));
+  const rows = waiting.children.map(row => row.dataset.taskId);
   assert.deepEqual(rows, ['APP-2']);
   assert.match(text(panel), /APP-2 · Feedback inbox.*Waits on its own tickets: APP-3/);
 });
@@ -122,4 +132,15 @@ test('BENCH-269 regression: a next action owned by Kevin reads as for you', () =
   const milestone = { id: 'I-M7', title: 'Owner', status: 'active', projects: [], tasks, summary: { open: 1, next_action: step } };
   assert.match(text(headerOf(milestone)), /for you/);
   assert.doesNotMatch(text(headerOf(milestone)), /for kevin/);
+});
+
+test('BENCH-246: Dependencies names the other milestone of a downstream ticket and gives it no chain link', () => {
+  const own = [{ id: 'APP-1', title: 'Store rows', status: 'ready', priority: 2, depends_on: [], blocked_by: [] }];
+  const downstream = { successors: { 'APP-1': ['OPS-7'] }, downstream_outside: [{ id: 'OPS-7', milestone_id: 'I-M9', project_id: 'ops', status: 'ready' }] };
+  const rows = { member_states: { 'APP-1': { state: 'executable' } }, ...downstream };
+  const milestone = { id: 'I-M5', title: 'Rows', status: 'active', projects: [], tasks: own, summary: rows };
+  const panel = page.render(doc, milestone, { tab: 'dependencies', filters: {} }, pageHooks).children[2];
+  assert.match(text(panel), /holds up 0 tickets · 1 in other milestones.*OPS-7.*Title not available.*In I-M9 · not counted in progress/);
+  const focusTargets = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(focusTargets)];
+  assert.deepEqual([...new Set(focusTargets(panel))], ['?focus=APP-1']);
 });

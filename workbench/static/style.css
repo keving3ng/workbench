@@ -224,7 +224,13 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 .milestone-ticket-main{display:grid;gap:3px;min-width:0}.milestone-ticket-link{font-weight:550;overflow-wrap:anywhere}.milestone-ticket-reason{font-size:12px;color:#8a5a20;overflow-wrap:anywhere}
 .milestone-ticket-facts{display:flex;gap:10px;align-items:center;flex-shrink:0;font-size:12px}.milestone-note{padding:8px 12px;border-radius:6px;background:#fff6e5;color:#6b4a12}
 .milestone-counts{border-collapse:collapse;margin:8px 0}.milestone-counts caption{text-align:left;font-weight:600;padding-bottom:6px}.milestone-counts th,.milestone-counts td{text-align:left;padding:4px 16px 4px 0;font-weight:400}
-@media(max-width:720px){.milestone-page-title{font-size:24px}.milestone-tabs a{display:inline-flex;align-items:flex-end;min-height:44px}.milestone-ticket{flex-direction:column;gap:6px}}
+.dependency-tree{list-style:none;margin:6px 0 14px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}.dependency-tree summary{cursor:pointer;padding:2px 0}
+.dependency-branch{list-style:none;margin:2px 0 2px 6px;padding-left:16px;border-left:1px solid var(--line)}.dependency-item{padding:3px 0}.dependency-item>.dependency-node{display:block;padding-left:16px}
+.dependency-node{display:inline;line-height:1.6}.dependency-node>*{margin-right:8px}.dependency-id{font-weight:600}.dependency-title{overflow-wrap:anywhere}
+.dependency-facts{font-size:12px;color:#62695f}.dependency-outside .dependency-facts,.dependency-unavailable .dependency-facts{color:#8a5a20}.dependency-unavailable .dependency-title{color:#8b9088;font-style:italic}
+.dependency-focus-link{font-size:12px;white-space:nowrap;color:#385c3e;text-decoration:underline;text-underline-offset:2px}.dependency-focus-link:focus-visible,.dependency-tree summary:focus-visible{outline:2px solid #527b55;outline-offset:2px}
+.milestone-panel h4{font-size:13px;margin:16px 0 6px;color:#62695f}.dependency-focus-title{margin:8px 0 2px}.dependency-focus-title:focus{outline:none}
+@media(max-width:720px){.milestone-page-title{font-size:24px}.milestone-tabs a{display:inline-flex;align-items:flex-end;min-height:44px}.milestone-ticket{flex-direction:column;gap:6px}.dependency-tree{padding:8px}.dependency-branch{margin-left:3px;padding-left:10px}}
 .milestone-card:hover,.milestone-card:active{transform:none}.milestone-card .milestone-card-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px}
 .milestone-card .milestone-card-title{flex:1 1 320px;min-width:0;margin:0;font-size:19px;line-height:1.3;overflow-wrap:anywhere}.milestone-card-title a{color:inherit;text-decoration:none}.milestone-card-title a:hover{text-decoration:underline}
 .milestone-card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:var(--muted)}.milestone-card-scope{overflow-wrap:anywhere}

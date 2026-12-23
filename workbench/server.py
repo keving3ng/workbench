@@ -48,6 +48,7 @@ STATIC_FILES = {
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',
     '/milestonesummary.js': 'milestonesummary.js',
+    '/dependencytree.js': 'dependencytree.js',
     '/milestonepage.js': 'milestonepage.js',
     '/milestonelist.js': 'milestonelist.js',
     '/navigation.js': 'navigation.js',

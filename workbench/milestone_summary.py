@@ -28,6 +28,7 @@ class Snapshot:
     now: float
     partial_schema: bool
     owners: dict[str, str | None] = field(default_factory=dict)
+    waiters: dict[str, set[str]] | None = None
 
     def effective(self, key: str) -> str | None:
         if key not in self.owners:
@@ -194,6 +195,40 @@ def downstream(reverse: dict[str, set[str]], start: str) -> set[str]:
     return found
 
 
+def waiters_of(snap: Snapshot) -> dict[str, set[str]]:
+    if snap.waiters is None:
+        index: dict[str, set[str]] = {}
+        for key, task in snap.tasks.items():
+            if task['status'] in TERMINAL:
+                continue
+            for target in waits_on(snap, key)[0]:
+                index.setdefault(target, set()).add(key)
+        snap.waiters = index
+    return snap.waiters
+
+
+def successors_from(snap: Snapshot, starts: list[str]) -> dict[str, list[str]]:
+    index = waiters_of(snap)
+    found: dict[str, list[str]] = {}
+    queue = deque(starts)
+    while queue:
+        key = queue.popleft()
+        if key in found:
+            continue
+        found[key] = sorted(index.get(key, ()))
+        queue.extend(found[key])
+    return {key: after for key, after in found.items() if after}
+
+
+def outside_successors(snap: Snapshot, successors: dict[str, list[str]], members: set[str]) -> list[dict]:
+    reached = {key for after in successors.values() for key in after} - members
+    return [
+        {'id': key, 'milestone_id': snap.effective(key), 'project_id': snap.tasks[key]['project_id'],
+         'status': snap.tasks[key]['status']}
+        for key in sorted(reached)
+    ]
+
+
 def priority_of(task: dict) -> int:
     return task['priority'] if task['priority'] is not None else DEFAULT_PRIORITY
 
@@ -238,6 +273,7 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
         key=lambda item: (item['urgency'], -item['impact'], ACTION_ORDER.index(item['action']), item['id']),
     )
     missing = sorted({t for found in missing_by.values() for t in found})
+    successors = successors_from(snap, [*members, *sorted(external)])
     done = sum(r['status'] == 'done' for r in rows)
     cancelled = sum(r['status'] == 'cancelled' for r in rows)
     counted = len(rows) - cancelled
@@ -263,6 +299,8 @@ def summarize(snap: Snapshot, member_ids: list[str], show_paused: bool = False) 
             for key in sorted(external)
             if show_paused or snap.project_status.get(snap.tasks[key]['project_id'], 'active') == 'active'
         ],
+        'successors': successors,
+        'downstream_outside': outside_successors(snap, successors, member_set),
         'cycles': sorted(loops & member_set),
         'next_action': ranked[0] if ranked else None,
         'next_actions': ranked[:5],

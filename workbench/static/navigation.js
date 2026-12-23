@@ -61,7 +61,11 @@
     if (!isMilestone(page)) return {};
     const tab = ['tickets', 'dependencies', 'analytics'].includes(query.get('milestone_tab')) ? query.get('milestone_tab') : 'overview';
     const filters = { query: query.get('ticket_q') || '', project: query.get('ticket_project') || '', state: query.get('ticket_state') || '' };
-    return { milestonePage: page, milestoneTab: tab, ticketFilters: tab === 'tickets' ? filters : { query: '', project: '', state: '' } };
+    const dependencyFocus = tab === 'dependencies' ? (query.get('dep_focus') || '').toUpperCase() : '';
+    const dependencyFrom = dependencyFocus && query.get('dep_from') === 'tickets' ? 'tickets' : '';
+    const keepsFilters = tab === 'tickets' || dependencyFrom === 'tickets';
+    const ticketFilters = keepsFilters ? filters : { query: '', project: '', state: '' };
+    return { milestonePage: page, milestoneTab: tab, ticketFilters, dependencyFocus, dependencyFrom };
   }
 
   const LIST_FILTERS = [
@@ -89,7 +93,11 @@
     if (state.view !== 'milestones' || !state.milestonePage) return '';
     if (state.resource && state.resource !== state.milestonePage) query.set('milestone_page', state.milestonePage);
     if (state.milestoneTab && state.milestoneTab !== 'overview') query.set('milestone_tab', state.milestoneTab);
-    const filters = state.milestoneTab === 'tickets' ? state.ticketFilters || {} : {};
+    const focus = state.milestoneTab === 'dependencies' ? state.dependencyFocus || '' : '';
+    const fromTickets = Boolean(focus) && state.dependencyFrom === 'tickets';
+    if (focus) query.set('dep_focus', focus);
+    if (fromTickets) query.set('dep_from', 'tickets');
+    const filters = state.milestoneTab === 'tickets' || fromTickets ? state.ticketFilters || {} : {};
     if (filters.query) query.set('ticket_q', filters.query);
     if (filters.project) query.set('ticket_project', filters.project);
     if (filters.state) query.set('ticket_state', filters.state);
