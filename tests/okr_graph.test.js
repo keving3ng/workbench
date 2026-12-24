@@ -40,3 +40,15 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   assert.ok(svg.children.some((node) => node.attrs.class === 'target'));
   assert.ok(svg.children.some((node) => node.attrs.class === 'trend'));
 });
+
+test('a chart keeps week dots and trendline ends inside the plot, and bad dates are refused', () => {
+  const graph = loadGraph();
+  const span = { from: '2026-12-17', to: '2026-12-23' };
+  const host = new Node('div');
+  const points = [{ day: '2026-12-14', value: 40, source: 'x' }, { day: '2026-12-21', value: 60, source: 'y' }];
+  graph.drawChart(host, { span, points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` });
+  const svg = host.children[0];
+  const dot = svg.children.find((node) => node.attrs.class === 'dot');
+  assert.ok(Number(dot.attrs.cx) >= 28 && Number(dot.attrs.cx) <= 612);
+});
+

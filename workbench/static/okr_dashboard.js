@@ -75,14 +75,20 @@ function yesterdayDay() {
   return shiftDay(new Date().toISOString().slice(0, 10), -1);
 }
 
+function validCustom(from, to) {
+  return isDay(from) && isDay(to) && from <= to ? { from, to } : null;
+}
+
+function isDay(text) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text ?? '') && !Number.isNaN(Date.parse(`${text}T00:00:00Z`));
+}
+
 function readGraphState(search) {
   const params = new URLSearchParams(search);
   const days = Number(params.get('days'));
-  const from = params.get('from');
-  const to = params.get('to');
   return {
     days: GRAPH_RANGES.includes(days) ? days : 30,
-    custom: from && to ? { from, to } : null,
+    custom: validCustom(params.get('from'), params.get('to')),
     grouping: GROUPINGS.includes(params.get('grouping')) ? params.get('grouping') : 'day',
     compare: params.get('compare') === '1',
     endDay: yesterdayDay(),
@@ -220,7 +226,8 @@ function buildRangeBar() {
   const from = dateInput('from');
   const to = dateInput('to');
   const applyCustom = () => {
-    if (from.value && to.value) changeGraphs({ custom: { from: from.value, to: to.value } });
+    const custom = validCustom(from.value, to.value);
+    if (custom) changeGraphs({ custom });
   };
   from.addEventListener('change', applyCustom);
   to.addEventListener('change', applyCustom);
@@ -253,6 +260,8 @@ function syncRangeBar() {
   }
   document.getElementById('graph-compare').checked = graphState.compare;
   document.getElementById('graph-grouping').value = graphState.grouping;
+  document.getElementById('graph-from').value = graphState.custom ? graphState.custom.from : '';
+  document.getElementById('graph-to').value = graphState.custom ? graphState.custom.to : '';
   document.getElementById('graph-range').textContent = `Showing ${span.from} to ${span.to} (${windowLength(span)} days)`;
 }
 
@@ -297,8 +306,7 @@ async function load() {
 }
 
 document.getElementById('dash-retry').addEventListener('click', () => {
-  buildRangeBar();
-load();
+  load();
 });
 
 buildRangeBar();

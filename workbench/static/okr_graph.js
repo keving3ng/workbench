@@ -101,7 +101,8 @@ function trendline(points, span) {
 
 function xFor(span, day) {
 	const last = windowLength(span) - 1;
-	const fraction = last ? dayDifference(span.from, day) / last : 0.5;
+	const offset = Math.min(Math.max(dayDifference(span.from, day), 0), last);
+	const fraction = last ? offset / last : 0.5;
 	return CHART.pad + fraction * (CHART.width - 2 * CHART.pad);
 }
 
@@ -158,7 +159,8 @@ function drawChart(host, chart) {
 	const previousValues = chart.previous
 		? chart.previous.points.map((point) => point.value)
 		: [];
-	const y = scaleFor([...values, ...previousValues], chart.target);
+	const trendValues = chart.trend ? [chart.trend.start.y, chart.trend.end.y] : [];
+	const y = scaleFor([...values, ...previousValues, ...trendValues], chart.target);
 	const svg = svgElement("svg", {
 		viewBox: `0 0 ${CHART.width} ${CHART.height}`,
 		class: "graph",
