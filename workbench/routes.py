@@ -7,7 +7,7 @@ from urllib.parse import quote
 from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
-from workbench.boardroom import AskResolution
+from workbench.boardroom import ASK_OUTCOMES, AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS
 from workbench.errors import Problem, page_numbers, require
 from workbench.heartbeats import grace_of
@@ -569,7 +569,9 @@ def resolve_ask(c: RouteContext) -> Response:
     if c.human_session:
         return ok(c.store.resolve_request(request, human=True))
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
-    approvable = telegram_user_id is not None and request.outcome == 'approved' and is_kevin_telegram(telegram_user_id)
+    approvable = (
+        telegram_user_id is not None and request.outcome in ASK_OUTCOMES and is_kevin_telegram(telegram_user_id)
+    )
     if not approvable:
         return ok(c.store.resolve_request(request, human=False))
     return ok(c.store.approve_ask_from_telegram(request, telegram_user_id))

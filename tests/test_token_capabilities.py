@@ -116,12 +116,12 @@ class TokenCapabilityTests(unittest.TestCase):
                            {'version': 1, 'outcome': 'approved', 'telegram_user_id': '42'}))
         self.assertEqual(refused.exception.status, 403)
 
-    def test_an_approve_token_cannot_reject_an_ask(self) -> None:
+    def test_an_approve_token_cannot_reject_an_ask_for_another_telegram_id(self) -> None:
         ask_id = self.open_ask()
         with mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': '42'}), self.assertRaises(Problem) as refused:
             handle('POST', ['api', 'boardroom', 'asks', ask_id, 'resolve'],
                    context(self.store, ('boardroom_approve',),
-                           {'version': 1, 'outcome': 'rejected', 'telegram_user_id': '42'}))
+                           {'version': 1, 'outcome': 'rejected', 'telegram_user_id': '7'}))
         self.assertEqual(refused.exception.status, 403)
 
     def test_an_approve_token_without_a_telegram_id_is_refused(self) -> None:
