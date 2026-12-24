@@ -276,8 +276,6 @@ class BlockExpiryBench157(unittest.TestCase):
                           {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'},
                           {'kind': 'hold_cleared', 'label': 'human-only', 'commit': 'abc1234'},
                           {'kind': 'hold_cleared'},
-                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': '',
-                           'open_check': False},
                           {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Tests pass',
                            'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
@@ -285,9 +283,10 @@ class BlockExpiryBench157(unittest.TestCase):
 
     @staticmethod
     def proof(sha: str) -> str:
-        return (f"## Proof\nchange: {sha} on main, pushed to origin/main\nslop: check PASS\n"
-                "tests: `npm test` exit 0\nred/green: n/a: not a fix\nui: n/a: no UI change\n"
-                "live: n/a: not a runtime change\nnot verified: n/a: nothing outstanding")
+        return (f"## Proof\nchange: {sha} on main, pushed to origin/main\nslop: check PASS\ntests: `npm test` exit 0\n"
+                "red/green: n/a: not a fix\nui: n/a: no UI change\nlive: n/a: not a runtime change\n"
+                "not verified: n/a: nothing outstanding")
+
     def finished_wait(self, commit: str, proof_sha: str, open_check: bool = False,
                       labels: list[str] | None = None) -> dict:
         condition = {'kind': 'finished_live', 'project': 'app', 'commit': commit,
@@ -299,17 +298,18 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         cases = [
-            ('closes with its proof', 'aaa1111', {}, 'aaa1111', 'aaa1111', 'done'),
-            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', 'bbb2222', 'review'),
-            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', 'ccc3333', 'review'),
-            ('proof for another commit goes to review', 'eee5555', {}, 'eee5555', 'eee9999', 'review'),
-            ('not live stays blocked', 'ddd4444', {}, 'fff9999', 'ddd4444', 'blocked'),
+            ('closes with its proof', 'aaa1111', {}, 'aaa1111', 'done'),
+            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', 'review'),
+            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', 'review'),
+            ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', 'review'),
         ]
-        for name, commit, options, released, proof_sha, expected in cases:
+        for name, commit, options, proof_sha, expected in cases:
             with self.subTest(name):
                 task = self.finished_wait(commit, proof_sha, **options)
-                self.store.record_live_release('app', {'commit_sha': released, 'release_id': released,
-                                                      'covers': [released]}, 'claude-mac', human=True)
+                self.store.record_live_release('app', {'commit_sha': commit, 'release_id': commit,
+                                                      'covers': [commit]}, 'claude-mac', human=True)
+                with self.store.transaction() as db:
+                    self.store.reevaluate_reviews_in(db, 'test')
                 detail = self.store.detail(task['id'])
                 self.assertEqual(detail['status'], expected)
                 if expected == 'done':

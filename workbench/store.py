@@ -3885,10 +3885,11 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             self.release_dependants(db, row['id'], SWEEP_ACTOR)
             outcome, to = 'closed_on_release', 'done'
         else:
+            held = condition['proof'].replace('## Proof', 'Proof text, not verified')
             db.execute(
-                "UPDATE tasks SET status='review',blocker=NULL,review_reason=?,version=version+1,updated_at=?,"
-                'updated_by=? WHERE id=?',
-                ('; '.join(problems), now, SWEEP_ACTOR, row['id']),
+                "UPDATE tasks SET status='review',blocker=NULL,review_reason=?,result=?,version=version+1,"
+                'updated_at=?,updated_by=? WHERE id=?',
+                ('; '.join(problems), held, now, SWEEP_ACTOR, row['id']),
             )
             outcome, to = 'review_on_release', 'review'
         body = {
