@@ -10,6 +10,7 @@ CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 QUESTION_KINDS = ('money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'hands_on')
 QUESTION_OPTIONS_LIMIT = 4
+QUESTION_OPTION_CHARS = 200
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
@@ -94,15 +95,14 @@ def validate_question(owner: str, resolution: dict) -> dict:
     if owner not in ('user', 'shared'):
         require(not kind and not recommendation and options is None,
                 'kind, recommendation and options apply only when the user owns or shares the resolution')
-        return {'kind': '', 'recommendation': '', 'options': [], 'confirmed_by': ''}
+        return {'kind': '', 'recommendation': '', 'options': []}
     if kind:
         require(kind in QUESTION_KINDS, 'Kevin question kind must be one of ' + ', '.join(QUESTION_KINDS))
     if options is None:
         options = []
     require(
         isinstance(options, list) and len(options) <= QUESTION_OPTIONS_LIMIT
-        and all(isinstance(option, str) and option.strip() for option in options),
-        f'Kevin question options must be up to {QUESTION_OPTIONS_LIMIT} text entries',
+        and all(isinstance(option, str) and 0 < len(option.strip()) <= QUESTION_OPTION_CHARS for option in options),
+        f'Kevin question options must be up to {QUESTION_OPTIONS_LIMIT} entries of {QUESTION_OPTION_CHARS} characters',
     )
-    return {'kind': kind, 'recommendation': recommendation,
-            'options': [option.strip() for option in options], 'confirmed_by': ''}
+    return {'kind': kind, 'recommendation': recommendation, 'options': [option.strip() for option in options]}

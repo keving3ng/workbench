@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 38,
+  "mcp_schema_version": 39,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -127,6 +127,22 @@
                       "action": {
                         "type": "string"
                       },
+                      "kind": {
+                        "enum": [
+                          "money_or_player_data",
+                          "access_or_login",
+                          "destructive_or_first_publish",
+                          "hands_on"
+                        ],
+                        "type": "string"
+                      },
+                      "options": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 4,
+                        "type": "array"
+                      },
                       "owner": {
                         "enum": [
                           "agent",
@@ -135,6 +151,9 @@
                           "external_party",
                           "shared"
                         ],
+                        "type": "string"
+                      },
+                      "recommendation": {
                         "type": "string"
                       },
                       "task_id": {
@@ -569,6 +588,22 @@
                 "action": {
                   "type": "string"
                 },
+                "kind": {
+                  "enum": [
+                    "money_or_player_data",
+                    "access_or_login",
+                    "destructive_or_first_publish",
+                    "hands_on"
+                  ],
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
                 "owner": {
                   "enum": [
                     "agent",
@@ -577,6 +612,9 @@
                     "external_party",
                     "shared"
                   ],
+                  "type": "string"
+                },
+                "recommendation": {
                   "type": "string"
                 },
                 "task_id": {
@@ -1303,6 +1341,22 @@
                 "action": {
                   "type": "string"
                 },
+                "kind": {
+                  "enum": [
+                    "money_or_player_data",
+                    "access_or_login",
+                    "destructive_or_first_publish",
+                    "hands_on"
+                  ],
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
                 "owner": {
                   "enum": [
                     "agent",
@@ -1311,6 +1365,9 @@
                     "external_party",
                     "shared"
                   ],
+                  "type": "string"
+                },
+                "recommendation": {
                   "type": "string"
                 },
                 "task_id": {
@@ -1998,6 +2055,22 @@
                 "action": {
                   "type": "string"
                 },
+                "kind": {
+                  "enum": [
+                    "money_or_player_data",
+                    "access_or_login",
+                    "destructive_or_first_publish",
+                    "hands_on"
+                  ],
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
                 "owner": {
                   "enum": [
                     "agent",
@@ -2006,6 +2079,9 @@
                     "external_party",
                     "shared"
                   ],
+                  "type": "string"
+                },
+                "recommendation": {
                   "type": "string"
                 },
                 "task_id": {
