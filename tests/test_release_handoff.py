@@ -41,6 +41,7 @@ class ReleaseHandoffBench78(unittest.TestCase):
             ({'to_status': 'blocked'}, 'blocker'),
             ({'blocker': BLOCKER}, 'to_status=blocked'),
             ({'to_status': 'ready', 'blocker': BLOCKER}, 'to_status=blocked'),
+            ({'to_status': 'review'}, 'ready, blocked'),
         )
         for data, expected in cases:
             with self.subTest(data=data):
@@ -49,19 +50,6 @@ class ReleaseHandoffBench78(unittest.TestCase):
                 self.assertEqual(raised.exception.status, 400)
                 self.assertIn(expected, raised.exception.message)
                 self.assertEqual(self.store.detail(self.ticket['id'])['claim_owner'], 'worker')
-
-    def test_bench_295_blocker_without_blocked_status_is_refused(self) -> None:
-        for data in ({'blocker': BLOCKER}, {'to_status': 'ready', 'blocker': BLOCKER}):
-            with self.subTest(data=data):
-                with self.assertRaises(Problem) as raised:
-                    self.release(**data)
-                self.assertIn('to_status=blocked', raised.exception.message)
-        self.assertEqual(self.store.detail(self.ticket['id'])['claim_owner'], 'worker')
-
-    def test_invalid_to_status_lists_choices(self) -> None:
-        with self.assertRaises(Problem) as raised:
-            self.release(to_status='review')
-        self.assertIn('ready, blocked', raised.exception.message)
 
     def test_coordinator_can_comment_on_claimed_ticket(self) -> None:
         event = self.store.comment(self.ticket['id'], {'body': 'Dispatch note from coordinator'}, 'coordinator')

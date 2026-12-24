@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from proof_fixture import close_record, finished_wait_then_released
+from proof_fixture import close_record, finished_wait, finished_wait_then_released, release_and_reevaluate
 
 from workbench.auth import exact_token_agent
 from workbench.errors import Problem
@@ -93,31 +93,23 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual(self.store.expire_blocks(time.time() + 10 * 365 * DAY)[0]['id'], later['id'])
         self.assertEqual(self.store.detail(user['id'])['status'], 'blocked')
 
-    def test_bench_252_unchanged_wait_backs_off_and_changed_evidence_retries(self) -> None:
+    def test_bench_252_unchanged_or_reworded_wait_backs_off_and_changed_evidence_retries(self) -> None:
         task = self.blocked()
         now = time.time() + 2 * DAY
-        first = self.store.expire_blocks(now)[0]
-        self.assertEqual((first['result'], first['to']), ('retry_first', 'ready'))
-        self.reblock(task['id'], self.blocker())
-        backed = self.store.expire_blocks(now + DAY)[0]
-        self.assertEqual((backed['result'], backed['to']), ('backed_off', 'blocked'))
-        self.assertAlmostEqual(self.store.detail(task['id'])['blocker']['check_after'], now + DAY + 2 * DAY, delta=60)
-        changed = {'cause': 'custom', 'reason': 'Waiting for the release',
-                   'resolution': {'owner': 'agent', 'action': 'Check the new build', 'url': 'https://example.test/build-2'}}
-        self.reblock(task['id'], changed)
-        retried = self.store.expire_blocks(now + 10 * DAY)[0]
-        self.assertEqual((retried['result'], retried['to']), ('retry_changed_evidence', 'ready'))
-
-    def test_bench_252_reworded_reason_for_the_same_wait_still_backs_off(self) -> None:
-        task = self.blocked()
-        now = time.time() + 2 * DAY
-        self.store.expire_blocks(now)
-        results = []
+        results = [self.store.expire_blocks(now)[0]]
         for step, wording in enumerate(('Waiting for the release', 'Still waiting on the release build',
                                         'Release not yet live', 'Waiting for the next deploy'), start=1):
             self.reblock(task['id'], self.blocker(reason=wording))
-            results.append(self.store.expire_blocks(now + step * 10 * DAY)[0]['result'])
-        self.assertEqual(results, ['backed_off', 'stale', 'stale', 'stale'])
+            results.append(self.store.expire_blocks(now + step * 10 * DAY)[0])
+            if step == 1:
+                self.assertAlmostEqual(self.store.detail(task['id'])['blocker']['check_after'], now + 12 * DAY,
+                                       delta=60)
+        self.reblock(task['id'], {'cause': 'custom', 'reason': 'Waiting for the release', 'resolution': {
+            'owner': 'agent', 'action': 'Check the new build', 'url': 'https://example.test/build-2'}})
+        results.append(self.store.expire_blocks(now + 50 * DAY)[0])
+        self.assertEqual([(item['result'], item['to']) for item in results], [
+            ('retry_first', 'ready'), ('backed_off', 'blocked'), ('stale', 'blocked'), ('stale', 'blocked'),
+            ('stale', 'blocked'), ('retry_changed_evidence', 'ready')])
 
     def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
         task = self.blocked()
@@ -139,14 +131,14 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
         self.assertEqual(self.store.expire_blocks(time.time() + 2 * DAY), [])
 
-    def test_bench_252_recording_a_release_reassesses_a_commit_wait_at_once_not_at_its_day_check(self) -> None:
+    def test_bench_252_a_release_of_the_full_sha_reassesses_a_short_commit_wait_at_once(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait for the release', 'condition': condition},
                             check_after=time.time() + DAY)
         other = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': {
             'kind': 'commit_live', 'project': 'app', 'commit': 'fff9999'}}, check_after=time.time() + DAY)
-        self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-2',
-                                               'covers': ['abc1234']}, 'release-writer', human=True)
+        self.store.record_live_release('app', {'commit_sha': 'abc1234def5678', 'release_id': 'rel-2',
+                                               'covers': ['abc1234def5678']}, 'release-writer', human=True)
         self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
         self.assertEqual(self.store.detail(other['id'])['status'], 'blocked')
 
@@ -160,18 +152,6 @@ class BlockExpiryBench157(unittest.TestCase):
             released = self.store.release_dependants(db, finishing['id'], 'agent')
         self.assertNotIn(waiting['id'], released)
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
-
-    def test_bench_252_new_condition_restarts_the_stale_count(self) -> None:
-        first = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
-        second = {'kind': 'commit_live', 'project': 'app', 'commit': 'def5678'}
-        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': first})
-        for day in (1, 2):
-            self.store.expire_blocks(time.time() + day * 2 * DAY)
-        with self.store.transaction() as db:
-            db.execute("UPDATE tasks SET blocker=json_set(blocker,'$.resolution.condition',json(?)) WHERE id=?",
-                       (json.dumps(second), task['id']))
-        results = [self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'] for day in (5, 6)]
-        self.assertEqual(results, ['waiting_condition', 'waiting_condition'])
 
     def test_bench_252_hold_cleared_wait_goes_ready_only_once_the_label_is_removed(self) -> None:
         condition = {'kind': 'hold_cleared', 'label': 'human-only'}
@@ -238,13 +218,6 @@ class BlockExpiryBench157(unittest.TestCase):
         with self.store.transaction() as db:
             return int(db.execute('SELECT id FROM live_releases WHERE release_id=?', (release_id,)).fetchone()[0])
 
-    def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
-        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
-        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
-        self.store.record_live_release('app', {'commit_sha': 'abc1234def5678', 'release_id': 'rel-3',
-                                               'covers': ['abc1234def5678']}, 'release-writer', human=True)
-        self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
-
     def test_bench_252_live_release_records_only_from_writers_and_with_the_commit_listed(self) -> None:
         valid = {'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['abc1234']}
         with self.assertRaises(Problem):
@@ -254,15 +227,17 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(Problem):
                 self.store.record_live_release('app', bad, 'stranger', human=True)
 
-    def test_bench_252_condition_wait_becomes_stale_and_weekly_without_a_release_report(self) -> None:
+    def test_bench_252_condition_wait_goes_stale_and_weekly_until_a_new_condition_restarts_the_count(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
-        results = []
-        for day in range(1, 4):
-            results.append(self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'])
+        results = [self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'] for day in range(1, 4)]
         self.assertEqual(results, ['waiting_condition', 'waiting_condition', 'stale'])
         self.assertEqual(self.store.expire_blocks(time.time() + 3 * DAY)[0:1], [])
         self.assertEqual([item['id'] for item in self.store.report_stale_waits(time.time() + DAY)], [task['id']])
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET blocker=json_set(blocker,'$.resolution.condition',json(?)) WHERE id=?",
+                       (json.dumps({**condition, 'commit': 'def5678'}), task['id']))
+        self.assertEqual(self.store.expire_blocks(time.time() + 30 * DAY)[0]['result'], 'waiting_condition')
 
     def test_bench_252_wait_on_a_malformed_commit_condition_is_refused(self) -> None:
         for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
@@ -286,10 +261,35 @@ class BlockExpiryBench157(unittest.TestCase):
             ('bench 318: set without the claim goes to review', 'b3b3333', {'route': 'unclaimed'}, 'b3b3333', held),
             ('bench 318: set by the claim holder closes', 'b4b4444', {'route': 'update'}, 'b4b4444', closed),
             ('bench 318: set by a human closes', 'b5b5555', {'route': 'human'}, 'b5b5555', by_human),
+            ('another project goes to review', 'b8b8888', {'project': 'other'}, 'b8b8888', held),
+            ('a cancelled prerequisite goes to review', 'c9c9999', {'cancelled_prerequisite': 1}, 'c9c9999', held),
+            ('a failing proof goes to review', 'd0d0000', {'failing': True}, 'd0d0000', held),
         ]
+        self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)
             self.assertEqual(close_record(self.store, task['id']), expected, name)
+
+    def test_bench_316_a_closing_wait_releases_its_dependants_once_in_either_sweep(self) -> None:
+        for release_first, sha in ((True, 'f1f1111'), (False, 'f2f2222')):
+            if release_first:
+                release_and_reevaluate(self.store, sha)
+            first = finished_wait(self, sha, sha)
+            condition = first['blocker']['resolution']['condition']
+            second = self.store.create_task({'project_id': 'app', 'title': 'Second', 'status': 'blocked', 'blocker': {
+                **self.blocker(check_after=time.time()), 'resolution': {
+                    'owner': 'agent', 'action': 'Ships', 'task_id': first['id'], 'condition': condition}}}, 'human')
+            self.store.update_task(second['id'], {'version': second['version'], 'depends_on': []}, 'agent', '')
+            plain = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': first['id']})
+            swept = self.store.expire_blocks(time.time() + DAY + 60)
+            if not release_first:
+                self.assertEqual({item['result'] for item in swept}, {'waiting_condition'})
+                release_and_reevaluate(self.store, sha)
+            states = [self.store.detail(task['id'])['status'] for task in (first, second, plain)]
+            self.assertEqual(states, ['done', 'done', 'ready'], release_first)
+            results = [json.loads(e['body'])['result'] for e in self.store.detail(second['id'])['events']
+                       if e['kind'] == 'block_expired']
+            self.assertEqual(results.count('closed_on_release'), 1, release_first)
 
     def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
@@ -300,18 +300,6 @@ class BlockExpiryBench157(unittest.TestCase):
         task = self.blocked()
         self.assertIn('resolution.condition', task['warnings'][-1])
 
-    def test_bench_252_stale_waits_are_reported_once_a_day_in_the_task_history(self) -> None:
-        task = self.blocked()
-        for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
-            if expiry > 1:
-                self.reblock(task['id'], self.blocker())
-            self.store.expire_blocks(time.time() + 2 * DAY)
-        now = time.time()
-        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now)], [task['id']])
-        self.assertEqual(self.store.report_stale_waits(now + 60), [])
-        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now + DAY + 60)], [task['id']])
-        self.assertIn('stale_wait_reported', self.kinds(task['id']))
-
     def test_bench_157_third_expiry_of_the_same_reason_stays_blocked_and_is_listed(self) -> None:
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
@@ -320,6 +308,11 @@ class BlockExpiryBench157(unittest.TestCase):
             swept = self.store.expire_blocks(time.time() + 2 * DAY)
             self.assertEqual([(item['expiry'], item['to']) for item in swept],
                              [(expiry, 'ready' if expiry == 1 else 'blocked')])
+        now = time.time()
+        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now)], [task['id']])
+        self.assertEqual(self.store.report_stale_waits(now + 60), [])
+        self.assertEqual([item['id'] for item in self.store.report_stale_waits(now + DAY + 60)], [task['id']])
+        self.assertIn('stale_wait_reported', self.kinds(task['id']))
         stuck = self.store.detail(task['id'])
         self.assertEqual(stuck['status'], 'blocked')
         self.assertEqual(stuck['blocker']['keeps_coming_back'], True)

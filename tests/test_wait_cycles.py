@@ -46,24 +46,22 @@ class WaitCyclesBench174(unittest.TestCase):
         self.assertIn(' -> '.join(cycle), problem.message)
 
     def test_bench_174_loop_through_resolution_link_is_refused_with_cycle_named(self) -> None:
-        def depends_on_closes_it() -> list[str]:
+        def depends_on_closes_it() -> None:
             ids = self.chain({'status': 'blocked', 'blocker': blocker('user_input', '')})
             self.patch(ids[95], {'blocker': blocker('external_system', ids[83])})
             loop = [ids[n] for n in (83, 82, 97, 95)]
             self.assert_refused_naming_cycle(lambda: self.patch(ids[97], {'depends_on': [ids[94], ids[95]]}), loop)
             self.assertEqual(self.store.detail(ids[97])['depends_on'], [])
-            return loop
 
-        def block_closes_it(cause: str) -> list[str]:
+        def block_closes_it(cause: str) -> None:
             ids = self.chain({})
             self.patch(ids[97], {'depends_on': [ids[94], ids[95], ids[96]]})
             loop = [ids[n] for n in (83, 82, 97, 95)]
             self.assert_refused_naming_cycle(
                 lambda: self.patch(ids[95], {'status': 'blocked', 'blocker': blocker(cause, ids[83])}), loop)
             self.assertEqual(self.store.detail(ids[95])['status'], 'ready')
-            return loop
 
-        def batch_closes_it() -> list[str]:
+        def batch_closes_it() -> None:
             tasks = [{'ref_id': f'n{n}', 'project_id': 'infra', 'title': f'INFRA-{n}', 'status': 'ready'}
                      for n in (94, 96)]
             tasks += [
@@ -78,7 +76,6 @@ class WaitCyclesBench174(unittest.TestCase):
             self.assertEqual(len(raised.exception.details['cycle']), 5)
             with self.assertRaises(Problem):
                 self.store.detail('INFRA-1')
-            return []
 
         for name, run in (('depends_on', depends_on_closes_it),
                           ('dependency block', lambda: block_closes_it('dependency')),
