@@ -141,8 +141,19 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
         self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-1',
                                                'covers': ['abc1234', 'def5678']}, 'release-writer', human=True)
-        met = self.store.expire_blocks(time.time() + 2 * DAY)
-        self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
+        self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
+        self.assertEqual(self.store.expire_blocks(time.time() + 2 * DAY), [])
+
+    def test_bench_252_recording_a_release_reassesses_a_commit_wait_at_once_not_at_its_day_check(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait for the release', 'condition': condition},
+                            check_after=time.time() + DAY)
+        other = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': {
+            'kind': 'commit_live', 'project': 'app', 'commit': 'fff9999'}}, check_after=time.time() + DAY)
+        self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-2',
+                                               'covers': ['abc1234']}, 'release-writer', human=True)
+        self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
+        self.assertEqual(self.store.detail(other['id'])['status'], 'blocked')
 
     def test_bench_252_finishing_the_task_does_not_release_a_commit_wait_whose_commit_is_not_live(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
@@ -220,7 +231,6 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_252_voided_release_no_longer_meets_a_wait_and_keeps_its_history(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
-        self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
             self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-6',
                                                    'covers': ['abc1234']}, 'release', verified_agent='release')
@@ -230,7 +240,9 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.assertRaises(Problem):
                 self.store.void_live_release(self.store_release_id('rel-6'), 'again', 'release',
                                              verified_agent='release')
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
+        self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
         with self.store.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM live_releases WHERE release_id='rel-6'").fetchone()[0], 1)
 
@@ -240,11 +252,10 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
-        self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         self.store.record_live_release('app', {'commit_sha': 'abc1234def5678', 'release_id': 'rel-3',
                                                'covers': ['abc1234def5678']}, 'release-writer', human=True)
-        met = self.store.expire_blocks(time.time() + DAY)
-        self.assertEqual(met[0]['result'], 'retry_condition_met')
+        self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
 
     def test_bench_252_live_release_records_only_from_writers_and_with_the_commit_listed(self) -> None:
         valid = {'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['abc1234']}

@@ -3780,12 +3780,29 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         listed = sorted(set(covers))
         with self.transaction() as db:
             self.project(db, project_id)
+            now = time.time()
             db.execute(
                 'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,reported_by,reported_at) '
                 'VALUES(?,?,?,?,?,?)',
-                (project_id, commit, release_id, json.dumps(listed), actor, time.time()),
+                (project_id, commit, release_id, json.dumps(listed), actor, now),
             )
+            self._release_waits_on_new_release(db, project_id, now)
         return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed}
+
+    def _release_waits_on_new_release(self, db: sqlite3.Connection, project_id: str, now: float) -> None:
+        rows = db.execute(
+            f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
+            AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
+            AND json_extract(t.blocker,'$.resolution.condition.kind')='commit_live'
+            AND json_extract(t.blocker,'$.resolution.condition.project')=?
+            AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
+                WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
+            ORDER BY t.id""",
+            (project_id, *TERMINAL),
+        ).fetchall()
+        for row in rows:
+            if self._condition_met(db, row['id'], json.loads(row['blocker'])):
+                self._reassess_expired_block(db, row, now)
 
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
