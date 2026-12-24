@@ -412,7 +412,7 @@ whose `check_after` has passed to `ready`, clears its blocker and records a
 `block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.
 Tickets still waiting on an unfinished dependency are left alone, and blocks owned
 by anyone other than `agent` (including `user` and `shared`) are never reopened. The
-third expiry of the same reason leaves the ticket blocked, drops its date and sets
+third unchanged expiry leaves the ticket blocked, drops its date and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
 coming back". On upgrade, blocked agent-owned tickets with neither a date nor a
 `task_id` get a `check_after` spread evenly over the next 48 hours.

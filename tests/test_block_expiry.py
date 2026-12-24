@@ -119,6 +119,18 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual(results, ['backed_off', 'stale', 'stale', 'stale'])
         self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
 
+    def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
+        task = self.blocked()
+        self.store.expire_blocks(time.time() + 2 * DAY)
+        legacy = json.dumps({'reason': 'Waiting for the release', 'expiry': 1, 'to': 'ready'})
+        with self.store.transaction() as db:
+            self.store.event(db, task['id'], 'app', 'block_expired', 'sweep', legacy)
+        current = self.store.detail(task['id'])
+        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                            'blocker': self.blocker()}, 'agent', '')
+        swept = self.store.expire_blocks(time.time() + 4 * DAY)
+        self.assertEqual([item['result'] for item in swept], ['retry_changed_evidence'])
+
     def test_bench_252_stale_waits_are_reported_once_a_day_in_the_task_history(self) -> None:
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):

@@ -3689,7 +3689,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchall()
         count = 0
         for row in rows:
-            if json.loads(row[0])['result'] == 'retry_changed_evidence':
+            if json.loads(row[0]).get('result') == 'retry_changed_evidence':
                 break
             count += 1
         return count
@@ -3698,7 +3698,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         blocker = json.loads(row['blocker'])
         expiry = 1 + self._unchanged_expiries(db, row['id'])
         prior = self._last_block_expiry(db, row['id'])
-        changed = prior is None or evidence_of(prior['blocker']) != evidence_of(blocker)
+        changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
         if changed:
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         elif expiry >= BLOCK_EXPIRY_LIMIT:
