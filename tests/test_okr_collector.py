@@ -12,13 +12,16 @@ okr_github = okr_collector.load_script('okr_github.py')
 
 
 class NextLink(unittest.TestCase):
-    def test_returns_the_next_page_url(self) -> None:
-        header = '<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"'
-        self.assertEqual(okr_github.next_link(header), 'https://api.github.com/x?page=2')
-
-    def test_returns_none_on_the_last_page(self) -> None:
-        self.assertIsNone(okr_github.next_link('<https://api.github.com/x?page=1>; rel="prev"'))
-        self.assertIsNone(okr_github.next_link(None))
+    def test_returns_the_next_page_url_or_none_on_the_last_page(self) -> None:
+        cases = [
+            ('<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"',
+             'https://api.github.com/x?page=2'),
+            ('<https://api.github.com/x?page=1>; rel="prev"', None),
+            (None, None),
+        ]
+        for header, expected in cases:
+            with self.subTest(header=header):
+                self.assertEqual(okr_github.next_link(header), expected)
 
 
 class Start(unittest.TestCase):

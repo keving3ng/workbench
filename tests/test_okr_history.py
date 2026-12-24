@@ -32,20 +32,16 @@ class OkrHistoryBench212(unittest.TestCase):
         row, = self.store.read_okr_history('bullpen_supervisor_touch_pct')
         self.assertEqual((row['value'], row['detail']['touches'], row['detail']['commits']), (50, 1, 2))
 
-    def test_same_metric_and_sample_time_is_replaced_not_duplicated(self) -> None:
+    def test_same_sample_time_is_replaced_and_other_times_are_kept_separately(self) -> None:
         sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}
         self.store.write_okr_history({'rows': [{**sample, 'value': 41}]})
         self.store.write_okr_history({'rows': [{**sample, 'value': 46.5}]})
-        rows = self.store.read_okr_history('pickup_seconds_p50')
-        self.assertEqual([(row['sampled_at'], row['value']) for row in rows], [('2026-12-18T07:00:00Z', 46.5)])
-
-    def test_intraday_samples_are_kept_separately(self) -> None:
         self.store.write_okr_history({'rows': [
-            {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 41},
             {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T08:00:00Z', 'value': 44},
         ]})
         rows = self.store.read_okr_history('pickup_seconds_p50')
-        self.assertEqual([row['value'] for row in rows], [41.0, 44.0])
+        self.assertEqual([(row['sampled_at'], row['value']) for row in rows],
+                         [('2026-12-18T07:00:00Z', 46.5), ('2026-12-18T08:00:00Z', 44.0)])
 
     def test_bare_day_from_an_older_collector_is_stored_as_midnight_utc(self) -> None:
         sample = {'day': '2026-12-18', 'metric': 'jonas_minutes_share_pct', 'value': 12.6}

@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import runpy
@@ -9,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
 TODAY = datetime.now(timezone.utc).date()
 
 
@@ -78,6 +80,14 @@ class JonasMinutesShareBench211(unittest.TestCase):
         rows_for = runpy.run_path(str(ROOT / 'scripts/okr_collect.py'))['rows_for']
         posted = [row for row in rows_for(snapshot) if row['metric'] == 'jonas_minutes_share_pct']
         self.assertEqual([(row['day'], row['value']) for row in posted], [(d['day'], d['share_pct']) for d in days])
+
+    def test_skipped_job_adds_no_minutes_and_is_still_counted_as_a_job(self) -> None:
+        okr_github = importlib.import_module('okr_github')
+        tally = {'pickups': [], 'jonas_minutes': 0.0, 'all_minutes': 0.0, 'jobs': 0, 'never_started': 0}
+        okr_github.add_job(skipped_job(2), tally)
+        self.assertEqual(tally['all_minutes'], 0.0)
+        self.assertEqual(tally['jonas_minutes'], 0.0)
+        self.assertEqual(tally['jobs'], 1)
 
 
 if __name__ == '__main__':

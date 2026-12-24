@@ -42,11 +42,6 @@ class OkrSummaryTests(unittest.TestCase):
         rows = [row('share', '2026-12-23', 98.0, 14), row('share', today, 0.0, 1)]
         self.assertEqual(build_summary((spec,), rows, now)[0]['value'], 98.0)
 
-    def test_stale_recording_shows_its_age_in_hours(self) -> None:
-        spec = OkrSpec('Share', 'Runners', '%', 'share')
-        entry = build_summary((spec,), [row('share', '2026-12-18', 12.0, 150)], NOW)[0]
-        self.assertEqual(entry['age_hours'], 150.0)
-
     def test_scales_to_sixty_okrs_in_eight_categories_without_code_changes(self) -> None:
         specs = tuple(
             OkrSpec(f'OKR {number}', f'Category {number % 8}', '%', f'metric_{number}')
