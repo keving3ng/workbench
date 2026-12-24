@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 39,
+  "mcp_schema_version": 40,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -467,6 +467,34 @@
       ],
       "type": "object"
     },
+    "confirm_question": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "confirm",
+            "decline"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "decision",
+        "reason"
+      ],
+      "type": "object"
+    },
     "create_schedule": {
       "additionalProperties": false,
       "properties": {
@@ -908,6 +936,44 @@
         }
       },
       "required": [],
+      "type": "object"
+    },
+    "file_question": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "money_or_player_data",
+            "access_or_login",
+            "destructive_or_first_publish",
+            "hands_on"
+          ],
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "why",
+        "recommendation",
+        "kind",
+        "options"
+      ],
       "type": "object"
     },
     "heartbeat": {

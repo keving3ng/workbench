@@ -545,6 +545,34 @@ TOOLS = [
         read=True,
     ),
     tool(
+        'file_question',
+        'File a question for Kevin. It starts unconfirmed and reaches no one until a different agent confirms it with '
+        'confirm_question. kind: money_or_player_data, access_or_login, destructive_or_first_publish or hands_on. '
+        'options: 2 to 4 answers Kevin can pick. what and why are the question and its reason; recommendation is the '
+        'answer you suggest. Kevin answers in Telegram.',
+        {
+            'what': TEXT,
+            'why': TEXT,
+            'recommendation': TEXT,
+            'kind': {'type': 'string', 'enum': list(QUESTION_KINDS)},
+            'options': {'type': 'array', 'items': TEXT, 'maxItems': QUESTION_OPTIONS_LIMIT},
+        },
+        ['what', 'why', 'recommendation', 'kind', 'options'],
+    ),
+    tool(
+        'confirm_question',
+        'Confirm or decline a question another agent filed. You must be a different agent with your own token; the '
+        'filer cannot confirm. Give version, decision (confirm or decline) and a reason. Declining returns the ticket '
+        'to the agent with your reason.',
+        {
+            'id': TEXT,
+            'version': {'type': 'integer'},
+            'decision': {'type': 'string', 'enum': ['confirm', 'decline']},
+            'reason': TEXT,
+        },
+        ['id', 'version', 'decision', 'reason'],
+    ),
+    tool(
         'interrupted_tasks',
         'Find in-progress tasks with expired leases or stalled P0/P1 claims. Results are ordered by priority and '
         'include recovery checkpoint metadata.',
@@ -910,6 +938,8 @@ ROUTES = {
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
     'your_actions': route('GET', '/api/your-actions'),
+    'file_question': route('POST', '/api/boardroom/questions'),
+    'confirm_question': route('POST', '/api/boardroom/questions/{id}/confirm', 'id'),
 }
 
 

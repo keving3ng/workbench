@@ -7,7 +7,7 @@ from urllib.parse import quote
 from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
-from workbench.boardroom import ASK_OUTCOMES, AskResolution
+from workbench.boardroom import AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS
 from workbench.errors import Problem, page_numbers, require
 from workbench.heartbeats import grace_of
@@ -570,9 +570,7 @@ def resolve_ask(c: RouteContext) -> Response:
     if c.human_session:
         return ok(c.store.resolve_request(request, human=True))
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
-    approvable = (
-        telegram_user_id is not None and request.outcome in ASK_OUTCOMES and is_kevin_telegram(telegram_user_id)
-    )
+    approvable = telegram_user_id is not None and is_kevin_telegram(telegram_user_id)
     if not approvable:
         return ok(c.store.resolve_request(request, human=False))
     return ok(c.store.approve_ask_from_telegram(request, telegram_user_id))
@@ -590,6 +588,14 @@ def reported_approver_of(body: dict) -> str | None:
 
 def review_task(c: RouteContext) -> Response:
     return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human))
+
+
+def file_boardroom_question(c: RouteContext) -> Response:
+    return created(c.store.file_question(c.body(), c.actor, c.token))
+
+
+def confirm_boardroom_question(c: RouteContext) -> Response:
+    return ok(c.store.confirm_question(c.params['id'], c.body(), c.actor, c.token))
 
 
 def record_dispatch(c: RouteContext) -> Response:
@@ -743,6 +749,8 @@ ROUTES = (
     ),
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True, capability='boardroom_approve'),
+    route('POST', '/api/boardroom/questions', file_boardroom_question),
+    route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),

@@ -23,7 +23,9 @@ from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
     check_decision_slot,
+    confirm_question,
     ensure_boardroom_table,
+    file_question,
     flagged_thread_closes,
     initiative_summary,
     insert_record,
@@ -34,6 +36,7 @@ from workbench.boardroom import (
     open_thread_record,
     post_record,
     record_view,
+    refuse_web_answer_to_question,
     require_open_thread,
     require_same_kind,
     resolve_ask,
@@ -41,6 +44,7 @@ from workbench.boardroom import (
     search_records,
     thread_close_body,
     thread_view,
+    token_digest,
     validate_ask,
     validate_record,
 )
@@ -1157,8 +1161,18 @@ e.kind='completed_at_unknown')""").fetchall():
     def approve_ask_from_telegram(self, request: AskResolution, telegram_user_id: str) -> dict:
         return self.record_ask_resolution(request, telegram_user_id)
 
+    def file_question(self, body: dict, actor: str, token: str) -> dict:
+        with self.transaction() as db:
+            return file_question(db, body, actor, token_digest(token))
+
+    def confirm_question(self, ask_id: str, data: dict, actor: str, token: str) -> dict:
+        with self.transaction() as db:
+            return confirm_question(db, ask_id, data, actor, token_digest(token))
+
     def record_ask_resolution(self, request: AskResolution, telegram_user_id: str | None) -> dict:
         with self.transaction() as db:
+            if telegram_user_id is None:
+                refuse_web_answer_to_question(db, request.ask_id)
             record = resolve_ask(db, request)
             payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
