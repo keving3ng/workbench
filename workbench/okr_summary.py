@@ -14,27 +14,31 @@ class OkrSpec:
     metric: str | None
     target: float | None = None
     direction: str | None = None
+    ticket: str = ''
 
 
 OKR_SPECS: tuple[OkrSpec, ...] = (
-    OkrSpec('Runner pickup, p95 warm', 'Runners', 's', 'runner_pickup_seconds_p95_warm', 60, LOWER_IS_BETTER),
-    OkrSpec('Runner pickup, p95 cold', 'Runners', 's', 'runner_pickup_seconds_p95_cold', 180, LOWER_IS_BETTER),
-    OkrSpec('Jonas share of Actions minutes', 'Runners', '%', 'jonas_minutes_share_pct'),
-    OkrSpec('Runner job success', 'Runners', '%', 'runner_success_pct'),
-    OkrSpec('CI time per PR, median', 'Runners', 'min', 'ci_minutes_per_pr_median'),
-    OkrSpec('CI time per PR, p90', 'Runners', 'min', 'ci_minutes_per_pr_p90'),
-    OkrSpec('Runner queue at peak, p90', 'Runners', 's', 'runner_queue_seconds_at_peak_p90'),
-    OkrSpec('Repeat blocked dispatches', 'Agents', 'count', None, 0, LOWER_IS_BETTER),
-    OkrSpec('Commits touching supervisor.ts', 'Agents', '%', 'bullpen_supervisor_touch_pct', 15, LOWER_IS_BETTER),
-    OkrSpec('Agent runs blocked by test rules', 'Agents', 'count', None),
-    OkrSpec('MCP call success', 'Agents', '%', None),
-    OkrSpec('Agent tasks finished clean', 'Delivery', '%', None),
-    OkrSpec('Idea to live, median per week', 'Delivery', 'h', None),
-    OkrSpec('Waiting on Kevin per change', 'Delivery', 'h', None),
-    OkrSpec('Rework on shipped changes', 'Delivery', '%', None),
-    OkrSpec('Claude usage per change (estimate)', 'Delivery', '$', None),
-    OkrSpec('Workbench auth coverage', 'Reliability', '%', None, None, HIGHER_IS_BETTER),
-    OkrSpec('Recovery after restart', 'Reliability', 's', None),
+    OkrSpec('Runner pickup, p95 warm', 'Runners', 's', 'runner_pickup_seconds_p95_warm', 60, LOWER_IS_BETTER,
+        ticket='BENCH-207'),
+    OkrSpec('Runner pickup, p95 cold', 'Runners', 's', 'runner_pickup_seconds_p95_cold', 180, LOWER_IS_BETTER,
+        ticket='BENCH-207'),
+    OkrSpec('Jonas share of Actions minutes', 'Runners', '%', 'jonas_minutes_share_pct', ticket='BENCH-211'),
+    OkrSpec('Runner job success', 'Runners', '%', 'runner_success_pct', ticket='BENCH-210'),
+    OkrSpec('CI time per PR, median', 'Runners', 'min', 'ci_minutes_per_pr_median', ticket='BENCH-214'),
+    OkrSpec('CI time per PR, p90', 'Runners', 'min', 'ci_minutes_per_pr_p90', ticket='BENCH-214'),
+    OkrSpec('Runner queue at peak, p90', 'Runners', 's', 'runner_queue_seconds_at_peak_p90', ticket='BENCH-215'),
+    OkrSpec('Repeat blocked dispatches', 'Agents', 'count', None, 0, LOWER_IS_BETTER, ticket='BENCH-253'),
+    OkrSpec('Commits touching supervisor.ts', 'Agents', '%', 'bullpen_supervisor_touch_pct', 15, LOWER_IS_BETTER,
+        ticket='BENCH-232'),
+    OkrSpec('Agent runs blocked by test rules', 'Agents', 'count', None, ticket='BENCH-229'),
+    OkrSpec('MCP call success', 'Agents', '%', None, ticket='BENCH-197'),
+    OkrSpec('Agent tasks finished clean', 'Delivery', '%', None, ticket='BENCH-216'),
+    OkrSpec('Idea to live, median per week', 'Delivery', 'h', None, ticket='BENCH-247'),
+    OkrSpec('Waiting on Kevin per change', 'Delivery', 'h', None, ticket='BENCH-248'),
+    OkrSpec('Rework on shipped changes', 'Delivery', '%', None, ticket='BENCH-249'),
+    OkrSpec('Claude usage per change (estimate)', 'Delivery', '$', None, ticket='BENCH-250'),
+    OkrSpec('Workbench auth coverage', 'Reliability', '%', None, None, HIGHER_IS_BETTER, ticket='BENCH-212'),
+    OkrSpec('Recovery after restart', 'Reliability', 's', None, ticket='BENCH-213'),
 )
 
 
@@ -62,6 +66,7 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
         'value': sample['value'] if sample else None,
         'day': sample['day'] if sample else None,
         'age_hours': age_hours(sample['recorded_at'], now) if sample else None,
+        'ticket': spec.ticket,
     }
 
 

@@ -33,3 +33,5 @@
 .graph-readout { margin: 0; font-size: 13px; min-height: 1.2em; }
 .graph-legend { margin: 0; font-size: 12px; }
 #graph-range { margin: 0; font-size: 13px; width: 100%; }
+
+.dash-tile a { font-size: 12px; }

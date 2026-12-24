@@ -19,7 +19,8 @@ class OkrSummaryTests(unittest.TestCase):
         entry = build_summary((spec,), rows, NOW)[0]
         self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
                                  'target': 60,
-                                 'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0})
+                                 'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0,
+                                 'ticket': ''})
 
     def test_row_without_history_reports_null_not_zero(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
@@ -54,8 +55,11 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(len({entry['category'] for entry in summary}), 8)
         self.assertEqual([entry['value'] for entry in summary], [float(number) for number in range(60)])
 
-    def test_the_real_list_has_one_entry_per_spec(self) -> None:
+    def test_the_real_list_has_one_entry_per_spec_and_its_tickets_cover_the_raw_rows(self) -> None:
         self.assertEqual(len(build_summary(OKR_SPECS, [], NOW)), len(OKR_SPECS))
+        tickets = {spec.ticket for spec in OKR_SPECS}
+        self.assertNotIn('', tickets)
+        self.assertEqual(len(tickets), 16)
 
 
 if __name__ == '__main__':

@@ -356,9 +356,22 @@ function renderRows(reports) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
       + `<td></td><td class="muted">${row.note}</td>`;
+    tr.id = rowId(row.ticket);
     tr.children[1].textContent = rowValue(row, reports);
     body.appendChild(tr);
   }
+  highlightHashRow();
+}
+
+function rowId(ticket) {
+  return `okr-${ticket.match(/BENCH-\d+/)[0].toLowerCase()}`;
+}
+
+function highlightHashRow() {
+  const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  if (!target) return;
+  target.classList.add('hit');
+  target.scrollIntoView({ block: 'center' });
 }
 
 function api(path) {

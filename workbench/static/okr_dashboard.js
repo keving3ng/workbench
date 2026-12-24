@@ -55,6 +55,12 @@ function tileElement(entry) {
   tile.children[1].textContent = formatValue(entry);
   tile.children[2].textContent = targetText(entry, status);
   tile.children[3].textContent = ageText(entry);
+  if (entry.ticket) {
+    const link = document.createElement('a');
+    link.href = `/okr#okr-${entry.ticket.toLowerCase()}`;
+    link.textContent = 'Raw row';
+    tile.appendChild(link);
+  }
   if (entry.metric) {
     tile.appendChild(graphButton(entry, tile));
   } else {
