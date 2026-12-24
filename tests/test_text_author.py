@@ -30,3 +30,16 @@ class LatestTextAuthor(unittest.TestCase):
         self.store.update_task(task['id'], {'version': task['version'], 'priority': 1}, 'someone-else', '', authenticated=False)
         detail = self.store.detail(task['id'])
         self.assertEqual(detail['text_edited_by'], 'human')
+
+    def test_a_later_edit_by_the_creator_cannot_launder_another_authors_text(self) -> None:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Tidy copy'}, 'human', authenticated=True)
+        bumped = self.store.update_task(task['id'], {'version': task['version'], 'description': 'Reworded by someone else'}, 'someone-else', '', authenticated=False)
+        self.store.update_task(task['id'], {'version': bumped['version'], 'title': 'Tidy the copy'}, 'human', '', authenticated=True)
+        detail = self.store.detail(task['id'])
+        self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('human', False))
+
+    def test_the_creators_own_authenticated_edits_keep_the_marker_trusted(self) -> None:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Tidy copy'}, 'human', authenticated=True)
+        self.store.update_task(task['id'], {'version': task['version'], 'title': 'Tidy the copy'}, 'human', '', authenticated=True)
+        detail = self.store.detail(task['id'])
+        self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('human', True))

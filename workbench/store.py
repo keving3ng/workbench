@@ -2566,9 +2566,14 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         old, values = change.old, change.values
         key = old['id']
         if any(values[field] != old[field] for field in ('title', 'description', 'acceptance')):
+            # The trust chain stays intact only while every text change is by the creator, authenticated. Once another
+            # actor changes the text, or a change is unauthenticated, the marker stays unauthenticated for good, so a
+            # later edit by the creator cannot launder the other author's text.
+            chain_intact = old['text_edited_by_authenticated'] == 1 and old['text_edited_by'] == old['created_by']
+            trusted_change = chain_intact and authenticated and actor == old['created_by']
             db.execute(
                 'UPDATE tasks SET text_edited_by=?, text_edited_by_authenticated=? WHERE id=?',
-                (actor, 1 if authenticated else 0, key),
+                (actor, 1 if trusted_change else 0, key),
             )
         completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
         db.execute(
