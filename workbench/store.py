@@ -3050,12 +3050,15 @@ ORDER BY e.id DESC LIMIT ?""",
 
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         rows = db.execute(
-            "SELECT id,project_id,blocker FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
+            "SELECT id FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
             "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
             (key, key),
         ).fetchall()
         released=[]
-        for row in rows:
+        for candidate in rows:
+            row = self._still_blocked_row(db, candidate['id'])
+            if row is None:
+                continue
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
             owner=(blocker or {}).get('resolution',{}).get('owner')
