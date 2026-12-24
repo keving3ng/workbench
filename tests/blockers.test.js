@@ -13,7 +13,7 @@ test('every static script is loaded before app.js and served by the server',()=>
   const html=fs.readFileSync('workbench/static/index.html','utf8'),server=fs.readFileSync('workbench/server.py','utf8');
   const scripts=[...html.matchAll(/<script src="\/([\w-]+\.js)"/g)].map(match=>match[1]);
   assert.equal(scripts.at(-1),'app.js');assert.ok(scripts.includes('blockers.js'));
-  assert.deepEqual([...scripts].sort(),fs.readdirSync('workbench/static').filter(name=>name.endsWith('.js')&&!['asks.js','okr.js'].includes(name)).sort());
+  assert.deepEqual([...scripts].sort(),fs.readdirSync('workbench/static').filter(name=>name.endsWith('.js')&&!['asks.js','okr.js','okr_dashboard.js'].includes(name)).sort());
   for(const name of scripts)assert.ok(server.includes(`'/${name}': '${name}'`),name);
 });
 

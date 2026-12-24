@@ -53,6 +53,12 @@
     }
   }
 
+  function readWorkbench(path) {
+    const signal = AbortSignal.timeout(timeoutFor('GET'));
+    const headers = { 'X-Workbench-Request': '1' };
+    return settle(() => fetch('/api' + path, { headers, signal }));
+  }
+
   function createOptionalReads() {
     const failures = [];
     async function read(request, fallback) {
@@ -108,7 +114,7 @@
   }
 
   const api = {
-    readJson, timeoutFor, exchange, refusal, settle, createOptionalReads, createOnceSender, requestKey, safeStorage, keepTrying,
+    readJson, timeoutFor, exchange, refusal, settle, readWorkbench, createOptionalReads, createOnceSender, requestKey, safeStorage, keepTrying,
     UNREACHABLE_MESSAGE, TIMEOUT_MESSAGE, STALE_MESSAGE
   };
   root.WorkbenchConnection = api;
