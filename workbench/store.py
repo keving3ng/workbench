@@ -117,6 +117,7 @@ from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usag
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
+    guard_problems,
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
@@ -3064,6 +3065,10 @@ ORDER BY e.id DESC LIMIT ?""",
                 (row['id'],),
             ).fetchone():
                 continue
+            if ((blocker.get('resolution') or {}).get('condition') or {}).get('kind') == 'finished_live':
+                released.append(row['id'])
+                self._reassess_expired_block(db, row, time.time())
+                continue
             if named and named!=key and self.task(db,named)['status'] not in TERMINAL:
                 continue
             db.execute(
@@ -3839,27 +3844,34 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             if self._condition_met(db, row['id'], json.loads(row['blocker'])):
                 self._reassess_expired_block(db, row, now)
 
-    def _held_for_human(self, db: sqlite3.Connection, key: str) -> bool:
-        row = db.execute('SELECT labels FROM tasks WHERE id=?', (key,)).fetchone()
-        labels = json.loads(row[0]) if row else []
-        return any(label.startswith('needs-kevin') or label == 'hold' for label in labels)
+    def _close_problems(self, db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
+        problems = [] if condition['project'] == row['project_id'] else ['the commit is named for another project']
+        if condition['open_check']:
+            problems.append('a check is still open')
+        task = self.task(db, row['id'])
+        keys = label_keys(task['labels'])
+        if any(key.startswith('needs-kevin') or key == 'hold' for key in keys):
+            problems.append('a needs-kevin or hold label keeps this ticket with a human')
+        return problems + guard_problems(db, task)
 
     def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
+        """Close a finished wait once its commit is live; any open gate sends it to review instead."""
         condition = blocker['resolution']['condition']
-        closable = not condition['open_check'] and not self._held_for_human(db, row['id'])
-        if closable:
-            result = f"{condition['proof']}\nLive in {condition['project']} at {condition['commit']}."
+        problems = self._close_problems(db, row, condition)
+        if not problems:
             db.execute(
                 "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
                 'updated_at=?,updated_by=? WHERE id=?',
-                (result, now, now, SWEEP_ACTOR, row['id']),
+                (f"{condition['proof']}\nLive in {condition['project']} at {condition['commit']}.",
+                 now, now, SWEEP_ACTOR, row['id']),
             )
+            self.release_dependants(db, row['id'], SWEEP_ACTOR)
             outcome, to = 'closed_on_release', 'done'
         else:
             db.execute(
-                "UPDATE tasks SET status='review',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-                'WHERE id=?',
-                (now, SWEEP_ACTOR, row['id']),
+                "UPDATE tasks SET status='review',blocker=NULL,review_reason=?,version=version+1,updated_at=?,"
+                'updated_by=? WHERE id=?',
+                ('; '.join(problems), now, SWEEP_ACTOR, row['id']),
             )
             outcome, to = 'review_on_release', 'review'
         body = {

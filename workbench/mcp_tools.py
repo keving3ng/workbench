@@ -58,10 +58,12 @@ BLOCKER = {
                     'additionalProperties': False,
                     'required': ['kind'],
                     'properties': {
-                        'kind': {'type': 'string', 'enum': ['commit_live', 'hold_cleared']},
+                        'kind': {'type': 'string', 'enum': ['commit_live', 'finished_live', 'hold_cleared']},
                         'project': TEXT,
                         'commit': TEXT,
                         'label': TEXT,
+                        'proof': TEXT,
+                        'open_check': {'type': 'boolean'},
                     },
                 },
             },
