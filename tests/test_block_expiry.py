@@ -154,6 +154,23 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
 
+    def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        with self.assertRaises(Problem):
+            self.blocked(owner='user', resolution={'owner': 'user', 'action': 'Decide', 'condition': condition})
+
+    def test_bench_252_failing_live_check_leaves_its_wait_blocked_and_the_sweep_running(self) -> None:
+        def broken(project: str, commit: str) -> bool:
+            raise RuntimeError('release record unreachable')
+
+        self.store.set_live_commit_check(broken)
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        waiting = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        other = self.blocked()
+        swept = self.store.expire_blocks(time.time() + 2 * DAY)
+        self.assertEqual(sorted(item['id'] for item in swept), sorted([waiting['id'], other['id']]))
+        self.assertTrue(all(item['to'] == 'ready' for item in swept))
+
     def test_bench_252_agent_wait_without_a_structured_condition_is_warned_not_refused(self) -> None:
         task = self.blocked()
         self.assertIn('resolution.condition', task['warnings'][-1])

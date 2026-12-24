@@ -811,8 +811,8 @@ idempotency_key FROM milestones''')
             """SELECT id FROM tasks WHERE status='blocked' AND json_valid(blocker)
             AND json_extract(blocker,'$.resolution.owner')='agent'
             AND coalesce(json_extract(blocker,'$.resolution.task_id'),'')=''
+            AND coalesce(json_extract(blocker,'$.resolution.url'),'')=''
             AND json_extract(blocker,'$.check_after') IS NULL
-            AND NOT coalesce(json_extract(blocker,'$.keeps_coming_back'),0)
             ORDER BY updated_at,id"""
         ).fetchall()
         now = time.time() if rows else 0.0
@@ -3706,7 +3706,11 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         condition = (blocker.get('resolution') or {}).get('condition')
         if not condition or self.live_commit_check is None:
             return False
-        return bool(self.live_commit_check(condition['project'], condition['commit']))
+        try:
+            return bool(self.live_commit_check(condition['project'], condition['commit']))
+        except Exception:
+            LOG.warning('commit_live check failed; the wait stays blocked', exc_info=True)
+            return False
 
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])

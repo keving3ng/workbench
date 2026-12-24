@@ -412,9 +412,11 @@ whose `check_after` has passed to `ready`, clears its blocker and records a
 `block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.
 Tickets still waiting on an unfinished dependency are left alone, and blocks owned
 by anyone other than `agent` (including `user` and `shared`) are never reopened. The
-third unchanged expiry leaves the ticket blocked, drops its date and sets
+third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
-coming back". On upgrade, blocked agent-owned tickets with neither a date nor a
+coming back". A wait may name `resolution.condition` (`{"kind": "commit_live", "project",
+"commit"}`, agent-owned only); the sweep returns it to Ready when the caller's live check
+says the commit is live. On upgrade, blocked agent-owned tickets with neither a date nor a
 `task_id` get a `check_after` spread evenly over the next 48 hours.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after

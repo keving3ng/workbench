@@ -95,6 +95,7 @@ def validate_blocker(value: object) -> dict | None:
             safe = False
         require(safe, 'blocker resolution url must be an HTTP(S) URL without credentials')
     condition = validate_condition(resolution.get('condition'))
+    require(condition is None or owner == 'agent', 'blocker resolution condition applies only to agent-owned waits')
     check_after = check_after_time(value.get('check_after'))
     if owner == 'agent' and not task_id and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS

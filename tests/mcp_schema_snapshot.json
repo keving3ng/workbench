@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 37,
+  "mcp_schema_version": 38,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -126,6 +126,29 @@
                     "properties": {
                       "action": {
                         "type": "string"
+                      },
+                      "condition": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "commit": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "commit_live"
+                            ],
+                            "type": "string"
+                          },
+                          "project": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "project",
+                          "commit"
+                        ],
+                        "type": "object"
                       },
                       "owner": {
                         "enum": [
@@ -568,6 +591,29 @@
               "properties": {
                 "action": {
                   "type": "string"
+                },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live"
+                      ],
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "project",
+                    "commit"
+                  ],
+                  "type": "object"
                 },
                 "owner": {
                   "enum": [
@@ -1303,6 +1349,29 @@
                 "action": {
                   "type": "string"
                 },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live"
+                      ],
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "project",
+                    "commit"
+                  ],
+                  "type": "object"
+                },
                 "owner": {
                   "enum": [
                     "agent",
@@ -1997,6 +2066,29 @@
               "properties": {
                 "action": {
                   "type": "string"
+                },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live"
+                      ],
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "project",
+                    "commit"
+                  ],
+                  "type": "object"
                 },
                 "owner": {
                   "enum": [

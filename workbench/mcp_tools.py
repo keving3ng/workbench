@@ -53,6 +53,16 @@ BLOCKER = {
                 'user_action': TEXT,
                 'task_id': TEXT,
                 'url': TEXT,
+                'condition': {
+                    'type': 'object',
+                    'additionalProperties': False,
+                    'required': ['kind', 'project', 'commit'],
+                    'properties': {
+                        'kind': {'type': 'string', 'enum': ['commit_live']},
+                        'project': TEXT,
+                        'commit': TEXT,
+                    },
+                },
             },
         },
     },
