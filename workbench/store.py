@@ -1528,7 +1528,7 @@ e.kind='completed_at_unknown')""").fetchall():
             items = [self.project(db, r[0], activity) for r in db.execute('SELECT id FROM projects ORDER BY name')]
         return [project_summary(p) for p in items] if compact else items
 
-    def save_project(self, data: dict, actor: str, key: str | None = None) -> dict:
+    def save_project(self, data: dict, actor: str, key: str | None = None, exists: bool | None = None) -> dict:
         key = key or string(data, 'id', required=True, limit=16).lower()
         require(
             bool(re.fullmatch('[a-z][a-z0-9_]{1,15}', key)),
@@ -1538,6 +1538,11 @@ e.kind='completed_at_unknown')""").fetchall():
             previous = (
                 self.project(db, key) if db.execute('SELECT 1 FROM projects WHERE id=?', (key,)).fetchone() else None
             )
+            if exists is False and previous:
+                raise Problem(409, f'Project "{key}" already exists; set update=true to change it', 'project_exists',
+                              {'project_id': key})
+            if exists and not previous:
+                raise project_not_found(db, key)
             require(previous is not None or 'name' in data, 'name is required')
             values = {**(previous or {}), **data}
             locations = values.get('locations', {})

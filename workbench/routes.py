@@ -226,11 +226,11 @@ def list_projects(c: RouteContext) -> Response:
 
 
 def create_project(c: RouteContext) -> Response:
-    return created(c.store.save_project(c.body(), c.actor))
+    return created(c.store.save_project(c.body(), c.actor, exists=False))
 
 
 def update_project(c: RouteContext) -> Response:
-    return ok(c.store.save_project(c.body(), c.actor, c.params['id']))
+    return ok(c.store.save_project(c.body(), c.actor, c.params['id'], exists=True))
 
 
 def project_context(c: RouteContext) -> Response:
