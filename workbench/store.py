@@ -193,7 +193,7 @@ class QuestionClosure:
 def without_question_block(data: dict, question_id: str) -> dict:
     blocker = data.get('blocker')
     if blocker is not None and blocker != {} and not is_settled_question_block(blocker, question_id):
-        return data
+        return data if 'status' in data else {**data, 'status': 'blocked'}
     cleaned = {k: v for k, v in data.items() if k != 'blocker'}
     if cleaned.get('status') == 'blocked':
         cleaned = {**cleaned, 'status': 'ready'}
@@ -1258,7 +1258,9 @@ e.kind='completed_at_unknown')""").fetchall():
         return True
 
     def close_question(self, db: sqlite3.Connection, ask_id: str, closure: QuestionClosure) -> str:
-        task_id = json.loads(live_ask_row(db, ask_id)['body'])['task_id']
+        body = json.loads(live_ask_row(db, ask_id)['body'])
+        require(is_question(body), f'Ask {ask_id} is not a question', 409)
+        task_id = body['task_id']
         if closure.withdraw_reason is not None:
             withdraw_question_record(db, ask_id, closure.actor, closure.withdraw_reason)
         self.event(db, task_id, self.project_of(db, task_id), 'comment', closure.actor, closure.comment)
