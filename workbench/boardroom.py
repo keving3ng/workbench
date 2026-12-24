@@ -413,8 +413,8 @@ def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: fl
 def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: str, actor: str, now: float) -> bool:
     cursor = db.execute(
         "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-        "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
-        (now, actor, task_id, f'%{ask_id}%'),
+        "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') = ?",
+        (now, actor, task_id, f'Waiting on Kevin: {ask_id}'),
     )
     return cursor.rowcount > 0
 

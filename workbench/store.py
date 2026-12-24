@@ -183,14 +183,25 @@ CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', '
 SETTLE_OPEN_QUESTION = 'settle_open_question'
 
 
+@dataclass(frozen=True)
+class QuestionClosure:
+    actor: str
+    comment: str
+    withdraw_reason: str | None = None
+
+
 def without_question_block(data: dict, question_id: str) -> dict:
     blocker = data.get('blocker')
-    reason = blocker.get('reason') if isinstance(blocker, dict) else None
-    is_question_block = reason == f'Waiting on Kevin: {question_id}'
-    cleaned = {k: v for k, v in data.items() if k != 'blocker'} if is_question_block else data
+    if blocker is not None and blocker != {} and not is_settled_question_block(blocker, question_id):
+        return data
+    cleaned = {k: v for k, v in data.items() if k != 'blocker'}
     if cleaned.get('status') == 'blocked':
         cleaned = {**cleaned, 'status': 'ready'}
     return cleaned
+
+
+def is_settled_question_block(blocker: object, question_id: str) -> bool:
+    return isinstance(blocker, dict) and blocker.get('reason') == f'Waiting on Kevin: {question_id}'
 
 
 def priority_input(data: dict) -> dict:
@@ -1229,11 +1240,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 filer = filer_identity(db, ask_id)
                 require(bearer_id != '' and bearer_id == filer['token_id'],
                         'Only the agent that filed the question can withdraw it', 403)
-            task_id = withdraw_question_record(db, ask_id, actor, reason)
-            self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
-                       f'Question {ask_id} withdrawn: {reason}')
-            if release_ticket_for_question(db, task_id, ask_id, actor, time.time()):
-                self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
+            self.close_question(db, ask_id, QuestionClosure(actor, f'Question {ask_id} withdrawn: {reason}', reason))
         return {'id': ask_id, 'status': 'withdrawn', 'reason': reason}
 
     def withdraw_stale_questions(self, now: float | None = None) -> list[str]:
@@ -1246,27 +1253,28 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             if ask_id not in unconfirmed_question_ids(db, now):
                 return False
-            task_id = withdraw_question_record(db, ask_id, 'system', 'nobody confirmed this needs Kevin')
-            self.event(db, task_id, self.project_of(db, task_id), 'comment', 'system',
-                       f'Question {ask_id} withdrawn: nobody confirmed this needs Kevin')
-            if release_ticket_for_question(db, task_id, ask_id, 'system', time.time()):
-                self.event(db, task_id, self.project_of(db, task_id), 'updated', 'system',
-                           json.dumps({'status': 'ready'}))
+            reason = 'nobody confirmed this needs Kevin'
+            self.close_question(db, ask_id, QuestionClosure('system', f'Question {ask_id} withdrawn: {reason}', reason))
         return True
+
+    def close_question(self, db: sqlite3.Connection, ask_id: str, closure: QuestionClosure) -> str:
+        task_id = json.loads(live_ask_row(db, ask_id)['body'])['task_id']
+        if closure.withdraw_reason is not None:
+            withdraw_question_record(db, ask_id, closure.actor, closure.withdraw_reason)
+        self.event(db, task_id, self.project_of(db, task_id), 'comment', closure.actor, closure.comment)
+        if release_ticket_for_question(db, task_id, ask_id, closure.actor, time.time()):
+            self.event(db, task_id, self.project_of(db, task_id), 'updated', closure.actor,
+                       json.dumps({'status': 'ready'}))
+        return task_id
 
     def settle_open_question(self, db: sqlite3.Connection, task_id: str, actor: str, settle: bool, old: dict) -> dict:
         question_id = open_question_id(db, task_id)
         if question_id is None:
             return old
         require(settle, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
-        withdraw_question_record(db, question_id, actor, 'Kevin changed the ticket on the web')
-        self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
-                   f'Question {question_id} withdrawn: Kevin changed the ticket on the web')
-        db.execute(
-            "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-            (time.time(), actor, task_id),
-        )
-        self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
+        reason = 'Kevin changed the ticket on the web'
+        comment = f'Question {question_id} withdrawn: {reason}'
+        self.close_question(db, question_id, QuestionClosure(actor, comment, reason))
         return self.task(db, task_id)
 
     def pending_questions(self) -> dict:
@@ -1335,9 +1343,7 @@ e.kind='completed_at_unknown')""").fetchall():
         ).fetchone()
         if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
             return
-        self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-        if release_ticket_for_question(db, ticket['id'], ask_id, actor, time.time()):
-            self.event(db, ticket['id'], ticket['project_id'], 'updated', actor, json.dumps({'status': 'ready'}))
+        self.close_question(db, ask_id, QuestionClosure(actor, f'Kevin answered: {outcome}'))
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
         return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']

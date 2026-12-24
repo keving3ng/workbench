@@ -107,12 +107,10 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         )
         self.assertEqual(status, 403, body)
 
-    def test_bench_309_one_token_cannot_confirm_and_approve(self) -> None:
+    def test_bench_309_one_token_cannot_confirm_and_approve_and_full_access_cannot_confirm(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.mint('both-agent', ['workbench_write', 'question_confirm', 'boardroom_approve'])
         self.assertEqual(raised.exception.status, 400)
-
-    def test_bench_309_full_access_token_cannot_confirm(self) -> None:
         ask_id = self.file_question()
         status, _, _ = self.call(
             'POST', f'/api/boardroom/questions/{ask_id}/confirm',
@@ -120,6 +118,19 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
             extra=self.as_token(self.full, 'full-agent'),
         )
         self.assertEqual(status, 403)
+
+    def test_bench_309_agent_cannot_settle_a_confirmed_question_over_http(self) -> None:
+        ask_id = self.file_question()
+        self.confirm(ask_id)
+        version = self.store.detail(self.ticket['id'])['version']
+        status, _, _ = self.call(
+            'PATCH', '/api/tasks/' + self.ticket['id'],
+            {'version': version, 'title': 'Agent edit', 'settle_open_question': True},
+            extra=self.as_token(self.filer, 'filer-agent'),
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
+        self.assertIn(ask_id, [item['id'] for item in self.store.list_open_asks(human=True)])
 
     def test_bench_309_unconfirmed_question_is_not_listed_to_agents_without_the_right_token(self) -> None:
         self.file_question()
