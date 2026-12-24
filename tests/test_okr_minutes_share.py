@@ -22,11 +22,23 @@ def job(back: int, minutes: int, labels: tuple) -> dict:
 
 
 JONAS, HOSTED, OTHER = ('self-hosted', 'jonas'), ('ubuntu-latest',), ('self-hosted', 'mac')
+
+
+def skipped_job(back: int) -> dict:
+    day = (TODAY - timedelta(days=back)).isoformat()
+    return {
+        'id': 900 + back, 'labels': list(HOSTED), 'conclusion': 'skipped', 'steps': [],
+        'created_at': f'{day}T00:00:00Z', 'started_at': f'{day}T00:10:00Z',
+        'completed_at': f'{day}T00:05:00Z',
+    }
+
+
 JOBS = [
     job(0, 10, JONAS), job(0, 30, HOSTED),
     job(1, 20, JONAS), job(1, 20, HOSTED), job(1, 40, OTHER),
     job(6, 6, HOSTED),
     job(8, 50, JONAS),
+    skipped_job(2),
 ]
 
 FAKE_GH = f'''#!{sys.executable}
@@ -59,6 +71,8 @@ class JonasMinutesShareBench211(unittest.TestCase):
         expected_days = [(TODAY - timedelta(days=back)).isoformat() for back in range(6, -1, -1)]
         self.assertEqual([d['day'] for d in days], expected_days)
         self.assertEqual([d['share_pct'] for d in days], [0.0, None, None, None, None, 25.0, 25.0])
+        self.assertEqual(days[4], {'day': expected_days[4], 'share_pct': None, 'jonas_minutes': 0.0,
+                                   'github_hosted_minutes': 0.0, 'other_self_hosted_minutes': 0.0})
         self.assertEqual(days[5], {'day': expected_days[5], 'share_pct': 25.0, 'jonas_minutes': 20.0,
                                    'github_hosted_minutes': 20.0, 'other_self_hosted_minutes': 40.0})
         rows_for = runpy.run_path(str(ROOT / 'scripts/okr_collect.py'))['rows_for']

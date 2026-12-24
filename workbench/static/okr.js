@@ -31,7 +31,10 @@ const ROWS = [
   {
     title: 'Runner job pickup time (queued to started), p95',
     ticket: 'BENCH-207',
-    history: [{ metric: 'pickup_seconds_p90', label: 'p90', unit: 's' }],
+    history: [
+      { metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's' },
+      { metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's' },
+    ],
     note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
       + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
       + 'or cancelled before a runner took them. By UTC day queued, last 7 days (today is partial), 12 runner repos',
