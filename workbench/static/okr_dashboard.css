@@ -36,6 +36,8 @@
 
 .dash-tile a { font-size: 12px; }
 
-.graph .current.part-0, .graph .dot.part-0 { stroke: #2f5d46; fill: #2f5d46; }
-.graph .current.part-1, .graph .dot.part-1 { stroke: #2b5a8a; fill: #2b5a8a; }
+.graph .current.part-0 { stroke: #2f5d46; }
+.graph .current.part-1 { stroke: #2b5a8a; }
+.graph .dot.part-0 { fill: #2f5d46; }
+.graph .dot.part-1 { fill: #2b5a8a; }
 .graph .target.part-1 { stroke: #2b5a8a; }

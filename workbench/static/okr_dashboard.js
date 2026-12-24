@@ -176,7 +176,8 @@ function openGraph(entry, tile) {
 function legendElement() {
   const legend = document.createElement('p');
   legend.className = 'graph-legend muted';
-  legend.textContent = 'Solid line: recorded values · grey dashed: previous period · red dashed: target · amber: trend';
+  legend.textContent = 'Solid lines: recorded values, green for the first part and blue for the second · '
+    + 'grey dashed: previous period · dashed red or blue: target · amber: trend';
   return legend;
 }
 
