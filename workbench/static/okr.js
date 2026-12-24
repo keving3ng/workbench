@@ -32,8 +32,8 @@ const ROWS = [
     title: 'Runner job pickup time (queued to started), p95',
     ticket: 'BENCH-207',
     history: [
-      { metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's' },
-      { metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's' },
+      { metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's', note: (d) => `${d.jobs} jobs, ${d.never_started} never started` },
+      { metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's', note: (d) => `${d.jobs} jobs, ${d.never_started} never started` },
     ],
     note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
       + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
@@ -50,8 +50,8 @@ const ROWS = [
     title: 'CI time per PR (push to green), median and p90',
     ticket: 'BENCH-214',
     history: [
-      { metric: 'ci_minutes_per_pr_median', label: 'median', unit: 'min' },
-      { metric: 'ci_minutes_per_pr_p90', label: 'p90', unit: 'min' },
+      { metric: 'ci_minutes_per_pr_median', label: 'median', unit: 'min', note: (d) => `${d.prs} PRs` },
+      { metric: 'ci_minutes_per_pr_p90', label: 'p90', unit: 'min', note: (d) => `${d.prs} PRs` },
     ],
     note: 'Per PR: first push (first pull_request workflow run) to every run on one head commit finished green. '
       + 'PRs that never went green are left out. 12 runner repos, by UTC day the PR went green, last 7 days '
@@ -60,7 +60,7 @@ const ROWS = [
   {
     title: 'Runner job success rate (runner-caused failures)',
     ticket: 'BENCH-210',
-    history: [{ metric: 'runner_success_pct', label: 'success', unit: '%' }],
+    history: [{ metric: 'runner_success_pct', label: 'success', unit: '%', note: (d) => `${d.succeeded} ok, ${d.runner_failures} runner failures` }],
     note: 'Rule (approved Dec 18): a job counts as a runner failure only if GitHub loses the runner, or the job dies '
       + 'during runner setup. Every other failure is a code failure and is left out. '
       + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished',
@@ -86,7 +86,7 @@ const ROWS = [
   {
     title: 'Runner queue time at peak (all runners busy), p90',
     ticket: 'BENCH-215',
-    history: [{ metric: 'runner_queue_seconds_at_peak_p90', label: 'p90', unit: 's' }],
+    history: [{ metric: 'runner_queue_seconds_at_peak_p90', label: 'p90', unit: 's', note: (d) => `${d.jobs} jobs at peak` }],
     note: 'Proposed rule, awaiting approval. Peak: jonas jobs in progress reach MAX_RUNNERS (default 16) while '
       + 'a jonas job is queued. Wait = started minus queued, for jobs that waited during peak. p90 by UTC day the '
       + 'job started, last 7 days (today is partial). Busy slots from GitHub job timestamps, 12 runner repos',
@@ -272,20 +272,39 @@ function sampleText(sample, unit) {
   return sample.value === null ? '—' : UNIT_FORMAT[unit](sample.value);
 }
 
+const DAILY_INTERVAL_HOURS = 24;
+const OVERDUE_INTERVALS = 2;
+
+function ageHours(recordedAt) {
+  return (Date.now() / 1000 - recordedAt) / SECONDS_PER_HOUR;
+}
+
 function ageText(recordedAt) {
-  const hours = (Date.now() / 1000 - recordedAt) / SECONDS_PER_HOUR;
-  return hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(hours)} h ago`;
+  const hours = ageHours(recordedAt);
+  const overdue = hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS ? ' · overdue' : '';
+  return (hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(hours)} h ago`) + overdue;
+}
+
+function todayUtc() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function dayText(day, part) {
+  const label = day.day === todayUtc() ? ' so far' : '';
+  const note = part.note ? ` (${part.note(day.detail)})` : '';
+  return `${day.day}${label}: ${sampleText(day, part.unit)}${note}`;
 }
 
 function partText(part, samples) {
   const days = latestPerDay(samples);
   if (!days.length) return `${part.label}: no samples recorded yet`;
   const withValue = days.filter((day) => day.value !== null);
-  const latest = withValue.at(-1);
-  const head = latest
-    ? `${part.label} ${latest.day}: ${sampleText(latest, part.unit)} · ${ageText(latest.recorded_at)}`
+  const complete = withValue.filter((day) => day.day !== todayUtc());
+  const headline = complete.at(-1) ?? withValue.at(-1);
+  const head = headline
+    ? `${part.label} ${dayText(headline, part)} · ${ageText(headline.recorded_at)}`
     : `${part.label}: no values yet`;
-  const lines = days.slice(-DAYS_SHOWN).reverse().map((day) => `${day.day}: ${sampleText(day, part.unit)}`);
+  const lines = days.slice(-DAYS_SHOWN).reverse().map((day) => dayText(day, part));
   return [head, ...lines].join('\n');
 }
 
