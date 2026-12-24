@@ -13,10 +13,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
-    LOGIN_GATE,
-    READ_METHODS,
     AuthSettings,
     AuthStore,
+    LOGIN_GATE,
+    READ_METHODS,
+    exact_token_agent,
     identify,
     route_template,
     session_cookie,
@@ -355,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
             has_body=self.has_body,
             token=self.headers.get('X-Claim-Token', ''),
             authenticated=self.identity.authenticated,
-            verified_agent=self.identity.token['agent'] if self.identity.token else None,
+            verified_agent=exact_token_agent(self.identity.token),
             capabilities=self.capabilities(),
             human=self.identity.human,
             human_session=self.identity.human_session,

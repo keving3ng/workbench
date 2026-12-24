@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from workbench.auth import exact_token_agent
 from workbench.errors import Problem
 from workbench.store import BLOCK_EXPIRY_LIMIT, LIVE_RELEASE_WRITERS, Store
 
@@ -207,6 +208,15 @@ class BlockExpiryBench157(unittest.TestCase):
         self.store.record_live_release('app', release, 'claude-mac', verified_agent='claude-mac')
         with self.assertRaises(Problem):
             self.store.record_live_release('app', release, 'bullpen-release', verified_agent='bullpen')
+
+    def test_bench_252_a_prefix_token_speaks_for_no_agent_so_it_cannot_record_or_void(self) -> None:
+        release = {'commit_sha': 'abc1234', 'release_id': 'rel-8', 'covers': ['abc1234']}
+        with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'claude-mac'})):
+            self.assertIsNone(exact_token_agent({'agent': 'claude-mac', 'scope': 'prefix'}))
+            self.assertEqual(exact_token_agent({'agent': 'claude-mac', 'scope': 'exact'}), 'claude-mac')
+            with self.assertRaises(Problem):
+                prefix_agent = exact_token_agent({'agent': 'claude-mac', 'scope': 'prefix'})
+                self.store.record_live_release('app', release, 'claude-mac', verified_agent=prefix_agent)
 
     def test_bench_252_voided_release_no_longer_meets_a_wait_and_keeps_its_history(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
