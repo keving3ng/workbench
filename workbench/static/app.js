@@ -596,6 +596,13 @@ function commentSender(task){
     }
   });
 }
+function decisionsPanel(task){
+  if(!task.decisions||task.decisions.length===0)return null;
+  const box=el('section',undefined,'detail-section decisions-panel');box.append(el('h3',"Kevin's decisions"));
+  task.decisions.forEach(decision=>{box.append(el('div',decision.what+' → '+decision.outcome,'decision-entry'),el('div',decision.created_by+' · '+time(decision.created_at),'activity-note'));});
+  return box;
+}
+
 function renderDetail(){
   const task=detail,modalRoot=$('#task-detail');modalRoot.replaceChildren();
   const heading=el('div',undefined,'dialog-heading task-modal-heading');heading.append(el('span',task.project.name+' / '+task.id,'eyebrow'));const controls=el('div',undefined,'task-modal-controls');const open=el('a','Open in new tab ↗','secondary');open.href=WorkbenchNavigation.build({...routeState(),resource:task.id},location.pathname);open.target='_blank';open.rel='noopener';const close=el('button','×','icon-button');close.setAttribute('aria-label','Close task');close.onclick=()=>WorkbenchDialogs.requestClose($('#task-dialog'));controls.append(open,close);heading.append(controls);const title=el('h2',task.title,'detail-title');title.id='task-dialog-title';title.tabIndex=-1;modalRoot.append(heading,title);
@@ -603,6 +610,7 @@ function renderDetail(){
   if(task.complexity!==null&&task.complexity!==undefined)meta.append(el('span',`[C: ${task.complexity}]`,'pill complexity-pill'));
   const blockerBadges=WorkbenchBlockers.badges(document,task,id=>openTask(id),{compact:false,buildHref:id=>WorkbenchNavigation.build({...routeState(),resource:id},location.pathname)});if(blockerBadges)meta.append(blockerBadges);
   task.labels.forEach(label=>meta.append(el('span',label,'pill')));modalRoot.append(meta);
+  const decisions=decisionsPanel(task);if(decisions)modalRoot.append(decisions);
   const cancelBox=cancellationPanel(task);if(cancelBox)modalRoot.append(cancelBox);
   const blockedPanel=WorkbenchBlockers.panel(document,task,()=>renderEdit(),id=>openTask(id));if(blockedPanel)modalRoot.append(blockedPanel);
   if(task.status==='waiting_for_results'&&task.waiting)modalRoot.append(waitingPanel(task.waiting));
