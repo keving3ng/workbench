@@ -548,6 +548,14 @@ SKIPPED_CLAIM_NOTE = (
 )
 
 
+def own_claim_next_action(key: str, claim_until: float) -> str:
+    lease_end = datetime.fromtimestamp(claim_until, UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return (
+        f'retry with the token your claim of {key} returned (the adapter claim cache keeps it); without it, wait '
+        f'until the lease ends at {lease_end}, then claim {key} again'
+    )
+
+
 @dataclass
 class ClaimRequest:
     data: dict
@@ -2269,6 +2277,13 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             (row['claim_token'] or '').encode(), (token or '').encode()
         )
         details = {'claim_owner': row['claim_owner'], 'claim_until': row['claim_until']}
+        if row['status'] in TERMINAL:
+            raise Problem(
+                409,
+                f"Active claim and its token required; {key} is {row['status']} and its claim has ended",
+                'not_claimed',
+                {'task_status': row['status'], 'next_action': f"stop: {key} is {row['status']}; nothing to renew"},
+            )
         if not row['claim_owner']:
             raise Problem(
                 409,
@@ -2288,7 +2303,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 409,
                 'Active claim and its token required; the claim token does not match your claim',
                 'token_mismatch',
-                {**details, 'next_action': f'claim {key} again for a fresh token, then retry'},
+                {**details, 'next_action': own_claim_next_action(key, row['claim_until']) if active
+                 else f'claim {key} again for a fresh token, then retry'},
             )
         if not active and not (allow_expired_owner and row['status'] == 'in_progress'):
             raise Problem(
@@ -3213,11 +3229,19 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             (task['updated_at'], task['updated_at'], task['id']),
         ).fetchone()[0]
         stalled=task['priority']<=1 and activity<req.now-300
-        require(
-            lease_expired or stalled,
-            'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',
-            409,
-        )
+        if not (lease_expired or stalled):
+            own = task['claim_owner'] == req.actor
+            raise Problem(
+                409,
+                'Task has an active claim; only an expired or stalled P0/P1 claim can be recovered',
+                'claim_active',
+                {
+                    'claim_owner': task['claim_owner'],
+                    'claim_until': task['claim_until'],
+                    'next_action': own_claim_next_action(task['id'], task['claim_until']) if own
+                    else f"stop: {task['claim_owner']} owns {task['id']}; comment on it instead",
+                },
+            )
         resumed=lease_expired and task['claim_owner']==req.actor
         reason = (
             string(req.data, 'reason', required=not resumed, limit=2000)

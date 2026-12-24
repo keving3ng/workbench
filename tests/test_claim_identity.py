@@ -55,6 +55,32 @@ class ClaimIdentityBench72(unittest.TestCase):
         code = self.code_of(lambda: self.store.claim({}, 'agent-a', self.ticket['id'], 'wrong-token', 'heartbeat'))
         self.assertEqual(code, 'token_mismatch')
 
+    def test_bench_294_lost_token_on_active_claim_points_to_the_lease_end(self) -> None:
+        self.claim()
+        with self.assertRaises(Problem) as mismatch:
+            self.store.claim({}, 'agent-a', self.ticket['id'], 'lost-token', 'heartbeat')
+        with self.assertRaises(Problem) as again:
+            self.claim('agent-a')
+        self.assertEqual((again.exception.status, again.exception.code), (409, 'claim_active'))
+        self.assertEqual(again.exception.details['claim_until'], mismatch.exception.details['claim_until'])
+        self.assertEqual(again.exception.details['next_action'], mismatch.exception.details['next_action'])
+        self.expire_lease()
+        resumed = self.claim('agent-a')
+        self.store.claim({}, 'agent-a', self.ticket['id'], resumed['claim_token'], 'heartbeat')
+
+    def test_bench_294_claim_calls_on_own_done_task_say_the_claim_ended(self) -> None:
+        claimed = self.claim()
+        current = self.store.detail(self.ticket['id'])
+        self.store.update_task(
+            self.ticket['id'], {'status': 'done', 'result': 'ok', 'version': current['version']}, 'agent-a',
+            claimed['claim_token'],
+        )
+        for action in ('heartbeat', 'release'):
+            with self.subTest(action=action), self.assertRaises(Problem) as raised:
+                self.store.claim({}, 'agent-a', self.ticket['id'], claimed['claim_token'], action)
+            self.assertEqual(raised.exception.code, 'not_claimed')
+            self.assertEqual(raised.exception.details['task_status'], 'done')
+
     def test_not_claimed_code(self) -> None:
         code = self.code_of(lambda: self.store.claim({}, 'agent-a', self.ticket['id'], 'any', 'heartbeat'))
         self.assertEqual(code, 'not_claimed')
