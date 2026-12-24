@@ -32,8 +32,14 @@ const ROWS = [
     title: 'Runner job pickup time (queued to started), p95',
     ticket: 'BENCH-207',
     history: [
-      { metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's', note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started` },
-      { metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's', note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started` },
+      {
+        metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's',
+        note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started`,
+      },
+      {
+        metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's',
+        note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started`,
+      },
     ],
     note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
       + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
@@ -60,7 +66,10 @@ const ROWS = [
   {
     title: 'Runner job success rate (runner-caused failures)',
     ticket: 'BENCH-210',
-    history: [{ metric: 'runner_success_pct', label: 'success', unit: '%', note: (d) => `${detailField(d, 'succeeded')} ok, ${detailField(d, 'runner_failures')} runner failures` }],
+    history: [{
+      metric: 'runner_success_pct', label: 'success', unit: '%',
+      note: (d) => `${detailField(d, 'succeeded')} ok, ${detailField(d, 'runner_failures')} runner failures`,
+    }],
     note: 'Rule (approved Dec 18): a job counts as a runner failure only if GitHub loses the runner, or the job dies '
       + 'during runner setup. Every other failure is a code failure and is left out. '
       + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished',

@@ -1,8 +1,3 @@
-"""BENCH-310: one summary entry per platform OKR for the dashboard.
-
-A new OKR is one entry in OKR_SPECS. The summary reads each entry's latest recorded value from the
-history store. An OKR whose value is not stored in history has metric None and reports value None.
-"""
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -44,7 +39,6 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
 
 
 def latest_sample(rows: list[dict], metric: str, today: str) -> dict | None:
-    """The newest complete-day row for the metric whose value is not null. Today's partial row is skipped."""
     for row in reversed(rows):
         if row['metric'] == metric and row['value'] is not None and row['day'] != today:
             return row
@@ -71,5 +65,4 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
 
 
 def build_summary(specs: tuple[OkrSpec, ...], rows: list[dict], now: float) -> list[dict]:
-    """One entry per spec, in spec order. rows are the history rows of every metric, in sampled_at order."""
     return [summary_entry(spec, rows, now) for spec in specs]

@@ -1,10 +1,11 @@
+import importlib
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-import okr_github  # noqa: E402
+okr_github = importlib.import_module('okr_github')
 
 
 def skipped_jonas_job() -> dict:

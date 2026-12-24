@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from workbench import redispatches
-from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import ASK_OUTCOMES, AskResolution
@@ -22,6 +21,7 @@ from workbench.list_views import (
     events_page,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
+from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
