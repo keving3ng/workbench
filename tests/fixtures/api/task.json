@@ -118,6 +118,8 @@
     "total_tickets": 0,
     "work_items": 0
   },
+  "text_edited_by": "human",
+  "text_edited_by_authenticated": false,
   "title": "Ship the feature",
   "updated_at": 1800000000.011,
   "updated_by": "agent-one",
