@@ -150,6 +150,7 @@ class RouteContext:
     has_body: Callable[[], bool]
     token: str = ''
     authenticated: bool = False
+    verified_agent: str | None = None
     capabilities: tuple | None = None
     human: bool = False
     human_session: bool = False
@@ -606,16 +607,18 @@ def record_live_release(c: RouteContext) -> Response:
     body = c.body()
     project_id = str(body.pop('project_id', '') or '')
     record = c.store.record_live_release(
-        project_id, body, c.actor, human=c.human_session, authenticated=c.authenticated,
+        project_id, body, c.actor, human=c.human_session, verified_agent=c.verified_agent,
     )
     return created(record)
 
 
 def void_live_release(c: RouteContext) -> Response:
     body = c.body()
+    release_id = c.params['id']
+    require(release_id.isdigit(), 'Live release not found', 404)
     return ok(c.store.void_live_release(
-        int(c.params['id']), str(body.get('reason') or ''), c.actor,
-        human=c.human_session, authenticated=c.authenticated,
+        int(release_id), str(body.get('reason') or ''), c.actor,
+        human=c.human_session, verified_agent=c.verified_agent,
     ))
 
 

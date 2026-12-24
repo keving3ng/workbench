@@ -3733,16 +3733,16 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return row is not None and label not in json.loads(row[0])
 
     @staticmethod
-    def _require_live_release_writer(actor: str, human: bool, authenticated: bool) -> None:
+    def _require_live_release_writer(actor: str, human: bool, verified_agent: str | None) -> None:
         require(
-            human or (authenticated and actor in LIVE_RELEASE_WRITERS),
+            human or (verified_agent is not None and verified_agent == actor and actor in LIVE_RELEASE_WRITERS),
             'Only a human session or a listed release writer may record a live release',
             403,
         )
 
     def void_live_release(self, release_id: int, reason: str, actor: str, human: bool = False,
-                          authenticated: bool = False) -> dict:
-        self._require_live_release_writer(actor, human, authenticated)
+                          verified_agent: str | None = None) -> dict:
+        self._require_live_release_writer(actor, human, verified_agent)
         clean = reason.strip()
         require(bool(clean) and len(clean) <= RELEASE_ID_LIMIT * 5, 'reason is required and at most 1000 characters')
         with self.transaction() as db:
@@ -3758,9 +3758,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return {'id': release_id, 'project_id': row['project_id'], 'commit_sha': row['commit_sha'], 'voided': True}
 
     def record_live_release(
-        self, project_id: str, data: dict, actor: str, human: bool = False, authenticated: bool = False,
+        self, project_id: str, data: dict, actor: str, human: bool = False, verified_agent: str | None = None,
     ) -> dict:
-        self._require_live_release_writer(actor, human, authenticated)
+        self._require_live_release_writer(actor, human, verified_agent)
         require(isinstance(data, dict), 'Live release must be a JSON object')
         unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers'})
         require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")

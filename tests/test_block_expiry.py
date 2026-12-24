@@ -186,15 +186,16 @@ class BlockExpiryBench157(unittest.TestCase):
     def test_bench_252_only_listed_authenticated_writers_or_humans_record_and_void_releases(self) -> None:
         release = {'commit_sha': 'abc1234', 'release_id': 'rel-4', 'covers': ['abc1234']}
         with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
-            for actor, authenticated in (('release', False), ('bullpen-leon', True), ('claude-mac', True)):
-                with self.subTest(actor=actor, authenticated=authenticated), self.assertRaises(Problem):
-                    self.store.record_live_release('app', release, actor, authenticated=authenticated)
-            self.store.record_live_release('app', release, 'release', authenticated=True)
+            for actor, verified in (('release', None), ('bullpen-leon', 'bullpen-leon'), ('claude-mac', 'bullpen')):
+                with self.subTest(actor=actor, verified=verified), self.assertRaises(Problem):
+                    self.store.record_live_release('app', release, actor, verified_agent=verified)
+            self.store.record_live_release('app', release, 'release', verified_agent='release')
             written = self.store.record_live_release('app', {'commit_sha': 'def5678', 'release_id': 'rel-5',
-                                                             'covers': ['def5678']}, 'release', authenticated=True)
+                                                             'covers': ['def5678']}, 'release',
+                                                             verified_agent='release')
             self.assertEqual(written['commit_sha'], 'def5678')
             with self.assertRaises(Problem):
-                self.store.void_live_release(1, 'wrong commit', 'bullpen-leon', authenticated=True)
+                self.store.void_live_release(1, 'wrong commit', 'bullpen-leon', verified_agent='bullpen-leon')
 
     def test_bench_252_only_the_release_job_and_the_mac_agent_are_listed_writers(self) -> None:
         release = {'commit_sha': 'abc1234', 'release_id': 'rel-7', 'covers': ['abc1234']}
@@ -202,20 +203,23 @@ class BlockExpiryBench157(unittest.TestCase):
         others = ('bullpen-leon', 'bullpen-supervisor', 'bullpen-audit', 'bullpen-x', 'bullpen', 'claude-mac:worker')
         for actor in others:
             with self.subTest(actor=actor), self.assertRaises(Problem):
-                self.store.record_live_release('app', release, actor, authenticated=True)
-        self.store.record_live_release('app', release, 'claude-mac', authenticated=True)
+                self.store.record_live_release('app', release, actor, )
+        self.store.record_live_release('app', release, 'claude-mac', verified_agent='claude-mac')
+        with self.assertRaises(Problem):
+            self.store.record_live_release('app', release, 'bullpen-release', verified_agent='bullpen')
 
     def test_bench_252_voided_release_no_longer_meets_a_wait_and_keeps_its_history(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
             self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-6',
-                                                   'covers': ['abc1234']}, 'release', authenticated=True)
+                                                   'covers': ['abc1234']}, 'release', verified_agent='release')
             voided = self.store.void_live_release(self.store_release_id('rel-6'), 'recorded for the wrong ticket',
-                                                  'release', authenticated=True)
+                                                  'release', verified_agent='release')
             self.assertTrue(voided['voided'])
             with self.assertRaises(Problem):
-                self.store.void_live_release(self.store_release_id('rel-6'), 'again', 'release', authenticated=True)
+                self.store.void_live_release(self.store_release_id('rel-6'), 'again', 'release',
+                                             verified_agent='release')
         self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
         with self.store.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM live_releases WHERE release_id='rel-6'").fetchone()[0], 1)

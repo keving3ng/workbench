@@ -355,6 +355,7 @@ class Handler(BaseHTTPRequestHandler):
             has_body=self.has_body,
             token=self.headers.get('X-Claim-Token', ''),
             authenticated=self.identity.authenticated,
+            verified_agent=self.identity.token['agent'] if self.identity.token else None,
             capabilities=self.capabilities(),
             human=self.identity.human,
             human_session=self.identity.human_session,
