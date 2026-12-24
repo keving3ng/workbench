@@ -72,3 +72,14 @@ class LatestTextAuthor(unittest.TestCase):
         flags = [row.get('text_edited_by_authenticated') for row in rows if row['id'] == task['id']]
         self.assertEqual(len(flags), 1)
         self.assertIs(flags[0], True)
+
+    def test_the_server_pausing_a_project_keeps_the_marker(self) -> None:
+        task = self.create({'title': 'Tidy copy'})
+        self.store.save_project({'id': 'app', 'name': 'App', 'status': 'paused'}, 'human')
+        self.assertEqual(self.store.detail(task['id'])['labels'], ['paused-project'])
+        self.assertEqual(self.marker(task), ('human', True))
+
+    def test_adding_the_paused_label_by_hand_clears_the_marker(self) -> None:
+        task = self.create({'title': 'Tidy copy'})
+        self.edit(task, {'labels': ['paused-project']}, 'someone-else', False)
+        self.assertEqual(self.marker(task), ('someone-else', False))
