@@ -50,6 +50,14 @@ class ReleaseHandoffBench78(unittest.TestCase):
                 self.assertIn(expected, raised.exception.message)
                 self.assertEqual(self.store.detail(self.ticket['id'])['claim_owner'], 'worker')
 
+    def test_bench_295_blocker_without_blocked_status_is_refused(self) -> None:
+        for data in ({'blocker': BLOCKER}, {'to_status': 'ready', 'blocker': BLOCKER}):
+            with self.subTest(data=data):
+                with self.assertRaises(Problem) as raised:
+                    self.release(**data)
+                self.assertIn('to_status=blocked', raised.exception.message)
+        self.assertEqual(self.store.detail(self.ticket['id'])['claim_owner'], 'worker')
+
     def test_invalid_to_status_lists_choices(self) -> None:
         with self.assertRaises(Problem) as raised:
             self.release(to_status='review')

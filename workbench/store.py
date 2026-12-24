@@ -3306,6 +3306,10 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
     def _claim_release(db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
         to_status=req.data.get('to_status') or 'ready'
         require(to_status in RELEASE_STATUSES,f"to_status must be one of: {', '.join(RELEASE_STATUSES)}")
+        require(
+            to_status == 'blocked' or req.data.get('blocker') is None,
+            'A blocker is only kept with to_status=blocked; pass to_status=blocked or drop the blocker',
+        )
         if to_status=='blocked':
             blocker=validate_blocker(req.data.get('blocker'))
             require(
