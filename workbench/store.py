@@ -1773,6 +1773,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             task = rows[key]
             task['labels'] = json.loads(task['labels'])
             task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
+            flag = task.get('text_edited_by_authenticated')
+            task['text_edited_by_authenticated'] = None if flag is None else bool(flag)
             for field in ('blocker', 'cancellation', 'waiting'):
                 task[field] = json.loads(task[field]) if task.get(field) else None
             task['depends_on'], task['blocked_by'] = depends[key], blocked[key]

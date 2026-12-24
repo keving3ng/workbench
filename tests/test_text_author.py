@@ -59,3 +59,16 @@ class LatestTextAuthor(unittest.TestCase):
         bumped = self.edit(task, {'description': 'Written without sign-in'}, 'human', False)
         self.edit(bumped, {'title': 'Tidy the copy'}, 'human', True)
         self.assertEqual(self.marker(task), ('human', False))
+
+    def test_an_authenticated_edit_by_someone_else_is_not_trusted(self) -> None:
+        task = self.create({'title': 'Tidy copy'})
+        self.edit(task, {'title': 'Tidy the copy'}, 'bob', True)
+        self.assertEqual(self.marker(task), ('bob', False))
+
+    def test_a_compact_list_reports_the_flag_as_a_boolean(self) -> None:
+        task = self.create({'title': 'Tidy copy'})
+        self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
+        rows = self.store.listing_page({'compact': '1', 'project_id': 'app'})['items']
+        flags = [row.get('text_edited_by_authenticated') for row in rows if row['id'] == task['id']]
+        self.assertEqual(len(flags), 1)
+        self.assertIs(flags[0], True)
