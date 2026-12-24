@@ -571,6 +571,11 @@ def resolve_ask(c: RouteContext) -> Response:
     )
     if c.human_session:
         return ok(c.store.resolve_request(request, human=True))
+    if c.store.ask_is_question(request.ask_id):
+        require(
+            c.capabilities is not None and 'boardroom_approve' in c.capabilities,
+            'Answering a question needs a token granted boardroom_approve', 403,
+        )
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
     approvable = telegram_user_id is not None and is_kevin_telegram(telegram_user_id)
     if not approvable:

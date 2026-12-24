@@ -1169,7 +1169,9 @@ e.kind='completed_at_unknown')""").fetchall():
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
         with self.transaction() as db:
             require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
-            return file_question(db, body, actor, bearer_id, bearer_agent)
+            question = file_question(db, body, actor, bearer_id, bearer_agent)
+            self.block_ticket_for_question(db, question['body']['task_id'], question['id'], actor)
+            return question
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1180,23 +1182,65 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             return confirm_question(db, ask_id, data, Confirmer(bearer_id, bearer_agent, actor))
 
-    def apply_question_answer(self, db: sqlite3.Connection, ask_id: str, outcome: str, actor: str) -> None:
-        question = json.loads(live_ask_row(db, ask_id)['body'])
-        ticket = db.execute(
-            "SELECT id, project_id, status, json_extract(blocker, '$.reason') AS blocker_reason "
-            'FROM tasks WHERE id = ?', (question['task_id'],),
-        ).fetchone()
-        if ticket is None:
-            return
-        self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-        if ticket['status'] != 'blocked' or ask_id not in (ticket['blocker_reason'] or ''):
-            return
+    def block_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> None:
+        blocker = validate_blocker({
+            'cause': 'user_input',
+            'reason': f'Waiting on Kevin: {ask_id}',
+            'resolution': {'owner': 'user', 'action': f'Answer question {ask_id} in Telegram'},
+        })
         now = time.time()
         db.execute(
-            "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-            (now, actor, ticket['id']),
+            "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
+            "version=version+1,updated_at=?,updated_by=? WHERE id=?",
+            (json.dumps(blocker, sort_keys=True), now, actor, task_id),
         )
-        self.event(db, ticket['id'], ticket['project_id'], 'updated', actor, json.dumps({'status': 'ready'}))
+        project = db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
+        self.event(db, task_id, project, 'updated', actor, json.dumps({'status': 'blocked', 'question': ask_id}))
+
+    def apply_question_answer(self, ask_id: str, outcome: str, actor: str) -> None:
+        with self.transaction() as db:
+            question = json.loads(live_ask_row(db, ask_id)['body'])
+            option = next(item for item in question['options'] if item['label'] == outcome)
+            ticket = db.execute(
+                "SELECT id, project_id, status, version, json_extract(blocker, '$.reason') AS blocker_reason "
+                'FROM tasks WHERE id = ?', (question['task_id'],),
+            ).fetchone()
+            if ticket is None:
+                return
+            self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
+            if ticket['status'] != 'blocked' or ask_id not in (ticket['blocker_reason'] or ''):
+                return
+        if option['next'] == 'done':
+            self.complete_answered_ticket(ticket['id'], ticket['version'], outcome, actor)
+            return
+        self.return_ticket_to_agent(ticket['id'], actor)
+
+    def complete_answered_ticket(self, task_id: str, version: int, outcome: str, actor: str) -> None:
+        try:
+            self.update_task(task_id, {'version': version, 'status': 'done', 'result': f'Kevin answered: {outcome}'},
+                             actor, '')
+        except Problem as problem:
+            with self.transaction() as db:
+                self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
+                           f'Could not complete after the answer, back to an agent: {problem.message}')
+            self.return_ticket_to_agent(task_id, actor)
+
+    def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
+        return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
+
+    def return_ticket_to_agent(self, task_id: str, actor: str) -> None:
+        with self.transaction() as db:
+            now = time.time()
+            db.execute(
+                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+                (now, actor, task_id),
+            )
+            self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
+
+    def ask_is_question(self, ask_id: str) -> bool:
+        with self.connect() as db:
+            row = db.execute("SELECT body FROM boardroom_records WHERE id = ? AND kind = 'ask'", (ask_id,)).fetchone()
+            return row is not None and is_question(json.loads(row['body']))
 
     def record_ask_resolution(self, request: AskResolution, telegram_user_id: str | None) -> dict:
         with self.transaction() as db:
@@ -1204,13 +1248,13 @@ e.kind='completed_at_unknown')""").fetchall():
                 refuse_web_answer_to_question(db, request.ask_id)
             first_answer = not answered_before(db, request.ask_id, request.version)
             record = resolve_ask(db, request)
-            if first_answer and is_question(json.loads(live_ask_row(db, request.ask_id)['body'])):
-                self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
             payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
                 payload['telegram_user_id'] = telegram_user_id
             self.event(db, None, None, 'ask_resolved', request.actor, json.dumps(payload, sort_keys=True))
-            return record
+        if first_answer and self.ask_is_question(request.ask_id):
+            self.apply_question_answer(request.ask_id, request.outcome, request.actor)
+        return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:
         body = thread_close_body(thread, memory_diff, no_changes)

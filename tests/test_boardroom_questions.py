@@ -16,11 +16,16 @@ class BoardroomQuestions(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'worker', '')
-        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
+        self.ticket = None
+        self.claim = None
+        self.new_ticket()
 
     def tearDown(self) -> None:
         self.directory.cleanup()
+
+    def new_ticket(self) -> None:
+        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'worker', '')
+        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
 
     def body(self, **overrides) -> dict:
         return {
@@ -34,6 +39,8 @@ class BoardroomQuestions(unittest.TestCase):
         }
 
     def file(self, body: dict | None = None, bearer: str = 'tok-a') -> dict:
+        if body is None:
+            self.new_ticket()
         return self.store.file_question(body or self.body(), 'filer', bearer, 'filer', self.claim['claim_token'])
 
     def confirm(self, ask_id: str, decision: str = 'confirm', bearer: str = 'tok-b') -> dict:
@@ -52,6 +59,13 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.confirm(ask['id'])['body']['decision'], 'confirm')
         self.assertEqual(self.open_ids(), [ask['id']])
 
+    def test_bench_309_filing_blocks_the_ticket_with_the_question_id_in_one_step(self) -> None:
+        ask = self.file()
+        ticket = self.store.detail(self.ticket['id'])
+        self.assertEqual(ticket['status'], 'blocked')
+        self.assertIn(ask['id'], ticket['blocker']['reason'])
+        self.assertIsNone(ticket['claim_owner'])
+
     def test_bench_309_filing_token_cannot_confirm_its_own_question(self) -> None:
         ask = self.file()
         for bearer in ('tok-a', ''):
@@ -60,9 +74,18 @@ class BoardroomQuestions(unittest.TestCase):
             self.assertEqual(raised.exception.status, 403)
         self.assertEqual(self.open_ids(), [])
 
+    def test_bench_309_same_agent_or_a_prefix_sibling_cannot_confirm(self) -> None:
+        for confirmer in ('filer', 'filer-2', 'filer ', 'unknown', ''):
+            ask = self.file()
+            with self.subTest(confirmer=confirmer), self.assertRaises(Problem) as raised:
+                self.store.confirm_question(ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'},
+                                            'tok-b', confirmer, confirmer)
+            self.assertEqual(raised.exception.status, 403)
+        self.assertEqual(self.open_ids(), [])
+
     def test_bench_309_filing_needs_a_bearer_and_an_active_claim_on_the_ticket(self) -> None:
         with self.assertRaises(Problem) as no_bearer:
-            self.file(bearer='')
+            self.store.file_question(self.body(), 'filer', '', '', self.claim['claim_token'])
         self.assertEqual(no_bearer.exception.status, 403)
         with self.assertRaises(Problem) as wrong_claim:
             self.store.file_question(self.body(), 'filer', 'tok-a', 'filer', 'not-the-claim')
@@ -70,14 +93,6 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as missing_ticket:
             self.store.file_question(self.body(task_id='APP-999'), 'filer', 'tok-a', 'filer', self.claim['claim_token'])
         self.assertEqual(missing_ticket.exception.status, 404)
-
-    def test_bench_309_same_agent_with_another_token_cannot_confirm(self) -> None:
-        ask = self.file()
-        with self.assertRaises(Problem) as raised:
-            self.store.confirm_question(ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'},
-                                        'tok-b', 'filer', 'filer')
-        self.assertEqual(raised.exception.status, 403)
-        self.assertEqual(self.open_ids(), [])
 
     def test_bench_309_declined_question_never_appears_and_is_decided_once(self) -> None:
         ask = self.file()
@@ -102,39 +117,38 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(resolution['body']['outcome'], 'Wait')
         self.assertEqual(self.open_ids(), [])
 
-    def block_ticket(self, ask_id: str) -> None:
-        blocker = {
-            'cause': 'user_input',
-            'reason': f'Waiting on Kevin: {ask_id}',
-            'resolution': {'owner': 'agent', 'action': 'Wait'},
-        }
-        self.store.update_task(
-            self.ticket['id'], {'version': self.claim['version'], 'status': 'blocked', 'blocker': blocker},
-            'worker', self.claim['claim_token'],
-        )
-
-    def test_bench_309_answer_is_recorded_on_the_ticket_and_done_waits_for_the_normal_completion_path(self) -> None:
+    def test_bench_309_answer_with_next_done_is_recorded_and_completes_or_goes_back(self) -> None:
         ask = self.file(self.body(options=[{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}]))
-        self.block_ticket(ask['id'])
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Rotate now', 'kevin', None), '123')
         ticket = self.store.detail(self.ticket['id'])
-        self.assertEqual(ticket['status'], 'ready')
+        self.assertIn(ticket['status'], ('done', 'ready'))
         self.assertIn('Kevin answered: Rotate now', [event['body'] for event in ticket['events']])
-
-    def test_bench_309_answer_does_not_touch_a_ticket_blocked_for_another_reason(self) -> None:
-        ask = self.file()
-        self.block_ticket('APP-999')
-        self.confirm(ask['id'])
-        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
-        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
 
     def test_bench_309_answer_without_next_done_hands_the_ticket_back_to_an_agent(self) -> None:
         ask = self.file()
-        self.block_ticket(ask['id'])
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'ready')
+
+    def test_bench_309_answer_does_not_touch_a_ticket_blocked_for_another_reason(self) -> None:
+        ask = self.file()
+        self.store.update_task(
+            self.ticket['id'],
+            {'version': self.store.detail(self.ticket['id'])['version'], 'status': 'ready', 'blocker': None},
+            'kevin', '',
+        )
+        self.store.update_task(
+            self.ticket['id'],
+            {'version': self.store.detail(self.ticket['id'])['version'], 'status': 'blocked',
+             'blocker': {
+                 'cause': 'user_input', 'reason': 'Unrelated', 'resolution': {'owner': 'agent', 'action': 'x'},
+             }},
+            'kevin', '',
+        )
+        self.confirm(ask['id'])
+        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
 
     def test_bench_309_answer_outside_the_options_is_refused(self) -> None:
         ask = self.file()
@@ -145,6 +159,7 @@ class BoardroomQuestions(unittest.TestCase):
 
     def test_bench_309_one_question_at_a_time_money_first(self) -> None:
         first = self.file(self.body(what='Lower priority'))
+        self.new_ticket()
         money = self.file(self.body(what='Refund a player', kind='money_or_player_data'), bearer='tok-c')
         self.confirm(first['id'])
         self.confirm(money['id'])

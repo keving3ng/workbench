@@ -277,6 +277,13 @@ class Confirmer:
     actor: str
 
 
+def same_agent_family(first: str, second: str) -> bool:
+    first, second = first.strip(), second.strip()
+    if first in ('', 'unknown') or second in ('', 'unknown'):
+        return True
+    return first == second or first.startswith(second + '-') or second.startswith(first + '-')
+
+
 def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer: Confirmer) -> dict:
     row = live_ask_row(db, ask_id)
     body = json.loads(row['body'])
@@ -285,7 +292,8 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     require(confirmer.token_id != '', 'A question is confirmed only with a bearer token', 403)
     filer = filer_identity(db, ask_id)
     require(confirmer.token_id != filer['token_id'], 'The token that filed a question cannot confirm it', 403)
-    require(confirmer.agent != filer['agent'], 'An agent cannot confirm its own question', 403)
+    require(not same_agent_family(confirmer.agent, filer['agent']) and confirmer.actor != row['created_by'],
+            'An agent cannot confirm its own question', 403)
     version = data.get('version')
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(version == body['version'], f'Question {ask_id} version {version} is stale; reload and try again', 409)
