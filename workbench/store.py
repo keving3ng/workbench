@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
 from workbench.artifacts import Artifacts
-from workbench.blockers import check_after_warning, validate_blocker
+from workbench.blockers import validate_blocker, wait_warnings
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -239,6 +239,7 @@ LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 BLOCK_EXPIRED = 'block_expired'
 BLOCK_EXPIRY_LIMIT = 3
 BLOCK_BACKOFF_SECONDS = 24 * 3600
+BLOCK_STALE_CHECK_SECONDS = 7 * 24 * 3600
 BLOCK_EDGE_BACKFILL_ENV = 'WORKBENCH_BACKFILL_BLOCK_EDGES'
 BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
@@ -249,7 +250,9 @@ TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
 def evidence_of(blocker: dict) -> tuple:
     resolution = blocker.get('resolution') or {}
-    return (resolution.get('owner'), resolution.get('task_id'), resolution.get('url'))
+    condition = resolution.get('condition') or {}
+    return (resolution.get('owner'), resolution.get('task_id'), resolution.get('url'),
+            condition.get('project'), condition.get('commit'))
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
@@ -610,6 +613,8 @@ def transaction_operation() -> str:
 
 
 class Store(Documents, Artifacts, Planning, Schedules):
+    live_commit_check: Callable[[str, str], bool] | None = None
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -2033,7 +2038,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     }
                 ),
             )
-            return with_warnings(self.task(db,key), check_after_warning(data.get('blocker'), values['blocker']))
+            return with_warnings(self.task(db,key), wait_warnings(data.get('blocker'), values['blocker']))
 
     def batch_create_tasks(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         require(isinstance(data, dict), 'Batch payload must be a JSON object')
@@ -2657,7 +2662,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             if warning:
                 result_task['warnings']=[warning]
         if 'blocker' in change.data and values['status'] == 'blocked':
-            with_warnings(result_task, check_after_warning(change.data['blocker'], values['blocker']))
+            with_warnings(result_task, wait_warnings(change.data['blocker'], values['blocker']))
         return result_task
 
     def require_proof_block(self, db: sqlite3.Connection, old: dict, values: dict) -> None:
@@ -3148,7 +3153,7 @@ ORDER BY e.id DESC LIMIT ?""",
             result['documents'] = self.document_summaries(db,key)
             result['project'] = self.project(db,task['project_id'])
             if action == 'release' and result['status'] == 'blocked':
-                with_warnings(result, check_after_warning(data.get('blocker'), result['blocker']))
+                with_warnings(result, wait_warnings(data.get('blocker'), result['blocker']))
             return result
 
     def _claim_next_key(self, db: sqlite3.Connection, req: ClaimRequest, work_type: str | None) -> str:
@@ -3689,20 +3694,31 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchall()
         count = 0
         for row in rows:
-            if json.loads(row[0]).get('result') == 'retry_changed_evidence':
+            if json.loads(row[0]).get('result') in ('retry_changed_evidence', 'retry_condition_met'):
                 break
             count += 1
         return count
+
+    def set_live_commit_check(self, check: Callable[[str, str], bool] | None) -> None:
+        self.live_commit_check = check
+
+    def _condition_met(self, blocker: dict) -> bool:
+        condition = (blocker.get('resolution') or {}).get('condition')
+        if not condition or self.live_commit_check is None:
+            return False
+        return bool(self.live_commit_check(condition['project'], condition['commit']))
 
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
         expiry = 1 + self._unchanged_expiries(db, row['id'])
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
-        if changed:
+        if self._condition_met(blocker):
+            result, stays, check_after = 'retry_condition_met', False, None
+        elif changed:
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         elif expiry >= BLOCK_EXPIRY_LIMIT:
-            result, stays, check_after = 'stale', True, None
+            result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         else:
             result, stays = 'backed_off', True
             check_after = now + BLOCK_BACKOFF_SECONDS * 2 ** (expiry - 1)

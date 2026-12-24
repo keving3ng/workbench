@@ -5,6 +5,7 @@ import time
 import unittest
 from pathlib import Path
 
+from workbench.errors import Problem
 from workbench.store import BLOCK_EXPIRY_LIMIT, Store
 
 DAY = 86400
@@ -58,14 +59,14 @@ class BlockExpiryBench157(unittest.TestCase):
                 self.assertEqual(self.store.detail(task['id'])['blocker'], task['blocker'])
                 given = route(self.blocker(check_after='2027-01-02T03:04:05Z'))
                 self.assertEqual(given['blocker']['check_after'], 1798859045.0)
-                self.assertNotIn('warnings', given)
+                self.assertNotIn('check_after was set', str(given.get('warnings', '')))
                 user = route(self.blocker(owner='user'))
                 self.assertIsNone(user['blocker']['check_after'])
                 self.assertNotIn('warnings', user)
         dep = self.store.create_task({'project_id': 'app', 'title': 'Dependency'}, 'agent')
         waits = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': dep['id']})
         self.assertIsNone(waits['blocker']['check_after'])
-        self.assertNotIn('warnings', waits)
+        self.assertNotIn('check_after was set', str(waits.get('warnings', '')))
 
     def test_bench_157_sweep_returns_an_overdue_agent_block_to_ready_once_and_leaves_user_blocks(self) -> None:
         agent = self.blocked()
@@ -131,6 +132,32 @@ class BlockExpiryBench157(unittest.TestCase):
         swept = self.store.expire_blocks(time.time() + 4 * DAY)
         self.assertEqual([item['result'] for item in swept], ['retry_changed_evidence'])
 
+    def test_bench_252_wait_on_a_commit_goes_ready_once_the_commit_is_live(self) -> None:
+        live = set()
+        self.store.set_live_commit_check(lambda project, commit: (project, commit) in live)
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait for the release', 'condition': condition})
+        self.assertNotIn('resolution.condition', str(task.get('warnings', '')))
+        self.assertEqual(self.store.expire_blocks(time.time() + 2 * DAY)[0]['result'], 'retry_first')
+        current = self.store.detail(task['id'])
+        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                            'blocker': self.blocker(resolution={'owner': 'agent', 'action': 'Wait',
+                                                                                 'condition': condition})}, 'agent', '')
+        live.add(('app', 'abc1234'))
+        met = self.store.expire_blocks(time.time() + 3 * DAY)
+        self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
+
+    def test_bench_252_wait_on_a_malformed_commit_condition_is_refused(self) -> None:
+        for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
+                          {'kind': 'commit_live', 'project': 'app'},
+                          {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'}):
+            with self.subTest(condition=condition), self.assertRaises(Problem):
+                self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+
+    def test_bench_252_agent_wait_without_a_structured_condition_is_warned_not_refused(self) -> None:
+        task = self.blocked()
+        self.assertIn('resolution.condition', task['warnings'][-1])
+
     def test_bench_252_stale_waits_are_reported_once_a_day_in_the_task_history(self) -> None:
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
@@ -157,11 +184,14 @@ class BlockExpiryBench157(unittest.TestCase):
                              [(expiry, 'ready' if expiry == 1 else 'blocked')])
         stuck = self.store.detail(task['id'])
         self.assertEqual(stuck['status'], 'blocked')
-        self.assertEqual((stuck['blocker']['check_after'], stuck['blocker']['keeps_coming_back']), (None, True))
-        self.assertEqual(self.store.expire_blocks(time.time() + 9 * DAY), [])
+        self.assertEqual(stuck['blocker']['keeps_coming_back'], True)
+        self.assertAlmostEqual(stuck['blocker']['check_after'], time.time() + 9 * DAY, delta=3600)
+        self.assertEqual([(item['result'], item['to']) for item in self.store.expire_blocks(time.time() + 16 * DAY)],
+                         [('stale', 'blocked')])
         row = self.store.listing_page({'view': 'list', 'status': 'blocked'})['items'][0]
         self.assertTrue(row['blocker']['keeps_coming_back'])
-        edited = self.store.update_task(task['id'], {'version': stuck['version'], 'title': 'Renamed'}, 'agent', '')
+        edited = self.store.update_task(
+            task['id'], {'version': self.store.detail(task['id'])['version'], 'title': 'Renamed'}, 'agent', '')
         self.assertTrue(edited['blocker']['keeps_coming_back'])
 
     def test_bench_157_upgrade_dates_existing_agent_blocks_over_48_hours(self) -> None:

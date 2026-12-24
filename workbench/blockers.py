@@ -1,4 +1,5 @@
 import math
+import re
 import time
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -42,6 +43,23 @@ def check_after_warning(raw: object, blocker: dict | None) -> str:
         f"{iso_time(blocker['check_after'])} (24 hours from now). The wait is reassessed then."
     )
 
+
+def condition_warning(raw: object, blocker: dict | None) -> str:
+    if not blocker or not isinstance(raw, dict):
+        return ''
+    resolution = blocker.get('resolution') or {}
+    named = resolution.get('condition') or resolution.get('task_id') or resolution.get('url')
+    if resolution.get('owner') != 'agent' or named:
+        return ''
+    return (
+        'An agent-owned wait should name what ends it: resolution.condition with kind commit_live, project and commit, '
+        'resolution.task_id, or resolution.url. Without one it is only rechecked on the weekly schedule.'
+    )
+
+
+def wait_warnings(raw: object, blocker: dict | None) -> str:
+    return ' '.join(part for part in (check_after_warning(raw, blocker), condition_warning(raw, blocker)) if part)
+
 def validate_blocker(value: object) -> dict | None:
     if value is None:
         return None
@@ -53,7 +71,8 @@ def validate_blocker(value: object) -> dict | None:
     resolution = value.get('resolution')
     require(isinstance(resolution, dict), 'blocker resolution must be an object')
     require(
-        not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url'}, 'Unknown blocker resolution field'
+        not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url', 'condition'},
+        'Unknown blocker resolution field',
     )
     owner = string(resolution, 'owner', required=True)
     require_choice(owner, OWNERS, 'blocker resolution owner')
@@ -75,9 +94,31 @@ def validate_blocker(value: object) -> dict | None:
         except ValueError:
             safe = False
         require(safe, 'blocker resolution url must be an HTTP(S) URL without credentials')
+    condition = validate_condition(resolution.get('condition'))
     check_after = check_after_time(value.get('check_after'))
     if owner == 'agent' and not task_id and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS
-    return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': {
-        'owner': owner, 'action': action, 'user_action': user_action,
-        'task_id': task_id, 'url': url}}
+    shaped = {'owner': owner, 'action': action, 'user_action': user_action, 'task_id': task_id, 'url': url}
+    if condition is not None:
+        shaped['condition'] = condition
+    return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': shaped}
+
+
+COMMIT_PATTERN = re.compile(r'^[0-9a-f]{7,40}$')
+
+
+def validate_condition(value: object) -> dict | None:
+    if value is None:
+        return None
+    require(isinstance(value, dict), 'blocker resolution condition must be an object. ' + CONDITION_SHAPE)
+    require(set(value) == {'kind', 'project', 'commit'},
+            'blocker resolution condition needs kind, project and commit. ' + CONDITION_SHAPE)
+    require(value['kind'] == 'commit_live', 'blocker resolution condition kind must be commit_live. ' + CONDITION_SHAPE)
+    project = string(value, 'project', required=True, limit=100)
+    commit = string(value, 'commit', required=True, limit=40)
+    require(COMMIT_PATTERN.match(commit) is not None,
+            'blocker resolution condition commit must be 7 to 40 lowercase hex characters')
+    return {'kind': 'commit_live', 'project': project, 'commit': commit}
+
+
+CONDITION_SHAPE = 'Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"}.'
