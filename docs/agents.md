@@ -415,7 +415,7 @@ by anyone other than `agent` (including `user` and `shared`) are never reopened.
 third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
 coming back". A wait may name `resolution.condition`, agent-owned only: `{"kind": "commit_live", "project",
-"commit"}` returns it to Ready once a live release record covers the commit (POST /api/live-releases, human sessions and authenticated listed writers only), and `{"kind": "hold_cleared", "label"}` returns it once the ticket no longer carries that label. On upgrade, blocked agent-owned tickets with neither a date nor a
+"commit"}` returns it to Ready once a live release record covers the commit (POST /api/live-releases, human sessions and authenticated listed writers only), and `{"kind": "hold_cleared", "label"}` returns it once the ticket no longer carries that label. `{"kind": "finished_live", "project", "commit", "proof", "open_check"}` closes the ticket as done once the commit is live, but only when a human or the agent holding the claim set the wait (Workbench records `set_by` and `set_with_authority`; values sent for them are ignored), no check is open, the proof names the commit, no needs-kevin*, hold or human-only label is on it and its prerequisites are done. The close records an `auto_done` event with `via: release` under that agent; otherwise the ticket moves to review attributed to that agent. On upgrade, blocked agent-owned tickets with neither a date nor a
 `task_id` get a `check_after` spread evenly over the next 48 hours.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after

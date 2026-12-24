@@ -182,6 +182,11 @@ class ReviewReasonsBench145(unittest.TestCase):
         with self.assertRaises(Problem) as rescue:
             self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
         self.assertIn('human-step', rescue.exception.message)
+        for label in ('needs-kevin-deploy', 'hold'):
+            key, token = self.start(labels=[label])
+            self.submit(key, token, review_reason='decision', reason='Ship it?')
+            with self.subTest(f'bench 318: {label}'), self.assertRaises(Problem):
+                self.update(key, status='ready', reason='Later')
 
     def test_review_4_only_a_human_makes_an_investigation_and_only_review_documents_close_one(self) -> None:
         key, token = self.start(title='Ship caching')

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
 from workbench.artifacts import Artifacts
-from workbench.blockers import COMMIT_PATTERN, validate_blocker, wait_warnings
+from workbench.blockers import COMMIT_PATTERN, validate_blocker, wait_warnings, with_wait_author
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -86,7 +86,7 @@ from workbench.review_reasons import (
     USER_OWNERS,
     TaskChange,
     action_item,
-    held_labels,
+    human_hold_labels,
     is_investigation,
     proposal_close_problems,
     refuse_reasonless_submission,
@@ -2007,6 +2007,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'text_edited_by_authenticated=? WHERE id=?',
                 (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
             )
+            with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR)
             db.execute(
                 'UPDATE tasks SET blocker=? WHERE id=?',
                 (json.dumps(values['blocker']) if values['blocker'] else None, key),
@@ -2270,6 +2271,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'text_edited_by_authenticated=? WHERE id=?',
             (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
         )
+        with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR)
         db.execute(
             'UPDATE tasks SET blocker=? WHERE id=?',
             (json.dumps(values['blocker']) if values['blocker'] else None, key),
@@ -2459,6 +2461,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
         values['blocker'] = None if values['status'] == WAITING_STATUS else stored_blocker or values['blocker']
+        if not stored_blocker:
+            claim_holder = old['claim_owner'] == actor and old['claim_active']
+            with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR or claim_holder)
         values['waiting'] = waiting_for_update(old, data, values['status'], actor)
         self.require_blocker_to_block(values,old)
         require(
@@ -2783,7 +2788,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
     ) -> None:
         if actor==HUMAN_ACTOR:
             return
-        held=held_labels(old)
+        held=human_hold_labels(old)
         require(
             not held,
             f"Label {', '.join(held)} keeps this ticket with a human: only Kevin moves it out of review",
@@ -3373,7 +3378,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             'A blocker is only kept with to_status=blocked; pass to_status=blocked or drop the blocker',
         )
         if to_status=='blocked':
-            blocker=validate_blocker(req.data.get('blocker'))
+            blocker=with_wait_author(validate_blocker(req.data.get('blocker')), req.actor, True)
             require(
                 blocker is not None,
                 'Releasing to blocked needs a structured blocker (cause, reason, resolution)',
@@ -3856,10 +3861,12 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         problems = [] if condition['project'] == row['project_id'] else ['the commit is named for another project']
         if condition['open_check']:
             problems.append('a check is still open')
+        if not condition.get('set_with_authority'):
+            problems.append('the wait was not set by a human or by the agent holding the claim')
         task = self.task(db, row['id'])
-        keys = label_keys(task['labels'])
-        if any(key.startswith('needs-kevin') or key == 'hold' for key in keys):
-            problems.append('a needs-kevin or hold label keeps this ticket with a human')
+        held = human_hold_labels(task)
+        if held:
+            problems.append(f"label {', '.join(held)} keeps this ticket with a human")
         unfinished = db.execute(
             "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
             "WHERE d.task_id=? AND dep.status!='done'",
@@ -3884,6 +3891,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
 
     def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
         condition = blocker['resolution']['condition']
+        author = condition.get('set_by') or SWEEP_ACTOR
         problems = self._close_problems(db, row, condition)
         if not problems:
             db.execute(
@@ -3893,6 +3901,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                  now, now, SWEEP_ACTOR, row['id']),
             )
             self.release_dependants(db, row['id'], SWEEP_ACTOR)
+            self.event(db, row['id'], row['project_id'], 'auto_done', author,
+                       json.dumps({'note': AUTO_DONE_NOTE, 'via': 'release', 'actor': author}))
             outcome, to = 'closed_on_release', 'done'
         else:
             held = condition['proof'].replace('## Proof', 'Proof text, not verified')
@@ -3901,6 +3911,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 'updated_at=?,updated_by=? WHERE id=?',
                 ('; '.join(problems), held, now, SWEEP_ACTOR, row['id']),
             )
+            self.event(db, row['id'], row['project_id'], 'updated', author,
+                       json.dumps({'status': 'review', 'blocker': None, 'via': 'release'}))
             outcome, to = 'review_on_release', 'review'
         body = {
             'reason': blocker['reason'],

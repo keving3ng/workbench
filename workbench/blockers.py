@@ -134,7 +134,7 @@ def validate_hold_cleared(value: dict) -> dict:
 
 
 def validate_finished_live(value: dict) -> dict:
-    require(set(value) == {'kind', 'project', 'commit', 'proof', 'open_check'},
+    require(set(value) - set(WAIT_AUTHOR_FIELDS) == {'kind', 'project', 'commit', 'proof', 'open_check'},
             'blocker resolution condition finished_live needs kind, project, commit, proof and open_check. '
             + CONDITION_SHAPE)
     project = string(value, 'project', required=True, limit=100)
@@ -145,6 +145,16 @@ def validate_finished_live(value: dict) -> dict:
     require(isinstance(value['open_check'], bool), 'finished_live open_check must be true or false')
     return {'kind': 'finished_live', 'project': project, 'commit': commit, 'proof': proof,
             'open_check': value['open_check']}
+
+
+WAIT_AUTHOR_FIELDS = ('set_by', 'set_with_authority')
+
+
+def with_wait_author(blocker: dict | None, actor: str, authority: bool) -> dict | None:
+    condition = ((blocker or {}).get('resolution') or {}).get('condition') or {}
+    if condition.get('kind') == 'finished_live':
+        condition.update(set_by=actor, set_with_authority=authority)
+    return blocker
 
 
 CONDITION_SHAPE = ('Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"}, '

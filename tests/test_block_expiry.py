@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from proof_fixture import finished_wait_then_released
+from proof_fixture import close_record, finished_wait_then_released
 
 from workbench.auth import exact_token_agent
 from workbench.errors import Problem
@@ -34,14 +34,16 @@ class BlockExpiryBench157(unittest.TestCase):
             {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(**blocker)}, 'agent'
         )
 
+    def reblock(self, key: str, blocker: dict) -> dict:
+        version = self.store.detail(key)['version']
+        return self.store.update_task(key, {'version': version, 'status': 'blocked', 'blocker': blocker}, 'agent', '')
+
     def kinds(self, key: str) -> list[str]:
         return [e['kind'] for e in self.store.detail(key)['events']]
 
     def test_bench_157_agent_block_without_a_date_gets_one_and_the_response_says_so(self) -> None:
         def via_update(blocker: dict) -> dict:
-            task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')
-            return self.store.update_task(task['id'], {'version': task['version'], 'status': 'blocked',
-                                                       'blocker': blocker}, 'agent', '')
+            return self.reblock(self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')['id'], blocker)
 
         def via_release(blocker: dict) -> dict:
             task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')
@@ -96,17 +98,13 @@ class BlockExpiryBench157(unittest.TestCase):
         now = time.time() + 2 * DAY
         first = self.store.expire_blocks(now)[0]
         self.assertEqual((first['result'], first['to']), ('retry_first', 'ready'))
-        current = self.store.detail(task['id'])
-        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                            'blocker': self.blocker()}, 'agent', '')
+        self.reblock(task['id'], self.blocker())
         backed = self.store.expire_blocks(now + DAY)[0]
         self.assertEqual((backed['result'], backed['to']), ('backed_off', 'blocked'))
         self.assertAlmostEqual(self.store.detail(task['id'])['blocker']['check_after'], now + DAY + 2 * DAY, delta=60)
-        current = self.store.detail(task['id'])
         changed = {'cause': 'custom', 'reason': 'Waiting for the release',
                    'resolution': {'owner': 'agent', 'action': 'Check the new build', 'url': 'https://example.test/build-2'}}
-        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                            'blocker': changed}, 'agent', '')
+        self.reblock(task['id'], changed)
         retried = self.store.expire_blocks(now + 10 * DAY)[0]
         self.assertEqual((retried['result'], retried['to']), ('retry_changed_evidence', 'ready'))
 
@@ -117,9 +115,7 @@ class BlockExpiryBench157(unittest.TestCase):
         results = []
         for step, wording in enumerate(('Waiting for the release', 'Still waiting on the release build',
                                         'Release not yet live', 'Waiting for the next deploy'), start=1):
-            current = self.store.detail(task['id'])
-            self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                                'blocker': self.blocker(reason=wording)}, 'agent', '')
+            self.reblock(task['id'], self.blocker(reason=wording))
             results.append(self.store.expire_blocks(now + step * 10 * DAY)[0]['result'])
         self.assertEqual(results, ['backed_off', 'stale', 'stale', 'stale'])
 
@@ -129,9 +125,7 @@ class BlockExpiryBench157(unittest.TestCase):
         legacy = json.dumps({'reason': 'Waiting for the release', 'expiry': 1, 'to': 'ready'})
         with self.store.transaction() as db:
             self.store.event(db, task['id'], 'app', 'block_expired', 'sweep', legacy)
-        current = self.store.detail(task['id'])
-        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                            'blocker': self.blocker()}, 'agent', '')
+        self.reblock(task['id'], self.blocker())
         swept = self.store.expire_blocks(time.time() + 4 * DAY)
         self.assertEqual([item['result'] for item in swept], ['retry_changed_evidence'])
 
@@ -281,17 +275,21 @@ class BlockExpiryBench157(unittest.TestCase):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
+        held, closed = ('review', [], False, 'agent'), ('done', [('agent', 'release')], True, '')
+        by_human = ('done', [('human', 'release')], True, '')
         cases = [
-            ('closes with its proof', 'aaa1111', {}, 'aaa1111', 'done'),
-            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', 'review'),
-            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', 'review'),
-            ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', 'review'),
-            ('a named task still open goes to review', 'a7a7777', {'named_open': True}, 'a7a7777', 'review'),
+            ('closes with its proof', 'aaa1111', {}, 'aaa1111', closed),
+            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', held),
+            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', held),
+            ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', held),
+            ('a named task still open goes to review', 'a7a7777', {'named_open': True}, 'a7a7777', held),
+            ('bench 318: set without the claim goes to review', 'b3b3333', {'route': 'unclaimed'}, 'b3b3333', held),
+            ('bench 318: set by the claim holder closes', 'b4b4444', {'route': 'update'}, 'b4b4444', closed),
+            ('bench 318: set by a human closes', 'b5b5555', {'route': 'human'}, 'b5b5555', by_human),
         ]
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)
-            self.assertEqual(self.store.detail(task['id'])['status'], expected, name)
-            self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep', name)
+            self.assertEqual(close_record(self.store, task['id']), expected, name)
 
     def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
@@ -306,9 +304,7 @@ class BlockExpiryBench157(unittest.TestCase):
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
             if expiry > 1:
-                current = self.store.detail(task['id'])
-                self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                                    'blocker': self.blocker()}, 'agent', '')
+                self.reblock(task['id'], self.blocker())
             self.store.expire_blocks(time.time() + 2 * DAY)
         now = time.time()
         self.assertEqual([item['id'] for item in self.store.report_stale_waits(now)], [task['id']])
@@ -320,9 +316,7 @@ class BlockExpiryBench157(unittest.TestCase):
         task = self.blocked()
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
             if expiry > 1:
-                current = self.store.detail(task['id'])
-                self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                                    'blocker': self.blocker()}, 'agent', '')
+                self.reblock(task['id'], self.blocker())
             swept = self.store.expire_blocks(time.time() + 2 * DAY)
             self.assertEqual([(item['expiry'], item['to']) for item in swept],
                              [(expiry, 'ready' if expiry == 1 else 'blocked')])

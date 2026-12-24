@@ -84,6 +84,11 @@ def held_labels(task: dict) -> list[str]:
     return sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
 
 
+def human_hold_labels(task: dict) -> list[str]:
+    return sorted(key for key in label_keys(task['labels'])
+                  if key in HUMAN_ONLY_LABELS or key == 'hold' or key.startswith('needs-kevin'))
+
+
 def require_reason_fits(task: dict, reason: str, question: str) -> None:
     require(
         reason == SECURITY_CLOSE or not is_security_ticket(task),
