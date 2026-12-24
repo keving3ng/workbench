@@ -1062,8 +1062,6 @@ e.kind='completed_at_unknown')""").fetchall():
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
         if 'updated_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN updated_by TEXT')
-        # BENCH-start-trust: who last changed the title, description or acceptance, and whether Workbench authenticated
-        # them. NULL for tickets written before this column existed: unknown, so a start rule must refuse them.
         if 'text_edited_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN text_edited_by TEXT')
             db.execute('ALTER TABLE tasks ADD COLUMN text_edited_by_authenticated INTEGER')
@@ -1478,7 +1476,8 @@ e.kind='completed_at_unknown')""").fetchall():
         item.pop('idempotency_key')
         item.pop('claim_token')
         item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
-        item['text_edited_by_authenticated'] = None if item.get('text_edited_by_authenticated') is None else bool(item['text_edited_by_authenticated'])
+        flag = item.get('text_edited_by_authenticated')
+        item['text_edited_by_authenticated'] = None if flag is None else bool(flag)
         item.setdefault('completed_at',None)
         item.setdefault('updated_by',None)
         item.setdefault('complexity',None)
@@ -1990,7 +1989,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 ),
             )
             db.execute(
-                'UPDATE tasks SET created_by_authenticated=?,updated_by=?,text_edited_by=?,text_edited_by_authenticated=? WHERE id=?',
+                'UPDATE tasks SET created_by_authenticated=?,updated_by=?,text_edited_by=?,'
+                'text_edited_by_authenticated=? WHERE id=?',
                 (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
             )
             db.execute(
@@ -2252,7 +2252,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             ),
         )
         db.execute(
-            'UPDATE tasks SET created_by_authenticated=?, updated_by=?, text_edited_by=?, text_edited_by_authenticated=? WHERE id=?',
+            'UPDATE tasks SET created_by_authenticated=?, updated_by=?, text_edited_by=?, '
+            'text_edited_by_authenticated=? WHERE id=?',
             (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
         )
         db.execute(
@@ -2419,7 +2420,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self._update_guard_claim(db, change, actor, token)
             self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason))
             now=time.time()
-            self._update_write_columns(db, change, actor, now, retroactive_reason, authenticated)
+            self._update_write_columns(db, change, actor, now, retroactive_reason)
+            self._record_text_author(db, change, actor, authenticated)
             self.store_review_reason(db,key,change,review_reason)
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
@@ -2560,23 +2562,24 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if milestone and self.milestone(db, milestone)['status'] in TERMINAL:
             raise ReopenRefused('Reopen the milestone before reopening its work', values['id'])
 
-    def _update_write_columns(
-        self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, retroactive_reason: str, authenticated: bool = False
-    ) -> None:
+    def _record_text_author(self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool) -> None:
         old, values = change.old, change.values
         key = old['id']
         text_changed = any(values[field] != old[field] for field in ('title', 'description', 'acceptance'))
         labels_changed = values['labels'] != old['labels']
         if text_changed or labels_changed:
-            # The trust chain stays intact only while every text and label change is by the creator, authenticated. Once
-            # another actor changes them, or a change is unauthenticated, the marker stays unauthenticated for good, so a
-            # later edit by the creator cannot launder the other author's text or remove a hold label they set.
             chain_intact = old['text_edited_by_authenticated'] == 1 and old['text_edited_by'] == old['created_by']
             trusted_change = chain_intact and authenticated and actor == old['created_by']
             db.execute(
                 'UPDATE tasks SET text_edited_by=?, text_edited_by_authenticated=? WHERE id=?',
                 (actor, 1 if trusted_change else 0, key),
             )
+
+    def _update_write_columns(
+        self, db: sqlite3.Connection, change: TaskChange, actor: str, now: float, retroactive_reason: str
+    ) -> None:
+        old, values = change.old, change.values
+        key = old['id']
         completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
         db.execute(
             '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,\
