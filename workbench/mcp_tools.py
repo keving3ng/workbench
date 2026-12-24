@@ -775,6 +775,18 @@ TOOLS = [
         ['id', *DELIVERY_REQUIRED],
     ),
     tool(
+        'record_live_release',
+        'Record that a project commit is live, with the release id and the commits it covers. Only a human session '
+        'or a listed release writer may record one. Waits on a commit_live condition are met by a covering record.',
+        {
+            'project_id': TEXT,
+            'commit_sha': TEXT,
+            'release_id': TEXT,
+            'covers': {'type': 'array', 'items': {'type': 'string'}},
+        },
+        ['project_id', 'commit_sha', 'release_id', 'covers'],
+    ),
+    tool(
         'record_slate',
         'Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in '
         'the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
@@ -907,6 +919,7 @@ ROUTES = {
     'milestone': route('GET', '/api/milestones/{id}'),
     'milestones': route('GET', '/api/milestones'),
     'record_delivery': route('POST', '/api/tasks/{id}/delivery', 'id'),
+    'record_live_release': route('POST', '/api/live-releases'),
     'record_dispatch': route('POST', '/api/tasks/{id}/dispatches'),
     'record_slate': route('POST', '/api/slates'),
     'release': route('POST', '/api/tasks/{id}/release', 'id'),

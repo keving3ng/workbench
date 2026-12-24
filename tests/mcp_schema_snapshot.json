@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 38,
+  "mcp_schema_version": 39,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1283,6 +1283,33 @@
         "coordinator",
         "model",
         "effort"
+      ],
+      "type": "object"
+    },
+    "record_live_release": {
+      "additionalProperties": false,
+      "properties": {
+        "commit_sha": {
+          "type": "string"
+        },
+        "covers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "release_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "commit_sha",
+        "release_id",
+        "covers"
       ],
       "type": "object"
     },

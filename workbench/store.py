@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
 from workbench.artifacts import Artifacts
-from workbench.blockers import validate_blocker, wait_warnings
+from workbench.blockers import COMMIT_PATTERN, validate_blocker, wait_warnings
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -245,6 +245,8 @@ BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 HELD_CANCELLATIONS = ('duplicate', 'superseded')
+LIVE_RELEASE_WRITERS: frozenset[str] = frozenset()
+RELEASE_ID_LIMIT = 200
 TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
 
@@ -613,8 +615,6 @@ def transaction_operation() -> str:
 
 
 class Store(Documents, Artifacts, Planning, Schedules):
-    live_commit_check: Callable[[str, str], bool] | None = None
-
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -747,6 +747,11 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
         db.execute('CREATE INDEX IF NOT EXISTS project_knowledge ON documents(project_id,kind,updated_at)')
 
     def _migrate_artifacts_and_milestones(self, db: sqlite3.Connection) -> None:
+        db.execute('''CREATE TABLE IF NOT EXISTS live_releases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL REFERENCES projects(id),
+            commit_sha TEXT NOT NULL,release_id TEXT NOT NULL,covers TEXT NOT NULL,
+            reported_by TEXT NOT NULL,reported_at REAL NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS live_releases_by_project ON live_releases(project_id,commit_sha)')
         db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
             id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
             task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
@@ -3699,26 +3704,60 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             count += 1
         return count
 
-    def set_live_commit_check(self, check: Callable[[str, str], bool] | None) -> None:
-        self.live_commit_check = check
-
-    def _condition_met(self, blocker: dict) -> bool:
+    def _condition_met(self, db: sqlite3.Connection, blocker: dict) -> bool:
         condition = (blocker.get('resolution') or {}).get('condition')
-        if not condition or self.live_commit_check is None:
+        if not condition:
             return False
-        try:
-            return bool(self.live_commit_check(condition['project'], condition['commit']))
-        except Exception:
-            LOG.warning('commit_live check failed; the wait stays blocked', exc_info=True)
-            return False
+        row = db.execute(
+            'SELECT 1 FROM live_releases WHERE project_id=? AND EXISTS '
+            '(SELECT 1 FROM json_each(live_releases.covers) WHERE value=?) LIMIT 1',
+            (condition['project'], condition['commit']),
+        ).fetchone()
+        return row is not None
+
+    def record_live_release(self, project_id: str, data: dict, actor: str, human: bool = False) -> dict:
+        require(
+            human or actor in LIVE_RELEASE_WRITERS,
+            'Only a human session or a listed release writer may record a live release',
+            403,
+        )
+        require(isinstance(data, dict), 'Live release must be a JSON object')
+        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers'})
+        require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")
+        commit = str(data.get('commit_sha') or '')
+        release_id = str(data.get('release_id') or '').strip()
+        covers = data.get('covers')
+        require(COMMIT_PATTERN.match(commit) is not None, 'commit_sha must be 7 to 40 lowercase hex characters')
+        require(
+            bool(release_id) and len(release_id) <= RELEASE_ID_LIMIT,
+            f'release_id is required and at most {RELEASE_ID_LIMIT} characters',
+        )
+        require(
+            isinstance(covers, list) and commit in covers
+            and all(isinstance(item, str) and COMMIT_PATTERN.match(item) for item in covers),
+            'covers must list commit_sha and other commits, all as lowercase hex',
+        )
+        listed = sorted(set(covers))
+        with self.transaction() as db:
+            self.project(db, project_id)
+            db.execute(
+                'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,reported_by,reported_at) '
+                'VALUES(?,?,?,?,?,?)',
+                (project_id, commit, release_id, json.dumps(listed), actor, time.time()),
+            )
+        return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed}
 
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
         expiry = 1 + self._unchanged_expiries(db, row['id'])
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
-        if self._condition_met(blocker):
+        if self._condition_met(db, blocker):
             result, stays, check_after = 'retry_condition_met', False, None
+        elif blocker.get('resolution', {}).get('condition') and expiry >= BLOCK_EXPIRY_LIMIT:
+            result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
+        elif blocker.get('resolution', {}).get('condition'):
+            result, stays, check_after = 'waiting_condition', True, now + BLOCK_BACKOFF_SECONDS
         elif changed:
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         elif expiry >= BLOCK_EXPIRY_LIMIT:

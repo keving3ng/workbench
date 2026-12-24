@@ -596,6 +596,12 @@ def record_dispatch(c: RouteContext) -> Response:
     return created(c.store.record_dispatch(c.params['id'], c.body(), c.actor))
 
 
+def record_live_release(c: RouteContext) -> Response:
+    body = c.body()
+    project_id = str(body.pop('project_id', '') or '')
+    return created(c.store.record_live_release(project_id, body, c.actor, c.human))
+
+
 def record_delivery(c: RouteContext) -> Response:
     return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
 
@@ -746,6 +752,7 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
+    route('POST', '/api/live-releases', record_live_release),
     route('POST', '/api/tasks/{id}/checkpoint', checkpoint),
     route('POST', '/api/tasks/{id}/comments', comment),
     *(route('POST', f'/api/tasks/{{id}}/{action}', claim_action(action)) for action in CLAIM_ACTIONS),

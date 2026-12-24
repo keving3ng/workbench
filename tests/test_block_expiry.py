@@ -132,20 +132,34 @@ class BlockExpiryBench157(unittest.TestCase):
         swept = self.store.expire_blocks(time.time() + 4 * DAY)
         self.assertEqual([item['result'] for item in swept], ['retry_changed_evidence'])
 
-    def test_bench_252_wait_on_a_commit_goes_ready_once_the_commit_is_live(self) -> None:
-        live = set()
-        self.store.set_live_commit_check(lambda project, commit: (project, commit) in live)
+    def test_bench_252_wait_on_a_commit_waits_for_its_check_then_goes_ready_when_the_commit_is_live(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait for the release', 'condition': condition})
-        self.assertNotIn('resolution.condition', str(task.get('warnings', '')))
-        self.assertEqual(self.store.expire_blocks(time.time() + 2 * DAY)[0]['result'], 'retry_first')
-        current = self.store.detail(task['id'])
-        self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
-                                            'blocker': self.blocker(resolution={'owner': 'agent', 'action': 'Wait',
-                                                                                 'condition': condition})}, 'agent', '')
-        live.add(('app', 'abc1234'))
-        met = self.store.expire_blocks(time.time() + 3 * DAY)
+        self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
+        self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
+        self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-1',
+                                               'covers': ['abc1234', 'def5678']}, 'release-writer', human=True)
+        met = self.store.expire_blocks(time.time() + 2 * DAY)
         self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
+
+    def test_bench_252_live_release_records_only_from_writers_and_with_the_commit_listed(self) -> None:
+        valid = {'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['abc1234']}
+        with self.assertRaises(Problem):
+            self.store.record_live_release('app', valid, 'stranger')
+        for bad in ({'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['def5678']},
+                    {'commit_sha': 'ABC1234', 'release_id': 'rel-2', 'covers': ['ABC1234']}):
+            with self.subTest(bad=bad), self.assertRaises(Problem):
+                self.store.record_live_release('app', bad, 'stranger', human=True)
+
+    def test_bench_252_condition_wait_becomes_stale_and_weekly_without_a_release_report(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        results = []
+        for day in range(1, 4):
+            results.append(self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'])
+        self.assertEqual(results, ['waiting_condition', 'waiting_condition', 'stale'])
+        self.assertEqual(self.store.expire_blocks(time.time() + 3 * DAY)[0:1], [])
+        self.assertEqual([item['id'] for item in self.store.report_stale_waits(time.time() + DAY)], [task['id']])
 
     def test_bench_252_wait_on_a_malformed_commit_condition_is_refused(self) -> None:
         for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
@@ -158,18 +172,6 @@ class BlockExpiryBench157(unittest.TestCase):
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         with self.assertRaises(Problem):
             self.blocked(owner='user', resolution={'owner': 'user', 'action': 'Decide', 'condition': condition})
-
-    def test_bench_252_failing_live_check_leaves_its_wait_blocked_and_the_sweep_running(self) -> None:
-        def broken(project: str, commit: str) -> bool:
-            raise RuntimeError('release record unreachable')
-
-        self.store.set_live_commit_check(broken)
-        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
-        waiting = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
-        other = self.blocked()
-        swept = self.store.expire_blocks(time.time() + 2 * DAY)
-        self.assertEqual(sorted(item['id'] for item in swept), sorted([waiting['id'], other['id']]))
-        self.assertTrue(all(item['to'] == 'ready' for item in swept))
 
     def test_bench_252_agent_wait_without_a_structured_condition_is_warned_not_refused(self) -> None:
         task = self.blocked()
