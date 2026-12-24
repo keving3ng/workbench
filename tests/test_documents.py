@@ -211,7 +211,7 @@ class DocumentWorkflow(unittest.TestCase):
 
     def test_bench94_decision_validation(self) -> None:
         def option(i: int):
-            return {'id':'o%d'%i,'label':'Option %d'%i}
+            return {'id':f'o{i}','label':f'Option {i}'}
         def question(**kw):
             return {'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
         invalid = {
@@ -220,7 +220,7 @@ class DocumentWorkflow(unittest.TestCase):
             'unknown action': {'actions': ['deny']},
             'repeated action': {'actions': ['approve', 'approve']},
             'no way to answer': {'actions': []},
-            'too many questions': {'questions': [question(id='q%d' % i) for i in range(11)]},
+            'too many questions': {'questions': [question(id=f'q{i}') for i in range(11)]},
             'duplicate question ids': {'questions': [question(), question()]},
             'one option': {'questions': [question(options=[option(1)])]},
             'too many options': {'questions': [question(options=[option(i) for i in range(13)])]},
