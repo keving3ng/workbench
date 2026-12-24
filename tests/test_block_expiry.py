@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from workbench.errors import Problem
 from workbench.store import BLOCK_EXPIRY_LIMIT, Store
@@ -181,6 +182,38 @@ class BlockExpiryBench157(unittest.TestCase):
                           {'kind': 'hold_cleared'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+
+    def test_bench_252_only_listed_authenticated_writers_or_humans_record_and_void_releases(self) -> None:
+        release = {'commit_sha': 'abc1234', 'release_id': 'rel-4', 'covers': ['abc1234']}
+        with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
+            for actor, authenticated in (('release', False), ('bullpen-leon', True), ('claude-mac', True)):
+                with self.subTest(actor=actor, authenticated=authenticated), self.assertRaises(Problem):
+                    self.store.record_live_release('app', release, actor, authenticated=authenticated)
+            self.store.record_live_release('app', release, 'release', authenticated=True)
+            written = self.store.record_live_release('app', {'commit_sha': 'def5678', 'release_id': 'rel-5',
+                                                             'covers': ['def5678']}, 'release', authenticated=True)
+            self.assertEqual(written['commit_sha'], 'def5678')
+            with self.assertRaises(Problem):
+                self.store.void_live_release(1, 'wrong commit', 'bullpen-leon', authenticated=True)
+
+    def test_bench_252_voided_release_no_longer_meets_a_wait_and_keeps_its_history(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
+            self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-6',
+                                                   'covers': ['abc1234']}, 'release', authenticated=True)
+            voided = self.store.void_live_release(self.store_release_id('rel-6'), 'recorded for the wrong ticket',
+                                                  'release', authenticated=True)
+            self.assertTrue(voided['voided'])
+            with self.assertRaises(Problem):
+                self.store.void_live_release(self.store_release_id('rel-6'), 'again', 'release', authenticated=True)
+        self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
+        with self.store.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM live_releases WHERE release_id='rel-6'").fetchone()[0], 1)
+
+    def store_release_id(self, release_id: str) -> int:
+        with self.store.transaction() as db:
+            return int(db.execute('SELECT id FROM live_releases WHERE release_id=?', (release_id,)).fetchone()[0])
 
     def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}

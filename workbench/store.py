@@ -752,6 +752,10 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
             commit_sha TEXT NOT NULL,release_id TEXT NOT NULL,covers TEXT NOT NULL,
             reported_by TEXT NOT NULL,reported_at REAL NOT NULL)''')
         db.execute('CREATE INDEX IF NOT EXISTS live_releases_by_project ON live_releases(project_id,commit_sha)')
+        if 'voided_at' not in {r[1] for r in db.execute('PRAGMA table_info(live_releases)')}:
+            db.execute('ALTER TABLE live_releases ADD COLUMN voided_at REAL')
+            db.execute('ALTER TABLE live_releases ADD COLUMN voided_by TEXT')
+            db.execute('ALTER TABLE live_releases ADD COLUMN void_reason TEXT')
         db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
             id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
             task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
@@ -3715,7 +3719,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         if condition['kind'] == 'hold_cleared':
             return self._label_cleared(db, key, condition['label'])
         wanted = condition['commit']
-        rows = db.execute('SELECT covers FROM live_releases WHERE project_id=?', (condition['project'],)).fetchall()
+        rows = db.execute(
+            'SELECT covers FROM live_releases WHERE project_id=? AND voided_at IS NULL', (condition['project'],),
+        ).fetchall()
         return any(
             commit.startswith(wanted) or wanted.startswith(commit)
             for row in rows for commit in json.loads(row[0])
@@ -3726,14 +3732,35 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         row = db.execute('SELECT labels FROM tasks WHERE id=?', (key,)).fetchone()
         return row is not None and label not in json.loads(row[0])
 
-    def record_live_release(
-        self, project_id: str, data: dict, actor: str, human: bool = False, authenticated: bool = False,
-    ) -> dict:
+    @staticmethod
+    def _require_live_release_writer(actor: str, human: bool, authenticated: bool) -> None:
         require(
             human or (authenticated and actor in LIVE_RELEASE_WRITERS),
             'Only a human session or a listed release writer may record a live release',
             403,
         )
+
+    def void_live_release(self, release_id: int, reason: str, actor: str, human: bool = False,
+                          authenticated: bool = False) -> dict:
+        self._require_live_release_writer(actor, human, authenticated)
+        clean = reason.strip()
+        require(bool(clean) and len(clean) <= RELEASE_ID_LIMIT * 5, 'reason is required and at most 1000 characters')
+        with self.transaction() as db:
+            row = db.execute(
+                'SELECT id,project_id,commit_sha,voided_at FROM live_releases WHERE id=?', (release_id,),
+            ).fetchone()
+            require(row is not None, 'Live release not found', 404)
+            require(row['voided_at'] is None, 'Live release is already voided', 409)
+            db.execute(
+                'UPDATE live_releases SET voided_at=?,voided_by=?,void_reason=? WHERE id=?',
+                (time.time(), actor, clean, release_id),
+            )
+        return {'id': release_id, 'project_id': row['project_id'], 'commit_sha': row['commit_sha'], 'voided': True}
+
+    def record_live_release(
+        self, project_id: str, data: dict, actor: str, human: bool = False, authenticated: bool = False,
+    ) -> dict:
+        self._require_live_release_writer(actor, human, authenticated)
         require(isinstance(data, dict), 'Live release must be a JSON object')
         unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers'})
         require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")

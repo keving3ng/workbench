@@ -788,6 +788,13 @@ TOOLS = [
         ['project_id', 'commit_sha', 'release_id', 'covers'],
     ),
     tool(
+        'void_live_release',
+        'Void a live release record that was wrong. The row stays as history but no longer meets waits. Only a listed '
+        'release writer or a human session may void one.',
+        {'id': {'type': 'integer'}, 'reason': TEXT},
+        ['id', 'reason'],
+    ),
+    tool(
         'record_slate',
         'Announce a planned slate of tasks for a working period (default 3 hours, targeting ~10 complexity points) in '
         'the audit log. Pass task_ids, total_complexity, optional time_budget_hours (default 3) and rationale.',
@@ -921,6 +928,7 @@ ROUTES = {
     'milestones': route('GET', '/api/milestones'),
     'record_delivery': route('POST', '/api/tasks/{id}/delivery', 'id'),
     'record_live_release': route('POST', '/api/live-releases'),
+    'void_live_release': route('POST', '/api/live-releases/{id}/void'),
     'record_dispatch': route('POST', '/api/tasks/{id}/dispatches'),
     'record_slate': route('POST', '/api/slates'),
     'release': route('POST', '/api/tasks/{id}/release', 'id'),

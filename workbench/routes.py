@@ -611,6 +611,14 @@ def record_live_release(c: RouteContext) -> Response:
     return created(record)
 
 
+def void_live_release(c: RouteContext) -> Response:
+    body = c.body()
+    return ok(c.store.void_live_release(
+        int(c.params['id']), str(body.get('reason') or ''), c.actor,
+        human=c.human_session, authenticated=c.authenticated,
+    ))
+
+
 def record_delivery(c: RouteContext) -> Response:
     return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
 
@@ -763,6 +771,7 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
     route('POST', '/api/live-releases', record_live_release),
+    route('POST', '/api/live-releases/{id}/void', void_live_release),
     route('POST', '/api/tasks/{id}/checkpoint', checkpoint),
     route('POST', '/api/tasks/{id}/comments', comment),
     *(route('POST', f'/api/tasks/{{id}}/{action}', claim_action(action)) for action in CLAIM_ACTIONS),
