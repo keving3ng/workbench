@@ -22,7 +22,7 @@ class MCP(unittest.TestCase):
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
     def test_initialize_discover_and_call(self) -> None:
-        def reply(method: str, path: str, *rest: object) -> object:
+        def reply(method: str, path: str, *rest: object, **options: object) -> object:
             if 'APP-404' in path:
                 raise RuntimeError('Task not found')
             return {'items': []}
@@ -118,7 +118,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(text,mcp.AGENT_LOOP_PATH.read_text(encoding='utf-8'))
         for expected in ('claim','heartbeat','structured blocker','medium','top 5%','live'):
             self.assertIn(expected,text)
-        request.assert_called_once_with('POST', '/api/mcp/calls', {'tool': 'agent_loop', 'outcome': 'ok'})
+        request.assert_called_once_with('POST', '/api/mcp/calls', {'tool': 'agent_loop', 'outcome': 'ok'}, timeout=2)
 
     def test_agent_loop_reports_missing_or_oversized_guidance(self) -> None:
         from pathlib import Path

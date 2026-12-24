@@ -1,5 +1,6 @@
 import http.client
 import json
+import logging
 import os
 import socket
 import sys
@@ -28,6 +29,9 @@ from workbench.waiting import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024
 
+
+LOG = logging.getLogger('workbench.mcp')
+OUTCOME_REPORT_TIMEOUT_SECONDS = 2
 
 def route_request(spec: dict, data: dict) -> object:
     args = dict(data)
@@ -359,9 +363,9 @@ def emit(payload: dict) -> None:
 
 def report_call_outcome(tool: str, outcome: str) -> None:
     try:
-        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome})
-    except (OSError, RuntimeError, ValueError, http.client.HTTPException):
-        return
+        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome}, timeout=OUTCOME_REPORT_TIMEOUT_SECONDS)
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
+        LOG.warning('MCP call outcome not recorded for %s (%s): %s: %s', tool, outcome, type(error).__name__, error)
 
 
 class Session:

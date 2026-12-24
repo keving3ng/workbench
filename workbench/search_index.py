@@ -1,7 +1,9 @@
+import logging
 import sqlite3
 from collections.abc import Iterator
 
-SEARCH_INDEX_VERSION = 2
+SEARCH_INDEX_VERSION = 3
+LOG = logging.getLogger('workbench.search_index')
 
 SearchEntry = tuple[str, str, str, str, str, str, str, float, str, str]
 SearchKey = tuple[str, str]
@@ -43,28 +45,43 @@ def has_text(entry: SearchEntry) -> bool:
 def ensure_search_keys(db: sqlite3.Connection) -> bool:
     exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_index_keys'").fetchone()
     db.execute('''CREATE TABLE IF NOT EXISTS search_index_keys (
-        id INTEGER PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL, UNIQUE(kind, entity_id))''')
+        kind TEXT NOT NULL, entity_id TEXT NOT NULL, fts_rowid INTEGER NOT NULL, PRIMARY KEY(kind, entity_id))''')
     return exists is None
 
 
-def search_rowid(db: sqlite3.Connection, key: SearchKey) -> int:
-    db.execute('INSERT OR IGNORE INTO search_index_keys(kind,entity_id) VALUES(?,?)', key)
-    return db.execute('SELECT id FROM search_index_keys WHERE kind=? AND entity_id=?', key).fetchone()[0]
+def key_rowid(db: sqlite3.Connection, key: SearchKey) -> int | None:
+    row = db.execute('SELECT fts_rowid FROM search_index_keys WHERE kind=? AND entity_id=?', key).fetchone()
+    return None if row is None else int(row[0])
 
 
 def insert_search_entry(db: sqlite3.Connection, entry: SearchEntry) -> None:
-    db.execute(
-        'INSERT INTO search_index(rowid,kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
-        'title,body) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-        (search_rowid(db, (entry[0], entry[1])), *entry),
+    cursor = db.execute(
+        'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
+        'title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        entry,
     )
+    db.execute(
+        'INSERT INTO search_index_keys(kind,entity_id,fts_rowid) VALUES(?,?,?) '
+        'ON CONFLICT(kind,entity_id) DO UPDATE SET fts_rowid=excluded.fts_rowid',
+        (entry[0], entry[1], cursor.lastrowid),
+    )
+
+
+def remove_search_rows(db: sqlite3.Connection, key: SearchKey) -> None:
+    rowid = key_rowid(db, key)
+    if rowid is not None and db.execute(
+        'DELETE FROM search_index WHERE rowid=? AND kind=? AND entity_id=?', (rowid, *key),
+    ).rowcount == 0:
+        removed = db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', key).rowcount
+        if removed:
+            LOG.warning('Search index: key for %s %s pointed at a stale row; removed %d matching row(s)',
+                        key[0], key[1], removed)
+    db.execute('DELETE FROM search_index_keys WHERE kind=? AND entity_id=?', key)
 
 
 def index_search_item(db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
-    db.execute(
-        'DELETE FROM search_index WHERE rowid=(SELECT id FROM search_index_keys WHERE kind=? AND entity_id=?)',
-        (kind, str(entity_id)),
-    )
+    key = (kind, str(entity_id))
+    remove_search_rows(db, key)
     entry = search_entry(kind, entity_id, *fields)
     if has_text(entry):
         insert_search_entry(db, entry)
