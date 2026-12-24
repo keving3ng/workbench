@@ -3853,6 +3853,13 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         keys = label_keys(task['labels'])
         if any(key.startswith('needs-kevin') or key == 'hold' for key in keys):
             problems.append('a needs-kevin or hold label keeps this ticket with a human')
+        unfinished = db.execute(
+            "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
+            "WHERE d.task_id=? AND dep.status!='done'",
+            (row['id'],),
+        ).fetchone()
+        if unfinished:
+            problems.append('a prerequisite is not done')
         problems += verification_problems(db, {**task, 'result': condition['proof']})
         return problems + self._proof_commit_problems(condition)
 
@@ -3860,9 +3867,10 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def _proof_commit_problems(condition: dict) -> list[str]:
         values = proof_lines(condition['proof']) or {}
         match = CHANGE_LINE.match((values.get('change') or [''])[0])
-        if match is None or not match['sha'].startswith(condition['commit']):
-            return [f"the proof's change line does not name commit {condition['commit']}"]
-        return []
+        sha = match['sha'] if match else ''
+        same = bool(re.fullmatch(r'[0-9a-f]{7,40}', sha)) and (
+            sha.startswith(condition['commit']) or condition['commit'].startswith(sha))
+        return [] if same else [f"the proof's change line does not name commit {condition['commit']}"]
 
     def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
         condition = blocker['resolution']['condition']
