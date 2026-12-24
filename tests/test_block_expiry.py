@@ -142,6 +142,17 @@ class BlockExpiryBench157(unittest.TestCase):
         met = self.store.expire_blocks(time.time() + 2 * DAY)
         self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
 
+    def test_bench_252_finishing_the_task_does_not_release_a_commit_wait_whose_commit_is_not_live(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        finishing = self.store.create_task({'project_id': 'app', 'title': 'Finishing', 'status': 'ready'}, 'human')
+        waiting = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': finishing['id'],
+                                           'condition': condition})
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET status='done' WHERE id=?", (finishing['id'],))
+            released = self.store.release_dependants(db, finishing['id'], 'agent')
+        self.assertNotIn(waiting['id'], released)
+        self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
+
     def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})

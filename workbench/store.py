@@ -3016,6 +3016,8 @@ ORDER BY e.id DESC LIMIT ?""",
             waits_on_task=bool(named) and owner!='user'
             if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
                 continue
+            if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, blocker):
+                continue
             if db.execute(
                 "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
                 "(dep.status NOT IN ('done','cancelled') OR (dep.status='cancelled' AND "
