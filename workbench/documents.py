@@ -557,9 +557,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             )
             if task:
                 self.touch_task_for_document(db, task, project, actor, now)
-            author = old['created_by'] if old else actor
             index_search_item(
-                db, 'documents', key, project, task['id'] if task else '', key, kind, author, now, title, content
+                db, 'documents', key, project, task['id'] if task else '', key, kind,
+                old['created_by'] if old else actor, now, title, content,
             )
             self.event(
                 db,
