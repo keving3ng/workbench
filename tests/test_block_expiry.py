@@ -285,13 +285,13 @@ class BlockExpiryBench157(unittest.TestCase):
             ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', 'review'),
             ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', 'review'),
             ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', 'review'),
+            ('a named task still open goes to review', 'a7a7777', {'named_open': True}, 'a7a7777', 'review'),
         ]
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait(self, commit, proof_sha, **options)
             release_and_reevaluate(self.store, commit)
             self.assertEqual(self.store.detail(task['id'])['status'], expected, name)
-            if expected == 'done':
-                self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep')
+            self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep', name)
 
     def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}

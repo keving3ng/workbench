@@ -3860,6 +3860,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchone()
         if unfinished:
             problems.append('a prerequisite is not done')
+        named = ((json.loads(row['blocker'] or '{}').get('resolution') or {}).get('task_id') or '').strip().upper()
+        if named and not db.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (named,)).fetchone():
+            problems.append(f'the named task {named} is not done')
         problems += verification_problems(db, {**task, 'result': condition['proof']})
         return problems + self._proof_commit_problems(condition)
 

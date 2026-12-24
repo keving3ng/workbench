@@ -7,13 +7,17 @@ def good_proof(sha: str) -> str:
             "not verified: n/a: nothing outstanding")
 
 
-def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, open_check: bool = False,
-                  labels: list[str] | None = None) -> dict:
-    proof = good_proof(proof_sha)
-    condition = dict(kind='finished_live', project='app', commit=sha, proof=proof, open_check=open_check)
-    task = test.blocked(resolution={'owner': 'agent', 'action': 'Ships', 'condition': condition})
-    if labels:
-        test.store.update_task(task['id'], {'version': task['version'], 'labels': labels}, 'agent', '')
+def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: object) -> dict:
+    condition = dict(kind='finished_live', project='app', commit=sha, proof=good_proof(proof_sha),
+                     open_check=flags.get('open_check', False))
+    resolution = {'owner': 'agent', 'action': 'Ships', 'condition': condition}
+    if flags.get('named_open'):
+        resolution['task_id'] = test.store.create_task({'project_id': 'app', 'title': 'Named'}, 'agent')['id']
+    task = test.blocked(resolution=resolution)
+    if flags.get('named_open'):
+        test.store.update_task(task['id'], {'version': task['version'], 'depends_on': []}, 'agent', '')
+    if flags.get('labels'):
+        test.store.update_task(task['id'], {'version': task['version'], 'labels': flags['labels']}, 'agent', '')
     return test.store.detail(task['id'])
 
 
