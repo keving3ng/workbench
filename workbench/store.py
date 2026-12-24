@@ -183,6 +183,16 @@ CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', '
 SETTLE_OPEN_QUESTION = 'settle_open_question'
 
 
+def without_question_block(data: dict, question_id: str) -> dict:
+    blocker = data.get('blocker')
+    reason = blocker.get('reason') if isinstance(blocker, dict) else None
+    is_question_block = reason == f'Waiting on Kevin: {question_id}'
+    cleaned = {k: v for k, v in data.items() if k != 'blocker'} if is_question_block else data
+    if cleaned.get('status') == 'blocked':
+        cleaned = {**cleaned, 'status': 'ready'}
+    return cleaned
+
+
 def priority_input(data: dict) -> dict:
     values = dict(data)
     if 'legacy_priority' in values:
@@ -1318,16 +1328,16 @@ e.kind='completed_at_unknown')""").fetchall():
         project = db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
         self.event(db, task_id, project, 'updated', actor, json.dumps({'status': 'blocked', 'question': ask_id}))
 
-    def apply_question_answer(self, ask_id: str, outcome: str, actor: str) -> None:
-        with self.transaction() as db:
-            question = json.loads(live_ask_row(db, ask_id)['body'])
-            ticket = db.execute(
-                'SELECT id, project_id, version FROM tasks WHERE id = ?', (question['task_id'],),
-            ).fetchone()
-            if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
-                return
-            self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-        self.return_ticket_to_agent(ticket['id'], ask_id, actor)
+    def apply_question_answer(self, db: sqlite3.Connection, ask_id: str, outcome: str, actor: str) -> None:
+        question = json.loads(live_ask_row(db, ask_id)['body'])
+        ticket = db.execute(
+            'SELECT id, project_id, version FROM tasks WHERE id = ?', (question['task_id'],),
+        ).fetchone()
+        if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
+            return
+        self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
+        if release_ticket_for_question(db, ticket['id'], ask_id, actor, time.time()):
+            self.event(db, ticket['id'], ticket['project_id'], 'updated', actor, json.dumps({'status': 'ready'}))
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
         return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
@@ -1352,8 +1362,8 @@ e.kind='completed_at_unknown')""").fetchall():
             if telegram_user_id is not None:
                 payload['telegram_user_id'] = telegram_user_id
             self.event(db, None, None, 'ask_resolved', request.actor, json.dumps(payload, sort_keys=True))
-        if self.ask_is_question(request.ask_id):
-            self.apply_question_answer(request.ask_id, request.outcome, request.actor)
+            if is_question(json.loads(live_ask_row(db, request.ask_id)['body'])):
+                self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:
@@ -2586,7 +2596,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             old = self.task(db,key)
             key = old['id']
             require_current_version(data.get('version'), old['version'])
+            settled_question = open_question_id(db, key)
             old = self.settle_open_question(db, key, actor, settle, old)
+            if settled_question is not None:
+                data = without_question_block(data, settled_question)
             values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)

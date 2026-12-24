@@ -375,7 +375,7 @@ def withdraw_question_record(db: sqlite3.Connection, ask_id: str, actor: str, re
 
 
 def normalised_text(value: str) -> str:
-    return ' '.join(value.split()).casefold()
+    return ' '.join(value.split()).casefold().strip(' .,;:!?')
 
 
 def question_closed_at(db: sqlite3.Connection, ask_id: str) -> float | None:

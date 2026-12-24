@@ -256,6 +256,16 @@ class BoardroomQuestions(unittest.TestCase):
         after = self.store.detail(self.ticket['id'])
         self.assertEqual((after['title'], after['status']), ('New', 'ready'))
         self.assertNotIn(ask['id'], self.open_ids())
+        self.new_ticket()
+        self.confirm(self.file()['id'])
+        form = self.store.detail(self.ticket['id'])
+        blocker = form['blocker']
+        self.store.update_task(
+            self.ticket['id'],
+            {'version': form['version'], 'status': 'blocked', 'blocker': blocker, 'settle_open_question': True},
+            'kevin', '',
+        )
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'ready')
 
     def test_bench_309_refile_window_starts_at_closing_not_filing(self) -> None:
         ask = self.file()
