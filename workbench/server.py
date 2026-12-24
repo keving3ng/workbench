@@ -354,6 +354,7 @@ class Handler(BaseHTTPRequestHandler):
             read_body=self.body,
             has_body=self.has_body,
             token=self.headers.get('X-Claim-Token', ''),
+            bearer_id=self.identity.token['id'] if self.identity.token else '',
             authenticated=self.identity.authenticated,
             capabilities=self.capabilities(),
             human=self.identity.human,

@@ -546,31 +546,29 @@ TOOLS = [
     ),
     tool(
         'file_question',
-        'File a question for Kevin. It starts unconfirmed and reaches no one until a different agent confirms it with '
-        'confirm_question. kind: money_or_player_data, access_or_login, destructive_or_first_publish or hands_on. '
-        'options: 2 to 4 answers Kevin can pick. what and why are the question and its reason; recommendation is the '
-        'answer you suggest. Kevin answers in Telegram.',
+        'File a question for Kevin about a ticket you hold a claim on. It starts unconfirmed and reaches no one until '
+        'another token confirms it. kind: money_or_player_data, access_or_login, destructive_or_first_publish or '
+        'hands_on. options: 2 to 4 objects {label, next}; next is done (the ticket completes with Kevin\'s answer) or '
+        'agent (the ticket goes back to an agent; the default). claim_token is the claim on task_id.',
         {
+            'task_id': TEXT,
+            'claim_token': TEXT,
             'what': TEXT,
             'why': TEXT,
             'recommendation': TEXT,
             'kind': {'type': 'string', 'enum': list(QUESTION_KINDS)},
-            'options': {'type': 'array', 'items': TEXT, 'maxItems': QUESTION_OPTIONS_LIMIT},
+            'options': {
+                'type': 'array',
+                'maxItems': QUESTION_OPTIONS_LIMIT,
+                'items': {
+                    'type': 'object',
+                    'additionalProperties': False,
+                    'required': ['label'],
+                    'properties': {'label': TEXT, 'next': {'type': 'string', 'enum': ['done', 'agent']}},
+                },
+            },
         },
-        ['what', 'why', 'recommendation', 'kind', 'options'],
-    ),
-    tool(
-        'confirm_question',
-        'Confirm or decline a question another agent filed. You must be a different agent with your own token; the '
-        'filer cannot confirm. Give version, decision (confirm or decline) and a reason. Declining returns the ticket '
-        'to the agent with your reason.',
-        {
-            'id': TEXT,
-            'version': {'type': 'integer'},
-            'decision': {'type': 'string', 'enum': ['confirm', 'decline']},
-            'reason': TEXT,
-        },
-        ['id', 'version', 'decision', 'reason'],
+        ['task_id', 'claim_token', 'what', 'why', 'recommendation', 'kind', 'options'],
     ),
     tool(
         'interrupted_tasks',
@@ -939,7 +937,6 @@ ROUTES = {
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
     'your_actions': route('GET', '/api/your-actions'),
     'file_question': route('POST', '/api/boardroom/questions'),
-    'confirm_question': route('POST', '/api/boardroom/questions/{id}/confirm', 'id'),
 }
 
 

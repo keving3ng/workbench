@@ -30,7 +30,9 @@ LOGGER = logging.getLogger(__name__)
 TOKEN_PREFIX = 'wbt_'
 TOKEN_BYTES = 32
 TOKEN_SCOPES = ('exact', 'prefix')
-TOKEN_CAPABILITIES = ('workbench_write', 'boardroom_write', 'boardroom_approve', 'boardroom_sync', 'heartbeat_check')
+TOKEN_CAPABILITIES = (
+    'workbench_write', 'boardroom_write', 'boardroom_approve', 'boardroom_sync', 'heartbeat_check', 'question_confirm',
+)
 PREFIX_SEPARATOR = '-'
 TOKEN_ID_BYTES = 8
 TOKEN_LAST_USED_RESOLUTION_SECONDS = 60

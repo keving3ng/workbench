@@ -20,7 +20,29 @@ async function api(path, method = "GET", body) {
 	return result;
 }
 
+function questionCard(ask) {
+	const card = document.createElement("div");
+	card.className = "ask question";
+	const what = document.createElement("p");
+	what.textContent = ask.body.what;
+	const why = document.createElement("p");
+	why.textContent = "Why: " + ask.body.why;
+	const recommendation = document.createElement("p");
+	recommendation.textContent = "Recommended: " + ask.body.recommendation;
+	const options = document.createElement("p");
+	options.textContent =
+		"Options: " + ask.body.options.map((option) => option.label).join(" · ");
+	const note = document.createElement("p");
+	note.className = "meta";
+	note.textContent = "Answer in Telegram. This page does not take answers.";
+	card.append(what, why, recommendation, options, note);
+	return card;
+}
+
 function askCard(ask) {
+	if (ask.body.question === true) {
+		return questionCard(ask);
+	}
 	const card = document.createElement("div");
 	card.className = "ask";
 	const what = document.createElement("p");

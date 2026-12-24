@@ -1,4 +1,3 @@
-import hashlib
 import json
 import secrets
 import sqlite3
@@ -178,7 +177,8 @@ def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
     ask = live_ask_row(db, ask_id)
     body = json.loads(ask['body'])
     if is_question(body):
-        require(outcome in body['options'], 'outcome must be one of the question options', 400)
+        require(outcome in [option['label'] for option in body['options']],
+                'outcome must be one of the question options', 400)
         require(question_is_open_for_answer(db, record_view(ask)),
                 f'Question {ask_id} is not confirmed or is already answered', 409)
     else:
@@ -198,6 +198,23 @@ QUESTION_TEXT_FIELDS = ('what', 'why', 'recommendation')
 QUESTION_CONFIRM_DECISIONS = ('confirm', 'decline')
 QUESTION_REASON_CHARS = 2000
 QUESTION_OPTIONS_MINIMUM = 2
+QUESTION_CONFIRM_WINDOW_SECONDS = 24 * 3600
+
+
+QUESTION_NEXT_STEPS = ('done', 'agent')
+QUESTION_DEFAULT_NEXT = 'agent'
+
+
+def validate_option(option: object) -> dict:
+    require(isinstance(option, dict) and set(option) <= {'label', 'next'}, 'question option must be an object')
+    label = option.get('label')
+    require(
+        isinstance(label, str) and 0 < len(label.strip()) <= QUESTION_OPTION_CHARS,
+        f'question option label must be text of up to {QUESTION_OPTION_CHARS} characters',
+    )
+    next_step = option.get('next', QUESTION_DEFAULT_NEXT)
+    require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
+    return {'label': label.strip(), 'next': next_step}
 
 
 def validate_question(body: dict) -> dict:
@@ -206,57 +223,60 @@ def validate_question(body: dict) -> dict:
         require(isinstance(value, str) and value.strip() != '', f'question.{field} must be a non-empty string')
     kind = body.get('kind')
     require(kind in QUESTION_KINDS, 'question.kind must be one of ' + ', '.join(QUESTION_KINDS))
+    task_id = body.get('task_id')
+    require(isinstance(task_id, str) and task_id.strip() != '', 'question.task_id must name the ticket')
     options = body.get('options')
     require(
-        isinstance(options, list) and QUESTION_OPTIONS_MINIMUM <= len(options) <= QUESTION_OPTIONS_LIMIT
-        and all(isinstance(option, str) and 0 < len(option.strip()) <= QUESTION_OPTION_CHARS for option in options),
-        f'question.options must be 2 to {QUESTION_OPTIONS_LIMIT} entries of up to {QUESTION_OPTION_CHARS} characters',
+        isinstance(options, list) and QUESTION_OPTIONS_MINIMUM <= len(options) <= QUESTION_OPTIONS_LIMIT,
+        f'question.options must be {QUESTION_OPTIONS_MINIMUM} to {QUESTION_OPTIONS_LIMIT} option objects',
     )
+    checked = [validate_option(option) for option in options]
+    require(len({option['label'] for option in checked}) == len(checked), 'question option labels must differ')
     return {
         'what': body['what'].strip(),
         'why': body['why'].strip(),
         'recommendation': body['recommendation'].strip(),
         'kind': kind,
-        'options': [option.strip() for option in options],
+        'task_id': task_id.strip().upper(),
+        'options': checked,
     }
 
 
-def token_digest(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest() if token else ''
+def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str, now: float) -> None:
+    row = db.execute('SELECT claim_token, claim_until FROM tasks WHERE id = ?', (task_id.strip().upper(),)).fetchone()
+    require(row is not None, f'Ticket {task_id} not found', 404)
+    held = bool(row['claim_token']) and bool(claim_token) and secrets.compare_digest(
+        row['claim_token'].encode(), claim_token.encode(),
+    )
+    require(held and (row['claim_until'] or 0) > now, 'Filing a question needs an active claim on its ticket', 403)
 
 
-def file_question(db: sqlite3.Connection, body: dict, actor: str, token_digest: str) -> dict:
+def file_question(db: sqlite3.Connection, body: dict, actor: str, filer_token_id: str) -> dict:
     question = validate_question(body)
     record_id = insert_record(
         db, 'ask', None,
         {**question, 'question': True, 'version': 1, 'deadline': None, 'default_action': ''},
         actor,
     )
-    insert_record(db, 'ask_filer', record_id, {'token_digest': token_digest}, actor)
+    insert_record(db, 'ask_filer', record_id, {'token_id': filer_token_id}, actor)
     row = db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone()
     return record_view(row)
 
 
-def filer_digest(db: sqlite3.Connection, ask_id: str) -> str:
+def filer_token_id(db: sqlite3.Connection, ask_id: str) -> str:
     row = db.execute(
         "SELECT body FROM boardroom_records WHERE kind = 'ask_filer' AND subject_key = ?", (ask_id,),
     ).fetchone()
-    return json.loads(row['body'])['token_digest'] if row is not None else ''
+    return json.loads(row['body'])['token_id'] if row is not None else ''
 
 
-def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer: str, token_digest: str) -> dict:
+def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer_token_id: str) -> dict:
     row = live_ask_row(db, ask_id)
     body = json.loads(row['body'])
     require(is_question(body), f'Ask {ask_id} is not a question', 409)
     require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
-    require(
-        confirmer.strip() not in ('', 'unknown') and token_digest != '',
-        'A question can be confirmed only by a named agent with a token', 403,
-    )
-    require(
-        confirmer != row['created_by'] and token_digest != filer_digest(db, ask_id),
-        'The agent that filed a question cannot confirm it', 403,
-    )
+    require(confirmer_token_id != '', 'A question is confirmed only with a bearer token', 403)
+    require(confirmer_token_id != filer_token_id(db, ask_id), 'The token that filed a question cannot confirm it', 403)
     version = data.get('version')
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(version == body['version'], f'Question {ask_id} version {version} is stale; reload and try again', 409)
@@ -266,13 +286,46 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     require(isinstance(reason, str) and 0 < len(reason.strip()) <= QUESTION_REASON_CHARS,
             f'reason is required (up to {QUESTION_REASON_CHARS} characters)')
     confirmation = {'ask': ask_id, 'version': version, 'decision': decision, 'reason': reason.strip(),
-                    'confirmer': confirmer}
+                    'confirmer_token_id': confirmer_token_id}
     existing = db.execute(
         "SELECT 1 FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ?", (ask_id,),
     ).fetchone()
     require(existing is None, f'Question {ask_id} was already decided', 409)
-    record_id = insert_record(db, 'ask_confirmation', ask_id, confirmation, confirmer)
+    record_id = insert_record(db, 'ask_confirmation', ask_id, confirmation, 'confirmation')
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone())
+
+
+def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:
+    rows = db.execute("SELECT * FROM boardroom_records WHERE kind = 'ask' AND status = 'live'").fetchall()
+    items: list[dict] = []
+    for row in rows:
+        view = record_view(row)
+        body = view['body']
+        if not is_question(body):
+            continue
+        decided = db.execute(
+            "SELECT 1 FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ?", (view['id'],),
+        ).fetchone()
+        if decided is not None:
+            continue
+        items.append({
+            'id': view['id'],
+            'what': body['what'],
+            'why': body['why'],
+            'kind': body['kind'],
+            'recommendation': body['recommendation'],
+            'options': body['options'],
+            'filed_at': view['created_at'],
+            'overdue': now - view['created_at'] > QUESTION_CONFIRM_WINDOW_SECONDS,
+        })
+    return sorted(items, key=lambda item: item['filed_at'])
+
+
+def answered_before(db: sqlite3.Connection, ask_id: str, version: int) -> bool:
+    return db.execute(
+        "SELECT 1 FROM boardroom_records WHERE kind = 'ask_resolution' AND subject_key = ?",
+        (ask_resolution_key(ask_id, version),),
+    ).fetchone() is not None
 
 
 def refuse_web_answer_to_question(db: sqlite3.Connection, ask_id: str) -> None:

@@ -147,6 +147,7 @@ class RouteContext:
     read_body: Callable[..., dict]
     has_body: Callable[[], bool]
     token: str = ''
+    bearer_id: str = ''
     authenticated: bool = False
     capabilities: tuple | None = None
     human: bool = False
@@ -591,11 +592,20 @@ def review_task(c: RouteContext) -> Response:
 
 
 def file_boardroom_question(c: RouteContext) -> Response:
-    return created(c.store.file_question(c.body(), c.actor, c.token))
+    body = c.body()
+    return created(c.store.file_question(body, c.actor, c.bearer_id, body.get('claim_token') or c.token))
+
+
+def pending_boardroom_questions(c: RouteContext) -> Response:
+    return ok(c.store.pending_questions())
 
 
 def confirm_boardroom_question(c: RouteContext) -> Response:
-    return ok(c.store.confirm_question(c.params['id'], c.body(), c.actor, c.token))
+    require(
+        c.capabilities is not None and 'question_confirm' in c.capabilities,
+        'Confirming a question needs a token granted question_confirm', 403,
+    )
+    return ok(c.store.confirm_question(c.params['id'], c.body(), c.bearer_id))
 
 
 def record_dispatch(c: RouteContext) -> Response:
@@ -750,6 +760,7 @@ ROUTES = (
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/questions', file_boardroom_question),
+    route('GET', '/api/boardroom/questions/pending', pending_boardroom_questions),
     route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
