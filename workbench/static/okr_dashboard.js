@@ -22,7 +22,8 @@ function targetStatus(entry) {
 }
 
 function targetText(entry, status) {
-  if (status === 'none') return 'No target yet';
+  if (entry.target === null || !entry.direction) return 'No target yet';
+  if (status === 'none') return 'No value yet';
   const comparison = entry.direction === 'lower' ? 'under' : 'at least';
   return `${status === 'on' ? 'On target' : 'Off target'} · ${comparison} ${entry.target}${entry.unit === '%' ? '%' : ''}`;
 }

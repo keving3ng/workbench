@@ -84,7 +84,8 @@ class JonasMinutesShareBench211(unittest.TestCase):
     def test_skipped_job_adds_no_minutes_and_is_still_counted_as_a_job(self) -> None:
         okr_github = importlib.import_module('okr_github')
         tally = {'pickups': [], 'jonas_minutes': 0.0, 'all_minutes': 0.0, 'jobs': 0, 'never_started': 0}
-        okr_github.add_job(skipped_job(2), tally)
+        skipped_on_jonas = {**skipped_job(2), 'labels': list(JONAS)}
+        okr_github.add_job(skipped_on_jonas, tally)
         self.assertEqual(tally['all_minutes'], 0.0)
         self.assertEqual(tally['jonas_minutes'], 0.0)
         self.assertEqual(tally['jobs'], 1)
