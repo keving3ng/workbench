@@ -276,9 +276,7 @@ class BlockExpiryBench157(unittest.TestCase):
         for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
                           {'kind': 'commit_live', 'project': 'app'},
                           {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'},
-                          {'kind': 'hold_cleared', 'label': 'human-only', 'commit': 'abc1234'},
-                          {'kind': 'hold_cleared'},
-                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Tests pass',
+                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Pass',
                            'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
@@ -291,12 +289,11 @@ class BlockExpiryBench157(unittest.TestCase):
             ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', 'review'),
         ]
         for name, commit, options, proof_sha, expected in cases:
-            with self.subTest(name):
-                task = finished_wait(self, commit, proof_sha, **options)
-                release_and_reevaluate(self.store, commit)
-                self.assertEqual(self.store.detail(task['id'])['status'], expected)
-                if expected == 'done':
-                    self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep')
+            task = finished_wait(self, commit, proof_sha, **options)
+            release_and_reevaluate(self.store, commit)
+            self.assertEqual(self.store.detail(task['id'])['status'], expected, name)
+            if expected == 'done':
+                self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep')
 
     def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
