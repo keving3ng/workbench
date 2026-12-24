@@ -1,5 +1,4 @@
 const NOT_INSTRUMENTED = 'not instrumented yet';
-const NOT_IN_SNAPSHOT = 'not in this snapshot yet (refresh it)';
 const RETRY_MS = 15000;
 const NOT_LOADED = 'could not load, trying again every 15 seconds';
 const ROWS = [
@@ -32,7 +31,7 @@ const ROWS = [
   {
     title: 'Runner job pickup time (queued to started), p95',
     ticket: 'BENCH-207',
-    value: (s) => (s.pickup_by_day ? pickupDays(s.pickup_by_day) : NOT_IN_SNAPSHOT),
+    history: [{ metric: 'pickup_seconds_p90', label: 'p90', unit: 's' }],
     note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
       + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
       + 'or cancelled before a runner took them. By UTC day queued, last 7 days (today is partial), 12 runner repos',
@@ -40,14 +39,17 @@ const ROWS = [
   {
     title: '% of Actions minutes on the Jonas runner',
     ticket: 'BENCH-211',
-    value: (s) => (s.jonas_minutes_share_by_day ? shareDays(s) : NOT_IN_SNAPSHOT),
+    history: [{ metric: 'jonas_minutes_share_pct', label: 'share', unit: '%' }],
     note: 'Job minutes, jonas label vs all jobs (GitHub-hosted and any other self-hosted), 12 runner repos, '
       + 'by UTC day the job finished, last 7 days (today is partial)',
   },
   {
     title: 'CI time per PR (push to green), median and p90',
     ticket: 'BENCH-214',
-    value: (s) => (s.ci_per_pr_by_day ? ciDays(s) : NOT_IN_SNAPSHOT),
+    history: [
+      { metric: 'ci_minutes_per_pr_median', label: 'median', unit: 'min' },
+      { metric: 'ci_minutes_per_pr_p90', label: 'p90', unit: 'min' },
+    ],
     note: 'Per PR: first push (first pull_request workflow run) to every run on one head commit finished green. '
       + 'PRs that never went green are left out. 12 runner repos, by UTC day the PR went green, last 7 days '
       + '(today is partial)',
@@ -55,7 +57,7 @@ const ROWS = [
   {
     title: 'Runner job success rate (runner-caused failures)',
     ticket: 'BENCH-210',
-    value: (s) => (s.runner_success_by_day ? runnerDays(s.runner_success_by_day) : NOT_IN_SNAPSHOT),
+    history: [{ metric: 'runner_success_pct', label: 'success', unit: '%' }],
     note: 'Rule (approved Dec 18): a job counts as a runner failure only if GitHub loses the runner, or the job dies '
       + 'during runner setup. Every other failure is a code failure and is left out. '
       + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished',
@@ -81,7 +83,7 @@ const ROWS = [
   {
     title: 'Runner queue time at peak (all runners busy), p90',
     ticket: 'BENCH-215',
-    value: (s) => (s.peak_queue_by_day ? peakDays(s) : NOT_IN_SNAPSHOT),
+    history: [{ metric: 'runner_queue_seconds_at_peak_p90', label: 'p90', unit: 's' }],
     note: 'Proposed rule, awaiting approval. Peak: jonas jobs in progress reach MAX_RUNNERS (default 16) while '
       + 'a jonas job is queued. Wait = started minus queued, for jobs that waited during peak. p90 by UTC day the '
       + 'job started, last 7 days (today is partial). Busy slots from GitHub job timestamps, 12 runner repos',
@@ -165,54 +167,6 @@ function restrictionDays(report) {
   return [report.blocked + ' of ' + report.observed + ' blocked runs (7 days)', ...lines].join('\n');
 }
 
-function shareDays(s) {
-  const days = s.jonas_minutes_share_by_day.map((d) => {
-    const total = d.jonas_minutes + d.github_hosted_minutes + d.other_self_hosted_minutes;
-    if (d.share_pct === null) return `${d.day}: no job minutes`;
-    return `${d.day}: ${d.share_pct}% (${d.jonas_minutes} of ${Math.round(total * 10) / 10} min)`;
-  });
-  return [`7 days: ${s.jonas_minutes_share_pct}%`, ...days].join('\n');
-}
-
-function ciDays(s) {
-  const days = s.ci_per_pr_by_day.map((d) => (d.prs
-    ? `${d.day}: median ${d.median_minutes} min · p90 ${d.p90_minutes} min (${d.prs} PR${d.prs === 1 ? '' : 's'})`
-    : `${d.day}: no PRs went green`));
-  const total = s.ci_minutes_per_pr_sample
-    ? `7 days: median ${s.ci_minutes_per_pr_median} min · p90 ${s.ci_minutes_per_pr_p90} min `
-      + `(${s.ci_minutes_per_pr_sample} PRs)`
-    : '7 days: no PRs went green';
-  return [total, ...days].join('\n');
-}
-
-function pickupDays(days) {
-  const part = (name, r) => {
-    if (!r.jobs) return `${name} no jobs`;
-    const waiting = r.never_started ? `, ${r.never_started} never started` : '';
-    const mark = r.breached ? ' over target' : '';
-    return `${name} p95 ${r.p95_seconds}s${mark} (${r.jobs} job${r.jobs === 1 ? '' : 's'}${waiting})`;
-  };
-  return days.map((d) => `${d.day}: ${part('warm', d.warm)} · ${part('cold', d.cold)}`).join('\n');
-}
-
-function peakDays(s) {
-  return s.peak_queue_by_day.map((d) => {
-    const peak = `${d.peak_minutes} min at ${s.max_runners} busy`;
-    if (!d.jobs) return `${d.day}: no jobs waited at peak (${peak})`;
-    return `${d.day}: p90 ${d.p90_seconds}s (${d.jobs} job${d.jobs === 1 ? '' : 's'}, ${peak})`;
-  }).join('\n');
-}
-
-function runnerDays(days) {
-  if (!days.length) return 'no jonas jobs finished in the window';
-  return days.map((d) => {
-    const rate = d.rate_pct === null ? 'no counted jobs' : `${d.rate_pct}%`;
-    const unchecked = d.code_failures_unchecked ? `, ${d.code_failures_unchecked} not checked for a lost runner` : '';
-    return `${d.day}: ${rate} (${d.succeeded} ok, ${d.runner_failures} runner, `
-      + `${d.code_failures_excluded} code left out${unchecked})`;
-  }).join('\n');
-}
-
 function coverageDays(days) {
   if (!days.length) return 'no requests counted yet';
   return days.slice().reverse().map((d) => {
@@ -286,17 +240,75 @@ function answered(report) {
   return report.loaded || report.denied;
 }
 
-function renderRows(snapshot, live) {
+const UNIT_FORMAT = {
+  s: (value) => `${Math.round(value)} s`,
+  min: (value) => `${value} min`,
+  '%': (value) => `${value}%`,
+};
+const SECONDS_PER_HOUR = 3600;
+const DAYS_SHOWN = 7;
+
+function historyPath(metric) {
+  return `/api/okr/history?metric=${encodeURIComponent(metric)}`;
+}
+
+function requestPaths() {
+  return ROWS.flatMap((row) => {
+    if (row.live) return [row.live];
+    return (row.history ?? []).map((part) => historyPath(part.metric));
+  });
+}
+
+function latestPerDay(samples) {
+  const byDay = new Map();
+  for (const sample of samples) byDay.set(sample.day, sample);
+  return [...byDay.values()];
+}
+
+function sampleText(sample, unit) {
+  return sample.value === null ? '—' : UNIT_FORMAT[unit](sample.value);
+}
+
+function ageText(recordedAt) {
+  const hours = (Date.now() / 1000 - recordedAt) / SECONDS_PER_HOUR;
+  return hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(hours)} h ago`;
+}
+
+function partText(part, samples) {
+  const days = latestPerDay(samples);
+  if (!days.length) return `${part.label}: no samples recorded yet`;
+  const withValue = days.filter((day) => day.value !== null);
+  const latest = withValue.at(-1);
+  const head = latest
+    ? `${part.label} ${latest.day}: ${sampleText(latest, part.unit)} · ${ageText(latest.recorded_at)}`
+    : `${part.label}: no values yet`;
+  const lines = days.slice(-DAYS_SHOWN).reverse().map((day) => `${day.day}: ${sampleText(day, part.unit)}`);
+  return [head, ...lines].join('\n');
+}
+
+function partValue(part, report) {
+  if (!answered(report)) return NOT_LOADED;
+  return report.loaded ? partText(part, report.result) : 'sign in to Workbench to see it';
+}
+
+function historyValue(row, reports) {
+  return row.history.map((part) => partValue(part, reports[historyPath(part.metric)])).join('\n');
+}
+
+function rowValue(row, reports) {
+  if (row.live) return liveValue(row, reports[row.live]);
+  if (row.history) return historyValue(row, reports);
+  return row.value();
+}
+
+function renderRows(reports) {
   const body = document.getElementById('rows');
   body.replaceChildren();
   for (const row of ROWS) {
     const tr = document.createElement('tr');
-    let value = NOT_INSTRUMENTED;
-    if (row.live) value = liveValue(row, live[row.live]);
-    else if (snapshot) value = row.value(snapshot);
     tr.innerHTML = `<td>${row.title}<br><span class="muted">${row.ticket}</span></td>`
       + `<td></td><td class="muted">${row.note}</td>`;
-    tr.children[1].textContent = value;
+    tr.children[1].textContent = rowValue(row, reports);
     body.appendChild(tr);
   }
 }
@@ -307,15 +319,10 @@ function api(path) {
 }
 
 async function load() {
-  const stored = await api('/okr.json');
-  const snapshot = stored.loaded ? stored.result : null;
-  document.getElementById('generated').textContent = snapshot
-    ? `GitHub data generated ${snapshot.generated_at} (refresh: python3 scripts/okr_github.py workbench/static/okr.json)`
-    : 'No snapshot loaded.';
-  const paths = ROWS.filter((row) => row.live).map((row) => row.live);
+  const paths = requestPaths();
   const reports = await Promise.all(paths.map(api));
-  renderRows(snapshot, Object.fromEntries(paths.map((path, index) => [path, reports[index]])));
-  return [stored, ...reports].every(answered);
+  renderRows(Object.fromEntries(paths.map((path, index) => [path, reports[index]])));
+  return reports.every(answered);
 }
 
 function scheduleRetry(again) {
