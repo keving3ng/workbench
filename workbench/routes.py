@@ -1,10 +1,12 @@
 import hmac
 import os
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from workbench import redispatches
+from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import ASK_OUTCOMES, AskResolution
@@ -374,6 +376,10 @@ def read_okr_history(c: RouteContext) -> Response:
     return ok(c.store.read_okr_history(c.query.get('metric')))
 
 
+def okr_summary(c: RouteContext) -> Response:
+    return ok({'okrs': build_summary(OKR_SPECS, c.store.read_okr_history(None), time.time())})
+
+
 def agent_completion(c: RouteContext) -> Response:
     return ok(c.store.agent_completion(days_of(c.query)))
 
@@ -707,6 +713,7 @@ ROUTES = (
     route('GET', '/api/okr/test-restrictions', test_restrictions, server_only=True),
     route('GET', '/api/okr/auth-coverage', auth_coverage, server_only=True),
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
+    route('GET', '/api/okr/summary', okr_summary, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
     route('GET', '/api/okr/restarts', read_restarts, server_only=True),
     route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
