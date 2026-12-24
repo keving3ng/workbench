@@ -409,6 +409,8 @@ def checked_capabilities(value: object) -> str | None:
     unknown = sorted(set(value) - set(TOKEN_CAPABILITIES))
     if unknown:
         raise Problem(400, f'Unknown capabilities: {", ".join(unknown)}')
+    if {'question_confirm', 'boardroom_approve'} <= set(value):
+        raise Problem(400, 'question_confirm and boardroom_approve cannot be granted to the same token')
     return json.dumps(sorted(set(value)))
 
 

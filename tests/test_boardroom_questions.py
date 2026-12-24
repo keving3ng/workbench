@@ -75,7 +75,7 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.open_ids(), [])
 
     def test_bench_309_same_agent_or_a_prefix_sibling_cannot_confirm(self) -> None:
-        for confirmer in ('filer', 'filer-2', 'filer ', 'unknown', ''):
+        for confirmer in ('filer', 'filer-2', 'FILER-1', 'filer ', 'unknown', ''):
             ask = self.file()
             with self.subTest(confirmer=confirmer), self.assertRaises(Problem) as raised:
                 self.store.confirm_question(ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'},
@@ -93,6 +93,22 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as missing_ticket:
             self.store.file_question(self.body(task_id='APP-999'), 'filer', 'tok-a', 'filer', self.claim['claim_token'])
         self.assertEqual(missing_ticket.exception.status, 404)
+
+    def test_bench_309_a_different_agent_family_can_confirm(self) -> None:
+        ask = self.file()
+        confirmed = self.store.confirm_question(ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'},
+                                                'tok-z', 'bullpen-check', 'bullpen-check')
+        self.assertEqual(confirmed['body']['decision'], 'confirm')
+
+    def test_bench_309_replaying_an_answer_does_not_repeat_the_ticket_change(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        request = AskResolution(ask['id'], 1, 'Wait', 'kevin', None)
+        self.store.approve_ask_from_telegram(request, '123')
+        self.store.approve_ask_from_telegram(request, '123')
+        comments = [event['body'] for event in self.store.detail(self.ticket['id'])['events']
+                    if event['body'] == 'Kevin answered: Wait']
+        self.assertEqual(len(comments), 1)
 
     def test_bench_309_declined_question_never_appears_and_is_decided_once(self) -> None:
         ask = self.file()
@@ -164,6 +180,30 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(first['id'])
         self.confirm(money['id'])
         self.assertEqual(self.open_ids(), [money['id']])
+
+    def kevin_ticket_ids(self) -> list[str]:
+        return [item['id'] for item in self.store.your_actions({'project_id': 'app'})['items']]
+
+    def test_bench_309_unconfirmed_question_is_in_no_view_for_kevin(self) -> None:
+        self.file()
+        self.assertEqual(self.store.detail(self.ticket['id'])['blocker']['resolution']['owner'], 'agent')
+        self.assertEqual(self.kevin_ticket_ids(), [])
+        self.assertEqual(self.open_ids(), [])
+
+    def test_bench_309_confirmed_question_moves_the_ticket_to_kevin(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        self.assertEqual(self.store.detail(self.ticket['id'])['blocker']['resolution']['owner'], 'user')
+        self.assertEqual(self.kevin_ticket_ids(), [self.ticket['id']])
+
+    def test_bench_309_declined_question_hands_the_ticket_back_and_reaches_no_one(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'], decision='decline')
+        ticket = self.store.detail(self.ticket['id'])
+        self.assertEqual(ticket['status'], 'ready')
+        self.assertIsNone(ticket['blocker'])
+        self.assertEqual(self.kevin_ticket_ids(), [])
+        self.assertIn(f'Question {ask["id"]} declined: Real', [event['body'] for event in ticket['events']])
 
     def test_bench_309_invalid_questions_are_refused(self) -> None:
         invalid = [

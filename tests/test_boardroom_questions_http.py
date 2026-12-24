@@ -1,0 +1,134 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.test_http import QuietHandler, Socket
+from workbench.auth import AuthSettings, AuthStore
+from workbench.errors import Problem
+from workbench.routes import KEVIN_TELEGRAM_ENV
+from workbench.store import Store
+
+KEVIN_TELEGRAM_ID = '424242'
+
+
+class BoardroomQuestionsHTTP(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'db.sqlite')
+        self.server = SimpleNamespace(store=self.store, auth_settings=AuthSettings(mode='enforce', password_hash=''))
+        self.env = mock.patch.dict(os.environ, {KEVIN_TELEGRAM_ENV: KEVIN_TELEGRAM_ID})
+        self.env.start()
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        self.filer = self.mint('filer-agent', ['workbench_write'])
+        self.reviewer = self.mint('reviewer-agent', ['workbench_write', 'question_confirm'])
+        self.approver = self.mint('approver-agent', ['workbench_write', 'boardroom_approve'])
+        self.full = self.mint('full-agent', None)
+        self.ticket = self.store.create_task(
+            {'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'filer-agent', '',
+        )
+        self.claim = self.store.claim({}, 'filer-agent', self.ticket['id'])
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.directory.cleanup()
+
+    def call(self, method: str, path: str, body: dict | None = None, extra: dict | None = None) -> tuple:
+        headers = {'Host': 'localhost', 'Connection': 'close'}
+        headers.update(extra or {})
+        raw = json.dumps(body).encode() if body is not None else b''
+        if raw:
+            headers['Content-Length'] = str(len(raw))
+        request = (
+            method + ' ' + path + ' HTTP/1.0\r\n' + ''.join(k + ': ' + v + '\r\n' for k, v in headers.items()) + '\r\n'
+        ).encode() + raw
+        socket = Socket(request)
+        QuietHandler(socket, ('127.0.0.1', 1234), self.server)
+        head, content = bytes(socket.output).split(b'\r\n\r\n', 1)
+        status = int(head.split()[1])
+        return status, head.decode(), json.loads(content) if b'application/json' in head else content
+
+    def mint(self, agent: str, capabilities: list[str] | None) -> dict:
+        return AuthStore(self.store).mint_token({'agent': agent, 'capabilities': capabilities, 'label': 'test'}, 'test')
+
+    def as_token(self, token: dict, agent: str) -> dict:
+        return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
+
+    def file_question(self) -> str:
+        status, _, body = self.call(
+            'POST', '/api/boardroom/questions',
+            {
+                'what': 'Rotate the key', 'why': 'In a log', 'recommendation': 'Rotate now',
+                'kind': 'access_or_login', 'task_id': self.ticket['id'],
+                'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}],
+            },
+            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': self.claim['claim_token']},
+        )
+        self.assertEqual(status, 201, body)
+        return body['id']
+
+    def confirm(self, ask_id: str) -> None:
+        status, _, body = self.call(
+            'POST', f'/api/boardroom/questions/{ask_id}/confirm',
+            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'},
+            extra=self.as_token(self.reviewer, 'reviewer-agent'),
+        )
+        self.assertEqual(status, 200, body)
+
+    def answer(self, ask_id: str, token: dict | None, agent: str, telegram_id: str | None = KEVIN_TELEGRAM_ID) -> int:
+        body = {'version': 1, 'outcome': 'Wait'}
+        if telegram_id is not None:
+            body['telegram_user_id'] = telegram_id
+        status, _, _ = self.call(
+            'POST', f'/api/boardroom/asks/{ask_id}/resolve', body,
+            extra=self.as_token(token, agent) if token else {},
+        )
+        return status
+
+    def test_bench_309_only_a_boardroom_approve_token_with_kevin_telegram_id_answers(self) -> None:
+        ask_id = self.file_question()
+        self.confirm(ask_id)
+        self.assertEqual(self.answer(ask_id, self.filer, 'filer-agent'), 403)
+        self.assertEqual(self.answer(ask_id, self.reviewer, 'reviewer-agent'), 403)
+        self.assertEqual(self.answer(ask_id, self.full, 'full-agent'), 403)
+        self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent', telegram_id='1'), 403)
+        self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent', telegram_id=None), 403)
+        self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent'), 200)
+
+    def test_bench_309_filing_over_http_needs_the_real_claim(self) -> None:
+        status, _, body = self.call(
+            'POST', '/api/boardroom/questions',
+            {'what': 'x', 'why': 'x', 'recommendation': 'x', 'kind': 'hands_on', 'task_id': self.ticket['id'],
+             'options': [{'label': 'a'}, {'label': 'b'}]},
+            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': 'invented'},
+        )
+        self.assertEqual(status, 403, body)
+
+    def test_bench_309_one_token_cannot_confirm_and_approve(self) -> None:
+        with self.assertRaises(Problem) as raised:
+            self.mint('both-agent', ['workbench_write', 'question_confirm', 'boardroom_approve'])
+        self.assertEqual(raised.exception.status, 400)
+
+    def test_bench_309_full_access_token_cannot_confirm(self) -> None:
+        ask_id = self.file_question()
+        status, _, _ = self.call(
+            'POST', f'/api/boardroom/questions/{ask_id}/confirm',
+            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'},
+            extra=self.as_token(self.full, 'full-agent'),
+        )
+        self.assertEqual(status, 403)
+
+    def test_bench_309_unconfirmed_question_is_not_listed_to_agents_without_the_right_token(self) -> None:
+        self.file_question()
+        status, _, _ = self.call(
+            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.filer, 'filer-agent'),
+        )
+        self.assertEqual(status, 403)
+        status, _, body = self.call(
+            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.reviewer, 'reviewer-agent'),
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body['count'], 1)

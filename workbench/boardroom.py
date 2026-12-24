@@ -277,11 +277,13 @@ class Confirmer:
     actor: str
 
 
+def agent_family(agent: str) -> str:
+    return agent.strip().casefold().split('-', 1)[0]
+
+
 def same_agent_family(first: str, second: str) -> bool:
-    first, second = first.strip(), second.strip()
-    if first in ('', 'unknown') or second in ('', 'unknown'):
-        return True
-    return first == second or first.startswith(second + '-') or second.startswith(first + '-')
+    family = agent_family(first)
+    return family in ('', 'unknown') or agent_family(second) in ('', 'unknown') or family == agent_family(second)
 
 
 def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer: Confirmer) -> dict:

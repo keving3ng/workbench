@@ -573,8 +573,9 @@ def resolve_ask(c: RouteContext) -> Response:
         return ok(c.store.resolve_request(request, human=True))
     if c.store.ask_is_question(request.ask_id):
         require(
-            c.capabilities is not None and 'boardroom_approve' in c.capabilities,
-            'Answering a question needs a token granted boardroom_approve', 403,
+            c.capabilities is not None and 'boardroom_approve' in c.capabilities
+            and 'question_confirm' not in c.capabilities,
+            'Answering a question needs a token granted boardroom_approve and not question_confirm', 403,
         )
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
     approvable = telegram_user_id is not None and is_kevin_telegram(telegram_user_id)
@@ -620,6 +621,7 @@ def pending_boardroom_questions(c: RouteContext) -> Response:
 
 def confirm_boardroom_question(c: RouteContext) -> Response:
     require(can_confirm_questions(c), 'Confirming a question needs a token granted question_confirm', 403)
+    require('boardroom_approve' not in c.capabilities, 'A token that can approve cannot also confirm', 403)
     return ok(c.store.confirm_question(c.params['id'], c.body(), c.bearer_id, c.bearer_agent, c.actor))
 
 

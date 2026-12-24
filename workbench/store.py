@@ -23,7 +23,6 @@ from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
     Confirmer,
-    answered_before,
     check_decision_slot,
     confirm_question,
     ensure_boardroom_table,
@@ -1180,13 +1179,48 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def confirm_question(self, ask_id: str, data: dict, bearer_id: str, bearer_agent: str, actor: str) -> dict:
         with self.transaction() as db:
-            return confirm_question(db, ask_id, data, Confirmer(bearer_id, bearer_agent, actor))
+            confirmation = confirm_question(db, ask_id, data, Confirmer(bearer_id, bearer_agent, actor))
+            question = json.loads(live_ask_row(db, ask_id)['body'])
+            if not self.blocked_for_question(db, question['task_id'], ask_id):
+                return confirmation
+            if confirmation['body']['decision'] == 'confirm':
+                self.set_question_blocker(
+                    db, question['task_id'], ask_id, ('user', f'Answer question {ask_id} in Telegram'), actor,
+                )
+            else:
+                self.hand_back_declined_question(db, question['task_id'], ask_id, confirmation['body'], actor)
+            return confirmation
+
+    def blocked_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str) -> bool:
+        row = db.execute(
+            "SELECT 1 FROM tasks WHERE id = ? AND status = 'blocked' AND json_extract(blocker, '$.reason') LIKE ?",
+            (task_id, f'%{ask_id}%'),
+        ).fetchone()
+        return row is not None
+
+    def hand_back_declined_question(self, db: sqlite3.Connection, task_id: str, ask_id: str,
+                                    decline: dict, actor: str) -> None:
+        now = time.time()
+        db.execute(
+            "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+            "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
+            (now, actor, task_id, f'%{ask_id}%'),
+        )
+        project = self.project_of(db, task_id)
+        self.event(db, task_id, project, 'comment', actor, f"Question {ask_id} declined: {decline['reason']}")
 
     def block_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> None:
+        self.set_question_blocker(
+            db, task_id, ask_id, ('agent', f'Waiting for a second agent to confirm question {ask_id}'), actor,
+        )
+
+    def set_question_blocker(self, db: sqlite3.Connection, task_id: str, ask_id: str, waiting: tuple[str, str],
+                             actor: str) -> None:
+        owner, action = waiting
         blocker = validate_blocker({
             'cause': 'user_input',
             'reason': f'Waiting on Kevin: {ask_id}',
-            'resolution': {'owner': 'user', 'action': f'Answer question {ask_id} in Telegram'},
+            'resolution': {'owner': owner, 'action': action},
         })
         now = time.time()
         db.execute(
@@ -1202,20 +1236,17 @@ e.kind='completed_at_unknown')""").fetchall():
             question = json.loads(live_ask_row(db, ask_id)['body'])
             option = next(item for item in question['options'] if item['label'] == outcome)
             ticket = db.execute(
-                "SELECT id, project_id, status, version, json_extract(blocker, '$.reason') AS blocker_reason "
-                'FROM tasks WHERE id = ?', (question['task_id'],),
+                'SELECT id, project_id, version FROM tasks WHERE id = ?', (question['task_id'],),
             ).fetchone()
-            if ticket is None:
+            if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
                 return
             self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-            if ticket['status'] != 'blocked' or ask_id not in (ticket['blocker_reason'] or ''):
-                return
         if option['next'] == 'done':
-            self.complete_answered_ticket(ticket['id'], ticket['version'], outcome, actor)
+            self.complete_answered_ticket(ticket['id'], ticket['version'], outcome, actor, ask_id)
             return
-        self.return_ticket_to_agent(ticket['id'], actor)
+        self.return_ticket_to_agent(ticket['id'], ask_id, actor)
 
-    def complete_answered_ticket(self, task_id: str, version: int, outcome: str, actor: str) -> None:
+    def complete_answered_ticket(self, task_id: str, version: int, outcome: str, actor: str, ask_id: str) -> None:
         try:
             self.update_task(task_id, {'version': version, 'status': 'done', 'result': f'Kevin answered: {outcome}'},
                              actor, '')
@@ -1223,19 +1254,20 @@ e.kind='completed_at_unknown')""").fetchall():
             with self.transaction() as db:
                 self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
                            f'Could not complete after the answer, back to an agent: {problem.message}')
-            self.return_ticket_to_agent(task_id, actor)
+            self.return_ticket_to_agent(task_id, ask_id, actor)
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
         return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
 
-    def return_ticket_to_agent(self, task_id: str, actor: str) -> None:
+    def return_ticket_to_agent(self, task_id: str, ask_id: str, actor: str) -> None:
         with self.transaction() as db:
-            now = time.time()
-            db.execute(
-                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (now, actor, task_id),
+            cursor = db.execute(
+                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+                "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
+                (time.time(), actor, task_id, f'%{ask_id}%'),
             )
-            self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
+            if cursor.rowcount:
+                self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
 
     def ask_is_question(self, ask_id: str) -> bool:
         with self.connect() as db:
@@ -1246,13 +1278,12 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             if telegram_user_id is None:
                 refuse_web_answer_to_question(db, request.ask_id)
-            first_answer = not answered_before(db, request.ask_id, request.version)
             record = resolve_ask(db, request)
             payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
                 payload['telegram_user_id'] = telegram_user_id
             self.event(db, None, None, 'ask_resolved', request.actor, json.dumps(payload, sort_keys=True))
-        if first_answer and self.ask_is_question(request.ask_id):
+        if self.ask_is_question(request.ask_id):
             self.apply_question_answer(request.ask_id, request.outcome, request.actor)
         return record
 
