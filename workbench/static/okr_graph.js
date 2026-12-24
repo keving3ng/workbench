@@ -59,9 +59,10 @@ function weekStart(day) {
 function median(values) {
 	const sorted = [...values].sort((a, b) => a - b);
 	const middle = Math.floor(sorted.length / 2);
-	return sorted.length % 2
+	const exact = sorted.length % 2
 		? sorted[middle]
 		: (sorted[middle - 1] + sorted[middle]) / 2;
+	return Math.round(exact * 100) / 100;
 }
 
 function groupPoints(points, grouping) {
@@ -80,7 +81,7 @@ function groupPoints(points, grouping) {
 
 function trendline(points, span) {
 	if (points.length < TREND_MIN_SAMPLES) return null;
-	const xs = points.map((point) => dayDifference(span.from, point.day));
+	const xs = points.map((point) => plotOffset(span, point.day));
 	const ys = points.map((point) => point.value);
 	const meanX = xs.reduce((sum, x) => sum + x, 0) / xs.length;
 	const meanY = ys.reduce((sum, y) => sum + y, 0) / ys.length;
@@ -99,9 +100,14 @@ function trendline(points, span) {
 	};
 }
 
+function plotOffset(span, day) {
+	const last = windowLength(span) - 1;
+	return Math.min(Math.max(dayDifference(span.from, day), 0), last);
+}
+
 function xFor(span, day) {
 	const last = windowLength(span) - 1;
-	const offset = Math.min(Math.max(dayDifference(span.from, day), 0), last);
+	const offset = plotOffset(span, day);
 	const fraction = last ? offset / last : 0.5;
 	return CHART.pad + fraction * (CHART.width - 2 * CHART.pad);
 }

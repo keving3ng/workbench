@@ -80,7 +80,9 @@ function validCustom(from, to) {
 }
 
 function isDay(text) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(text ?? '') && !Number.isNaN(Date.parse(`${text}T00:00:00Z`));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text ?? '')) return false;
+  const parsed = Date.parse(`${text}T00:00:00Z`);
+  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === text;
 }
 
 function readGraphState(search) {
@@ -203,7 +205,11 @@ function rangeButton(days) {
   button.type = 'button';
   button.textContent = `${days} days`;
   button.dataset.days = String(days);
-  button.addEventListener('click', () => changeGraphs({ days, custom: null }));
+  button.addEventListener('click', () => {
+    document.getElementById('graph-from').value = '';
+    document.getElementById('graph-to').value = '';
+    changeGraphs({ days, custom: null });
+  });
   return button;
 }
 
@@ -260,8 +266,10 @@ function syncRangeBar() {
   }
   document.getElementById('graph-compare').checked = graphState.compare;
   document.getElementById('graph-grouping').value = graphState.grouping;
-  document.getElementById('graph-from').value = graphState.custom ? graphState.custom.from : '';
-  document.getElementById('graph-to').value = graphState.custom ? graphState.custom.to : '';
+  if (graphState.custom) {
+    document.getElementById('graph-from').value = graphState.custom.from;
+    document.getElementById('graph-to').value = graphState.custom.to;
+  }
   document.getElementById('graph-range').textContent = `Showing ${span.from} to ${span.to} (${windowLength(span)} days)`;
 }
 

@@ -41,7 +41,7 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   assert.ok(svg.children.some((node) => node.attrs.class === 'trend'));
 });
 
-test('a chart keeps week dots and trendline ends inside the plot, and bad dates are refused', () => {
+test('a chart keeps week dots and trendline ends inside the plot', () => {
   const graph = loadGraph();
   const span = { from: '2026-12-17', to: '2026-12-23' };
   const host = new Node('div');
@@ -50,5 +50,7 @@ test('a chart keeps week dots and trendline ends inside the plot, and bad dates 
   const svg = host.children[0];
   const dot = svg.children.find((node) => node.attrs.class === 'dot');
   assert.ok(Number(dot.attrs.cx) >= 28 && Number(dot.attrs.cx) <= 612);
+  const trend = svg.children.find((node) => node.attrs.class === 'trend');
+  for (const edge of [trend.attrs.y1, trend.attrs.y2]) assert.ok(Number(edge) >= 0 && Number(edge) <= 220);
 });
 
