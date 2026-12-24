@@ -99,11 +99,25 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertAlmostEqual(self.store.detail(task['id'])['blocker']['check_after'], now + DAY + 2 * DAY, delta=60)
         current = self.store.detail(task['id'])
         changed = {'cause': 'custom', 'reason': 'Waiting for the release',
-                   'resolution': {'owner': 'agent', 'action': 'Check the new build'}}
+                   'resolution': {'owner': 'agent', 'action': 'Check the new build', 'url': 'https://example.test/build-2'}}
         self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
                                             'blocker': changed}, 'agent', '')
         retried = self.store.expire_blocks(now + 10 * DAY)[0]
         self.assertEqual((retried['result'], retried['to']), ('retry_changed_evidence', 'ready'))
+
+    def test_bench_252_reworded_reason_for_the_same_wait_still_backs_off(self) -> None:
+        task = self.blocked()
+        now = time.time() + 2 * DAY
+        self.store.expire_blocks(now)
+        results = []
+        for step, wording in enumerate(('Waiting for the release', 'Still waiting on the release build',
+                                        'Release not yet live', 'Waiting for the next deploy'), start=1):
+            current = self.store.detail(task['id'])
+            self.store.update_task(task['id'], {'version': current['version'], 'status': 'blocked',
+                                                'blocker': self.blocker(reason=wording)}, 'agent', '')
+            results.append(self.store.expire_blocks(now + step * 10 * DAY)[0]['result'])
+        self.assertEqual(results, ['backed_off', 'stale', 'stale', 'stale'])
+        self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
 
     def test_bench_252_stale_waits_are_reported_once_a_day_in_the_task_history(self) -> None:
         task = self.blocked()

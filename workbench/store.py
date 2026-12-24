@@ -248,7 +248,8 @@ TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
 
 def evidence_of(blocker: dict) -> tuple:
-    return (blocker.get('reason'), (blocker.get('resolution') or {}).get('action'))
+    resolution = blocker.get('resolution') or {}
+    return (resolution.get('owner'), resolution.get('task_id'), resolution.get('url'))
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
@@ -3681,13 +3682,21 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def _unchanged_expiries(self, db: sqlite3.Connection, key: str) -> int:
+        rows = db.execute(
+            'SELECT body FROM events WHERE task_id=? AND kind=? AND json_valid(body) ORDER BY id DESC',
+            (key, BLOCK_EXPIRED),
+        ).fetchall()
+        count = 0
+        for row in rows:
+            if json.loads(row[0])['result'] == 'retry_changed_evidence':
+                break
+            count += 1
+        return count
+
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
-        expiry = 1 + db.execute(
-            'SELECT count(*) FROM events WHERE kind=? AND task_id=? AND json_valid(body) '
-            "AND json_extract(body,'$.reason')=?",
-            (BLOCK_EXPIRED, row['id'], blocker['reason']),
-        ).fetchone()[0]
+        expiry = 1 + self._unchanged_expiries(db, row['id'])
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or evidence_of(prior['blocker']) != evidence_of(blocker)
         if changed:
