@@ -112,9 +112,12 @@ def validate_condition(value: object) -> dict | None:
     if value is None:
         return None
     require(isinstance(value, dict), 'blocker resolution condition must be an object. ' + CONDITION_SHAPE)
+    if value.get('kind') == 'hold_cleared':
+        return validate_hold_cleared(value)
     require(set(value) == {'kind', 'project', 'commit'},
             'blocker resolution condition needs kind, project and commit. ' + CONDITION_SHAPE)
-    require(value['kind'] == 'commit_live', 'blocker resolution condition kind must be commit_live. ' + CONDITION_SHAPE)
+    require(value['kind'] == 'commit_live',
+            'blocker resolution condition kind must be commit_live or hold_cleared. ' + CONDITION_SHAPE)
     project = string(value, 'project', required=True, limit=100)
     commit = string(value, 'commit', required=True, limit=40)
     require(COMMIT_PATTERN.match(commit) is not None,
@@ -122,4 +125,11 @@ def validate_condition(value: object) -> dict | None:
     return {'kind': 'commit_live', 'project': project, 'commit': commit}
 
 
-CONDITION_SHAPE = 'Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"}.'
+def validate_hold_cleared(value: dict) -> dict:
+    require(set(value) == {'kind', 'label'},
+            'blocker resolution condition hold_cleared needs kind and label. ' + CONDITION_SHAPE)
+    return {'kind': 'hold_cleared', 'label': string(value, 'label', required=True, limit=100)}
+
+
+CONDITION_SHAPE = ('Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"} or '
+                   '{"kind": "hold_cleared", "label": "<ticket label>"}.')

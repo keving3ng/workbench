@@ -56,11 +56,12 @@ BLOCKER = {
                 'condition': {
                     'type': 'object',
                     'additionalProperties': False,
-                    'required': ['kind', 'project', 'commit'],
+                    'required': ['kind'],
                     'properties': {
-                        'kind': {'type': 'string', 'enum': ['commit_live']},
+                        'kind': {'type': 'string', 'enum': ['commit_live', 'hold_cleared']},
                         'project': TEXT,
                         'commit': TEXT,
+                        'label': TEXT,
                     },
                 },
             },

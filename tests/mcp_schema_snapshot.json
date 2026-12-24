@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 39,
+  "mcp_schema_version": 40,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -135,8 +135,12 @@
                           },
                           "kind": {
                             "enum": [
-                              "commit_live"
+                              "commit_live",
+                              "hold_cleared"
                             ],
+                            "type": "string"
+                          },
+                          "label": {
                             "type": "string"
                           },
                           "project": {
@@ -144,9 +148,7 @@
                           }
                         },
                         "required": [
-                          "kind",
-                          "project",
-                          "commit"
+                          "kind"
                         ],
                         "type": "object"
                       },
@@ -600,8 +602,12 @@
                     },
                     "kind": {
                       "enum": [
-                        "commit_live"
+                        "commit_live",
+                        "hold_cleared"
                       ],
+                      "type": "string"
+                    },
+                    "label": {
                       "type": "string"
                     },
                     "project": {
@@ -609,9 +615,7 @@
                     }
                   },
                   "required": [
-                    "kind",
-                    "project",
-                    "commit"
+                    "kind"
                   ],
                   "type": "object"
                 },
@@ -1384,8 +1388,12 @@
                     },
                     "kind": {
                       "enum": [
-                        "commit_live"
+                        "commit_live",
+                        "hold_cleared"
                       ],
+                      "type": "string"
+                    },
+                    "label": {
                       "type": "string"
                     },
                     "project": {
@@ -1393,9 +1401,7 @@
                     }
                   },
                   "required": [
-                    "kind",
-                    "project",
-                    "commit"
+                    "kind"
                   ],
                   "type": "object"
                 },
@@ -2102,8 +2108,12 @@
                     },
                     "kind": {
                       "enum": [
-                        "commit_live"
+                        "commit_live",
+                        "hold_cleared"
                       ],
+                      "type": "string"
+                    },
+                    "label": {
                       "type": "string"
                     },
                     "project": {
@@ -2111,9 +2121,7 @@
                     }
                   },
                   "required": [
-                    "kind",
-                    "project",
-                    "commit"
+                    "kind"
                   ],
                   "type": "object"
                 },

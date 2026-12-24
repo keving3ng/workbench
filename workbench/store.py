@@ -254,7 +254,7 @@ def evidence_of(blocker: dict) -> tuple:
     resolution = blocker.get('resolution') or {}
     condition = resolution.get('condition') or {}
     return (resolution.get('owner'), resolution.get('task_id'), resolution.get('url'),
-            condition.get('project'), condition.get('commit'))
+            condition.get('project'), condition.get('commit'), condition.get('label'))
 BLOCK_DATE_SPREAD_SECONDS = 48 * 3600
 DELIVERY_AMEND_STATUSES = ('done', 'review')
 
@@ -3016,7 +3016,7 @@ ORDER BY e.id DESC LIMIT ?""",
             waits_on_task=bool(named) and owner!='user'
             if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
                 continue
-            if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, blocker):
+            if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, row['id'], blocker):
                 continue
             if db.execute(
                 "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
@@ -3705,16 +3705,23 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             count += 1
         return count
 
-    def _condition_met(self, db: sqlite3.Connection, blocker: dict) -> bool:
+    def _condition_met(self, db: sqlite3.Connection, key: str, blocker: dict) -> bool:
         condition = (blocker.get('resolution') or {}).get('condition')
         if not condition:
             return False
+        if condition['kind'] == 'hold_cleared':
+            return self._label_cleared(db, key, condition['label'])
         wanted = condition['commit']
         rows = db.execute('SELECT covers FROM live_releases WHERE project_id=?', (condition['project'],)).fetchall()
         return any(
             commit.startswith(wanted) or wanted.startswith(commit)
             for row in rows for commit in json.loads(row[0])
         )
+
+    @staticmethod
+    def _label_cleared(db: sqlite3.Connection, key: str, label: str) -> bool:
+        row = db.execute('SELECT labels FROM tasks WHERE id=?', (key,)).fetchone()
+        return row is not None and label not in json.loads(row[0])
 
     def record_live_release(
         self, project_id: str, data: dict, actor: str, human: bool = False, authenticated: bool = False,
@@ -3755,7 +3762,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         expiry = 1 + self._unchanged_expiries(db, row['id'])
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
-        if self._condition_met(db, blocker):
+        if self._condition_met(db, row['id'], blocker):
             result, stays, check_after = 'retry_condition_met', False, None
         elif blocker.get('resolution', {}).get('condition') and expiry >= BLOCK_EXPIRY_LIMIT:
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS

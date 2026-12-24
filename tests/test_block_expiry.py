@@ -153,6 +153,23 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertNotIn(waiting['id'], released)
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
 
+    def test_bench_252_hold_cleared_wait_goes_ready_only_once_the_label_is_removed(self) -> None:
+        condition = {'kind': 'hold_cleared', 'label': 'human-only'}
+        blocker = self.blocker(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'blocked',
+                                       'labels': ['human-only'], 'blocker': blocker}, 'agent')
+        self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET labels='[]' WHERE id=?", (task['id'],))
+        met = self.store.expire_blocks(time.time() + 2 * DAY)
+        self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
+
+    def test_bench_252_hold_cleared_condition_takes_only_a_label(self) -> None:
+        for condition in ({'kind': 'hold_cleared', 'label': 'human-only', 'commit': 'abc1234'},
+                          {'kind': 'hold_cleared'}):
+            with self.subTest(condition=condition), self.assertRaises(Problem):
+                self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+
     def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
         self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})

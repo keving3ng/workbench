@@ -414,9 +414,8 @@ Tickets still waiting on an unfinished dependency are left alone, and blocks own
 by anyone other than `agent` (including `user` and `shared`) are never reopened. The
 third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
-coming back". A wait may name `resolution.condition` (`{"kind": "commit_live", "project",
-"commit"}`, agent-owned only); the sweep returns it to Ready when the caller's live check
-says the commit is live. On upgrade, blocked agent-owned tickets with neither a date nor a
+coming back". A wait may name `resolution.condition`, agent-owned only: `{"kind": "commit_live", "project",
+"commit"}` returns it to Ready once a live release record covers the commit (POST /api/live-releases, human sessions and authenticated listed writers only), and `{"kind": "hold_cleared", "label"}` returns it once the ticket no longer carries that label. On upgrade, blocked agent-owned tickets with neither a date nor a
 `task_id` get a `check_after` spread evenly over the next 48 hours.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after
