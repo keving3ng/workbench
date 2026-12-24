@@ -27,6 +27,7 @@ from workbench.boardroom import (
     confirm_question,
     ensure_boardroom_table,
     file_question,
+    filer_identity,
     flagged_thread_closes,
     initiative_summary,
     insert_record,
@@ -40,6 +41,7 @@ from workbench.boardroom import (
     open_thread_record,
     pending_questions,
     post_record,
+    recently_withdrawn_same_question,
     record_view,
     refuse_web_answer_to_question,
     require_filing_claim,
@@ -50,8 +52,11 @@ from workbench.boardroom import (
     search_records,
     thread_close_body,
     thread_view,
+    unconfirmed_question_ids,
+    usable_agent_name,
     validate_ask,
     validate_record,
+    withdraw_question_record,
 )
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
@@ -207,6 +212,28 @@ PRIORITY_STALL_SECONDS = 300
 NO_PROGRESS_SECONDS = 45 * 60
 NEXT_TASK_RECOVERY_REASON = 'Lease expired; taken over by next_task'
 CLAIM_START_KINDS = ('claim','claim_recovered','claim_resumed','claim_transferred')
+
+
+def event_body_object(text: str | None) -> dict:
+    try:
+        parsed = json.loads(text or '{}')
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def ticket_claim_owners(db: sqlite3.Connection, task_id: str, current_owner: str) -> list[str]:
+    rows = db.execute(
+        f"SELECT actor, body FROM events WHERE task_id=? AND kind IN ({','.join('?' * len(CLAIM_START_KINDS))})",
+        (task_id.strip().upper(), *CLAIM_START_KINDS),
+    ).fetchall()
+    owners = [current_owner]
+    for row in rows:
+        owners.append(row['actor'])
+        body = event_body_object(row['body'])
+        if body.get('new_owner'):
+            owners.append(str(body['new_owner']))
+    return sorted({owner for owner in owners if owner})
 
 
 def last_claim_event(db: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
@@ -1170,10 +1197,40 @@ e.kind='completed_at_unknown')""").fetchall():
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
         with self.transaction() as db:
             claim_owner = require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
-            filer = {'token_id': bearer_id, 'agent': bearer_agent, 'claim_owner': claim_owner}
+            require(not recently_withdrawn_same_question(db, body, time.time()),
+                    'This question was withdrawn within the last 7 days; file it with a new reason', 409)
+            owners = ticket_claim_owners(db, str(body.get('task_id', '')), claim_owner)
+            require(all(usable_agent_name(name) for name in [bearer_agent, *owners]),
+                    'Filing a question needs agent names that identify the agent', 403)
+            filer = {'token_id': bearer_id, 'agent': bearer_agent, 'claim_owners': owners}
             question = file_question(db, body, actor, filer)
             self.block_ticket_for_question(db, question['body']['task_id'], question['id'], actor)
             return question
+
+    def withdraw_question(self, ask_id: str, actor: str, bearer_id: str | None, reason: str) -> dict:
+        with self.transaction() as db:
+            if bearer_id is not None:
+                filer = filer_identity(db, ask_id)
+                require(bearer_id != '' and bearer_id == filer['token_id'],
+                        'Only the agent that filed the question can withdraw it', 403)
+            task_id = withdraw_question_record(db, ask_id, actor, reason)
+            self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
+                       f'Question {ask_id} withdrawn: {reason}')
+        self.return_ticket_to_agent(task_id, ask_id, actor)
+        return {'id': ask_id, 'status': 'withdrawn', 'reason': reason}
+
+    def withdraw_stale_questions(self, now: float | None = None) -> list[str]:
+        with self.connect() as db:
+            ids = unconfirmed_question_ids(db, time.time() if now is None else now)
+        for ask_id in ids:
+            self.withdraw_question(ask_id, 'system', None, 'nobody confirmed this needs Kevin')
+        return ids
+
+    def withdraw_open_question_for_human(self, task_id: str, actor: str) -> None:
+        with self.connect() as db:
+            question_id = open_question_id(db, task_id)
+        if question_id is not None:
+            self.withdraw_question(question_id, actor, None, 'Kevin changed the ticket on the web')
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1267,6 +1324,7 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             if telegram_user_id is None:
                 refuse_web_answer_to_question(db, request.ask_id)
+            require(live_ask_row(db, request.ask_id)['status'] != 'withdrawn', 'This question was withdrawn', 409)
             record = resolve_ask(db, request)
             payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
@@ -3781,13 +3839,13 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def expire_blocks(self, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else float(now)
         expired = []
+        open_clause = not_open_question_sql('t.id')
         with self.transaction() as db:
             rows = db.execute(
                 f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
                 AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
                 AND json_extract(t.blocker,'$.check_after')<=?
-                AND NOT EXISTS (SELECT 1 FROM boardroom_records r WHERE r.kind='ask'
-                    AND json_extract(r.body,'$.question')=1 AND t.blocker LIKE '%' || r.id || '%')
+                AND {open_clause}
                 AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
                     WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
                 ORDER BY t.id""",

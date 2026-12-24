@@ -187,6 +187,45 @@ class BoardroomQuestions(unittest.TestCase):
             )
         self.assertEqual(refused.exception.status, 403)
 
+    def test_bench_309_filing_agent_can_withdraw_and_the_ticket_goes_back(self) -> None:
+        ask = self.file()
+        self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
+        ticket = self.store.detail(self.ticket['id'])
+        self.assertEqual((ticket['status'], ticket['blocker']), ('ready', None))
+        self.assertEqual(self.open_ids(), [])
+        with self.assertRaises(Problem) as answered:
+            self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.assertEqual(answered.exception.status, 409)
+
+    def test_bench_309_other_token_cannot_withdraw_a_question(self) -> None:
+        ask = self.file()
+        with self.assertRaises(Problem) as refused:
+            self.store.withdraw_question(ask['id'], 'reviewer', 'tok-b', 'nope')
+        self.assertEqual(refused.exception.status, 403)
+
+    def test_bench_309_unconfirmed_question_is_withdrawn_after_a_day_and_confirmed_one_stays(self) -> None:
+        unconfirmed = self.file()
+        self.new_ticket()
+        confirmed = self.file()
+        self.confirm(confirmed['id'])
+        withdrawn = self.store.withdraw_stale_questions(time.time() + 2 * 86400)
+        self.assertEqual(withdrawn, [unconfirmed['id']])
+        self.assertIn(confirmed['id'], self.open_ids())
+
+    def test_bench_309_same_question_within_a_week_needs_a_new_reason(self) -> None:
+        ask = self.file()
+        self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
+        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
+        with self.assertRaises(Problem) as repeated:
+            self.file(self.body())
+        self.assertEqual(repeated.exception.status, 409)
+        self.file(self.body(why='A different reason'))
+
+    def test_bench_309_filer_named_unknown_is_refused(self) -> None:
+        with self.assertRaises(Problem) as refused:
+            self.store.file_question(self.body(), 'filer', 'tok-a', 'unknown', self.claim['claim_token'])
+        self.assertEqual(refused.exception.status, 403)
+
     def test_bench_309_answer_outside_the_options_is_refused(self) -> None:
         ask = self.file()
         self.confirm(ask['id'])

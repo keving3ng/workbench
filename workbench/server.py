@@ -430,6 +430,8 @@ class LeaseSweeper(ScheduleTicker):
     def tick(self) -> None:
         for item in self.store.requeue_expired_claims(grace_seconds=self.grace_seconds):
             LOG.info('Requeued %s: lease of %s expired', item['id'], item['old_owner'])
+        for ask_id in self.store.withdraw_stale_questions():
+            LOG.info('Question %s withdrawn: nobody confirmed it', ask_id)
         for item in self.store.expire_blocks():
             LOG.info('Block on %s expired (%s, to %s, expiry %s)', item['id'], item['result'], item['to'],
                      item['expiry'])

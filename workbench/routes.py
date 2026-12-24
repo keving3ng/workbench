@@ -466,12 +466,19 @@ def task_detail(c: RouteContext) -> Response:
 
 
 def update_task(c: RouteContext) -> Response:
+    withdraw_for_kevin(c)
     return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token, authenticated=c.authenticated))
+
+
+def withdraw_for_kevin(c: RouteContext) -> None:
+    if c.human_session:
+        c.store.withdraw_open_question_for_human(c.params['id'], c.actor)
 
 
 def transition_task(status: str) -> Callable[[RouteContext], Response]:
     def handler(c: RouteContext) -> Response:
         body = {**c.body(), 'status': status}
+        withdraw_for_kevin(c)
         return ok(c.store.update_task(c.params['id'], body, c.actor, c.token, authenticated=c.authenticated))
     handler.__name__ = f'{status}_transition'
     return handler
@@ -614,6 +621,12 @@ def can_confirm_questions(c: RouteContext) -> bool:
 def pending_boardroom_questions(c: RouteContext) -> Response:
     require(can_confirm_questions(c), 'Listing unconfirmed questions needs a question_confirm token', 403)
     return ok(c.store.pending_questions())
+
+
+def withdraw_boardroom_question(c: RouteContext) -> Response:
+    require(c.human_session or c.bearer_id != '', 'Withdrawing a question needs its filing agent or Kevin', 403)
+    reason = str(c.body().get('reason', '')).strip() or 'withdrawn by the filing agent'
+    return ok(c.store.withdraw_question(c.params['id'], c.actor, None if c.human_session else c.bearer_id, reason))
 
 
 def confirm_boardroom_question(c: RouteContext) -> Response:
@@ -776,6 +789,7 @@ ROUTES = (
     route('POST', '/api/boardroom/questions', file_boardroom_question),
     route('GET', '/api/boardroom/questions/pending', pending_boardroom_questions),
     route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
+    route('POST', '/api/boardroom/questions/{id}/withdraw', withdraw_boardroom_question),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),

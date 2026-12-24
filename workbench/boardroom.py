@@ -284,6 +284,10 @@ def agent_family(agent: str) -> str:
     return agent.strip().casefold().split('-', 1)[0]
 
 
+def usable_agent_name(agent: str) -> bool:
+    return agent_family(agent) not in ('', 'unknown')
+
+
 def same_agent_family(first: str, second: str) -> bool:
     family = agent_family(first)
     return family in ('', 'unknown') or agent_family(second) in ('', 'unknown') or family == agent_family(second)
@@ -299,9 +303,8 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     require(confirmer.token_id != filer['token_id'], 'The token that filed a question cannot confirm it', 403)
     require(not same_agent_family(confirmer.agent, filer['agent']) and confirmer.actor != row['created_by'],
             'An agent cannot confirm its own question', 403)
-    claim_owner = filer.get('claim_owner', '')
-    require(not (claim_owner and same_agent_family(confirmer.agent, claim_owner)),
-            'The agent that held the ticket when the question was filed cannot confirm it', 403)
+    require(not any(same_agent_family(confirmer.agent, owner) for owner in filer.get('claim_owners', [])),
+            'An agent that held the ticket cannot confirm its question', 403)
     version = data.get('version')
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(version == body['version'], f'Question {ask_id} version {version} is stale; reload and try again', 409)
@@ -320,7 +323,7 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone())
 
 
-OPEN_QUESTION_SQL = """r.kind='ask' AND json_extract(r.body,'$.question')=1
+OPEN_QUESTION_SQL = """r.kind='ask' AND r.status='live' AND json_extract(r.body,'$.question')=1
     AND NOT EXISTS (SELECT 1 FROM boardroom_records x WHERE x.kind='ask_resolution' AND x.subject_key=r.id||'@v1')
     AND NOT EXISTS (SELECT 1 FROM boardroom_records c WHERE c.kind='ask_confirmation' AND c.subject_key=r.id
         AND json_extract(c.body,'$.decision')='decline')"""
@@ -338,6 +341,51 @@ def open_question_id(db: sqlite3.Connection, task_id: str) -> str | None:
         (task_id.strip().upper(),),
     ).fetchone()
     return row['id'] if row is not None else None
+
+
+WITHDRAW_RECENT_SECONDS = 7 * 24 * 3600
+UNCONFIRMED_WITHDRAW_SECONDS = 24 * 3600
+
+
+def question_is_decided(db: sqlite3.Connection, ask_id: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ?", (ask_id,),
+    ).fetchone() is not None
+
+
+def withdraw_question_record(db: sqlite3.Connection, ask_id: str, actor: str, reason: str) -> str:
+    row = live_ask_row(db, ask_id)
+    body = json.loads(row['body'])
+    require(is_question(body), f'Ask {ask_id} is not a question', 409)
+    require(row['status'] == 'live', f'Question {ask_id} is already withdrawn or closed', 409)
+    require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
+    db.execute("UPDATE boardroom_records SET status = 'withdrawn' WHERE id = ?", (ask_id,))
+    insert_record(db, 'ask_withdrawal', ask_id, {'reason': reason}, actor)
+    return body['task_id']
+
+
+def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: float) -> bool:
+    row = db.execute(
+        """SELECT 1 FROM boardroom_records r JOIN boardroom_records w
+        ON w.kind = 'ask_withdrawal' AND w.subject_key = r.id
+        WHERE r.kind = 'ask' AND json_extract(r.body,'$.question') = 1
+        AND json_extract(r.body,'$.task_id') = ? AND json_extract(r.body,'$.what') = ?
+        AND json_extract(r.body,'$.why') = ? AND w.created_at >= ? LIMIT 1""",
+        (body['task_id'], body['what'], body['why'], now - WITHDRAW_RECENT_SECONDS),
+    ).fetchone()
+    return row is not None
+
+
+def unconfirmed_question_ids(db: sqlite3.Connection, now: float) -> list[str]:
+    rows = db.execute(
+        """SELECT id, body FROM boardroom_records WHERE kind = 'ask' AND status = 'live'
+        AND created_at <= ? ORDER BY created_at, id""",
+        (now - UNCONFIRMED_WITHDRAW_SECONDS,),
+    ).fetchall()
+    return [
+        row['id'] for row in rows
+        if is_question(json.loads(row['body'])) and not question_is_decided(db, row['id'])
+    ]
 
 
 def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:
