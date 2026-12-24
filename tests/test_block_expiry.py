@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from proof_fixture import good_proof
+from proof_fixture import finished_wait, release_and_reevaluate
 
 from workbench.auth import exact_token_agent
 from workbench.errors import Problem
@@ -283,15 +283,6 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
 
-    def finished_wait(self, sha: str, proof_sha: str, open_check: bool = False,
-                      labels: list[str] | None = None) -> dict:
-        proof = good_proof(proof_sha)
-        condition = dict(kind='finished_live', project='app', commit=sha, proof=proof, open_check=open_check)
-        task = self.blocked(resolution={'owner': 'agent', 'action': 'Ships', 'condition': condition})
-        if labels:
-            self.store.update_task(task['id'], {'version': task['version'], 'labels': labels}, 'agent', '')
-        return self.store.detail(task['id'])
-
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         cases = [
             ('closes with its proof', 'aaa1111', {}, 'aaa1111', 'done'),
@@ -301,11 +292,8 @@ class BlockExpiryBench157(unittest.TestCase):
         ]
         for name, commit, options, proof_sha, expected in cases:
             with self.subTest(name):
-                task = self.finished_wait(commit, proof_sha, **options)
-                self.store.record_live_release('app', {'commit_sha': commit, 'release_id': commit,
-                                                      'covers': [commit]}, 'claude-mac', human=True)
-                with self.store.transaction() as db:
-                    self.store.reevaluate_reviews_in(db, 'test')
+                task = finished_wait(self, commit, proof_sha, **options)
+                release_and_reevaluate(self.store, commit)
                 self.assertEqual(self.store.detail(task['id'])['status'], expected)
                 if expected == 'done':
                     self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep')
