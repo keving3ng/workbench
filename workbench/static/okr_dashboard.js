@@ -225,6 +225,7 @@ function buildRangeBar() {
   from.addEventListener('change', applyCustom);
   to.addEventListener('change', applyCustom);
   const grouping = document.createElement('select');
+  grouping.id = 'graph-grouping';
   for (const name of GROUPINGS) {
     const option = document.createElement('option');
     option.value = name;
@@ -251,6 +252,7 @@ function syncRangeBar() {
     button.setAttribute('aria-pressed', String(pressed));
   }
   document.getElementById('graph-compare').checked = graphState.compare;
+  document.getElementById('graph-grouping').value = graphState.grouping;
   document.getElementById('graph-range').textContent = `Showing ${span.from} to ${span.to} (${windowLength(span)} days)`;
 }
 

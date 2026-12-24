@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { Node, flushPromises } = require('./dom_stub.js');
 
 function loadDashboard(entries) {
-  const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-range'];
+  const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-range'];
   const byId = Object.fromEntries(ids.map((id) => [id, new Node('div')]));
   const document = {
     getElementById: (id) => byId[id],
