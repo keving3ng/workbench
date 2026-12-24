@@ -123,17 +123,13 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         ask_id = self.file_question()
         self.confirm(ask_id)
         version = self.store.detail(self.ticket['id'])['version']
-        attempts = [
-            ('PATCH', {'version': version, 'title': 'Agent edit', 'settle_open_question': True}),
-            ('POST', {'version': version, 'retroactive_reason': 'done', 'settle_open_question': True}),
-        ]
-        for method, body in attempts:
-            suffix = '' if method == 'PATCH' else '/complete'
-            status, _, _ = self.call(
-                method, '/api/tasks/' + self.ticket['id'] + suffix, body,
-                extra=self.as_token(self.filer, 'filer-agent'),
-            )
-            self.assertEqual(status, 409)
+        path = '/api/tasks/' + self.ticket['id']
+        agent = self.as_token(self.filer, 'filer-agent')
+        status, _, _ = self.call('PATCH', path, {'version': version, 'settle_open_question': True}, extra=agent)
+        self.assertEqual(status, 409)
+        status, _, _ = self.call('POST', path + '/complete', {'version': version, 'retroactive_reason': 'done',
+                                 'settle_open_question': True}, extra=agent)
+        self.assertEqual(status, 409)
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
         self.assertIn(ask_id, [item['id'] for item in self.store.list_open_asks(human=True)])
 
