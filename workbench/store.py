@@ -3828,7 +3828,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         rows = db.execute(
             f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
             AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
-            AND json_extract(t.blocker,'$.resolution.condition.kind')='commit_live'
+            AND json_extract(t.blocker,'$.resolution.condition.kind') IN ('commit_live','finished_live')
             AND json_extract(t.blocker,'$.resolution.condition.project')=?
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
                 WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
@@ -3839,8 +3839,47 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             if self._condition_met(db, row['id'], json.loads(row['blocker'])):
                 self._reassess_expired_block(db, row, now)
 
+    def _held_for_human(self, db: sqlite3.Connection, key: str) -> bool:
+        row = db.execute('SELECT labels FROM tasks WHERE id=?', (key,)).fetchone()
+        labels = json.loads(row[0]) if row else []
+        return any(label.startswith('needs-kevin') or label == 'hold' for label in labels)
+
+    def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
+        condition = blocker['resolution']['condition']
+        closable = not condition['open_check'] and not self._held_for_human(db, row['id'])
+        if closable:
+            result = f"{condition['proof']}\nLive in {condition['project']} at {condition['commit']}."
+            db.execute(
+                "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
+                'updated_at=?,updated_by=? WHERE id=?',
+                (result, now, now, SWEEP_ACTOR, row['id']),
+            )
+            outcome, to = 'closed_on_release', 'done'
+        else:
+            db.execute(
+                "UPDATE tasks SET status='review',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+                'WHERE id=?',
+                (now, SWEEP_ACTOR, row['id']),
+            )
+            outcome, to = 'review_on_release', 'review'
+        body = {
+            'reason': blocker['reason'],
+            'check_after': blocker['check_after'],
+            'expiry': 1,
+            'to': to,
+            'keeps_coming_back': False,
+            'result': outcome,
+            'next_check_after': None,
+            'blocker': blocker,
+        }
+        self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
+        return {'id': row['id'], **body}
+
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
+        condition = (blocker.get('resolution') or {}).get('condition') or {}
+        if condition.get('kind') == 'finished_live' and self._condition_met(db, row['id'], blocker):
+            return self._close_on_release(db, row, blocker, now)
         expiry = 1 + self._unchanged_expiries(db, row['id'], blocker)
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)

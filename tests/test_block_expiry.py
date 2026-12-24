@@ -189,12 +189,6 @@ class BlockExpiryBench157(unittest.TestCase):
         met = self.store.expire_blocks(time.time() + 2 * DAY)
         self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
 
-    def test_bench_252_hold_cleared_condition_takes_only_a_label(self) -> None:
-        for condition in ({'kind': 'hold_cleared', 'label': 'human-only', 'commit': 'abc1234'},
-                          {'kind': 'hold_cleared'}):
-            with self.subTest(condition=condition), self.assertRaises(Problem):
-                self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
-
     def test_bench_252_only_listed_authenticated_writers_or_humans_record_and_void_releases(self) -> None:
         release = {'commit_sha': 'abc1234', 'release_id': 'rel-4', 'covers': ['abc1234']}
         with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
@@ -279,7 +273,14 @@ class BlockExpiryBench157(unittest.TestCase):
     def test_bench_252_wait_on_a_malformed_commit_condition_is_refused(self) -> None:
         for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
                           {'kind': 'commit_live', 'project': 'app'},
-                          {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'}):
+                          {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'},
+                          {'kind': 'hold_cleared', 'label': 'human-only', 'commit': 'abc1234'},
+                          {'kind': 'hold_cleared'},
+                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Tests pass'},
+                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': '',
+                           'open_check': False},
+                          {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Tests pass',
+                           'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
 
@@ -347,6 +348,43 @@ class BlockExpiryBench157(unittest.TestCase):
         Store(self.path)
         self.assertEqual(
             sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys), dates)
+
+
+class FinishedWaitBench427(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.directory.name) / 'db')
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def finished_wait(self, commit: str, open_check: bool = False, labels: list[str] | None = None) -> dict:
+        condition = {'kind': 'finished_live', 'project': 'app', 'commit': commit,
+                     'proof': 'Tests pass; reviewed.', 'open_check': open_check}
+        blocker = {'cause': 'dependency', 'reason': 'Waits for the release',
+                   'resolution': {'owner': 'agent', 'action': 'Ships with the release', 'condition': condition}}
+        return self.store.create_task(
+            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'labels': labels or [], 'blocker': blocker},
+            'agent')
+
+    def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
+        cases = [
+            ('closes with its proof', 'aaa1111', {}, 'aaa1111', 'done'),
+            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', 'review'),
+            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', 'review'),
+            ('commit not live stays blocked', 'ddd4444', {}, 'fff9999', 'blocked'),
+        ]
+        for name, commit, options, released, expected in cases:
+            with self.subTest(name):
+                task = self.finished_wait(commit, **options)
+                self.store.record_live_release('app', {'commit_sha': released, 'release_id': 'rel-' + released,
+                                                      'covers': [released]}, 'claude-mac', human=True)
+                detail = self.store.detail(task['id'])
+                self.assertEqual(detail['status'], expected)
+                if expected == 'done':
+                    self.assertIn('Tests pass; reviewed.', detail['result'])
+                    self.assertEqual(detail['events'][-1]['actor'], 'lease-sweep')
 
 
 if __name__ == '__main__':

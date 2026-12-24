@@ -114,6 +114,8 @@ def validate_condition(value: object) -> dict | None:
     require(isinstance(value, dict), 'blocker resolution condition must be an object. ' + CONDITION_SHAPE)
     if value.get('kind') == 'hold_cleared':
         return validate_hold_cleared(value)
+    if value.get('kind') == 'finished_live':
+        return validate_finished_live(value)
     require(set(value) == {'kind', 'project', 'commit'},
             'blocker resolution condition needs kind, project and commit. ' + CONDITION_SHAPE)
     require(value['kind'] == 'commit_live',
@@ -131,5 +133,20 @@ def validate_hold_cleared(value: dict) -> dict:
     return {'kind': 'hold_cleared', 'label': string(value, 'label', required=True, limit=100)}
 
 
-CONDITION_SHAPE = ('Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"} or '
-                   '{"kind": "hold_cleared", "label": "<ticket label>"}.')
+def validate_finished_live(value: dict) -> dict:
+    require(set(value) == {'kind', 'project', 'commit', 'proof', 'open_check'},
+            'blocker resolution condition finished_live needs kind, project, commit, proof and open_check. '
+            + CONDITION_SHAPE)
+    project = string(value, 'project', required=True, limit=100)
+    commit = string(value, 'commit', required=True, limit=40)
+    require(COMMIT_PATTERN.match(commit) is not None,
+            'blocker resolution condition commit must be 7 to 40 lowercase hex characters')
+    proof = string(value, 'proof', required=True, limit=4000)
+    require(isinstance(value['open_check'], bool), 'finished_live open_check must be true or false')
+    return {'kind': 'finished_live', 'project': project, 'commit': commit, 'proof': proof,
+            'open_check': value['open_check']}
+
+
+CONDITION_SHAPE = ('Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"}, '
+                   '{"kind": "finished_live", "project": "<project id>", "commit": "<sha>", "proof": "<text>", '
+                   '"open_check": true or false} or {"kind": "hold_cleared", "label": "<ticket label>"}.')
