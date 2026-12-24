@@ -59,6 +59,27 @@ class Blockers(unittest.TestCase):
         for owner in ('user','external_party','shared'):
             b=self.blocker(owner=owner,**({'user_action':'Approve the access request'} if owner=='shared' else {}))
             self.assertEqual(self.task(blocker=b)['blocker']['resolution']['owner'],owner)
+    def test_bench_309_kevin_question_fields_are_stored_and_checked(self) -> None:
+        question={'kind':'access_or_login','recommendation':'Approve the read-only key','options':['Approve','Decline']}
+        task=self.task(blocker=self.blocker(owner='user',**question))
+        resolution=task['blocker']['resolution']
+        self.assertEqual({k:resolution[k] for k in ('kind','recommendation','options')},question)
+        self.assertEqual(resolution['confirmed_by'],'')
+        plain=self.task(blocker=self.blocker(owner='user'))
+        self.assertEqual(plain['blocker']['resolution']['kind'],'')
+        invalid=[
+            self.blocker(owner='user',kind='nonsense',recommendation='x',options=['a','b']),
+            self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a']*5),
+            self.blocker(owner='user',kind='hands_on',recommendation='x',options=[' ','b']),
+            self.blocker(owner='agent',kind='hands_on'),
+            self.blocker(owner='agent',recommendation='x'),
+            self.blocker(owner='agent',options=['a','b']),
+            self.blocker(owner='user',confirmed_by='worker'),
+        ]
+        for b in invalid:
+            with self.subTest(blocker=b), self.assertRaises(Problem):
+                self.task(blocker=b)
+        self.assertEqual([item['id'] for item in self.store.listing({})],[task['id'],plain['id']])
     def test_invalid_objects_roll_back(self) -> None:
         invalid = [
             {},
