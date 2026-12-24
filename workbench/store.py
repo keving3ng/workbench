@@ -17,7 +17,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
-from workbench.artifacts import Artifacts
+from workbench.artifacts import Artifacts, artifact_value
 from workbench.blockers import COMMIT_PATTERN, validate_blocker, wait_warnings, with_wait_author
 from workbench.boardroom import (
     DEDICATED_KINDS,
@@ -47,7 +47,7 @@ from workbench.boardroom import (
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
-from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, hold_for, refuse_held
+from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
 from workbench.errors import (
     Problem,
@@ -617,6 +617,28 @@ def transaction_operation() -> str:
     for _ in range(3):
         frame = frame.f_back if frame else None
     return frame.f_code.co_qualname if frame else 'unknown'
+
+
+def decoded_task(row: sqlite3.Row) -> dict:
+    item = dict(row)
+    item.pop('idempotency_key')
+    item.pop('claim_token')
+    item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
+    flag = item.get('text_edited_by_authenticated')
+    item['text_edited_by_authenticated'] = None if flag is None else bool(flag)
+    item.setdefault('completed_at',None)
+    item.setdefault('updated_by',None)
+    item.setdefault('complexity',None)
+    item.setdefault('review_reason',None)
+    item.setdefault('review_question',None)
+    item['labels'] = json.loads(item['labels'])
+    item['source'] = json.loads(item['source'])
+    item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
+    item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
+    item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
+    item['waiting'] = json.loads(item['waiting']) if item.get('waiting') else None
+    item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
+    return item
 
 
 class Store(Documents, Artifacts, Planning, Schedules):
@@ -1467,63 +1489,69 @@ e.kind='completed_at_unknown')""").fetchall():
             FROM projects p WHERE (? IS NULL OR p.id=?)''', (key, key))
         return {row[0]: row[1] for row in rows}
 
-    def project(self, db: sqlite3.Connection, key: str, activity: dict | None = None) -> dict:
-        row = db.execute('SELECT * FROM projects WHERE id=?', (key,)).fetchone()
-        if row is None:
+    def project(self, db: sqlite3.Connection, key: str) -> dict:
+        found = self.projects_by_id(db, [key], self.project_activity(db, key))
+        if not found:
             raise project_not_found(db, key)
-        item = dict(row)
-        item['locations'] = json.loads(item['locations'])
-        item['require_proof'] = bool(item.get('require_proof'))
-        item['last_activity_at'] = (activity or self.project_activity(db, key))[key]
-        active_count = db.execute(
-            "SELECT count(*) FROM tasks WHERE project_id=? AND status NOT IN ('done','cancelled')", (key,)
-        ).fetchone()[0]
-        item['active_tasks'] = active_count
-        return item
+        return found[0]
+
+    def projects_by_id(self, db: sqlite3.Connection, ids: list[str], activity: dict) -> list[dict]:
+        wanted = json.dumps(ids)
+        rows = {r['id']: dict(r) for r in db.execute(
+            'SELECT * FROM projects WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
+        active = {r[0]: r[1] for r in db.execute(
+            "SELECT project_id,count(*) FROM tasks WHERE status NOT IN ('done','cancelled') AND project_id IN "
+            '(SELECT value FROM json_each(?)) GROUP BY project_id', (wanted,))}
+        items = [rows[key] for key in ids if key in rows]
+        for item in items:
+            item['locations'] = json.loads(item['locations'])
+            item['require_proof'] = bool(item.get('require_proof'))
+            item['last_activity_at'] = activity[item['id']]
+            item['active_tasks'] = active.get(item['id'], 0)
+        return items
 
     def task(self, db: sqlite3.Connection, key: str, lean: bool = False) -> dict:
-        row = db.execute('SELECT * FROM tasks WHERE id=?', (key.upper(),)).fetchone()
-        require(row is not None, f'Task not found: {key}', 404)
-        item = dict(row)
-        item.pop('idempotency_key')
-        item.pop('claim_token')
-        item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
-        flag = item.get('text_edited_by_authenticated')
-        item['text_edited_by_authenticated'] = None if flag is None else bool(flag)
-        item.setdefault('completed_at',None)
-        item.setdefault('updated_by',None)
-        item.setdefault('complexity',None)
-        item.setdefault('review_reason',None)
-        item.setdefault('review_question',None)
-        item['labels'] = json.loads(item['labels'])
-        item['source'] = json.loads(item['source'])
-        item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
-        item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
-        item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
-        item['waiting'] = json.loads(item['waiting']) if item.get('waiting') else None
-        item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
-        dependencies = db.execute(
-            'SELECT d.depends_on,t.status FROM dependencies d LEFT JOIN tasks t ON t.id=d.depends_on WHERE d.task_id=? '
-            'ORDER BY d.depends_on',
-            (item['id'],),
-        ).fetchall()
-        item['depends_on'] = [r[0] for r in dependencies]
-        item['blocked_by'] = [r[0] for r in dependencies if r[1] is not None and r[1] not in TERMINAL]
-        item['dependencies_resolved'] = (
-            item['status'] == 'blocked' and bool(item['depends_on']) and not item['blocked_by']
-        )
-        item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > time.time())
-        if lean:
-            return item
-        receipt = db.execute(
-            "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1", (item['id'],)
-        ).fetchone()
-        item['delivery_receipt']=json.loads(receipt['body']) if receipt else None
-        self.hierarchy(db,item)
-        item['dispatch_hold']=hold_for(db,item)
-        if 'work_category' in item:
-            item['effective_category']=work_categories.resolve(db,item)
-        return item
+        found = self.tasks_by_id(db, [key.upper()], lean)
+        require(bool(found), f'Task not found: {key}', 404)
+        return found[0]
+
+    def tasks_by_id(self, db: sqlite3.Connection, ids: list[str], lean: bool = False) -> list[dict]:
+        wanted = json.dumps(ids)
+        rows = {r['id']: r for r in db.execute(
+            'SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
+        items = [decoded_task(rows[key]) for key in ids if key in rows]
+        dependencies: dict[str, list[sqlite3.Row]] = {key: [] for key in ids}
+        for r in db.execute(
+            'SELECT d.task_id,d.depends_on,t.status FROM dependencies d LEFT JOIN tasks t ON t.id=d.depends_on '
+            'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
+            dependencies[r['task_id']].append(r)
+        now = time.time()
+        for item in items:
+            edges = dependencies[item['id']]
+            item['depends_on'] = [r['depends_on'] for r in edges]
+            item['blocked_by'] = [
+                r['depends_on'] for r in edges if r['status'] is not None and r['status'] not in TERMINAL
+            ]
+            item['dependencies_resolved'] = item['status'] == 'blocked' and bool(edges) and not item['blocked_by']
+            item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > now)
+        if lean or not items:
+            return items
+        receipts = self.delivery_receipts(db, ids)
+        for item in items:
+            item['delivery_receipt'] = receipts.get(item['id'])
+        self.add_hierarchy(db, items)
+        for item, hold in zip(items, holds_for(db, items), strict=True):
+            item['dispatch_hold'] = hold
+        if 'work_category' in items[0]:
+            for item, category in zip(items, work_categories.resolve_all(db, items), strict=True):
+                item['effective_category'] = category
+        return items
+
+    @staticmethod
+    def delivery_receipts(db: sqlite3.Connection, ids: list[str]) -> dict[str, dict]:
+        return {r[0]: json.loads(r[1]) for r in db.execute(
+            "SELECT task_id,body FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind='task_delivered' "
+            'AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)', (json.dumps(ids),))}
 
     def require_project_open(self, db: sqlite3.Connection, key: str) -> None:
         project = self.project(db, key)
@@ -1558,7 +1586,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def projects(self, compact: bool = False) -> list[dict]:
         with self.connect() as db:
             activity = self.project_activity(db)
-            items = [self.project(db, r[0], activity) for r in db.execute('SELECT id FROM projects ORDER BY name')]
+            ids = [r[0] for r in db.execute('SELECT id FROM projects ORDER BY name')]
+            items = self.projects_by_id(db, ids, activity)
         return [project_summary(p) for p in items] if compact else items
 
     def save_project(self, data: dict, actor: str, key: str | None = None, exists: bool | None = None) -> dict:
@@ -1672,7 +1701,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 return {'items': [task_summary(t) for t in self.list_rows(db, ids)], 'total': total}
             if list_view == 'list':
                 return {'items': [task_list_item(t) for t in self.list_rows(db, ids)], 'total': total}
-            return {'items': [self.task(db, key) for key in ids], 'total': total}
+            return {'items': self.tasks_by_id(db, ids), 'total': total}
 
     def _require_known_listing_filters(self, db: sqlite3.Connection, filters: dict) -> None:
         require_optional_choice(filters.get('work_type') or None, WORK_TYPES, 'work_type')
@@ -1770,9 +1799,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             depends[r[0]].append(r[1])
             if r[2] not in TERMINAL:
                 blocked[r[0]].append(r[1])
-        receipts = {r[0]: json.loads(r[1]) for r in db.execute(
-            "SELECT task_id,body FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind='task_delivered' "
-            'AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)', (wanted,))}
+        receipts = self.delivery_receipts(db, ids)
         subtree = self.subtrees(db, ids)
         linked = {key: list(dict.fromkeys(filter(None, [*depends[key], linked_task_id(rows[key])])))
                   for key in ids if rows[key]['status'] == 'blocked'}
@@ -2998,17 +3025,18 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         since=time.time()-days*86400
         with self.connect() as db:
             rows = db.execute(
-                """SELECT e.id,e.task_id,e.actor,e.body,e.created_at FROM events e JOIN tasks t ON t.id=e.task_id
+                """SELECT e.id,e.task_id,e.actor,e.body,e.created_at,t.title,
+                t.project_id,t.version FROM events e JOIN tasks t ON t.id=e.task_id
                 WHERE e.kind='auto_done' AND t.status='done' AND e.created_at>=? AND (? IS NULL OR e.project_id=?) \
 ORDER BY e.id DESC LIMIT ?""",
                 (since, project, project, limit),
             ).fetchall()
-            items=[]
-            for row in rows:
-                task=self.task(db,row['task_id'])
-                items.append({'event_id':row['id'],'task_id':task['id'],'title':task['title'],'project_id':task['project_id'],'version':task['version'],
-                              'actor':row['actor'],'note':json.loads(row['body']).get('note',AUTO_DONE_NOTE),'auto_done_at':row['created_at']})
-            return items
+            return [
+                {'event_id': row['id'], 'task_id': row['task_id'], 'title': row['title'],
+                 'project_id': row['project_id'], 'version': row['version'], 'actor': row['actor'],
+                 'note': json.loads(row['body']).get('note', AUTO_DONE_NOTE), 'auto_done_at': row['created_at']}
+                for row in rows
+            ]
 
     def reevaluate_reviews(self, actor: str, dry_run: bool = False) -> list[str]:
         with self.transaction() as db:
@@ -3629,15 +3657,10 @@ AND dep.status NOT IN ('done','cancelled'))
             require_known_reference(db, filters, 'milestone_id')
             sql+=dispatchable_sql(db)
             total=db.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
-            items = [
-                self.task(db, r['id'])
-                for r in db.execute(
-                    sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset]
-                )
-            ]
+            page = db.execute(sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset])
+            items = self.tasks_by_id(db, [r['id'] for r in page])
             resolved = [] if claimable_only else [
-                task_summary(self.task(db, r['id']))
-                for r in db.execute(resolved_sql, [project, project, work_type, work_type])
+                r['id'] for r in db.execute(resolved_sql, [project, project, work_type, work_type])
             ]
             return {
                 'items': items,
@@ -3645,7 +3668,7 @@ AND dep.status NOT IN ('done','cancelled'))
                 'offset': offset,
                 'total': total,
                 'next_offset': offset + len(items) if offset + len(items) < total else None,
-                'dependencies_resolved': resolved,
+                'dependencies_resolved': [task_summary(task) for task in self.tasks_by_id(db, resolved)],
             }
 
     def interrupted_tasks(self, filters: dict | None = None) -> dict:
@@ -4595,20 +4618,22 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         with self.connect() as db:
             db.execute('BEGIN')
             artifacts=[]
-            for row in db.execute('SELECT id FROM artifacts'):
-                value=self.artifact(db,row[0],True)
+            for row in db.execute('SELECT * FROM artifacts ORDER BY id'):
+                value = artifact_value(row)
                 value['content_base64']=base64.b64encode(value.pop('content')).decode()
                 artifacts.append(value)
+            ids = {
+                table: [r[0] for r in db.execute(f'SELECT id FROM {table} ORDER BY id')]
+                for table in ('projects', 'tasks', 'documents')
+            }
             return {
                 'schema_version': self.schema_version,
                 'exported_at': time.time(),
-                'projects': [self.project(db, r[0]) for r in db.execute('SELECT id FROM projects')],
-                'tasks': [self.task(db, r[0]) for r in db.execute('SELECT id FROM tasks')],
-                'documents': [self.document(db, r[0], True) for r in db.execute('SELECT id FROM documents')],
+                'projects': self.projects_by_id(db, ids['projects'], self.project_activity(db)),
+                'tasks': self.tasks_by_id(db, ids['tasks']),
+                'documents': self.documents_by_id(db, ids['documents'], True),
                 'milestones': self.every_milestone(db) if self.schema_version >= MILESTONES_SCHEMA_VERSION else [],
-                'schedules': [self.schedule(db, r[0]) for r in db.execute('SELECT id FROM schedules')]
-                if self.schema_version >= SCHEDULES_SCHEMA_VERSION
-                else [],
+                'schedules': self.every_schedule(db) if self.schema_version >= SCHEDULES_SCHEMA_VERSION else [],
                 'artifacts': artifacts,
                 'events': [dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
             }

@@ -20,19 +20,21 @@ def category_input(value: object) -> str | None:
     return value
 
 
-def stored_category(db: sqlite3.Connection, table: str, key: str | None) -> str | None:
-    if not key:
-        return None
-    row = db.execute(f'SELECT work_category FROM {table} WHERE id=?', (key,)).fetchone()
-    return row[0] if row else None
+def stored_categories(db: sqlite3.Connection, table: str) -> dict[str, str]:
+    return {r[0]: r[1] for r in db.execute(f'SELECT id,work_category FROM {table} WHERE work_category IS NOT NULL')}
 
 
-def resolve(db: sqlite3.Connection, task: dict) -> dict:
+def resolve_all(db: sqlite3.Connection, tasks: list[dict]) -> list[dict]:
+    milestones, projects = stored_categories(db, 'milestones'), stored_categories(db, 'projects')
+    return [resolve(task, milestones, projects) for task in tasks]
+
+
+def resolve(task: dict, milestones: dict[str, str], projects: dict[str, str]) -> dict:
     milestone = task.get('effective_milestone_id')
     candidates = (
         ('ticket', task['id'], task.get('work_category')),
-        ('milestone', milestone, stored_category(db, 'milestones', milestone)),
-        ('project', task['project_id'], stored_category(db, 'projects', task['project_id'])),
+        ('milestone', milestone, milestones.get(milestone)),
+        ('project', task['project_id'], projects.get(task['project_id'])),
     )
     chosen = next((c for c in candidates if c[2]), ('fallback', None, FALLBACK_CATEGORY))
     source, source_id, category = chosen

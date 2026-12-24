@@ -2,7 +2,7 @@
   "items": [
     {
       "actor": "human",
-      "created_at": 1800000000.045,
+      "created_at": 1800000000.057,
       "elapsed_seconds": null,
       "id": 15,
       "kind": "created",
@@ -17,7 +17,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.043,
+      "created_at": 1800000000.054,
       "elapsed_seconds": null,
       "id": 14,
       "kind": "created",
@@ -32,7 +32,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.041,
+      "created_at": 1800000000.049,
       "elapsed_seconds": null,
       "id": 13,
       "kind": "updated",
@@ -46,7 +46,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.035,
+      "created_at": 1800000000.043,
       "elapsed_seconds": null,
       "id": 12,
       "kind": "claim",
@@ -58,7 +58,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.033,
+      "created_at": 1800000000.039,
       "elapsed_seconds": null,
       "id": 11,
       "kind": "created",
@@ -73,7 +73,7 @@
     },
     {
       "actor": "agent-two",
-      "created_at": 1800000000.03,
+      "created_at": 1800000000.035,
       "elapsed_seconds": null,
       "id": 9,
       "kind": "updated",
@@ -87,7 +87,7 @@
     },
     {
       "actor": "agent-two",
-      "created_at": 1800000000.016,
+      "created_at": 1800000000.021,
       "elapsed_seconds": null,
       "id": 6,
       "kind": "claim",
@@ -99,7 +99,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.014,
+      "created_at": 1800000000.017,
       "elapsed_seconds": null,
       "id": 5,
       "kind": "created",
@@ -114,7 +114,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.012,
+      "created_at": 1800000000.014,
       "elapsed_seconds": null,
       "id": 4,
       "kind": "updated",
@@ -128,7 +128,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.006,
+      "created_at": 1800000000.008,
       "elapsed_seconds": null,
       "id": 3,
       "kind": "claim",

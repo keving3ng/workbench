@@ -260,25 +260,14 @@ class DocumentWorkflow(unittest.TestCase):
         decision = {
             'actions': ['approve'],
             'questions': [
-                {
-                    'id': 'transport',
-                    'prompt': 'Transport?',
-                    'options': [
-                        {'id': 'poll', 'label': 'Long polling'},
-                        {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
-                    ],
-                    'recommended': 'poll',
-                },
-                {
-                    'id': 'alerts',
-                    'prompt': 'Alerts?',
-                    'type': 'multiple',
-                    'options': [
-                        {'id': 'review', 'label': 'Reviews'},
-                        {'id': 'blocked', 'label': 'Blocked'},
-                        {'id': 'done', 'label': 'Done'},
-                    ],
-                },
+                {'id': 'transport', 'prompt': 'Transport?', 'options': [
+                    {'id': 'poll', 'label': 'Long polling'},
+                    {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
+                ], 'recommended': 'poll'},
+                {'id': 'alerts', 'prompt': 'Alerts?', 'type': 'multiple', 'options': [
+                    {'id': 'review', 'label': 'Reviews'}, {'id': 'blocked', 'label': 'Blocked'},
+                    {'id': 'done', 'label': 'Done'},
+                ]},
             ],
         }
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit','decision':decision},'writer',claim['claim_token'])

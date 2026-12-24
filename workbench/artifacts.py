@@ -29,6 +29,13 @@ def picture_type(content: bytes) -> str | None:
     return None
 
 
+def artifact_value(row: sqlite3.Row) -> dict:
+    value = dict(row)
+    value['source'] = json.loads(value['source'])
+    value.pop('source_key', None)
+    return value
+
+
 class Artifacts:
     def artifact(self, db: sqlite3.Connection, key: str, content: bool = False) -> dict:
         fields = (
@@ -41,10 +48,7 @@ class Artifacts:
         )
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
         require(row is not None,'Artifact not found',404)
-        value=dict(row)
-        value['source']=json.loads(value['source'])
-        value.pop('source_key',None)
-        return value
+        return artifact_value(row)
 
     def list_artifacts(self, filters: dict) -> list[dict]:
         sql='SELECT id FROM artifacts WHERE 1=1'

@@ -207,43 +207,51 @@ def require_current_revision(data: dict, doc: dict) -> None:
 
 class Documents:
     def document(self, db: sqlite3.Connection, key: str, history: bool = False) -> dict:
-        row=db.execute('''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
-            LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id=?''',(key.upper(),)).fetchone()
-        require(row is not None,'Document not found',404)
-        result=dict(row)
-        result['source']=json.loads(result['source'])
-        result.pop('source_key',None)
-        if history:
-            result['revisions'] = [
-                {**dict(r), 'source': json.loads(r['source'])}
-                for r in db.execute(
-                    'SELECT * FROM document_revisions WHERE document_id=? ORDER BY revision DESC', (result['id'],)
-                )
-            ]
-            result['reviews'] = [
-                _review_row(r)
-                for r in db.execute('SELECT * FROM document_reviews WHERE document_id=? ORDER BY id', (result['id'],))
-            ]
-        result.update(self.revision_decision(db,result['id'],result['revision']))
-        return result
+        found = self.documents_by_id(db, [key.upper()], history)
+        require(bool(found),'Document not found',404)
+        return found[0]
 
-    def revision_decision(self, db: sqlite3.Connection, doc_id: str, revision: int) -> dict:
-        submit = db.execute(
-            "SELECT id,request FROM document_reviews WHERE document_id=? AND revision=? AND action='submit' ORDER BY "
-            "id DESC LIMIT 1",
-            (doc_id, revision),
-        ).fetchone()
-        if not submit:
-            return {'review_request':None,'answers':None}
-        answered = db.execute(
-            "SELECT answers FROM document_reviews WHERE document_id=? AND id>? AND answers IS NOT NULL ORDER BY id "
-            "DESC LIMIT 1",
-            (doc_id, submit['id']),
-        ).fetchone()
-        return {
-            'review_request': json.loads(submit['request']) if submit['request'] else None,
-            'answers': json.loads(answered['answers']) if answered else None,
-        }
+    def documents_by_id(self, db: sqlite3.Connection, ids: list[str], history: bool = False) -> list[dict]:
+        wanted = json.dumps(ids)
+        found = {r['id']: dict(r) for r in db.execute(
+            '''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
+            LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id IN (SELECT value FROM json_each(?))''', (wanted,))}
+        for result in found.values():
+            result['source'] = json.loads(result['source'])
+            result.pop('source_key', None)
+            if history:
+                result.update(revisions=[], reviews=[])
+        if history:
+            for r in db.execute(
+                'SELECT * FROM document_revisions WHERE document_id IN (SELECT value FROM json_each(?)) '
+                'ORDER BY document_id,revision DESC', (wanted,)):
+                found[r['document_id']]['revisions'].append({**dict(r), 'source': json.loads(r['source'])})
+            for r in db.execute(
+                'SELECT * FROM document_reviews WHERE document_id IN (SELECT value FROM json_each(?)) ORDER BY id',
+                (wanted,)):
+                found[r['document_id']]['reviews'].append(_review_row(r))
+        items = [found[key] for key in ids if key in found]
+        for item, decision in zip(items, self.revision_decisions(db, items), strict=True):
+            item.update(decision)
+        return items
+
+    def revision_decisions(self, db: sqlite3.Connection, documents: list[dict]) -> list[dict]:
+        wanted = json.dumps([doc['id'] for doc in documents])
+        submits = {(r['document_id'], r['revision']): r for r in db.execute(
+            "SELECT id,document_id,revision,request FROM document_reviews WHERE action='submit' AND document_id IN "
+            '(SELECT value FROM json_each(?)) ORDER BY id', (wanted,))}
+        answers = {r['document_id']: r for r in db.execute(
+            'SELECT id,document_id,answers FROM document_reviews WHERE answers IS NOT NULL AND document_id IN '
+            '(SELECT value FROM json_each(?)) ORDER BY id', (wanted,))}
+        decisions = []
+        for doc in documents:
+            submit, answered = submits.get((doc['id'], doc['revision'])), answers.get(doc['id'])
+            current = submit and answered and answered['id'] > submit['id']
+            decisions.append({
+                'review_request': json.loads(submit['request']) if submit and submit['request'] else None,
+                'answers': json.loads(answered['answers']) if current else None,
+            })
+        return decisions
 
     def document_summaries(self, db: sqlite3.Connection, task_id: str) -> list[dict]:
         summaries = [
@@ -254,8 +262,7 @@ class Documents:
                 (task_id,),
             )
         ]
-        for summary in summaries:
-            decision=self.revision_decision(db,summary['id'],summary['revision'])
+        for summary, decision in zip(summaries, self.revision_decisions(db, summaries), strict=True):
             if decision['answers']:
                 summary.update(decision)
         return summaries
@@ -415,9 +422,10 @@ t ON t.id=d.task_id WHERE 1=1'''
                 "SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND "
                 "task_id IS NOT NULL"
             ).fetchall()
-            for task_id in task_ids:
-                task=self.task(db,task_id)
-                blocked=self.approval_block_reason(db,task)
+            subtrees = self.subtrees(db, task_ids)
+            for task in self.tasks_by_id(db, task_ids):
+                task_id = task['id']
+                blocked = self.approval_block_reason(task, gating(task.get('work_type'), subtrees[task_id]))
                 item = {
                     'key': task_id,
                     'kind': 'task',
@@ -439,9 +447,9 @@ t ON t.id=d.task_id WHERE 1=1'''
                 + ' ORDER BY updated_at DESC,id',
                 (project, project),
             ).fetchall()
-            for row in docs:
-                document=dict(row)
-                document['review_request']=self.revision_decision(db,document['id'],document['revision'])['review_request']
+            documents = [dict(row) for row in docs]
+            for document, decision in zip(documents, self.revision_decisions(db, documents), strict=True):
+                document['review_request'] = decision['review_request']
                 if document['task_id'] in by_task:
                     by_task[document['task_id']]['documents'].append(document)
                     by_task[document['task_id']]['kind']='task+documents'

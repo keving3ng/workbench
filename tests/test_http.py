@@ -896,31 +896,12 @@ class HTTP(unittest.TestCase):
             'project_id':'app',
             'idempotency_key':'intake-batch-1',
             'tasks':[
-                {
-                    'ref_id':'epic',
-                    'title':'Parent epic',
-                    'milestone_id':milestone['id'],
-                    'status':'ready',
-                    'priority':1,
-                    'complexity':5,
-                },
-                {
-                    'ref_id':'step1',
-                    'title':'Subtask 1: Schema',
-                    'parent_id':'epic',
-                    'status':'ready',
-                    'priority':1,
-                    'complexity':2,
-                },
-                {
-                    'ref_id':'step2',
-                    'title':'Subtask 2: API',
-                    'parent_id':'#0',
-                    'depends_on':['step1'],
-                    'status':'ready',
-                    'priority':2,
-                    'complexity':3,
-                },
+                {'ref_id': 'epic', 'title': 'Parent epic', 'milestone_id': milestone['id'], 'status': 'ready',
+                 'priority': 1, 'complexity': 5},
+                {'ref_id': 'step1', 'title': 'Subtask 1: Schema', 'parent_id': 'epic', 'status': 'ready',
+                 'priority': 1, 'complexity': 2},
+                {'ref_id': 'step2', 'title': 'Subtask 2: API', 'parent_id': '#0', 'depends_on': ['step1'],
+                 'status': 'ready', 'priority': 2, 'complexity': 3},
             ]
         }
         status,_,created=self.call('POST','/api/tasks/batch',valid_batch)
