@@ -25,6 +25,7 @@ from workbench.boardroom import (
     Confirmer,
     check_decision_slot,
     confirm_question,
+    decision_recorded_for,
     ensure_boardroom_table,
     file_question,
     filer_identity,
@@ -34,6 +35,7 @@ from workbench.boardroom import (
     is_question,
     link_superseded,
     live_ask_row,
+    matching_decision,
     missing_record_ids,
     not_open_question_sql,
     open_asks,
@@ -42,6 +44,7 @@ from workbench.boardroom import (
     pending_questions,
     post_record,
     recently_withdrawn_same_question,
+    record_decision,
     record_view,
     refuse_web_answer_to_question,
     release_ticket_for_question,
@@ -51,11 +54,13 @@ from workbench.boardroom import (
     resolve_ask,
     retire_superseded,
     search_records,
+    task_decisions,
     thread_close_body,
     thread_view,
     unconfirmed_question_ids,
     usable_agent_name,
     validate_ask,
+    validate_decision,
     validate_question,
     validate_record,
     withdraw_question_record,
@@ -1224,6 +1229,8 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             claim_owner = require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
             question_body = validate_question(body)
+            decided = matching_decision(db, question_body['task_id'], question_body['what'])
+            require(decided is None, f'Kevin already decided this: {decided and decided["outcome"]}', 409)
             require(not recently_withdrawn_same_question(db, question_body, time.time()),
                     'This question was withdrawn within the last 7 days; file it with a new reason', 409)
             owners = ticket_claim_owners(db, question_body['task_id'], claim_owner)
@@ -1278,6 +1285,16 @@ e.kind='completed_at_unknown')""").fetchall():
         comment = f'Question {question_id} withdrawn: {reason}'
         self.close_question(db, question_id, QuestionClosure(actor, comment, reason))
         return self.task(db, task_id)
+
+    def add_decision(self, body: dict, actor: str, human: bool, telegram_user_id: str | None) -> dict:
+        decision = validate_decision(body)
+        with self.transaction() as db:
+            self.task(db, decision['task_id'])
+            record_id = record_decision(db, decision, actor, None)
+            self.event(db, decision['task_id'], self.project_of(db, decision['task_id']), 'comment', actor,
+                       f'Kevin decided: {decision["what"]} -> {decision["outcome"]}')
+            return {'id': record_id, 'created_by': actor, 'human': human, 'telegram_user_id': telegram_user_id,
+                    **decision}
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1370,7 +1387,11 @@ e.kind='completed_at_unknown')""").fetchall():
             if telegram_user_id is not None:
                 payload['telegram_user_id'] = telegram_user_id
             self.event(db, None, None, 'ask_resolved', request.actor, json.dumps(payload, sort_keys=True))
-            if is_question(json.loads(live_ask_row(db, request.ask_id)['body'])):
+            question = json.loads(live_ask_row(db, request.ask_id)['body'])
+            if is_question(question):
+                decision = {'task_id': question['task_id'], 'what': question['what'], 'outcome': request.outcome}
+                if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
+                    record_decision(db, decision, request.actor, request.ask_id)
                 self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 
@@ -4054,6 +4075,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             task['project'] = self.project(db,task['project_id'])
             rows = db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
             task['events'] = [dict(r) if events == 'full' else event_summary(r) for r in rows]
+            task['decisions'] = task_decisions(db, task['id'])
             cutover = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
             task['authenticated_since'] = cutover['authenticated_since'] if cutover is not None else None
             return task

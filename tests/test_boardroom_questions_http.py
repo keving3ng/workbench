@@ -130,6 +130,9 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         status, _, _ = self.call('POST', path + '/complete', {'version': version, 'retroactive_reason': 'done',
                                  'settle_open_question': True}, extra=agent)
         self.assertEqual(status, 409)
+        decision = {'task_id': self.ticket['id'], 'what': 'x', 'outcome': 'y'}
+        status, _, _ = self.call('POST', '/api/boardroom/decisions', decision, extra=agent)
+        self.assertEqual(status, 403)
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
         self.assertIn(ask_id, [item['id'] for item in self.store.list_open_asks(human=True)])
 

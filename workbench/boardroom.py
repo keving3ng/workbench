@@ -419,6 +419,55 @@ def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: st
     return cursor.rowcount > 0
 
 
+DECISION_TEXT_CHARS = 500
+DECISION_OUTCOME_CHARS = 200
+
+
+def validate_decision(body: dict) -> dict:
+    task_id = body.get('task_id')
+    what = body.get('what')
+    outcome = body.get('outcome')
+    require(isinstance(task_id, str) and task_id.strip() != '', 'task_id is required', 400)
+    require(isinstance(what, str) and 0 < len(what.strip()) <= DECISION_TEXT_CHARS,
+            f'what is required (up to {DECISION_TEXT_CHARS} characters)', 400)
+    require(isinstance(outcome, str) and 0 < len(outcome.strip()) <= DECISION_OUTCOME_CHARS,
+            f'outcome is required (up to {DECISION_OUTCOME_CHARS} characters)', 400)
+    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip()}
+
+
+def record_decision(db: sqlite3.Connection, decision: dict, actor: str, source_ask: str | None) -> str:
+    return insert_record(db, 'decision', None, {**decision, 'source_ask': source_ask}, actor)
+
+
+def decision_recorded_for(db: sqlite3.Connection, ask_id: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM boardroom_records WHERE kind = 'decision' AND json_extract(body,'$.source_ask') = ?",
+        (ask_id,),
+    ).fetchone() is not None
+
+
+def matching_decision(db: sqlite3.Connection, task_id: str, what: str) -> dict | None:
+    rows = db.execute(
+        "SELECT body FROM boardroom_records WHERE kind = 'decision' AND json_extract(body,'$.task_id') = ?",
+        (task_id,),
+    ).fetchall()
+    for row in rows:
+        decision = json.loads(row['body'])
+        if normalised_text(decision['what']) == normalised_text(what):
+            return decision
+    return None
+
+
+def task_decisions(db: sqlite3.Connection, task_id: str) -> list[dict]:
+    rows = db.execute(
+        "SELECT id, body, created_by, created_at FROM boardroom_records WHERE kind = 'decision' "
+        "AND json_extract(body,'$.task_id') = ? ORDER BY created_at, id",
+        (task_id,),
+    ).fetchall()
+    return [{'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
+             **json.loads(row['body'])} for row in rows]
+
+
 def unconfirmed_question_ids(db: sqlite3.Connection, now: float) -> list[str]:
     rows = db.execute(
         """SELECT id, body FROM boardroom_records WHERE kind = 'ask' AND status = 'live'

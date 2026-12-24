@@ -135,8 +135,10 @@ class BoardroomQuestions(unittest.TestCase):
         ask = self.file()
         self.confirm(ask['id'])
         resolution = self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
-        self.assertEqual(resolution['body']['outcome'], 'Wait')
-        self.assertEqual(self.open_ids(), [])
+        self.assertEqual((resolution['body']['outcome'], self.open_ids()), ('Wait', []))
+        self.assertEqual([d['outcome'] for d in self.store.detail(self.ticket['id'])['decisions']], ['Wait'])
+        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
+        self.assertRaisesRegex(Problem, 'already decided', self.file, self.body())
 
     def test_bench_309_answer_with_next_done_is_recorded_and_completes_or_goes_back(self) -> None:
         ask = self.file(self.body(options=[{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}]))
@@ -152,12 +154,6 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(ask['id'])
         self.assertEqual(self.store.expire_blocks(time.time() + 2 * 86400), [])
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
-
-    def test_bench_309_answer_without_next_done_hands_the_ticket_back_to_an_agent(self) -> None:
-        ask = self.file()
-        self.confirm(ask['id'])
-        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
-        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'ready')
 
     def test_bench_309_answer_does_not_touch_a_ticket_blocked_for_another_reason(self) -> None:
         ask = self.file()

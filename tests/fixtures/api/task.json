@@ -15,6 +15,7 @@
   "created_at": 1800000000.003,
   "created_by": "human",
   "created_by_authenticated": false,
+  "decisions": [],
   "delivery_receipt": null,
   "dependencies_resolved": false,
   "depends_on": [],

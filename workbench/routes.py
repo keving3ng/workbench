@@ -585,6 +585,15 @@ def resolve_ask(c: RouteContext) -> Response:
     return ok(c.store.approve_ask_from_telegram(request, telegram_user_id))
 
 
+def record_decision(c: RouteContext) -> Response:
+    body = c.body()
+    telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
+    approvable = telegram_user_id is not None and is_kevin_telegram(telegram_user_id)
+    require(c.human_session or approvable,
+            'Recording a decision needs Kevin: his web sign-in, or a boardroom_approve token with his Telegram id', 403)
+    return created(c.store.add_decision(body, c.actor, c.human_session, telegram_user_id))
+
+
 APPROVER_MAX_LENGTH = 200
 
 
@@ -784,6 +793,7 @@ ROUTES = (
     route('GET', '/api/boardroom/questions/pending', pending_boardroom_questions),
     route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
     route('POST', '/api/boardroom/questions/{id}/withdraw', withdraw_boardroom_question),
+    route('POST', '/api/boardroom/decisions', record_decision),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
