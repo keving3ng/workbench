@@ -75,6 +75,7 @@ function tileElement(entry) {
 const GRAPH_RANGES = [7, 30, 90];
 const GROUPINGS = ['day', 'week'];
 const openGraphs = new Set();
+let summaryEntries = [];
 const graphState = readGraphState(location.search);
 
 function yesterdayDay() {
@@ -146,6 +147,11 @@ function graphButton(entry, tile) {
   return button;
 }
 
+function partEntriesFor(entry) {
+  const siblings = summaryEntries.filter((other) => other.metric && other.ticket && other.ticket === entry.ticket);
+  return siblings.length ? siblings : [entry];
+}
+
 function openGraph(entry, tile) {
   const panel = document.createElement('div');
   panel.className = 'dash-graph';
@@ -155,7 +161,7 @@ function openGraph(entry, tile) {
   panel.append(chart, note, legendElement());
   tile.classList.add('has-graph');
   tile.appendChild(panel);
-  const graph = { entry, daily: null, redraw: () => drawGraph(graph, chart, note) };
+  const graph = { entries: partEntriesFor(entry), dailyByMetric: null, redraw: () => drawGraph(graph, chart, note) };
   openGraphs.add(graph);
   loadHistory(graph, chart);
   return {
@@ -176,33 +182,38 @@ function legendElement() {
 
 async function loadHistory(graph, chart) {
   chart.textContent = 'Loading…';
-  const report = await WorkbenchConnection.readWorkbench(`/okr/history?metric=${encodeURIComponent(graph.entry.metric)}`);
-  if (!report.loaded) {
+  const reports = await Promise.all(graph.entries.map((entry) => (
+    WorkbenchConnection.readWorkbench(`/okr/history?metric=${encodeURIComponent(entry.metric)}`)
+  )));
+  if (reports.some((report) => !report.loaded)) {
     chart.textContent = 'Could not load this graph.';
     return;
   }
-  graph.daily = dailyPoints(report.result);
+  graph.dailyByMetric = reports.map((report) => dailyPoints(report.result));
   graph.redraw();
 }
 
-function drawGraph(graph, chart, note) {
-  if (!graph.daily) return;
-  const span = currentSpan();
-  const points = groupPoints(pointsInWindow(graph.daily, span), graphState.grouping);
-  const previousSpan = previousWindowOf(span);
-  const previous = graphState.compare
-    ? { span: previousSpan, points: groupPoints(pointsInWindow(graph.daily, previousSpan), graphState.grouping) }
-    : null;
-  drawChart(chart, {
-    span,
+function partFor(entry, daily, span, previousSpan) {
+  const points = groupPoints(pointsInWindow(daily, span), graphState.grouping);
+  return {
+    name: entry.title,
     points,
-    previous,
-    target: graph.entry.target,
+    previous: graphState.compare ? groupPoints(pointsInWindow(daily, previousSpan), graphState.grouping) : null,
+    target: entry.target,
     trend: trendline(points, span),
-    label: (value) => formatValue({ value, unit: graph.entry.unit }),
-  });
-  note.textContent = points.length < TREND_MIN_SAMPLES
-    ? `Trendline needs ${TREND_MIN_SAMPLES} or more samples; this range has ${points.length}.`
+    label: (value) => formatValue({ value, unit: entry.unit }),
+  };
+}
+
+function drawGraph(graph, chart, note) {
+  if (!graph.dailyByMetric) return;
+  const span = currentSpan();
+  const previousSpan = previousWindowOf(span);
+  const parts = graph.entries.map((entry, index) => partFor(entry, graph.dailyByMetric[index], span, previousSpan));
+  drawChart(chart, { span, previousSpan, parts });
+  const short = parts.filter((part) => part.points.length < TREND_MIN_SAMPLES);
+  note.textContent = short.length
+    ? `Trendline needs ${TREND_MIN_SAMPLES} or more samples; ${short.map((part) => `${part.name} has ${part.points.length}`).join(', ')}.`
     : '';
 }
 
@@ -299,6 +310,7 @@ function categoryElement(category, entries) {
 }
 
 function renderDashboard(entries) {
+  summaryEntries = entries;
   const host = document.getElementById('dash-categories');
   host.replaceChildren();
   for (const [category, group] of groupByCategory(entries)) {

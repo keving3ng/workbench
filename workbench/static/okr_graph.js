@@ -136,15 +136,15 @@ function polylineElement(points, span, y, className) {
 	return svgElement("polyline", { points: coordinates, class: className });
 }
 
-function dotElement(point, span, y, chart, readout) {
+function dotElement(point, part, span, y, readout, partClass) {
 	const dot = svgElement("circle", {
 		cx: xFor(span, point.day),
 		cy: y(point.value),
 		r: 4,
-		class: "dot",
+		class: `dot ${partClass}`,
 		tabindex: 0,
 	});
-	const text = `${point.day} · ${chart.label(point.value)} · ${point.source}`;
+	const text = `${part.name} · ${point.day} · ${part.label(point.value)} · ${point.source}`;
 	for (const event of ["mouseenter", "focus", "click"]) {
 		dot.addEventListener(event, () => {
 			readout.textContent = text;
@@ -153,59 +153,59 @@ function dotElement(point, span, y, chart, readout) {
 	return dot;
 }
 
+function partValues(part) {
+	const values = [...part.points, ...(part.previous ?? [])].map((point) => point.value);
+	if (part.target !== null) values.push(part.target);
+	if (part.trend) values.push(part.trend.start.y, part.trend.end.y);
+	return values;
+}
+
+function drawPart(svg, part, chart, index, y, readout) {
+	const partClass = `part-${index}`;
+	if (part.target !== null) {
+		svg.appendChild(svgElement("line", {
+			x1: CHART.pad,
+			x2: CHART.width - CHART.pad,
+			y1: y(part.target),
+			y2: y(part.target),
+			class: `target ${partClass}`,
+		}));
+	}
+	if (part.previous) {
+		svg.appendChild(polylineElement(part.previous, chart.previousSpan, y, `previous ${partClass}`));
+	}
+	if (part.points.length) {
+		svg.appendChild(polylineElement(part.points, chart.span, y, `current ${partClass}`));
+	}
+	if (part.trend) {
+		svg.appendChild(svgElement("line", {
+			x1: CHART.pad,
+			x2: CHART.width - CHART.pad,
+			y1: y(part.trend.start.y),
+			y2: y(part.trend.end.y),
+			class: `trend ${partClass}`,
+		}));
+	}
+	for (const point of part.points) {
+		svg.appendChild(dotElement(point, part, chart.span, y, readout, partClass));
+	}
+}
+
 function drawChart(host, chart) {
 	host.replaceChildren();
-	if (chart.points.length === 0) {
+	if (chart.parts.every((part) => part.points.length === 0)) {
 		host.textContent = "No recordings in this range.";
 		return;
 	}
 	const readout = document.createElement("p");
 	readout.className = "graph-readout";
-	const values = chart.points.map((point) => point.value);
-	const previousValues = chart.previous
-		? chart.previous.points.map((point) => point.value)
-		: [];
-	const trendValues = chart.trend ? [chart.trend.start.y, chart.trend.end.y] : [];
-	const y = scaleFor([...values, ...previousValues, ...trendValues], chart.target);
+	const y = scaleFor(chart.parts.flatMap(partValues), null);
 	const svg = svgElement("svg", {
 		viewBox: `0 0 ${CHART.width} ${CHART.height}`,
 		class: "graph",
 		role: "img",
 	});
-	if (chart.target !== null) {
-		svg.appendChild(
-			svgElement("line", {
-				x1: CHART.pad,
-				x2: CHART.width - CHART.pad,
-				y1: y(chart.target),
-				y2: y(chart.target),
-				class: "target",
-			}),
-		);
-	}
-	if (chart.previous)
-		svg.appendChild(
-			polylineElement(
-				chart.previous.points,
-				chart.previous.span,
-				y,
-				"previous",
-			),
-		);
-	svg.appendChild(polylineElement(chart.points, chart.span, y, "current"));
-	if (chart.trend) {
-		svg.appendChild(
-			svgElement("line", {
-				x1: CHART.pad,
-				x2: CHART.width - CHART.pad,
-				y1: y(chart.trend.start.y),
-				y2: y(chart.trend.end.y),
-				class: "trend",
-			}),
-		);
-	}
-	for (const point of chart.points)
-		svg.appendChild(dotElement(point, chart.span, y, chart, readout));
+	chart.parts.forEach((part, index) => drawPart(svg, part, chart, index, y, readout));
 	host.append(svg, readout);
 }
 

@@ -34,11 +34,15 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   const line = graph.trendline(five, { from: '2026-12-17', to: '2026-12-23' });
   assert.ok(Math.abs(line.start.y - 1) < 1e-9 && Math.abs(line.end.y - 7) < 1e-9);
   const host = new Node('div');
-  graph.drawChart(host, { span, points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` });
+  const warm = { name: 'warm', points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` };
+  const cold = { name: 'cold', points: five.slice(0, 2), previous: null, target: 4, trend: null, label: (value) => `${value} s` };
+  graph.drawChart(host, { span, previousSpan: null, parts: [warm, cold] });
   const svg = host.children[0];
-  assert.equal(svg.children.filter((node) => node.attrs.class === 'dot').length, 5);
-  assert.ok(svg.children.some((node) => node.attrs.class === 'target'));
-  assert.ok(svg.children.some((node) => node.attrs.class === 'trend'));
+  const dots = (part) => svg.children.filter((node) => node.attrs.class === `dot ${part}`);
+  assert.equal(dots('part-0').length, 5);
+  assert.equal(dots('part-1').length, 2);
+  assert.ok(svg.children.some((node) => node.attrs.class === 'target part-1'));
+  assert.ok(svg.children.some((node) => node.attrs.class === 'trend part-0'));
 });
 
 test('a chart keeps week dots and trendline ends inside the plot', () => {
@@ -46,11 +50,12 @@ test('a chart keeps week dots and trendline ends inside the plot', () => {
   const span = { from: '2026-12-17', to: '2026-12-23' };
   const host = new Node('div');
   const points = [{ day: '2026-12-14', value: 40, source: 'x' }, { day: '2026-12-21', value: 60, source: 'y' }];
-  graph.drawChart(host, { span, points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` });
+  const part = { name: 'x', points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` };
+  graph.drawChart(host, { span, previousSpan: null, parts: [part] });
   const svg = host.children[0];
-  const dot = svg.children.find((node) => node.attrs.class === 'dot');
+  const dot = svg.children.find((node) => node.attrs.class === 'dot part-0');
   assert.ok(Number(dot.attrs.cx) >= 28 && Number(dot.attrs.cx) <= 612);
-  const trend = svg.children.find((node) => node.attrs.class === 'trend');
+  const trend = svg.children.find((node) => node.attrs.class === 'trend part-0');
   for (const edge of [trend.attrs.y1, trend.attrs.y2]) assert.ok(Number(edge) >= 0 && Number(edge) <= 220);
 });
 
