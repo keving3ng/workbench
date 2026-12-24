@@ -548,8 +548,9 @@ TOOLS = [
         'file_question',
         'File a question for Kevin about a ticket you hold a claim on. It starts unconfirmed and reaches no one until '
         'another token confirms it. kind: money_or_player_data, access_or_login, destructive_or_first_publish or '
-        'hands_on. options: 2 to 4 objects {label, next}; next is done (the ticket completes with Kevin\'s answer) or '
-        'agent (the ticket goes back to an agent; the default). claim_token is the claim on task_id.',
+        'hands_on. options: 2 to 4 objects {label, next}; next is done or agent, and either way the ticket goes '
+        'back to an agent, which completes it through the normal claim path (the default is agent). claim_token is '
+        'the claim on task_id.',
         {
             'task_id': TEXT,
             'claim_token': TEXT,
