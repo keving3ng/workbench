@@ -158,6 +158,7 @@ class AskResolution:
 
 def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
     ask_id, version, outcome = request.ask_id, request.version, request.outcome
+    require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(outcome in ASK_OUTCOMES, f'outcome must be one of {", ".join(ASK_OUTCOMES)}')
     ask = live_ask_row(db, ask_id)
     body = json.loads(ask['body'])

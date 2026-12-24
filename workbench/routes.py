@@ -575,9 +575,13 @@ def resolve_ask(c: RouteContext) -> Response:
     return ok(c.store.approve_ask_from_telegram(request, telegram_user_id))
 
 
+APPROVER_MAX_LENGTH = 200
+
+
 def reported_approver_of(body: dict) -> str | None:
     value = body.get('approver')
-    require(value is None or isinstance(value, str), 'approver must be a string when given', 400)
+    require(value is None or (isinstance(value, str) and len(value) <= APPROVER_MAX_LENGTH),
+            f'approver must be a string of at most {APPROVER_MAX_LENGTH} characters', 400)
     return value
 
 
