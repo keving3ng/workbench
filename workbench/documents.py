@@ -719,6 +719,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             doc=self.document(db,key)
             require_own_document_for_bullpen(actor,doc['created_by'])
             task=self.task(db,doc['task_id']) if doc['task_id'] else None
+            if task:
+                self.refuse_while_question_open(db, task['id'])
             require_current_revision(data, doc)
             answers=None
             routine=self.is_routine_submission(task,doc,action,actor,data)

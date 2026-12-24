@@ -34,6 +34,7 @@ from workbench.boardroom import (
     link_superseded,
     live_ask_row,
     missing_record_ids,
+    not_open_question_sql,
     open_asks,
     open_question_id,
     open_thread_record,
@@ -3164,6 +3165,7 @@ ORDER BY e.id DESC LIMIT ?""",
         with self.transaction() as db:
             old=self.task(db,key)
             key=old['id']
+            self.refuse_while_question_open(db, key)
             require(
                 type(data.get('version')) is int and data['version'] == old['version'],
                 'Task changed; refresh it before deciding',
@@ -3301,7 +3303,7 @@ e.kind IN \
 ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
-            + DISPATCHABLE_SQL + ' ORDER BY priority,created_at,id LIMIT 1',
+            + DISPATCHABLE_SQL + f' AND {not_open_question_sql("t.id")} ORDER BY priority,created_at,id LIMIT 1',
             (project, work_type, work_type, req.now, recovery, req.actor, req.now, stale_after),
         ).fetchone()
 
@@ -3591,6 +3593,7 @@ completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
               AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
               AND t.project_id IN (SELECT id FROM projects WHERE status='active')''' + DISPATCHABLE_SQL
+        sql += f' AND {not_open_question_sql("t.id")}'
         args = [now, now]
 
         if project_id:

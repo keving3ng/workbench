@@ -3,6 +3,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from workbench.boardroom import not_open_question_sql
 from workbench.statuses import NEEDS_SPEC
 
 ACTIVE_PROJECTS = "(SELECT id FROM projects WHERE status='active')"
@@ -54,7 +55,8 @@ def park_new_task(db: sqlite3.Connection, project: str, values: dict) -> None:
 
 def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, record: Callable[..., int]) -> None:
     rows = db.execute(
-        "SELECT id,status,labels,blocker FROM tasks WHERE project_id=? AND status IN ('ready','blocked')",
+        "SELECT t.id,t.status,t.labels,t.blocker FROM tasks t WHERE t.project_id=? AND t.status IN ('ready','blocked')"
+        f" AND {not_open_question_sql('t.id')}",
         (project,),
     ).fetchall()
     for row in rows:

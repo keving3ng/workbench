@@ -320,18 +320,24 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone())
 
 
+OPEN_QUESTION_SQL = """r.kind='ask' AND json_extract(r.body,'$.question')=1
+    AND NOT EXISTS (SELECT 1 FROM boardroom_records x WHERE x.kind='ask_resolution' AND x.subject_key=r.id||'@v1')
+    AND NOT EXISTS (SELECT 1 FROM boardroom_records c WHERE c.kind='ask_confirmation' AND c.subject_key=r.id
+        AND json_extract(c.body,'$.decision')='decline')"""
+
+
+def not_open_question_sql(task_ref: str) -> str:
+    return (f"{task_ref} NOT IN (SELECT json_extract(r.body,'$.task_id') FROM boardroom_records r "
+            f"WHERE {OPEN_QUESTION_SQL} AND json_extract(r.body,'$.task_id') IS NOT NULL)")
+
+
 def open_question_id(db: sqlite3.Connection, task_id: str) -> str | None:
-    row = db.execute('SELECT blocker FROM tasks WHERE id = ?', (task_id,)).fetchone()
-    blocker = json.loads(row['blocker']) if row is not None and row['blocker'] else {}
-    reason = str(blocker.get('reason', ''))
-    prefix = 'Waiting on Kevin: '
-    if not reason.startswith(prefix):
-        return None
-    ask_id = reason[len(prefix):]
-    ask = db.execute("SELECT * FROM boardroom_records WHERE id = ? AND kind = 'ask'", (ask_id,)).fetchone()
-    if ask is None or not is_question(json.loads(ask['body'])):
-        return None
-    return None if ask_is_resolved(db, record_view(ask)) else ask_id
+    row = db.execute(
+        f"SELECT r.id FROM boardroom_records r WHERE {OPEN_QUESTION_SQL} "
+        "AND json_extract(r.body,'$.task_id')=? ORDER BY r.id LIMIT 1",
+        (task_id.strip().upper(),),
+    ).fetchone()
+    return row['id'] if row is not None else None
 
 
 def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:
