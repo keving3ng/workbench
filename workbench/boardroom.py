@@ -242,23 +242,26 @@ def validate_question(body: dict) -> dict:
     }
 
 
-def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str, now: float) -> None:
-    row = db.execute('SELECT claim_token, claim_until FROM tasks WHERE id = ?', (task_id.strip().upper(),)).fetchone()
+def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str, now: float) -> str:
+    row = db.execute(
+        'SELECT claim_token, claim_until, claim_owner FROM tasks WHERE id = ?', (task_id.strip().upper(),),
+    ).fetchone()
     require(row is not None, f'Ticket {task_id} not found', 404)
     held = bool(row['claim_token']) and bool(claim_token) and secrets.compare_digest(
         row['claim_token'].encode(), claim_token.encode(),
     )
     require(held and (row['claim_until'] or 0) > now, 'Filing a question needs an active claim on its ticket', 403)
+    return row['claim_owner'] or ''
 
 
-def file_question(db: sqlite3.Connection, body: dict, actor: str, filer_token_id: str, filer_agent: str) -> dict:
+def file_question(db: sqlite3.Connection, body: dict, actor: str, filer: dict) -> dict:
     question = validate_question(body)
     record_id = insert_record(
         db, 'ask', None,
         {**question, 'question': True, 'version': 1, 'deadline': None, 'default_action': ''},
         actor,
     )
-    insert_record(db, 'ask_filer', record_id, {'token_id': filer_token_id, 'agent': filer_agent}, actor)
+    insert_record(db, 'ask_filer', record_id, filer, actor)
     row = db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone()
     return record_view(row)
 
@@ -296,6 +299,9 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     require(confirmer.token_id != filer['token_id'], 'The token that filed a question cannot confirm it', 403)
     require(not same_agent_family(confirmer.agent, filer['agent']) and confirmer.actor != row['created_by'],
             'An agent cannot confirm its own question', 403)
+    claim_owner = filer.get('claim_owner', '')
+    require(not (claim_owner and same_agent_family(confirmer.agent, claim_owner)),
+            'The agent that held the ticket when the question was filed cannot confirm it', 403)
     version = data.get('version')
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(version == body['version'], f'Question {ask_id} version {version} is stale; reload and try again', 409)
@@ -312,6 +318,20 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     require(existing is None, f'Question {ask_id} was already decided', 409)
     record_id = insert_record(db, 'ask_confirmation', ask_id, confirmation, confirmer.actor)
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone())
+
+
+def open_question_id(db: sqlite3.Connection, task_id: str) -> str | None:
+    row = db.execute('SELECT blocker FROM tasks WHERE id = ?', (task_id,)).fetchone()
+    blocker = json.loads(row['blocker']) if row is not None and row['blocker'] else {}
+    reason = str(blocker.get('reason', ''))
+    prefix = 'Waiting on Kevin: '
+    if not reason.startswith(prefix):
+        return None
+    ask_id = reason[len(prefix):]
+    ask = db.execute("SELECT * FROM boardroom_records WHERE id = ? AND kind = 'ask'", (ask_id,)).fetchone()
+    if ask is None or not is_question(json.loads(ask['body'])):
+        return None
+    return None if ask_is_resolved(db, record_view(ask)) else ask_id
 
 
 def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:

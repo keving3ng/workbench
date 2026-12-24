@@ -35,6 +35,7 @@ from workbench.boardroom import (
     live_ask_row,
     missing_record_ids,
     open_asks,
+    open_question_id,
     open_thread_record,
     pending_questions,
     post_record,
@@ -1167,8 +1168,9 @@ e.kind='completed_at_unknown')""").fetchall():
     def file_question(self, body: dict, actor: str, bearer_id: str, bearer_agent: str, claim_token: str) -> dict:
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
         with self.transaction() as db:
-            require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
-            question = file_question(db, body, actor, bearer_id, bearer_agent)
+            claim_owner = require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
+            filer = {'token_id': bearer_id, 'agent': bearer_agent, 'claim_owner': claim_owner}
+            question = file_question(db, body, actor, filer)
             self.block_ticket_for_question(db, question['body']['task_id'], question['id'], actor)
             return question
 
@@ -2488,6 +2490,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'submit_document ' + ', '.join(drafts) + ', then retry',
         )
 
+    def refuse_while_question_open(self, db: sqlite3.Connection, task_id: str) -> None:
+        question_id = open_question_id(db, task_id)
+        require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
+
     def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
         data = status_input(priority_input(data))
         review_reason = review_reason_input(data)
@@ -2497,6 +2503,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         with self.transaction() as db:
             old = self.task(db,key)
             key = old['id']
+            self.refuse_while_question_open(db, key)
             require_current_version(data.get('version'), old['version'])
             values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
@@ -2984,6 +2991,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         with self.transaction() as db:
             old=self.task(db,key)
             key=old['id']
+            self.refuse_while_question_open(db, key)
             require_current_version(data.get('version'),old['version'])
             owner=old['blocker']['resolution']['owner'] if old['blocker'] else None
             require(
@@ -3237,6 +3245,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 key = self._claim_next_key(db, req, work_type)
             task = self.task(db,key)
             key = task['id']
+            self.refuse_while_question_open(db, key)
             reason, resumed = self._claim_authorize(db, task, req)
             req.new_owner = actor
             if action=='transfer':
@@ -3601,6 +3610,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         return sql, args
 
     def _next_start(self, db: sqlite3.Connection, next_id: str, actor: str, now: float, ttl: int) -> dict:
+        self.refuse_while_question_open(db, next_id)
         previous = self.task(db, next_id)
         token = secrets.token_urlsafe(32)
         db.execute(

@@ -612,10 +612,7 @@ def can_confirm_questions(c: RouteContext) -> bool:
 
 
 def pending_boardroom_questions(c: RouteContext) -> Response:
-    require(
-        c.human_session or can_confirm_questions(c),
-        'Only Kevin or a question_confirm token can list questions', 403,
-    )
+    require(can_confirm_questions(c), 'Listing unconfirmed questions needs a question_confirm token', 403)
     return ok(c.store.pending_questions())
 
 

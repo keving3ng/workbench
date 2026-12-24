@@ -1,3 +1,4 @@
+import json
 import tempfile
 import time
 import unittest
@@ -157,22 +158,34 @@ class BoardroomQuestions(unittest.TestCase):
 
     def test_bench_309_answer_does_not_touch_a_ticket_blocked_for_another_reason(self) -> None:
         ask = self.file()
-        self.store.update_task(
-            self.ticket['id'],
-            {'version': self.store.detail(self.ticket['id'])['version'], 'status': 'ready', 'blocker': None},
-            'kevin', '',
-        )
-        self.store.update_task(
-            self.ticket['id'],
-            {'version': self.store.detail(self.ticket['id'])['version'], 'status': 'blocked',
-             'blocker': {
-                 'cause': 'user_input', 'reason': 'Unrelated', 'resolution': {'owner': 'agent', 'action': 'x'},
-             }},
-            'kevin', '',
-        )
         self.confirm(ask['id'])
+        blocker = {'cause': 'user_input', 'reason': 'Unrelated', 'resolution': {'owner': 'agent', 'action': 'x'}}
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET blocker=? WHERE id=?", (json.dumps(blocker), self.ticket['id']))
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
+
+    def test_bench_309_open_question_ticket_cannot_be_edited_claimed_or_marked_done(self) -> None:
+        self.file()
+        ticket = self.store.detail(self.ticket['id'])
+        with self.assertRaises(Problem) as edit:
+            self.store.update_task(self.ticket['id'], {'version': ticket['version'], 'status': 'ready'}, 'worker', '')
+        self.assertEqual(edit.exception.status, 409)
+        with self.assertRaises(Problem) as claim:
+            self.store.claim({}, 'worker-2', self.ticket['id'])
+        self.assertEqual(claim.exception.status, 409)
+        with self.assertRaises(Problem) as done:
+            self.store.complete_user_action(self.ticket['id'], {'version': ticket['version'], 'note': 'done'},
+                                            'kevin', human=True)
+        self.assertEqual(done.exception.status, 409)
+
+    def test_bench_309_claim_holder_family_cannot_confirm_the_question_it_was_filed_under(self) -> None:
+        ask = self.file()
+        with self.assertRaises(Problem) as refused:
+            self.store.confirm_question(
+                ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'}, 'tok-c', 'worker-b', 'worker-b',
+            )
+        self.assertEqual(refused.exception.status, 403)
 
     def test_bench_309_answer_outside_the_options_is_refused(self) -> None:
         ask = self.file()
