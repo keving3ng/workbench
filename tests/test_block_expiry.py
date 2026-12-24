@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from proof_fixture import good_proof
+
 from workbench.auth import exact_token_agent
 from workbench.errors import Problem
 from workbench.store import BLOCK_EXPIRY_LIMIT, LIVE_RELEASE_WRITERS, Store
@@ -281,20 +283,14 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
 
-    @staticmethod
-    def proof(sha: str) -> str:
-        return (f"## Proof\nchange: {sha} on main, pushed to origin/main\nslop: check PASS\ntests: `npm test` exit 0\n"
-                "red/green: n/a: not a fix\nui: n/a: no UI change\nlive: n/a: not a runtime change\n"
-                "not verified: n/a: nothing outstanding")
-
-    def finished_wait(self, commit: str, proof_sha: str, open_check: bool = False,
+    def finished_wait(self, sha: str, proof_sha: str, open_check: bool = False,
                       labels: list[str] | None = None) -> dict:
-        condition = {'kind': 'finished_live', 'project': 'app', 'commit': commit,
-                     'proof': self.proof(proof_sha), 'open_check': open_check}
-        blocker = {'cause': 'dependency', 'reason': 'Waits', 'resolution': {
-            'owner': 'agent', 'action': 'Ships', 'condition': condition}}
-        return self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'blocked',
-                                       'labels': labels or [], 'blocker': blocker}, 'agent')
+        proof = good_proof(proof_sha)
+        condition = dict(kind='finished_live', project='app', commit=sha, proof=proof, open_check=open_check)
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Ships', 'condition': condition})
+        if labels:
+            self.store.update_task(task['id'], {'version': task['version'], 'labels': labels}, 'agent', '')
+        return self.store.detail(task['id'])
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         cases = [
@@ -310,10 +306,9 @@ class BlockExpiryBench157(unittest.TestCase):
                                                       'covers': [commit]}, 'claude-mac', human=True)
                 with self.store.transaction() as db:
                     self.store.reevaluate_reviews_in(db, 'test')
-                detail = self.store.detail(task['id'])
-                self.assertEqual(detail['status'], expected)
+                self.assertEqual(self.store.detail(task['id'])['status'], expected)
                 if expected == 'done':
-                    self.assertEqual(detail['events'][-1]['actor'], 'lease-sweep')
+                    self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep')
 
     def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
