@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 SEARCH_INDEX_VERSION = 3
 LOG = logging.getLogger('workbench.search_index')
+WRITE_ONCE_KINDS = ('comments',)
 
 SearchEntry = tuple[str, str, str, str, str, str, str, float, str, str]
 SearchKey = tuple[str, str]
@@ -43,10 +44,13 @@ def has_text(entry: SearchEntry) -> bool:
 
 
 def ensure_search_keys(db: sqlite3.Connection) -> bool:
-    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_index_keys'").fetchone()
+    columns = {row[1] for row in db.execute('PRAGMA table_info(search_index_keys)').fetchall()}
+    current = columns == {'kind', 'entity_id', 'fts_rowid'}
+    if columns and not current:
+        db.execute('DROP TABLE search_index_keys')
     db.execute('''CREATE TABLE IF NOT EXISTS search_index_keys (
         kind TEXT NOT NULL, entity_id TEXT NOT NULL, fts_rowid INTEGER NOT NULL, PRIMARY KEY(kind, entity_id))''')
-    return exists is None
+    return not current
 
 
 def key_rowid(db: sqlite3.Connection, key: SearchKey) -> int | None:
@@ -69,13 +73,15 @@ def insert_search_entry(db: sqlite3.Connection, entry: SearchEntry) -> None:
 
 def remove_search_rows(db: sqlite3.Connection, key: SearchKey) -> None:
     rowid = key_rowid(db, key)
-    if rowid is not None and db.execute(
-        'DELETE FROM search_index WHERE rowid=? AND kind=? AND entity_id=?', (rowid, *key),
-    ).rowcount == 0:
+    keyed_removed = 0
+    if rowid is not None:
+        keyed_removed = db.execute(
+            'DELETE FROM search_index WHERE rowid=? AND kind=? AND entity_id=?', (rowid, *key),
+        ).rowcount
+    if keyed_removed == 0 and (rowid is not None or key[0] not in WRITE_ONCE_KINDS):
         removed = db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', key).rowcount
         if removed:
-            LOG.warning('Search index: key for %s %s pointed at a stale row; removed %d matching row(s)',
-                        key[0], key[1], removed)
+            LOG.warning('Search index: %s %s had no current row; removed %d matching row(s)', key[0], key[1], removed)
     db.execute('DELETE FROM search_index_keys WHERE kind=? AND entity_id=?', key)
 
 
