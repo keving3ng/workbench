@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from proof_fixture import finished_wait, release_and_reevaluate
+from proof_fixture import finished_wait_then_released
 
 from workbench.auth import exact_token_agent
 from workbench.errors import Problem
@@ -274,6 +274,7 @@ class BlockExpiryBench157(unittest.TestCase):
         for condition in ({'kind': 'commit_live', 'project': 'app', 'commit': 'ZZZ'},
                           {'kind': 'commit_live', 'project': 'app'},
                           {'kind': 'deploy', 'project': 'app', 'commit': 'abc1234'},
+                          {'kind': 'hold_cleared', 'label': 'hold', 'commit': 'abc1234'}, {'kind': 'hold_cleared'},
                           {'kind': 'finished_live', 'project': 'app', 'commit': 'aaa1111', 'proof': 'Pass',
                            'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
@@ -288,8 +289,7 @@ class BlockExpiryBench157(unittest.TestCase):
             ('a named task still open goes to review', 'a7a7777', {'named_open': True}, 'a7a7777', 'review'),
         ]
         for name, commit, options, proof_sha, expected in cases:
-            task = finished_wait(self, commit, proof_sha, **options)
-            release_and_reevaluate(self.store, commit)
+            task = finished_wait_then_released(self, commit, proof_sha, **options)
             self.assertEqual(self.store.detail(task['id'])['status'], expected, name)
             self.assertEqual(self.store.detail(task['id'])['events'][-1]['actor'], 'lease-sweep', name)
 

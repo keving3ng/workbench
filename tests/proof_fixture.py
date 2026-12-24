@@ -26,3 +26,9 @@ def release_and_reevaluate(store: object, commit: str) -> None:
     store.record_live_release('app', release, 'claude-mac', human=True)
     with store.transaction() as db:
         store.reevaluate_reviews_in(db, 'test')
+
+
+def finished_wait_then_released(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: object) -> dict:
+    task = finished_wait(test, sha, proof_sha, **flags)
+    release_and_reevaluate(test.store, sha)
+    return test.store.detail(task['id'])

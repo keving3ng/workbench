@@ -3729,8 +3729,14 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 (now, *TERMINAL),
             ).fetchall()
             for row in rows:
-                expired.append(self._reassess_expired_block(db, row, now))
+                current = self._still_blocked_row(db, row['id'])
+                if current is not None:
+                    expired.append(self._reassess_expired_block(db, current, now))
         return expired
+
+    @staticmethod
+    def _still_blocked_row(db: sqlite3.Connection, key: str) -> sqlite3.Row | None:
+        return db.execute("SELECT * FROM tasks WHERE id=? AND status='blocked'", (key,)).fetchone()
 
     def _last_block_expiry(self, db: sqlite3.Connection, key: str) -> dict | None:
         row = db.execute(
@@ -3842,8 +3848,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             (project_id, *TERMINAL),
         ).fetchall()
         for row in rows:
-            if self._condition_met(db, row['id'], json.loads(row['blocker'])):
-                self._reassess_expired_block(db, row, now)
+            current = self._still_blocked_row(db, row['id'])
+            if current is not None and self._condition_met(db, row['id'], json.loads(current['blocker'])):
+                self._reassess_expired_block(db, current, now)
 
     def _close_problems(self, db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
         problems = [] if condition['project'] == row['project_id'] else ['the commit is named for another project']
