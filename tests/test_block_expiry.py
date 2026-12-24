@@ -203,7 +203,7 @@ class BlockExpiryBench157(unittest.TestCase):
         others = ('bullpen-leon', 'bullpen-supervisor', 'bullpen-audit', 'bullpen-x', 'bullpen', 'claude-mac:worker')
         for actor in others:
             with self.subTest(actor=actor), self.assertRaises(Problem):
-                self.store.record_live_release('app', release, actor, )
+                self.store.record_live_release('app', release, actor, verified_agent=actor)
         self.store.record_live_release('app', release, 'claude-mac', verified_agent='claude-mac')
         with self.assertRaises(Problem):
             self.store.record_live_release('app', release, 'bullpen-release', verified_agent='bullpen')

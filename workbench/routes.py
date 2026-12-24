@@ -615,7 +615,7 @@ def record_live_release(c: RouteContext) -> Response:
 def void_live_release(c: RouteContext) -> Response:
     body = c.body()
     release_id = c.params['id']
-    require(release_id.isdigit(), 'Live release not found', 404)
+    require(release_id.isascii() and release_id.isdigit() and len(release_id) <= 12, 'Live release not found', 404)
     return ok(c.store.void_live_release(
         int(release_id), str(body.get('reason') or ''), c.actor,
         human=c.human_session, verified_agent=c.verified_agent,
