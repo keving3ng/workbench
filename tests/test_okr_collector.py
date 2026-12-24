@@ -51,19 +51,19 @@ class CollectOnce(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_posts_only_metrics_that_are_due(self) -> None:
+    def test_writes_every_row_of_the_snapshot_when_any_metric_is_due(self) -> None:
         now = datetime(2026, 12, 18, 8, 0, tzinfo=timezone.utc)
         self.store.write_okr_history({'rows': [
             {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:30:00Z', 'value': 41.0},
         ]})
         with mock.patch.object(okr_collector, 'load_script', return_value=self.collect):
             written = okr_collector.collect_once(self.store, now)
-        self.assertEqual(written, 2)
+        self.assertEqual(written, 3)
         self.assertEqual([row['metric'] for row in self.store.read_okr_history('pickup_seconds_p90')],
                          ['pickup_seconds_p90'])
         self.assertEqual([row['metric'] for row in self.store.read_okr_history('jonas_minutes_share_pct')],
                          ['jonas_minutes_share_pct'])
-        self.assertEqual(self.store.read_okr_history('pickup_seconds_p50')[0]['value'], 41.0)
+        self.assertEqual([row['value'] for row in self.store.read_okr_history('pickup_seconds_p50')], [41.0, 40.0])
 
 
 if __name__ == '__main__':

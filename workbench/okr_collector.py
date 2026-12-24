@@ -30,7 +30,7 @@ def collect_once(store: Store, now: datetime | None = None) -> int:
     due = collect.due_metrics(store.read_okr_history(), now or datetime.now(timezone.utc))
     if not due:
         return 0
-    rows = [row for row in collect.rows_for(collect.compute_snapshot()) if row['metric'] in due]
+    rows = collect.rows_for(collect.compute_snapshot())
     return store.write_okr_history({'rows': rows}) if rows else 0
 
 
