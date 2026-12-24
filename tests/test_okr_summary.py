@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from workbench.okr_summary import OKR_SPECS, OkrSpec, build_summary
 
@@ -33,6 +34,13 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(entry['value'], 120.0)
         self.assertEqual(entry['day'], '2026-12-22')
         self.assertEqual(entry['age_hours'], 50.0)
+
+    def test_today_partial_row_is_skipped_for_the_latest_value(self) -> None:
+        spec = OkrSpec('Share', 'Runners', '%', 'share')
+        today = '2026-12-24'
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc).timestamp()
+        rows = [row('share', '2026-12-23', 98.0, 14), row('share', today, 0.0, 1)]
+        self.assertEqual(build_summary((spec,), rows, now)[0]['value'], 98.0)
 
     def test_stale_recording_shows_its_age_in_hours(self) -> None:
         spec = OkrSpec('Share', 'Runners', '%', 'share')

@@ -4,6 +4,7 @@ A new OKR is one entry in OKR_SPECS. The summary reads each entry's latest recor
 history store. An OKR whose value is not stored in history has metric None and reports value None.
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 SECONDS_PER_HOUR = 3600.0
 LOWER_IS_BETTER = 'lower'
@@ -42,10 +43,10 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
 )
 
 
-def latest_sample(rows: list[dict], metric: str) -> dict | None:
-    """The newest row for the metric whose value is not null. Rows are in sampled_at order."""
+def latest_sample(rows: list[dict], metric: str, today: str) -> dict | None:
+    """The newest complete-day row for the metric whose value is not null. Today's partial row is skipped."""
     for row in reversed(rows):
-        if row['metric'] == metric and row['value'] is not None:
+        if row['metric'] == metric and row['value'] is not None and row['day'] != today:
             return row
     return None
 
@@ -55,7 +56,8 @@ def age_hours(recorded_at: float, now: float) -> float:
 
 
 def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
-    sample = latest_sample(rows, spec.metric) if spec.metric else None
+    today = datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%d')
+    sample = latest_sample(rows, spec.metric, today) if spec.metric else None
     return {
         'title': spec.title,
         'category': spec.category,
