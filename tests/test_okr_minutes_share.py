@@ -1,13 +1,10 @@
 import importlib
-import json
-import os
-import runpy
-import subprocess
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from okr_snapshot import collected_rows_for, run_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -60,15 +57,7 @@ else:
 
 class JonasMinutesShareBench211(unittest.TestCase):
     def test_bench_211_share_of_minutes_on_jonas_per_day_for_last_7_days(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            gh = Path(directory) / 'gh'
-            gh.write_text(FAKE_GH)
-            gh.chmod(0o755)
-            env = {**os.environ, 'PATH': f'{directory}{os.pathsep}{os.environ["PATH"]}'}
-            output = Path(directory) / 'okr.json'
-            subprocess.run([sys.executable, str(ROOT / 'scripts/okr_github.py'), str(output)],
-                           env=env, check=True, capture_output=True, timeout=60)
-            snapshot = json.loads(output.read_text())
+        snapshot = run_snapshot(FAKE_GH)
         days = snapshot['jonas_minutes_share_by_day']
         expected_days = [(TODAY - timedelta(days=back)).isoformat() for back in range(6, -1, -1)]
         self.assertEqual([d['day'] for d in days], expected_days)
@@ -77,7 +66,7 @@ class JonasMinutesShareBench211(unittest.TestCase):
                                    'github_hosted_minutes': 0.0, 'other_self_hosted_minutes': 0.0})
         self.assertEqual(days[5], {'day': expected_days[5], 'share_pct': 25.0, 'jonas_minutes': 20.0,
                                    'github_hosted_minutes': 20.0, 'other_self_hosted_minutes': 40.0})
-        rows_for = runpy.run_path(str(ROOT / 'scripts/okr_collect.py'))['rows_for']
+        rows_for = collected_rows_for()
         posted = [row for row in rows_for(snapshot) if row['metric'] == 'jonas_minutes_share_pct']
         self.assertEqual([(row['day'], row['value']) for row in posted], [(d['day'], d['share_pct']) for d in days])
 

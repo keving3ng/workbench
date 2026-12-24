@@ -2,20 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-
-class Node {
-  constructor(tagName) {
-    this.tagName = tagName;
-    this.children = [];
-    this.attrs = {};
-    this.textContent = '';
-  }
-  setAttribute(name, value) { this.attrs[name] = value; }
-  addEventListener() {}
-  appendChild(child) { this.children.push(child); return child; }
-  append(...nodes) { this.children.push(...nodes.filter((node) => typeof node !== 'string')); }
-  replaceChildren() { this.children = []; }
-}
+const { Node } = require('./dom_stub.js');
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 

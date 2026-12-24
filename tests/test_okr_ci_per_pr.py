@@ -1,12 +1,9 @@
-import json
-import os
-import runpy
-import subprocess
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from okr_snapshot import collected_rows_for, run_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 TODAY = datetime.now(timezone.utc).date()
@@ -44,22 +41,14 @@ else:
 
 class CiTimePerPrBench214(unittest.TestCase):
     def test_bench_214_push_to_green_median_and_p90_per_day_for_last_7_days(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            gh = Path(directory) / 'gh'
-            gh.write_text(FAKE_GH)
-            gh.chmod(0o755)
-            env = {**os.environ, 'PATH': f'{directory}{os.pathsep}{os.environ["PATH"]}'}
-            output = Path(directory) / 'okr.json'
-            subprocess.run([sys.executable, str(ROOT / 'scripts/okr_github.py'), str(output)],
-                           env=env, check=True, capture_output=True, timeout=60)
-            snapshot = json.loads(output.read_text())
+        snapshot = run_snapshot(FAKE_GH)
         days = snapshot['ci_per_pr_by_day']
         self.assertEqual([d['day'] for d in days], [(TODAY - timedelta(days=b)).isoformat() for b in range(6, -1, -1)])
         self.assertEqual([d['prs'] for d in days], [0, 0, 0, 0, 0, 1, 2])
         self.assertEqual(days[6], {'day': TODAY.isoformat(), 'median_minutes': 25.0, 'p90_minutes': 37.0, 'prs': 2})
         self.assertEqual((days[5]['median_minutes'], days[5]['p90_minutes']), (30.0, 30.0))
         self.assertEqual((snapshot['ci_minutes_per_pr_median'], snapshot['ci_minutes_per_pr_sample']), (30.0, 3))
-        rows_for = runpy.run_path(str(ROOT / 'scripts/okr_collect.py'))['rows_for']
+        rows_for = collected_rows_for()
         posted = {(row['day'], row['metric']): row['value'] for row in rows_for(snapshot)
                   if row['metric'].startswith('ci_minutes_per_pr')}
         self.assertEqual(posted[(TODAY.isoformat(), 'ci_minutes_per_pr_p90')], 37.0)

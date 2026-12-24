@@ -2,33 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-
-class Node {
-  constructor(tagName) {
-    this.tagName = tagName;
-    this.children = [];
-    this.textContent = '';
-    this.className = '';
-    this.open = false;
-    this.html = '';
-    this.dataset = {};
-  }
-  set innerHTML(value) {
-    this.html = value;
-    this.children = [new Node('span'), new Node('span'), new Node('span'), new Node('span')];
-  }
-  get innerHTML() { return this.html; }
-  appendChild(child) { this.children.push(child); return child; }
-  append(...nodes) { for (const node of nodes) if (typeof node !== 'string') this.children.push(node); }
-  remove() {}
-  get classList() { return { add() {}, remove() {} }; }
-  replaceChildren() { this.children = []; }
-  addEventListener() {}
-}
-
-function flushPromises() {
-  return new Promise((resolve) => setImmediate(resolve));
-}
+const { Node, flushPromises } = require('./dom_stub.js');
 
 function loadDashboard(entries) {
   const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-range'];
