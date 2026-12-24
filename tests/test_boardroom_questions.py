@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -138,8 +139,15 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Rotate now', 'kevin', None), '123')
         ticket = self.store.detail(self.ticket['id'])
-        self.assertIn(ticket['status'], ('done', 'ready'))
+        self.assertEqual(ticket['status'], 'ready')
+        self.assertIsNone(ticket['blocker'])
         self.assertIn('Kevin answered: Rotate now', [event['body'] for event in ticket['events']])
+
+    def test_bench_309_question_block_is_not_expired_after_a_day(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        self.assertEqual(self.store.expire_blocks(time.time() + 2 * 86400), [])
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
 
     def test_bench_309_answer_without_next_done_hands_the_ticket_back_to_an_agent(self) -> None:
         ask = self.file()

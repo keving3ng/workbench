@@ -1234,7 +1234,6 @@ e.kind='completed_at_unknown')""").fetchall():
     def apply_question_answer(self, ask_id: str, outcome: str, actor: str) -> None:
         with self.transaction() as db:
             question = json.loads(live_ask_row(db, ask_id)['body'])
-            option = next(item for item in question['options'] if item['label'] == outcome)
             ticket = db.execute(
                 'SELECT id, project_id, version FROM tasks WHERE id = ?', (question['task_id'],),
             ).fetchone()
@@ -3774,6 +3773,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
                 AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
                 AND json_extract(t.blocker,'$.check_after')<=?
+                AND NOT EXISTS (SELECT 1 FROM boardroom_records r WHERE r.kind='ask'
+                    AND json_extract(r.body,'$.question')=1 AND t.blocker LIKE '%' || r.id || '%')
                 AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
                     WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
                 ORDER BY t.id""",
