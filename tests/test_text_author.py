@@ -25,13 +25,17 @@ class LatestTextAuthor(unittest.TestCase):
         detail = self.store.detail(task['id'])
         return (detail['text_edited_by'], detail['text_edited_by_authenticated'])
 
-    def test_a_created_ticket_records_its_creator_as_the_text_author(self) -> None:
-        self.assertEqual(self.marker(self.create({'title': 'Tidy copy'})), ('human', True))
-
-    def test_a_text_change_records_the_latest_editor_and_whether_it_was_authenticated(self) -> None:
+    def test_a_created_ticket_records_its_creator_and_their_own_authenticated_edit_keeps_it(self) -> None:
         task = self.create({'title': 'Tidy copy'})
-        self.edit(task, {'title': 'Tidy the copy'}, 'someone-else', False)
-        self.assertEqual(self.marker(task), ('someone-else', False))
+        self.assertEqual(self.marker(task), ('human', True))
+        self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
+        self.assertEqual(self.marker(task), ('human', True))
+
+    def test_a_text_change_by_another_actor_is_not_trusted_whether_or_not_they_authenticated(self) -> None:
+        for authenticated in (False, True):
+            task = self.create({'title': 'Tidy copy'})
+            self.edit(task, {'title': 'Tidy the copy'}, 'someone-else', authenticated)
+            self.assertEqual(self.marker(task), ('someone-else', False), f'authenticated={authenticated}')
 
     def test_a_change_that_leaves_the_text_alone_keeps_the_text_author(self) -> None:
         task = self.create({'title': 'Tidy copy'})
@@ -44,26 +48,10 @@ class LatestTextAuthor(unittest.TestCase):
         self.edit(bumped, {'title': 'Tidy the copy'}, 'human', True)
         self.assertEqual(self.marker(task), ('human', False))
 
-    def test_the_creators_own_authenticated_edits_keep_the_marker_trusted(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
-        self.assertEqual(self.marker(task), ('human', True))
-
     def test_a_label_change_by_someone_else_breaks_the_trust_chain(self) -> None:
         task = self.create({'title': 'Tidy copy', 'labels': ['needs-review']})
         self.edit(task, {'labels': []}, 'someone-else', False)
         self.assertEqual(self.marker(task), ('someone-else', False))
-
-    def test_an_unauthenticated_edit_under_the_creators_name_is_not_trusted(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        bumped = self.edit(task, {'description': 'Written without sign-in'}, 'human', False)
-        self.edit(bumped, {'title': 'Tidy the copy'}, 'human', True)
-        self.assertEqual(self.marker(task), ('human', False))
-
-    def test_an_authenticated_edit_by_someone_else_is_not_trusted(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        self.edit(task, {'title': 'Tidy the copy'}, 'bob', True)
-        self.assertEqual(self.marker(task), ('bob', False))
 
     def test_a_compact_list_reports_the_flag_as_a_boolean(self) -> None:
         task = self.create({'title': 'Tidy copy'})
