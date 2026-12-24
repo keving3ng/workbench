@@ -22,6 +22,7 @@ from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
+    Confirmer,
     answered_before,
     check_decision_slot,
     confirm_question,
@@ -1164,39 +1165,33 @@ e.kind='completed_at_unknown')""").fetchall():
     def approve_ask_from_telegram(self, request: AskResolution, telegram_user_id: str) -> dict:
         return self.record_ask_resolution(request, telegram_user_id)
 
-    def file_question(self, body: dict, actor: str, bearer_id: str, claim_token: str) -> dict:
+    def file_question(self, body: dict, actor: str, bearer_id: str, bearer_agent: str, claim_token: str) -> dict:
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
         with self.transaction() as db:
             require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
-            return file_question(db, body, actor, bearer_id)
+            return file_question(db, body, actor, bearer_id, bearer_agent)
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
             items = pending_questions(db, time.time())
         return {'items': items, 'count': len(items)}
 
-    def confirm_question(self, ask_id: str, data: dict, bearer_id: str) -> dict:
+    def confirm_question(self, ask_id: str, data: dict, bearer_id: str, bearer_agent: str, actor: str) -> dict:
         with self.transaction() as db:
-            return confirm_question(db, ask_id, data, bearer_id)
+            return confirm_question(db, ask_id, data, Confirmer(bearer_id, bearer_agent, actor))
 
     def apply_question_answer(self, db: sqlite3.Connection, ask_id: str, outcome: str, actor: str) -> None:
         question = json.loads(live_ask_row(db, ask_id)['body'])
-        option = next(item for item in question['options'] if item['label'] == outcome)
-        ticket = db.execute('SELECT id, project_id, status FROM tasks WHERE id = ?', (question['task_id'],)).fetchone()
+        ticket = db.execute(
+            "SELECT id, project_id, status, json_extract(blocker, '$.reason') AS blocker_reason "
+            'FROM tasks WHERE id = ?', (question['task_id'],),
+        ).fetchone()
         if ticket is None:
             return
         self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-        if ticket['status'] != 'blocked':
+        if ticket['status'] != 'blocked' or ask_id not in (ticket['blocker_reason'] or ''):
             return
         now = time.time()
-        if option['next'] == 'done':
-            db.execute(
-                "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
-                "updated_at=?,updated_by=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?",
-                (f'Kevin answered: {outcome}', now, now, actor, ticket['id']),
-            )
-            self.event(db, ticket['id'], ticket['project_id'], 'updated', actor, json.dumps({'status': 'done'}))
-            return
         db.execute(
             "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
             (now, actor, ticket['id']),

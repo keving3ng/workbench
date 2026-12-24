@@ -251,32 +251,41 @@ def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str,
     require(held and (row['claim_until'] or 0) > now, 'Filing a question needs an active claim on its ticket', 403)
 
 
-def file_question(db: sqlite3.Connection, body: dict, actor: str, filer_token_id: str) -> dict:
+def file_question(db: sqlite3.Connection, body: dict, actor: str, filer_token_id: str, filer_agent: str) -> dict:
     question = validate_question(body)
     record_id = insert_record(
         db, 'ask', None,
         {**question, 'question': True, 'version': 1, 'deadline': None, 'default_action': ''},
         actor,
     )
-    insert_record(db, 'ask_filer', record_id, {'token_id': filer_token_id}, actor)
+    insert_record(db, 'ask_filer', record_id, {'token_id': filer_token_id, 'agent': filer_agent}, actor)
     row = db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone()
     return record_view(row)
 
 
-def filer_token_id(db: sqlite3.Connection, ask_id: str) -> str:
+def filer_identity(db: sqlite3.Connection, ask_id: str) -> dict:
     row = db.execute(
         "SELECT body FROM boardroom_records WHERE kind = 'ask_filer' AND subject_key = ?", (ask_id,),
     ).fetchone()
-    return json.loads(row['body'])['token_id'] if row is not None else ''
+    return json.loads(row['body']) if row is not None else {'token_id': '', 'agent': ''}
 
 
-def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer_token_id: str) -> dict:
+@dataclass(frozen=True)
+class Confirmer:
+    token_id: str
+    agent: str
+    actor: str
+
+
+def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer: Confirmer) -> dict:
     row = live_ask_row(db, ask_id)
     body = json.loads(row['body'])
     require(is_question(body), f'Ask {ask_id} is not a question', 409)
     require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
-    require(confirmer_token_id != '', 'A question is confirmed only with a bearer token', 403)
-    require(confirmer_token_id != filer_token_id(db, ask_id), 'The token that filed a question cannot confirm it', 403)
+    require(confirmer.token_id != '', 'A question is confirmed only with a bearer token', 403)
+    filer = filer_identity(db, ask_id)
+    require(confirmer.token_id != filer['token_id'], 'The token that filed a question cannot confirm it', 403)
+    require(confirmer.agent != filer['agent'], 'An agent cannot confirm its own question', 403)
     version = data.get('version')
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(version == body['version'], f'Question {ask_id} version {version} is stale; reload and try again', 409)
@@ -286,12 +295,12 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer_
     require(isinstance(reason, str) and 0 < len(reason.strip()) <= QUESTION_REASON_CHARS,
             f'reason is required (up to {QUESTION_REASON_CHARS} characters)')
     confirmation = {'ask': ask_id, 'version': version, 'decision': decision, 'reason': reason.strip(),
-                    'confirmer_token_id': confirmer_token_id}
+                    'confirmer_token_id': confirmer.token_id, 'confirmer_agent': confirmer.agent}
     existing = db.execute(
         "SELECT 1 FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ?", (ask_id,),
     ).fetchone()
     require(existing is None, f'Question {ask_id} was already decided', 409)
-    record_id = insert_record(db, 'ask_confirmation', ask_id, confirmation, 'confirmation')
+    record_id = insert_record(db, 'ask_confirmation', ask_id, confirmation, confirmer.actor)
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (record_id,)).fetchone())
 
 

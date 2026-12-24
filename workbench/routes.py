@@ -148,6 +148,7 @@ class RouteContext:
     has_body: Callable[[], bool]
     token: str = ''
     bearer_id: str = ''
+    bearer_agent: str = ''
     authenticated: bool = False
     capabilities: tuple | None = None
     human: bool = False
@@ -593,19 +594,28 @@ def review_task(c: RouteContext) -> Response:
 
 def file_boardroom_question(c: RouteContext) -> Response:
     body = c.body()
-    return created(c.store.file_question(body, c.actor, c.bearer_id, body.get('claim_token') or c.token))
+    claim_token = body.get('claim_token') or c.token
+    require(isinstance(claim_token, str), 'claim_token must be text', 400)
+    return created(c.store.file_question(
+        body, c.actor, c.bearer_id, c.bearer_agent, claim_token,
+    ))
+
+
+def can_confirm_questions(c: RouteContext) -> bool:
+    return c.capabilities is not None and 'question_confirm' in c.capabilities
 
 
 def pending_boardroom_questions(c: RouteContext) -> Response:
+    require(
+        c.human_session or can_confirm_questions(c),
+        'Only Kevin or a question_confirm token can list questions', 403,
+    )
     return ok(c.store.pending_questions())
 
 
 def confirm_boardroom_question(c: RouteContext) -> Response:
-    require(
-        c.capabilities is not None and 'question_confirm' in c.capabilities,
-        'Confirming a question needs a token granted question_confirm', 403,
-    )
-    return ok(c.store.confirm_question(c.params['id'], c.body(), c.bearer_id))
+    require(can_confirm_questions(c), 'Confirming a question needs a token granted question_confirm', 403)
+    return ok(c.store.confirm_question(c.params['id'], c.body(), c.bearer_id, c.bearer_agent, c.actor))
 
 
 def record_dispatch(c: RouteContext) -> Response:

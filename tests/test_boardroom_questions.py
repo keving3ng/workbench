@@ -34,10 +34,12 @@ class BoardroomQuestions(unittest.TestCase):
         }
 
     def file(self, body: dict | None = None, bearer: str = 'tok-a') -> dict:
-        return self.store.file_question(body or self.body(), 'filer', bearer, self.claim['claim_token'])
+        return self.store.file_question(body or self.body(), 'filer', bearer, 'filer', self.claim['claim_token'])
 
     def confirm(self, ask_id: str, decision: str = 'confirm', bearer: str = 'tok-b') -> dict:
-        return self.store.confirm_question(ask_id, {'version': 1, 'decision': decision, 'reason': 'Real'}, bearer)
+        return self.store.confirm_question(
+            ask_id, {'version': 1, 'decision': decision, 'reason': 'Real'}, bearer, 'reviewer', 'reviewer',
+        )
 
     def open_ids(self) -> list[str]:
         return [item['id'] for item in self.store.list_open_asks(human=True)]
@@ -63,11 +65,19 @@ class BoardroomQuestions(unittest.TestCase):
             self.file(bearer='')
         self.assertEqual(no_bearer.exception.status, 403)
         with self.assertRaises(Problem) as wrong_claim:
-            self.store.file_question(self.body(), 'filer', 'tok-a', 'not-the-claim')
+            self.store.file_question(self.body(), 'filer', 'tok-a', 'filer', 'not-the-claim')
         self.assertEqual(wrong_claim.exception.status, 403)
         with self.assertRaises(Problem) as missing_ticket:
-            self.store.file_question(self.body(task_id='APP-999'), 'filer', 'tok-a', self.claim['claim_token'])
+            self.store.file_question(self.body(task_id='APP-999'), 'filer', 'tok-a', 'filer', self.claim['claim_token'])
         self.assertEqual(missing_ticket.exception.status, 404)
+
+    def test_bench_309_same_agent_with_another_token_cannot_confirm(self) -> None:
+        ask = self.file()
+        with self.assertRaises(Problem) as raised:
+            self.store.confirm_question(ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'},
+                                        'tok-b', 'filer', 'filer')
+        self.assertEqual(raised.exception.status, 403)
+        self.assertEqual(self.open_ids(), [])
 
     def test_bench_309_declined_question_never_appears_and_is_decided_once(self) -> None:
         ask = self.file()
@@ -92,10 +102,10 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(resolution['body']['outcome'], 'Wait')
         self.assertEqual(self.open_ids(), [])
 
-    def block_ticket(self) -> None:
+    def block_ticket(self, ask_id: str) -> None:
         blocker = {
             'cause': 'user_input',
-            'reason': 'Waiting on Kevin',
+            'reason': f'Waiting on Kevin: {ask_id}',
             'resolution': {'owner': 'agent', 'action': 'Wait'},
         }
         self.store.update_task(
@@ -103,19 +113,25 @@ class BoardroomQuestions(unittest.TestCase):
             'worker', self.claim['claim_token'],
         )
 
-    def test_bench_309_answer_with_next_done_completes_the_ticket_and_records_the_answer(self) -> None:
+    def test_bench_309_answer_is_recorded_on_the_ticket_and_done_waits_for_the_normal_completion_path(self) -> None:
         ask = self.file(self.body(options=[{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}]))
-        self.block_ticket()
+        self.block_ticket(ask['id'])
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Rotate now', 'kevin', None), '123')
         ticket = self.store.detail(self.ticket['id'])
-        self.assertEqual(ticket['status'], 'done')
-        self.assertEqual(ticket['result'], 'Kevin answered: Rotate now')
+        self.assertEqual(ticket['status'], 'ready')
         self.assertIn('Kevin answered: Rotate now', [event['body'] for event in ticket['events']])
+
+    def test_bench_309_answer_does_not_touch_a_ticket_blocked_for_another_reason(self) -> None:
+        ask = self.file()
+        self.block_ticket('APP-999')
+        self.confirm(ask['id'])
+        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
 
     def test_bench_309_answer_without_next_done_hands_the_ticket_back_to_an_agent(self) -> None:
         ask = self.file()
-        self.block_ticket()
+        self.block_ticket(ask['id'])
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'ready')
