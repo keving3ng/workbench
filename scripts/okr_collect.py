@@ -156,10 +156,7 @@ def main() -> None:
     if not due:
         print(json.dumps({'written': 0, 'due': []}))
         return
-    rows = [row for row in rows_for(compute_snapshot()) if row['metric'] in due]
-    if not rows:
-        print(json.dumps({'written': 0, 'due': sorted(due)}))
-        return
+    rows = rows_for(compute_snapshot())
     result = post_rows(url, token, rows)
     print(json.dumps({**result, 'due': sorted(due), 'fastest_interval_seconds': fastest_interval_seconds()}))
 
