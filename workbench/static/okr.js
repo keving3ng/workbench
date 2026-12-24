@@ -367,10 +367,14 @@ function rowId(ticket) {
   return `okr-${ticket.match(/BENCH-\d+/)[0].toLowerCase()}`;
 }
 
+let scrolledToHash = false;
+
 function highlightHashRow() {
   const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
   if (!target) return;
   target.classList.add('hit');
+  if (scrolledToHash) return;
+  scrolledToHash = true;
   target.scrollIntoView({ block: 'center' });
 }
 
