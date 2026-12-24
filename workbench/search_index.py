@@ -40,16 +40,31 @@ def has_text(entry: SearchEntry) -> bool:
     return bool(title or body)
 
 
+def ensure_search_keys(db: sqlite3.Connection) -> bool:
+    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_index_keys'").fetchone()
+    db.execute('''CREATE TABLE IF NOT EXISTS search_index_keys (
+        id INTEGER PRIMARY KEY, kind TEXT NOT NULL, entity_id TEXT NOT NULL, UNIQUE(kind, entity_id))''')
+    return exists is None
+
+
+def search_rowid(db: sqlite3.Connection, key: SearchKey) -> int:
+    db.execute('INSERT OR IGNORE INTO search_index_keys(kind,entity_id) VALUES(?,?)', key)
+    return db.execute('SELECT id FROM search_index_keys WHERE kind=? AND entity_id=?', key).fetchone()[0]
+
+
 def insert_search_entry(db: sqlite3.Connection, entry: SearchEntry) -> None:
     db.execute(
-        'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
-        'title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        entry,
+        'INSERT INTO search_index(rowid,kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
+        'title,body) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        (search_rowid(db, (entry[0], entry[1])), *entry),
     )
 
 
 def index_search_item(db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
-    db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
+    db.execute(
+        'DELETE FROM search_index WHERE rowid=(SELECT id FROM search_index_keys WHERE kind=? AND entity_id=?)',
+        (kind, str(entity_id)),
+    )
     entry = search_entry(kind, entity_id, *fields)
     if has_text(entry):
         insert_search_entry(db, entry)
@@ -129,6 +144,8 @@ def rebuild_postings(db: sqlite3.Connection) -> None:
 
 
 def rebuild_search_index(db: sqlite3.Connection) -> None:
+    ensure_search_keys(db)
     db.execute('DELETE FROM search_index')
+    db.execute('DELETE FROM search_index_keys')
     for entry in expected_search_entries(db):
         insert_search_entry(db, entry)

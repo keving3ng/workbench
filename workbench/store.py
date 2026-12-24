@@ -100,7 +100,7 @@ from workbench.role_memory import ensure_role_documents, ensure_role_table, writ
 from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
-from workbench.search_index import index_search_item, rebuild_search_index, retitle_task_comments
+from workbench.search_index import ensure_search_keys, index_search_item, rebuild_search_index, retitle_task_comments
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
@@ -979,8 +979,10 @@ BETWEEN 1 AND 10)
             title,
             body
         )''')
+        keys_created = ensure_search_keys(db)
         if (
-            previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
+            keys_created
+            or previous_schema_version < SEARCH_INDEX_SCHEMA_VERSION
             or not db.execute('SELECT 1 FROM search_index LIMIT 1').fetchone()
         ):
             rebuild_search_index(db)

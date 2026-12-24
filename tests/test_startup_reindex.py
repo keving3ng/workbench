@@ -78,14 +78,40 @@ class StartupSearchRepair(unittest.TestCase):
         repair_search_index_at_startup(Store(self.copy))
         self.assertEqual(self.found(Store(self.copy), 'zebradocument'), [self.document['id']])
 
-    def test_failing_search_repair_is_logged_and_startup_continues(self) -> None:
-        failure = sqlite3.OperationalError('disk I/O error')
+    def test_failing_repair_or_marker_write_is_logged_and_startup_continues(self) -> None:
+        cases = (
+            ('rebuild_search_index', 'disk I/O error', 'OperationalError: disk I/O error', []),
+            ('write_marker', 'database is locked',
+             'marker write failed; startup continues: OperationalError: database is locked', [self.task['id']]),
+        )
+        for target, message, logged, found in cases:
+            with self.subTest(target=target):
+                store = Store(self.copy)
+                with mock.patch(f'workbench.search_repair.{target}', side_effect=sqlite3.OperationalError(message)), \
+                        self.assertLogs('workbench.search_repair', 'ERROR') as logs:
+                    repair_search_index_at_startup(store)
+                self.assertIn(logged, '\n'.join(logs.output))
+                self.assertEqual(self.found(store, 'zebratask'), found)
+
+    def test_bench_305_opening_a_legacy_index_rekeys_it_and_a_rewrite_does_not_scan_it(self) -> None:
+        with closing(sqlite3.connect(self.copy)) as db, db:
+            db.executemany("INSERT INTO events(task_id,project_id,kind,actor,body,created_at) "
+                           "VALUES(?,'app','comment','agent','filler',1)", [(self.task['id'],)] * 500)
+            db.execute("INSERT INTO search_index(kind,entity_id,body) SELECT 'comments','comment:'||id,body "
+                       "FROM events WHERE body='filler'")
+            db.execute('DROP TABLE IF EXISTS search_index_keys')
+            db.execute('UPDATE search_index SET rowid=rowid+100000')
         store = Store(self.copy)
-        with mock.patch('workbench.search_repair.rebuild_search_index', side_effect=failure), \
-                self.assertLogs('workbench.search_repair', 'ERROR') as logs:
-            repair_search_index_at_startup(store)
-        self.assertIn('OperationalError: disk I/O error', '\n'.join(logs.output))
-        self.assertEqual(self.found(store, 'zebratask'), [])
+        self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
+        comment = store.comment(self.task['id'], {'body': 'zebrafirst'}, 'agent')
+        steps = []
+        with closing(sqlite3.connect(self.copy)) as db, db:
+            db.set_progress_handler(lambda: steps.append(1), 100)
+            search_index.index_search_item(db, 'comments', f"comment:{comment['id']}", 'app', self.task['id'], '',
+                                           '', 'agent', 1.0, 'Ticket', 'zebrasecond')
+        self.assertLess(len(steps), 30)
+        self.assertEqual(self.found(store, 'zebrafirst'), [])
+        self.assertEqual(len(self.found(store, 'zebrasecond')), 1)
 
     def test_second_startup_with_the_marker_present_does_not_scan(self) -> None:
         store = Store(self.copy)
@@ -103,15 +129,6 @@ class StartupSearchRepair(unittest.TestCase):
         repair_search_index_at_startup(store)
         self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
 
-    def test_failing_marker_write_is_logged_and_the_repair_stands(self) -> None:
-        store = Store(self.copy)
-        failure = sqlite3.OperationalError('database is locked')
-        with mock.patch('workbench.search_repair.write_marker', side_effect=failure), \
-                self.assertLogs('workbench.search_repair', 'ERROR') as logs:
-            repair_search_index_at_startup(store)
-        self.assertIn('marker write failed; startup continues: OperationalError: database is locked',
-                      '\n'.join(logs.output))
-        self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
 
 
 if __name__ == '__main__':
