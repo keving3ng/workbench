@@ -20,6 +20,8 @@ const START_TIMEOUT_MS = 15000;
 const LONG_DOCUMENT_REPEATS = 40;
 const LONG_LIST_PROJECT = 'zz';
 const LONG_LIST_TASKS = 101;
+const LONG_NAME_PROJECT = 'longname';
+const TABLET_WIDTH = 768;
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
@@ -61,6 +63,8 @@ function seedLocalDatabase(directory) {
     "doc = store.save_document({'task_id': task['id'], 'kind': 'proposal', 'title': 'Long proposal document', 'content': body}, 'agent-three', token=claim['claim_token'])",
     "store.review_document(doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent-three', claim['claim_token'])",
     `store.save_project({'id': '${LONG_LIST_PROJECT}', 'name': 'Zz long list', 'locations': {'mac': '/code/zz'}}, 'human')`,
+    `store.save_project({'id': '${LONG_NAME_PROJECT}', 'name': 'Sample application with a fairly long name', 'locations': {'mac': '/code/longname'}}, 'human')`,
+    `store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up task with a long title', 'status': 'ready'}, 'human')`,
     `for number in range(${LONG_LIST_TASKS}): store.create_task({'project_id': '${LONG_LIST_PROJECT}', 'title': f'Long list task {number}', 'status': 'ready'}, 'human')`,
   ].join('\n');
   execFileSync('python3', ['-c', script], { stdio: 'inherit' });
@@ -187,6 +191,11 @@ const FILTER_MENU_BOUNDS_CHECK = `(() => {
     return result;
   });
   return { width, menus, ok: menus.every(entry => entry.left >= 0 && entry.right <= width && entry.scrollWidth <= width) };
+})()`;
+
+const pageFitsCheck = width => `(() => {
+  const scrollWidth = document.documentElement.scrollWidth;
+  return { width: ${width}, scrollWidth, ok: scrollWidth <= ${width} };
 })()`;
 
 const SEARCH_TERM = 'feature';
@@ -320,6 +329,7 @@ function recoveryViews(base, found) {
     { name: 'lost-reply-saves-once', url: project, expect: '#new-task', extra: page => page.evaluate(LOST_REPLY_CHECK) },
     { name: 'dialog-focus-and-names', url: project, expect: 'button[data-place]', extra: dialogFocusCheck },
     { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
+    { name: 'tablet-long-project-fits', url: `${base}/?project=${LONG_NAME_PROJECT}`, width: TABLET_WIDTH, expect: '#project-context:not([hidden])', extra: page => page.evaluate(pageFitsCheck(TABLET_WIDTH)) },
     { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
   ];
 }
@@ -351,6 +361,7 @@ function viewsFor(base, found) {
 async function runView(page, view, outDirectory, index) {
   const record = { name: view.name, url: view.url, ok: true, problems: [] };
   try {
+    if (view.width) await page.send('Emulation.setDeviceMetricsOverride', { width: view.width, height: 1000, deviceScaleFactor: 1, mobile: true });
     await visit(page, view.url, view.before);
     const rendered = await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(view.expect)}))`);
     if (!rendered) record.problems.push(`nothing rendered for selector ${view.expect}`);
@@ -367,6 +378,8 @@ async function runView(page, view, outDirectory, index) {
     record.screenshot = file;
   } catch (error) {
     record.problems.push(`${error.message}`);
+  } finally {
+    if (view.width) await page.send('Emulation.clearDeviceMetricsOverride');
   }
   record.ok = record.problems.length === 0;
   return record;
