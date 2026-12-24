@@ -552,7 +552,8 @@ KEVIN_TELEGRAM_ENV = 'WORKBENCH_KEVIN_TELEGRAM_ID'
 
 def telegram_user_of(body: dict) -> str | None:
     value = body.get('telegram_user_id')
-    require(value is None or (isinstance(value, str) and value.isdigit()), 'telegram_user_id must be digits', 400)
+    is_digits = isinstance(value, str) and value.isascii() and value.isdigit()
+    require(value is None or is_digits, 'telegram_user_id must be digits', 400)
     return value
 
 
