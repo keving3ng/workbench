@@ -160,11 +160,6 @@ def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
     ask_id, version, outcome = request.ask_id, request.version, request.outcome
     require(isinstance(version, int) and not isinstance(version, bool), 'version must be an integer', 400)
     require(outcome in ASK_OUTCOMES, f'outcome must be one of {", ".join(ASK_OUTCOMES)}')
-    ask = live_ask_row(db, ask_id)
-    body = json.loads(ask['body'])
-    require(ask['status'] == 'live' and body.get('version') == version,
-            f'Ask {ask_id} version {version} is stale; reload the Ask and try again', 409)
-    require(time.time() < body['deadline'], f'Ask {ask_id} has expired and cannot be resolved', 409)
     key = ask_resolution_key(ask_id, version)
     existing = db.execute(
         "SELECT id, body FROM boardroom_records WHERE kind = 'ask_resolution' AND subject_key = ?", (key,),
@@ -173,6 +168,11 @@ def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
         require(json.loads(existing['body'])['outcome'] == outcome,
                 f'Ask {ask_id} version {version} was already resolved differently', 409)
         return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (existing['id'],)).fetchone())
+    ask = live_ask_row(db, ask_id)
+    body = json.loads(ask['body'])
+    require(ask['status'] == 'live' and body.get('version') == version,
+            f'Ask {ask_id} version {version} is stale; reload the Ask and try again', 409)
+    require(time.time() < body['deadline'], f'Ask {ask_id} has expired and cannot be resolved', 409)
     resolution = {'ask': ask_id, 'version': version, 'outcome': outcome}
     if request.reported_approver is not None:
         resolution['reported_approver'] = request.reported_approver

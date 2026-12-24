@@ -46,6 +46,13 @@ class AskApprovalTests(unittest.TestCase):
         again = self.store.resolve_request(request, human=True)
         self.assertEqual((first['id'], first['body']['reported_approver']), (again['id'], 'Dana'))
 
+    def test_a_lost_reply_retry_returns_the_first_record_after_the_version_moves_on(self) -> None:
+        first = self.store.create_ask(ask_body(3600), 'pm')
+        recorded = self.store.resolve_ask(first['id'], 1, 'approved', 'kevin', human=True)
+        self.store.create_ask(ask_body(3600), 'pm', supersedes=first['id'])
+        again = self.store.resolve_ask(first['id'], 1, 'approved', 'kevin', human=True)
+        self.assertEqual(again['id'], recorded['id'])
+
     def test_a_different_outcome_on_the_same_version_is_refused(self) -> None:
         ask = self.store.create_ask(ask_body(3600), 'pm')
         self.store.resolve_ask(ask['id'], 1, 'approved', 'kevin', human=True)
