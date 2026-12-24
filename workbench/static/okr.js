@@ -313,7 +313,7 @@ function headlineText(part, days, withValue) {
   const lastComplete = complete.at(-1);
   const headline = lastComplete ?? withValue.at(-1);
   if (!headline) return `${part.label}: no values yet`;
-  const prefix = headline === lastComplete ? '' : 'last value ';
+  const prefix = headline === withValue.at(-1) ? '' : 'last value ';
   return `${part.label} ${prefix}${dayText(headline, part)} · ${ageText(headline.recorded_at)}`;
 }
 
