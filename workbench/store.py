@@ -21,6 +21,7 @@ from workbench.artifacts import Artifacts
 from workbench.blockers import check_after_warning, validate_blocker
 from workbench.boardroom import (
     DEDICATED_KINDS,
+    AskResolution,
     check_decision_slot,
     ensure_boardroom_table,
     flagged_thread_closes,
@@ -1147,23 +1148,22 @@ e.kind='completed_at_unknown')""").fetchall():
             return record_view(row)
 
     def resolve_ask(self, ask_id: str, version: int, outcome: str, actor: str, human: bool) -> dict:
+        return self.resolve_request(AskResolution(ask_id, version, outcome, actor), human)
+
+    def resolve_request(self, request: AskResolution, human: bool) -> dict:
         require(human, 'Only Kevin can resolve an Ask', 403)
-        return self.record_ask_resolution(ask_id, version, outcome, actor, None)
+        return self.record_ask_resolution(request, None)
 
-    def approve_ask_from_telegram(
-            self, ask_id: str, version: int, outcome: str, actor: str, telegram_user_id: str,
-    ) -> dict:
-        return self.record_ask_resolution(ask_id, version, outcome, actor, telegram_user_id)
+    def approve_ask_from_telegram(self, request: AskResolution, telegram_user_id: str) -> dict:
+        return self.record_ask_resolution(request, telegram_user_id)
 
-    def record_ask_resolution(
-            self, ask_id: str, version: int, outcome: str, actor: str, telegram_user_id: str | None,
-    ) -> dict:
+    def record_ask_resolution(self, request: AskResolution, telegram_user_id: str | None) -> dict:
         with self.transaction() as db:
-            record = resolve_ask(db, ask_id, version, outcome, actor)
-            payload = {'ask': ask_id, 'version': version, 'outcome': outcome}
+            record = resolve_ask(db, request)
+            payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
                 payload['telegram_user_id'] = telegram_user_id
-            self.event(db, None, None, 'ask_resolved', actor, json.dumps(payload, sort_keys=True))
+            self.event(db, None, None, 'ask_resolved', request.actor, json.dumps(payload, sort_keys=True))
             return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:

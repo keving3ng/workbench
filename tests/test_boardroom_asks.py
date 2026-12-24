@@ -3,6 +3,7 @@ import time
 import unittest
 from pathlib import Path
 
+from workbench.boardroom import AskResolution
 from workbench.store import Problem, Store
 
 
@@ -39,9 +40,12 @@ class AskApprovalTests(unittest.TestCase):
 
     def test_second_approval_of_the_same_version_is_idempotent(self) -> None:
         ask = self.store.create_ask(ask_body(3600), 'pm')
-        first = self.store.resolve_ask(ask['id'], 1, 'approved', 'kevin', human=True)
-        again = self.store.resolve_ask(ask['id'], 1, 'approved', 'kevin', human=True)
+        request = AskResolution(ask['id'], 1, 'approved', 'kevin', 'Dana')
+        first = self.store.resolve_request(request, human=True)
+        again = self.store.resolve_request(request, human=True)
         self.assertEqual(first['id'], again['id'])
+        self.assertEqual(first['body']['reported_approver'], 'Dana')
+        self.assertEqual(first['created_by'], 'kevin')
 
     def test_a_different_outcome_on_the_same_version_is_refused(self) -> None:
         ask = self.store.create_ask(ask_body(3600), 'pm')

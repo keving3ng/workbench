@@ -2,6 +2,7 @@ import json
 import secrets
 import sqlite3
 import time
+from dataclasses import dataclass
 
 from workbench.errors import Problem, require
 
@@ -146,7 +147,17 @@ def live_ask_row(db: sqlite3.Connection, ask_id: str) -> sqlite3.Row:
     return row
 
 
-def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str, approver: str) -> dict:
+@dataclass(frozen=True)
+class AskResolution:
+    ask_id: str
+    version: int
+    outcome: str
+    actor: str
+    reported_approver: str | None = None
+
+
+def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
+    ask_id, version, outcome = request.ask_id, request.version, request.outcome
     require(outcome in ASK_OUTCOMES, f'outcome must be one of {", ".join(ASK_OUTCOMES)}')
     ask = live_ask_row(db, ask_id)
     body = json.loads(ask['body'])
@@ -161,9 +172,10 @@ def resolve_ask(db: sqlite3.Connection, ask_id: str, version: int, outcome: str,
         require(json.loads(existing['body'])['outcome'] == outcome,
                 f'Ask {ask_id} version {version} was already resolved differently', 409)
         return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (existing['id'],)).fetchone())
-    resolution_id = insert_record(
-        db, 'ask_resolution', key, {'ask': ask_id, 'version': version, 'outcome': outcome}, approver,
-    )
+    resolution = {'ask': ask_id, 'version': version, 'outcome': outcome}
+    if request.reported_approver is not None:
+        resolution['reported_approver'] = request.reported_approver
+    resolution_id = insert_record(db, 'ask_resolution', key, resolution, request.actor)
     return record_view(db.execute('SELECT * FROM boardroom_records WHERE id = ?', (resolution_id,)).fetchone())
 
 

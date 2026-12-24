@@ -7,6 +7,7 @@ from urllib.parse import quote
 from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
+from workbench.boardroom import AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS
 from workbench.errors import Problem, page_numbers, require
 from workbench.heartbeats import grace_of
@@ -562,14 +563,22 @@ def is_kevin_telegram(telegram_user_id: str) -> bool:
 
 def resolve_ask(c: RouteContext) -> Response:
     body = c.body()
-    ask_id, version, outcome = c.params['id'], body.get('version'), body.get('outcome')
+    request = AskResolution(
+        c.params['id'], body.get('version'), body.get('outcome'), c.actor, reported_approver_of(body),
+    )
     if c.human_session:
-        return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=True))
+        return ok(c.store.resolve_request(request, human=True))
     telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
-    approvable = telegram_user_id is not None and outcome == 'approved' and is_kevin_telegram(telegram_user_id)
+    approvable = telegram_user_id is not None and request.outcome == 'approved' and is_kevin_telegram(telegram_user_id)
     if not approvable:
-        return ok(c.store.resolve_ask(ask_id, version, outcome, c.actor, human=False))
-    return ok(c.store.approve_ask_from_telegram(ask_id, version, outcome, c.actor, telegram_user_id))
+        return ok(c.store.resolve_request(request, human=False))
+    return ok(c.store.approve_ask_from_telegram(request, telegram_user_id))
+
+
+def reported_approver_of(body: dict) -> str | None:
+    value = body.get('approver')
+    require(value is None or isinstance(value, str), 'approver must be a string when given', 400)
+    return value
 
 
 def review_task(c: RouteContext) -> Response:
