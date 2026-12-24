@@ -43,3 +43,9 @@ class LatestTextAuthor(unittest.TestCase):
         self.store.update_task(task['id'], {'version': task['version'], 'title': 'Tidy the copy'}, 'human', '', authenticated=True)
         detail = self.store.detail(task['id'])
         self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('human', True))
+
+    def test_a_label_change_by_someone_else_breaks_the_trust_chain(self) -> None:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Tidy copy', 'labels': ['needs-review']}, 'human', authenticated=True)
+        self.store.update_task(task['id'], {'version': task['version'], 'labels': []}, 'someone-else', '', authenticated=False)
+        detail = self.store.detail(task['id'])
+        self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('someone-else', False))

@@ -2565,10 +2565,12 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     ) -> None:
         old, values = change.old, change.values
         key = old['id']
-        if any(values[field] != old[field] for field in ('title', 'description', 'acceptance')):
-            # The trust chain stays intact only while every text change is by the creator, authenticated. Once another
-            # actor changes the text, or a change is unauthenticated, the marker stays unauthenticated for good, so a
-            # later edit by the creator cannot launder the other author's text.
+        text_changed = any(values[field] != old[field] for field in ('title', 'description', 'acceptance'))
+        labels_changed = values['labels'] != old['labels']
+        if text_changed or labels_changed:
+            # The trust chain stays intact only while every text and label change is by the creator, authenticated. Once
+            # another actor changes them, or a change is unauthenticated, the marker stays unauthenticated for good, so a
+            # later edit by the creator cannot launder the other author's text or remove a hold label they set.
             chain_intact = old['text_edited_by_authenticated'] == 1 and old['text_edited_by'] == old['created_by']
             trusted_change = chain_intact and authenticated and actor == old['created_by']
             db.execute(
