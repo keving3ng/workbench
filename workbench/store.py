@@ -44,6 +44,7 @@ from workbench.boardroom import (
     recently_withdrawn_same_question,
     record_view,
     refuse_web_answer_to_question,
+    release_ticket_for_question,
     require_filing_claim,
     require_open_thread,
     require_same_kind,
@@ -55,6 +56,7 @@ from workbench.boardroom import (
     unconfirmed_question_ids,
     usable_agent_name,
     validate_ask,
+    validate_question,
     validate_record,
     withdraw_question_record,
 )
@@ -177,6 +179,9 @@ LEGACY_PRIORITIES = (0, 1, 2, 2, 3)
 MODEL_COMPLEXITIES = ('bounded', 'moderate', 'complex')
 MODEL_SELECTION_FIELDS = ('complexity', 'separate_plan', 'planning_model', 'implementation_model', 'rationale')
 CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', 'requester_withdrew')
+
+SETTLE_OPEN_QUESTION = 'settle_open_question'
+
 
 def priority_input(data: dict) -> dict:
     values = dict(data)
@@ -1197,13 +1202,14 @@ e.kind='completed_at_unknown')""").fetchall():
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
         with self.transaction() as db:
             claim_owner = require_filing_claim(db, str(body.get('task_id', '')), claim_token, time.time())
-            require(not recently_withdrawn_same_question(db, body, time.time()),
+            question_body = validate_question(body)
+            require(not recently_withdrawn_same_question(db, question_body, time.time()),
                     'This question was withdrawn within the last 7 days; file it with a new reason', 409)
-            owners = ticket_claim_owners(db, str(body.get('task_id', '')), claim_owner)
+            owners = ticket_claim_owners(db, question_body['task_id'], claim_owner)
             require(all(usable_agent_name(name) for name in [bearer_agent, *owners]),
                     'Filing a question needs agent names that identify the agent', 403)
             filer = {'token_id': bearer_id, 'agent': bearer_agent, 'claim_owners': owners}
-            question = file_question(db, body, actor, filer)
+            question = file_question(db, question_body, actor, filer)
             self.block_ticket_for_question(db, question['body']['task_id'], question['id'], actor)
             return question
 
@@ -1216,21 +1222,41 @@ e.kind='completed_at_unknown')""").fetchall():
             task_id = withdraw_question_record(db, ask_id, actor, reason)
             self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
                        f'Question {ask_id} withdrawn: {reason}')
-        self.return_ticket_to_agent(task_id, ask_id, actor)
+            if release_ticket_for_question(db, task_id, ask_id, actor, time.time()):
+                self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
         return {'id': ask_id, 'status': 'withdrawn', 'reason': reason}
 
     def withdraw_stale_questions(self, now: float | None = None) -> list[str]:
+        moment = time.time() if now is None else now
         with self.connect() as db:
-            ids = unconfirmed_question_ids(db, time.time() if now is None else now)
-        for ask_id in ids:
-            self.withdraw_question(ask_id, 'system', None, 'nobody confirmed this needs Kevin')
-        return ids
+            candidates = unconfirmed_question_ids(db, moment)
+        return [ask_id for ask_id in candidates if self.withdraw_unconfirmed_question(ask_id, moment)]
 
-    def withdraw_open_question_for_human(self, task_id: str, actor: str) -> None:
-        with self.connect() as db:
-            question_id = open_question_id(db, task_id)
-        if question_id is not None:
-            self.withdraw_question(question_id, actor, None, 'Kevin changed the ticket on the web')
+    def withdraw_unconfirmed_question(self, ask_id: str, now: float) -> bool:
+        with self.transaction() as db:
+            if ask_id not in unconfirmed_question_ids(db, now):
+                return False
+            task_id = withdraw_question_record(db, ask_id, 'system', 'nobody confirmed this needs Kevin')
+            self.event(db, task_id, self.project_of(db, task_id), 'comment', 'system',
+                       f'Question {ask_id} withdrawn: nobody confirmed this needs Kevin')
+            if release_ticket_for_question(db, task_id, ask_id, 'system', time.time()):
+                self.event(db, task_id, self.project_of(db, task_id), 'updated', 'system',
+                           json.dumps({'status': 'ready'}))
+        return True
+
+    def settle_open_question(self, db: sqlite3.Connection, task_id: str, actor: str, settle: bool, old: dict) -> dict:
+        question_id = open_question_id(db, task_id)
+        if question_id is None:
+            return old
+        require(settle, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
+        withdraw_question_record(db, question_id, actor, 'Kevin changed the ticket on the web')
+        self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
+                   f'Question {question_id} withdrawn: Kevin changed the ticket on the web')
+        db.execute(
+            "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
+            (time.time(), actor, task_id),
+        )
+        return self.task(db, task_id)
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1307,12 +1333,7 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def return_ticket_to_agent(self, task_id: str, ask_id: str, actor: str) -> None:
         with self.transaction() as db:
-            cursor = db.execute(
-                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-                "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
-                (time.time(), actor, task_id, f'%{ask_id}%'),
-            )
-            if cursor.rowcount:
+            if release_ticket_for_question(db, task_id, ask_id, actor, time.time()):
                 self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
 
     def ask_is_question(self, ask_id: str) -> bool:
@@ -2554,7 +2575,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
 
     def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
-        data = status_input(priority_input(data))
+        settle = bool(data.get(SETTLE_OPEN_QUESTION, False))
+        data = status_input(priority_input({k: v for k, v in data.items() if k != SETTLE_OPEN_QUESTION}))
         review_reason = review_reason_input(data)
         retroactive_reason = (
             string(data, 'retroactive_reason', limit=2000).strip() if data.get('retroactive_reason') is not None else ''
@@ -2562,8 +2584,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         with self.transaction() as db:
             old = self.task(db,key)
             key = old['id']
-            self.refuse_while_question_open(db, key)
             require_current_version(data.get('version'), old['version'])
+            old = self.settle_open_question(db, key, actor, settle, old)
             values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)

@@ -297,6 +297,7 @@ def confirm_question(db: sqlite3.Connection, ask_id: str, data: dict, confirmer:
     row = live_ask_row(db, ask_id)
     body = json.loads(row['body'])
     require(is_question(body), f'Ask {ask_id} is not a question', 409)
+    require(row['status'] == 'live', f'Question {ask_id} was withdrawn', 409)
     require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
     require(confirmer.token_id != '', 'A question is confirmed only with a bearer token', 403)
     filer = filer_identity(db, ask_id)
@@ -359,6 +360,7 @@ def withdraw_question_record(db: sqlite3.Connection, ask_id: str, actor: str, re
     require(is_question(body), f'Ask {ask_id} is not a question', 409)
     require(row['status'] == 'live', f'Question {ask_id} is already withdrawn or closed', 409)
     require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
+    require(not question_is_decided(db, ask_id), f'Question {ask_id} is already decided', 409)
     db.execute("UPDATE boardroom_records SET status = 'withdrawn' WHERE id = ?", (ask_id,))
     insert_record(db, 'ask_withdrawal', ask_id, {'reason': reason}, actor)
     return body['task_id']
@@ -366,14 +368,28 @@ def withdraw_question_record(db: sqlite3.Connection, ask_id: str, actor: str, re
 
 def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: float) -> bool:
     row = db.execute(
-        """SELECT 1 FROM boardroom_records r JOIN boardroom_records w
-        ON w.kind = 'ask_withdrawal' AND w.subject_key = r.id
+        """SELECT 1 FROM boardroom_records r
         WHERE r.kind = 'ask' AND json_extract(r.body,'$.question') = 1
-        AND json_extract(r.body,'$.task_id') = ? AND json_extract(r.body,'$.what') = ?
-        AND json_extract(r.body,'$.why') = ? AND w.created_at >= ? LIMIT 1""",
-        (body['task_id'], body['what'], body['why'], now - WITHDRAW_RECENT_SECONDS),
+        AND json_extract(r.body,'$.task_id') = ? AND lower(trim(json_extract(r.body,'$.what'))) = ?
+        AND lower(trim(json_extract(r.body,'$.why'))) = ? AND r.created_at >= ?
+        AND (r.status = 'withdrawn'
+            OR EXISTS (SELECT 1 FROM boardroom_records c WHERE c.kind = 'ask_confirmation'
+                AND c.subject_key = r.id AND json_extract(c.body,'$.decision') = 'decline')
+            OR EXISTS (SELECT 1 FROM boardroom_records x WHERE x.kind = 'ask_resolution'
+                AND x.subject_key = r.id || '@v1'))
+        LIMIT 1""",
+        (body['task_id'], body['what'].strip().lower(), body['why'].strip().lower(), now - WITHDRAW_RECENT_SECONDS),
     ).fetchone()
     return row is not None
+
+
+def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: str, actor: str, now: float) -> bool:
+    cursor = db.execute(
+        "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
+        "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
+        (now, actor, task_id, f'%{ask_id}%'),
+    )
+    return cursor.rowcount > 0
 
 
 def unconfirmed_question_ids(db: sqlite3.Connection, now: float) -> list[str]:

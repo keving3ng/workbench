@@ -23,7 +23,7 @@ from workbench.mcp_tools import catalog as mcp_catalog
 from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
-from workbench.store import CANCELLATION_RESOLUTIONS, is_truthy
+from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION, is_truthy
 from workbench.usage_rows import BODY_LIMIT as USAGE_BODY_LIMIT
 from workbench.waiting import wait_for_work
 from workbench.work_types import WORK_TYPES
@@ -466,19 +466,13 @@ def task_detail(c: RouteContext) -> Response:
 
 
 def update_task(c: RouteContext) -> Response:
-    withdraw_for_kevin(c)
-    return ok(c.store.update_task(c.params['id'], c.body(), c.actor, c.token, authenticated=c.authenticated))
-
-
-def withdraw_for_kevin(c: RouteContext) -> None:
-    if c.human_session:
-        c.store.withdraw_open_question_for_human(c.params['id'], c.actor)
+    body = {**c.body(), SETTLE_OPEN_QUESTION: c.human_session}
+    return ok(c.store.update_task(c.params['id'], body, c.actor, c.token, authenticated=c.authenticated))
 
 
 def transition_task(status: str) -> Callable[[RouteContext], Response]:
     def handler(c: RouteContext) -> Response:
-        body = {**c.body(), 'status': status}
-        withdraw_for_kevin(c)
+        body = {**c.body(), 'status': status, SETTLE_OPEN_QUESTION: c.human_session}
         return ok(c.store.update_task(c.params['id'], body, c.actor, c.token, authenticated=c.authenticated))
     handler.__name__ = f'{status}_transition'
     return handler

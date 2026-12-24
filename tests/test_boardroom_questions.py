@@ -221,6 +221,31 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(repeated.exception.status, 409)
         self.file(self.body(why='A different reason'))
 
+    def test_bench_309_declined_question_cannot_be_refiled_within_a_week(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'], 'decline')
+        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
+        with self.assertRaises(Problem) as repeated:
+            self.file(self.body())
+        self.assertEqual(repeated.exception.status, 409)
+
+    def test_bench_309_withdrawn_question_cannot_be_confirmed(self) -> None:
+        ask = self.file()
+        self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
+        with self.assertRaises(Problem) as refused:
+            self.confirm(ask['id'])
+        self.assertEqual(refused.exception.status, 409)
+
+    def test_bench_309_kevin_edit_with_a_stale_version_keeps_the_question(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        with self.assertRaises(Problem):
+            self.store.update_task(
+                self.ticket['id'], {'version': 0, 'title': 'New', 'settle_open_question': True}, 'kevin', '',
+            )
+        self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
+        self.assertIn(ask['id'], self.open_ids())
+
     def test_bench_309_filer_named_unknown_is_refused(self) -> None:
         with self.assertRaises(Problem) as refused:
             self.store.file_question(self.body(), 'filer', 'tok-a', 'unknown', self.claim['claim_token'])
