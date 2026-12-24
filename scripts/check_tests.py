@@ -4,8 +4,8 @@ import re
 import sys
 from pathlib import Path
 
-MAX_TEST_CASES = 785
-MAX_TEST_LINES = 16186
+MAX_TEST_CASES = 791
+MAX_TEST_LINES = 16294
 
 TESTS = Path(__file__).resolve().parents[1] / 'tests'
 NODE_TEST = re.compile(r'^\s*test\(', re.MULTILINE)
