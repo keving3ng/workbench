@@ -63,6 +63,7 @@ from workbench.errors import (
 from workbench.filters import require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
+from workbench.mcp_calls import MCP_CALL_METRIC, daily_success_rows, ensure_mcp_calls_table, record_call
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
@@ -651,10 +652,9 @@ class Store(Documents, Artifacts, Planning, Schedules):
             ensure_restart_table(db)
             self._migrate_search_index(db, previous_schema_version)
             self.migrate_credentials(db)
-            ensure_role_table(db)
-            ensure_boardroom_table(db)
-            ensure_run_metrics_table(db)
-            ensure_usage_rows_table(db)
+            for ensure_table in (ensure_role_table, ensure_boardroom_table, ensure_run_metrics_table,
+                                 ensure_usage_rows_table, ensure_mcp_calls_table):
+                ensure_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
             self.migrate_missing_completion_times(db)
@@ -1094,7 +1094,15 @@ e.kind='completed_at_unknown')""").fetchall():
     def read_okr_history(self, metric: str | None = None) -> list:
         with self.connect() as db:
             ensure_okr_history_table(db)
-            return list_rows(db, metric)
+            rows = list_rows(db, metric)
+            if metric in (None, MCP_CALL_METRIC):
+                rows = sorted(rows + daily_success_rows(db, time.time()),
+                              key=lambda row: (row['metric'], row['sampled_at']))
+            return rows
+
+    def record_mcp_call(self, data: object, actor: str) -> dict:
+        with self.transaction() as db:
+            return record_call(db, data, actor)
 
     def begin_restart(self, service: str, process_started_at: float, booted_at: float | None) -> dict:
         with self.transaction() as db:

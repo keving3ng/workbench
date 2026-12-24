@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 from workbench import mcp
@@ -22,24 +22,28 @@ class MCP(unittest.TestCase):
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
     def test_initialize_discover_and_call(self) -> None:
-        with patch('workbench.mcp.request',return_value={'items':[]}) as request:
-            replies = self.messages(
-                [
-                    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
-                    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-                    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
-                    {
-                        'jsonrpc': '2.0',
-                        'id': 3,
-                        'method': 'tools/call',
-                        'params': {'name': 'tasks', 'arguments': {'project_id': 'app', 'q': 'offline cache'}},
-                    },
-                ]
-            )
+        def reply(method: str, path: str, *rest: object) -> object:
+            if 'APP-404' in path:
+                raise RuntimeError('Task not found')
+            return {'items': []}
+        calls = [('tasks', {'project_id': 'app', 'q': 'offline cache'}), ('tasks', {'bogus': 1}),
+                 ('task', {'id': 'APP-404'})]
+        with patch('workbench.mcp.request', side_effect=reply) as request:
+            replies = self.messages([
+                {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}},
+                {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+                *({'jsonrpc': '2.0', 'id': 3 + n, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}
+                  for n, (name, args) in enumerate(calls)),
+            ])
         self.assertEqual(replies[0]['result']['protocolVersion'],'2025-11-25')
         self.assertTrue(any(t['name']=='claim' for t in replies[1]['result']['tools']))
         self.assertFalse(replies[2]['result']['isError'])
-        request.assert_called_once_with('GET','/api/tasks?project_id=app&q=offline+cache&limit=10&compact=true')
+        listed = call('GET', '/api/tasks?project_id=app&q=offline+cache&limit=10&compact=true')
+        self.assertEqual(request.call_args_list[0], listed)
+        outcomes = [c.args[2] for c in request.call_args_list if c.args[1] == '/api/mcp/calls']
+        self.assertEqual([(o['tool'], o['outcome']) for o in outcomes],
+                         [('tasks', 'ok'), ('tasks', 'refused'), ('task', 'error')])
 
     def test_claim_and_update_map_to_fenced_api(self) -> None:
         with patch('workbench.mcp.request',return_value={}) as request:
@@ -114,7 +118,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(text,mcp.AGENT_LOOP_PATH.read_text(encoding='utf-8'))
         for expected in ('claim','heartbeat','structured blocker','medium','top 5%','live'):
             self.assertIn(expected,text)
-        request.assert_not_called()
+        request.assert_called_once_with('POST', '/api/mcp/calls', {'tool': 'agent_loop', 'outcome': 'ok'})
 
     def test_agent_loop_reports_missing_or_oversized_guidance(self) -> None:
         from pathlib import Path

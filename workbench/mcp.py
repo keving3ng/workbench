@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -11,6 +12,7 @@ from workbench.argument_values import refuse_invalid_values
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
+from workbench.mcp_calls import TOOL_NAME_LIMIT
 from workbench.mcp_tools import LIST_TOOLS, MCP_LIST_LIMIT, ROUTES, TOOLS
 from workbench.tool_arguments import (
     RELOAD_HINT,
@@ -355,11 +357,32 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload), flush=True)
 
 
+def report_call_outcome(tool: str, outcome: str) -> None:
+    try:
+        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome})
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException):
+        return
+
+
 class Session:
-    def __init__(self) -> None:
+    def __init__(self, report: Callable[[str, str], None] | None = None) -> None:
         self.initialized = False
         self.ready = False
         self.listed_version = CATALOG.version
+        self.report = report
+        self.outcome: tuple[str, str] | None = None
+
+    def call_tool(self, params: dict) -> dict:
+        name = str(params.get('name'))[:TOOL_NAME_LIMIT] or 'unnamed'
+        self.outcome = (name, 'refused')
+        result = call_tool(params, SCHEMA_PROBE, CATALOG)
+        self.outcome = (name, 'error' if result['isError'] else 'ok')
+        return result
+
+    def report_outcome(self) -> None:
+        outcome, self.outcome = self.outcome, None
+        if outcome is not None and self.report is not None:
+            self.report(*outcome)
 
     def notify(self, message: dict) -> None:
         if message.get('method') == 'notifications/initialized' and self.initialized:
@@ -388,7 +411,7 @@ class Session:
             self.listed_version = CATALOG.version
             return {'tools': CATALOG.tools}
         if method == 'tools/call':
-            return call_tool(params, SCHEMA_PROBE, CATALOG)
+            return self.call_tool(params)
         return None
 
     def handle_message(self, message: dict) -> None:
@@ -420,13 +443,15 @@ class Session:
             emit({'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Parse error'}})
         except (ValueError, TypeError, KeyError) as error:
             emit({'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32602, 'message': str(error)}})
+        finally:
+            self.report_outcome()
 
 
 def main() -> None:
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
-    session = Session()
+    session = Session(report_call_outcome)
     for line in sys.stdin:
         session.handle_line(line)
 

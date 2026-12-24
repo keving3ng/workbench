@@ -1,4 +1,3 @@
-const NOT_INSTRUMENTED = 'not instrumented yet';
 const RETRY_MS = 15000;
 const NOT_LOADED = 'could not load, trying again every 15 seconds';
 const ROWS = [
@@ -91,7 +90,17 @@ const ROWS = [
       + 'End: first health check 200 (web apps) or first job started (runner, controller). Workbench records its '
       + 'own restarts; other services post theirs to /api/okr/restarts',
   },
-  { title: 'Workbench MCP call success rate', ticket: 'BENCH-197', value: () => NOT_INSTRUMENTED, note: 'Needs call outcome recording' },
+  {
+    title: 'Workbench MCP call success rate',
+    ticket: 'BENCH-197',
+    history: [{
+      metric: 'mcp_call_success_pct', label: 'success', unit: '%',
+      note: (d) => `${detailField(d, 'ok')} ok, ${detailField(d, 'error')} errors, ${detailField(d, 'refused')} refused`,
+    }],
+    note: 'Live from Workbench: tool calls that returned a result / all tools/call requests the MCP adapter '
+      + 'reported, by UTC day. Errors are calls the server or network failed; refused are calls the adapter '
+      + 'rejected before sending (unknown tool, missing or invalid arguments)',
+  },
   {
     title: 'Runner queue time at peak (all runners busy), p90',
     ticket: 'BENCH-215',

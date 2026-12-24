@@ -31,7 +31,7 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
     OkrSpec('Commits touching supervisor.ts', 'Agents', '%', 'bullpen_supervisor_touch_pct', 15, LOWER_IS_BETTER,
         ticket='BENCH-232'),
     OkrSpec('Agent runs blocked by test rules', 'Agents', 'count', None, ticket='BENCH-229'),
-    OkrSpec('MCP call success', 'Agents', '%', None, ticket='BENCH-197'),
+    OkrSpec('MCP call success', 'Agents', '%', 'mcp_call_success_pct', ticket='BENCH-197'),
     OkrSpec('Agent tasks finished clean', 'Delivery', '%', None, ticket='BENCH-216'),
     OkrSpec('Idea to live, median per week', 'Delivery', 'h', None, ticket='BENCH-247'),
     OkrSpec('Waiting on Kevin per change', 'Delivery', 'h', None, ticket='BENCH-248'),

@@ -42,6 +42,7 @@ API_INDEX = {
     'documentation': 'See README.md and docs/agents.md in the Workbench repository',
     'endpoints': [
         'GET /api/mcp/tools (MCP tool catalog for adapters older than the server)',
+        'POST /api/mcp/calls {tool, outcome: ok|error|refused} (one MCP tools/call outcome, sent by the adapter)',
         'GET/POST /api/milestones',
         'GET/PATCH /api/milestones/{id}',
         'GET/POST /api/schedules',
@@ -373,6 +374,10 @@ def write_okr_history(c: RouteContext) -> Response:
     return created({'written': c.store.write_okr_history(c.body())})
 
 
+def record_mcp_call(c: RouteContext) -> Response:
+    return created(c.store.record_mcp_call(c.body(), c.actor))
+
+
 def read_okr_history(c: RouteContext) -> Response:
     return ok(c.store.read_okr_history(c.query.get('metric')))
 
@@ -696,6 +701,7 @@ ROUTES = (
     route('GET', '/api', api_index, server_only=True),
     route('GET', '/api/meta', api_meta),
     route('GET', '/api/mcp/tools', mcp_tools),
+    route('POST', '/api/mcp/calls', record_mcp_call),
     route('GET', '/api/projects', list_projects),
     route('POST', '/api/projects', create_project),
     route('PATCH', '/api/projects/{id}', update_project),
