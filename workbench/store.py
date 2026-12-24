@@ -116,13 +116,14 @@ from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, 
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
+    CHANGE_LINE,
     HUMAN_ONLY_LABELS,
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
-    guard_problems,
     label_keys,
     proof_block_problems,
+    proof_lines,
     verification_problems,
 )
 from workbench.waiting_on_kevin import waiting_on_kevin_report
@@ -3852,7 +3853,16 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         keys = label_keys(task['labels'])
         if any(key.startswith('needs-kevin') or key == 'hold' for key in keys):
             problems.append('a needs-kevin or hold label keeps this ticket with a human')
-        return problems + guard_problems(db, task)
+        problems += verification_problems(db, {**task, 'result': condition['proof']})
+        return problems + self._proof_commit_problems(condition)
+
+    @staticmethod
+    def _proof_commit_problems(condition: dict) -> list[str]:
+        values = proof_lines(condition['proof']) or {}
+        match = CHANGE_LINE.match((values.get('change') or [''])[0])
+        if match is None or not match['sha'].startswith(condition['commit']):
+            return [f"the proof's change line does not name commit {condition['commit']}"]
+        return []
 
     def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
         condition = blocker['resolution']['condition']
