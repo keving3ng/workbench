@@ -17,7 +17,8 @@ class OkrSummaryTests(unittest.TestCase):
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup', 60, 'lower')
         rows = [row('pickup', '2026-12-22', 120.0, 30), row('pickup', '2026-12-23', 396.0, 3)]
         entry = build_summary((spec,), rows, NOW)[0]
-        self.assertEqual(entry, {'title': 'Pickup', 'category': 'Runners', 'unit': 's', 'target': 60,
+        self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
+                                 'target': 60,
                                  'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0})
 
     def test_row_without_history_reports_null_not_zero(self) -> None:

@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+class Node {
+  constructor(tagName) {
+    this.tagName = tagName;
+    this.children = [];
+    this.attrs = {};
+    this.textContent = '';
+  }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  addEventListener() {}
+  appendChild(child) { this.children.push(child); return child; }
+  append(...nodes) { this.children.push(...nodes.filter((node) => typeof node !== 'string')); }
+  replaceChildren() { this.children = []; }
+}
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function loadGraph() {
+  const document = { createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag) };
+  const context = { document, module: { exports: {} } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync('workbench/static/okr_graph.js', 'utf8'), context);
+  return context.module.exports;
+}
+
+test('windows, medians per week, offsets-based trendline and a chart with one dot per point, target and trend', () => {
+  const graph = loadGraph();
+  const span = graph.windowEndingOn('2026-12-23', 7);
+  assert.deepEqual(plain(span), { from: '2026-12-17', to: '2026-12-23' });
+  assert.deepEqual(plain(graph.previousWindowOf(span)), { from: '2026-12-10', to: '2026-12-16' });
+  const daily = [
+    { day: '2026-12-14', value: 10, source: 'a' },
+    { day: '2026-12-15', value: 20, source: 'b' },
+    { day: '2026-12-16', value: 90, source: 'c' },
+    { day: '2026-12-21', value: 30, source: 'd' },
+  ];
+  assert.deepEqual(plain(graph.groupPoints(daily, 'week')), [
+    { day: '2026-12-14', value: 20, source: 'median of 3 samples' },
+    { day: '2026-12-21', value: 30, source: 'median of 1 sample' },
+  ]);
+  const five = [1, 2, 3, 4, 5].map((value) => ({ day: `2026-12-${16 + value}`, value }));
+  assert.equal(graph.trendline(five.slice(0, 4), span), null);
+  const line = graph.trendline(five, { from: '2026-12-17', to: '2026-12-23' });
+  assert.ok(Math.abs(line.start.y - 1) < 1e-9 && Math.abs(line.end.y - 7) < 1e-9);
+  const host = new Node('div');
+  graph.drawChart(host, { span, points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` });
+  const svg = host.children[0];
+  assert.equal(svg.children.filter((node) => node.attrs.class === 'dot').length, 5);
+  assert.ok(svg.children.some((node) => node.attrs.class === 'target'));
+  assert.ok(svg.children.some((node) => node.attrs.class === 'trend'));
+});

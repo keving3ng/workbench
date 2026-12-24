@@ -49,6 +49,7 @@ STATIC_FILES = {
     '/okr/dashboard': 'okr_dashboard.html',
     '/okr_dashboard.css': 'okr_dashboard.css',
     '/okr_dashboard.js': 'okr_dashboard.js',
+    '/okr_graph.js': 'okr_graph.js',
     '/asks.css': 'asks.css',
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',

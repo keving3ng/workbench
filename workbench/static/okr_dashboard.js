@@ -55,7 +55,203 @@ function tileElement(entry) {
   tile.children[1].textContent = formatValue(entry);
   tile.children[2].textContent = targetText(entry, status);
   tile.children[3].textContent = ageText(entry);
+  if (entry.metric) {
+    tile.appendChild(graphButton(entry, tile));
+  } else {
+    const none = document.createElement('div');
+    none.className = 'age';
+    none.textContent = 'No history kept';
+    tile.appendChild(none);
+  }
   return tile;
+}
+
+const GRAPH_RANGES = [7, 30, 90];
+const GROUPINGS = ['day', 'week'];
+const openGraphs = new Set();
+const graphState = readGraphState(location.search);
+
+function yesterdayDay() {
+  return shiftDay(new Date().toISOString().slice(0, 10), -1);
+}
+
+function readGraphState(search) {
+  const params = new URLSearchParams(search);
+  const days = Number(params.get('days'));
+  const from = params.get('from');
+  const to = params.get('to');
+  return {
+    days: GRAPH_RANGES.includes(days) ? days : 30,
+    custom: from && to ? { from, to } : null,
+    grouping: GROUPINGS.includes(params.get('grouping')) ? params.get('grouping') : 'day',
+    compare: params.get('compare') === '1',
+    endDay: yesterdayDay(),
+  };
+}
+
+function writeGraphState() {
+  const params = new URLSearchParams();
+  if (graphState.custom) {
+    params.set('from', graphState.custom.from);
+    params.set('to', graphState.custom.to);
+  } else {
+    params.set('days', String(graphState.days));
+  }
+  params.set('grouping', graphState.grouping);
+  if (graphState.compare) params.set('compare', '1');
+  history.replaceState(null, '', `?${params}`);
+}
+
+function currentSpan() {
+  return graphState.custom ?? windowEndingOn(graphState.endDay, graphState.days);
+}
+
+function changeGraphs(change) {
+  Object.assign(graphState, change);
+  writeGraphState();
+  syncRangeBar();
+  for (const graph of openGraphs) graph.redraw();
+}
+
+function graphButton(entry, tile) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'graph-open';
+  button.textContent = 'Graph';
+  let open = null;
+  button.addEventListener('click', () => {
+    if (open) {
+      open.close();
+      open = null;
+      button.textContent = 'Graph';
+      return;
+    }
+    open = openGraph(entry, tile);
+    button.textContent = 'Hide graph';
+  });
+  return button;
+}
+
+function openGraph(entry, tile) {
+  const panel = document.createElement('div');
+  panel.className = 'dash-graph';
+  const chart = document.createElement('div');
+  const note = document.createElement('p');
+  note.className = 'muted';
+  panel.append(chart, note, legendElement());
+  tile.classList.add('has-graph');
+  tile.appendChild(panel);
+  const graph = { entry, daily: null, redraw: () => drawGraph(graph, chart, note) };
+  openGraphs.add(graph);
+  loadHistory(graph, chart);
+  return {
+    close: () => {
+      openGraphs.delete(graph);
+      panel.remove();
+      tile.classList.remove('has-graph');
+    },
+  };
+}
+
+function legendElement() {
+  const legend = document.createElement('p');
+  legend.className = 'graph-legend muted';
+  legend.textContent = 'Solid line: recorded values · grey dashed: previous period · red dashed: target · amber: trend';
+  return legend;
+}
+
+async function loadHistory(graph, chart) {
+  chart.textContent = 'Loading…';
+  const report = await WorkbenchConnection.readWorkbench(`/okr/history?metric=${encodeURIComponent(graph.entry.metric)}`);
+  if (!report.loaded) {
+    chart.textContent = 'Could not load this graph.';
+    return;
+  }
+  graph.daily = dailyPoints(report.result);
+  graph.redraw();
+}
+
+function drawGraph(graph, chart, note) {
+  if (!graph.daily) return;
+  const span = currentSpan();
+  const points = groupPoints(pointsInWindow(graph.daily, span), graphState.grouping);
+  const previousSpan = previousWindowOf(span);
+  const previous = graphState.compare
+    ? { span: previousSpan, points: groupPoints(pointsInWindow(graph.daily, previousSpan), graphState.grouping) }
+    : null;
+  drawChart(chart, {
+    span,
+    points,
+    previous,
+    target: graph.entry.target,
+    trend: trendline(points, span),
+    label: (value) => formatValue({ value, unit: graph.entry.unit }),
+  });
+  note.textContent = points.length < TREND_MIN_SAMPLES
+    ? `Trendline needs ${TREND_MIN_SAMPLES} or more samples; this range has ${points.length}.`
+    : '';
+}
+
+function rangeButton(days) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = `${days} days`;
+  button.dataset.days = String(days);
+  button.addEventListener('click', () => changeGraphs({ days, custom: null }));
+  return button;
+}
+
+function labelled(text, control) {
+  const label = document.createElement('label');
+  label.append(`${text} `, control);
+  return label;
+}
+
+function dateInput(name) {
+  const input = document.createElement('input');
+  input.type = 'date';
+  input.id = `graph-${name}`;
+  return input;
+}
+
+function buildRangeBar() {
+  const bar = document.getElementById('graph-bar');
+  for (const days of GRAPH_RANGES) bar.appendChild(rangeButton(days));
+  const from = dateInput('from');
+  const to = dateInput('to');
+  const applyCustom = () => {
+    if (from.value && to.value) changeGraphs({ custom: { from: from.value, to: to.value } });
+  };
+  from.addEventListener('change', applyCustom);
+  to.addEventListener('change', applyCustom);
+  const grouping = document.createElement('select');
+  for (const name of GROUPINGS) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    grouping.appendChild(option);
+  }
+  grouping.addEventListener('change', () => changeGraphs({ grouping: grouping.value }));
+  const compare = document.createElement('input');
+  compare.type = 'checkbox';
+  compare.id = 'graph-compare';
+  compare.addEventListener('change', () => changeGraphs({ compare: compare.checked }));
+  bar.append(labelled('From', from), labelled('To', to), labelled('Group by', grouping), labelled('Compare previous period', compare));
+  const status = document.createElement('p');
+  status.id = 'graph-range';
+  status.className = 'muted';
+  bar.appendChild(status);
+  syncRangeBar();
+}
+
+function syncRangeBar() {
+  const span = currentSpan();
+  for (const button of document.querySelectorAll('#graph-bar button[data-days]')) {
+    const pressed = !graphState.custom && Number(button.dataset.days) === graphState.days;
+    button.setAttribute('aria-pressed', String(pressed));
+  }
+  document.getElementById('graph-compare').checked = graphState.compare;
+  document.getElementById('graph-range').textContent = `Showing ${span.from} to ${span.to} (${windowLength(span)} days)`;
 }
 
 function categorySummary(entries) {
@@ -99,7 +295,9 @@ async function load() {
 }
 
 document.getElementById('dash-retry').addEventListener('click', () => {
-  load();
+  buildRangeBar();
+load();
 });
 
+buildRangeBar();
 load();

@@ -54,6 +54,7 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
     sample = latest_sample(rows, spec.metric, today) if spec.metric else None
     return {
         'title': spec.title,
+        'metric': spec.metric,
         'category': spec.category,
         'unit': spec.unit,
         'target': spec.target,
