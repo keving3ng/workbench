@@ -49,3 +49,10 @@ class LatestTextAuthor(unittest.TestCase):
         self.store.update_task(task['id'], {'version': task['version'], 'labels': []}, 'someone-else', '', authenticated=False)
         detail = self.store.detail(task['id'])
         self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('someone-else', False))
+
+    def test_an_unauthenticated_edit_under_the_creators_name_is_not_trusted(self) -> None:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Tidy copy'}, 'human', authenticated=True)
+        bumped = self.store.update_task(task['id'], {'version': task['version'], 'description': 'Written without sign-in'}, 'human', '', authenticated=False)
+        self.store.update_task(task['id'], {'version': bumped['version'], 'title': 'Tidy the copy'}, 'human', '', authenticated=True)
+        detail = self.store.detail(task['id'])
+        self.assertEqual((detail['text_edited_by'], detail['text_edited_by_authenticated']), ('human', False))
