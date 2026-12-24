@@ -153,6 +153,18 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertNotIn(waiting['id'], released)
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
 
+    def test_bench_252_new_condition_restarts_the_stale_count(self) -> None:
+        first = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        second = {'kind': 'commit_live', 'project': 'app', 'commit': 'def5678'}
+        task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': first})
+        for day in (1, 2):
+            self.store.expire_blocks(time.time() + day * 2 * DAY)
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET blocker=json_set(blocker,'$.resolution.condition',json(?)) WHERE id=?",
+                       (json.dumps(second), task['id']))
+        results = [self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'] for day in (5, 6)]
+        self.assertEqual(results, ['waiting_condition', 'waiting_condition'])
+
     def test_bench_252_hold_cleared_wait_goes_ready_only_once_the_label_is_removed(self) -> None:
         condition = {'kind': 'hold_cleared', 'label': 'human-only'}
         blocker = self.blocker(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})

@@ -3693,14 +3693,17 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def _unchanged_expiries(self, db: sqlite3.Connection, key: str) -> int:
+    def _unchanged_expiries(self, db: sqlite3.Connection, key: str, blocker: dict) -> int:
         rows = db.execute(
             'SELECT body FROM events WHERE task_id=? AND kind=? AND json_valid(body) ORDER BY id DESC',
             (key, BLOCK_EXPIRED),
         ).fetchall()
         count = 0
         for row in rows:
-            if json.loads(row[0]).get('result') in ('retry_changed_evidence', 'retry_condition_met'):
+            body = json.loads(row[0])
+            if body.get('result') in ('retry_changed_evidence', 'retry_condition_met'):
+                break
+            if 'blocker' in body and evidence_of(body['blocker']) != evidence_of(blocker):
                 break
             count += 1
         return count
@@ -3759,7 +3762,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
 
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
-        expiry = 1 + self._unchanged_expiries(db, row['id'])
+        expiry = 1 + self._unchanged_expiries(db, row['id'], blocker)
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
         if self._condition_met(db, row['id'], blocker):
