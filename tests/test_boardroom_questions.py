@@ -95,6 +95,9 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as missing_ticket:
             self.store.file_question(self.body(task_id='APP-999'), 'filer', 'tok-a', 'filer', self.claim['claim_token'])
         self.assertEqual(missing_ticket.exception.status, 404)
+        with self.assertRaises(Problem) as unnamed:
+            self.store.file_question(self.body(), 'filer', 'tok-a', 'unknown', self.claim['claim_token'])
+        self.assertEqual(unnamed.exception.status, 403)
 
     def test_bench_309_a_different_agent_family_can_confirm(self) -> None:
         ask = self.file()
@@ -196,6 +199,9 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as answered:
             self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual(answered.exception.status, 409)
+        with self.assertRaises(Problem) as confirmed:
+            self.confirm(ask['id'])
+        self.assertEqual(confirmed.exception.status, 409)
 
     def test_bench_309_other_token_cannot_withdraw_a_question(self) -> None:
         ask = self.file()
@@ -228,13 +234,6 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as repeated:
             self.file(self.body())
         self.assertEqual(repeated.exception.status, 409)
-
-    def test_bench_309_withdrawn_question_cannot_be_confirmed(self) -> None:
-        ask = self.file()
-        self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
-        with self.assertRaises(Problem) as refused:
-            self.confirm(ask['id'])
-        self.assertEqual(refused.exception.status, 409)
 
     def test_bench_309_kevin_edit_with_a_stale_version_keeps_the_question(self) -> None:
         ask = self.file()
@@ -269,11 +268,6 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as repeated:
             self.file(self.body())
         self.assertEqual(repeated.exception.status, 409)
-
-    def test_bench_309_filer_named_unknown_is_refused(self) -> None:
-        with self.assertRaises(Problem) as refused:
-            self.store.file_question(self.body(), 'filer', 'tok-a', 'unknown', self.claim['claim_token'])
-        self.assertEqual(refused.exception.status, 403)
 
     def test_bench_309_answer_outside_the_options_is_refused(self) -> None:
         ask = self.file()
