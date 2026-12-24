@@ -599,7 +599,10 @@ def record_dispatch(c: RouteContext) -> Response:
 def record_live_release(c: RouteContext) -> Response:
     body = c.body()
     project_id = str(body.pop('project_id', '') or '')
-    return created(c.store.record_live_release(project_id, body, c.actor, c.human))
+    record = c.store.record_live_release(
+        project_id, body, c.actor, human=c.human_session, authenticated=c.authenticated,
+    )
+    return created(record)
 
 
 def record_delivery(c: RouteContext) -> Response:

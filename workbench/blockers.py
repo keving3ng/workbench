@@ -97,7 +97,7 @@ def validate_blocker(value: object) -> dict | None:
     condition = validate_condition(resolution.get('condition'))
     require(condition is None or owner == 'agent', 'blocker resolution condition applies only to agent-owned waits')
     check_after = check_after_time(value.get('check_after'))
-    if owner == 'agent' and not task_id and check_after is None:
+    if owner == 'agent' and (not task_id or condition is not None) and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS
     shaped = {'owner': owner, 'action': action, 'user_action': user_action, 'task_id': task_id, 'url': url}
     if condition is not None:
@@ -105,7 +105,7 @@ def validate_blocker(value: object) -> dict | None:
     return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': shaped}
 
 
-COMMIT_PATTERN = re.compile(r'^[0-9a-f]{7,40}$')
+COMMIT_PATTERN = re.compile(r'[0-9a-f]{7,40}\Z')
 
 
 def validate_condition(value: object) -> dict | None:

@@ -816,7 +816,6 @@ idempotency_key FROM milestones''')
             """SELECT id FROM tasks WHERE status='blocked' AND json_valid(blocker)
             AND json_extract(blocker,'$.resolution.owner')='agent'
             AND coalesce(json_extract(blocker,'$.resolution.task_id'),'')=''
-            AND coalesce(json_extract(blocker,'$.resolution.url'),'')=''
             AND json_extract(blocker,'$.check_after') IS NULL
             ORDER BY updated_at,id"""
         ).fetchall()
@@ -3708,16 +3707,18 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         condition = (blocker.get('resolution') or {}).get('condition')
         if not condition:
             return False
-        row = db.execute(
-            'SELECT 1 FROM live_releases WHERE project_id=? AND EXISTS '
-            '(SELECT 1 FROM json_each(live_releases.covers) WHERE value=?) LIMIT 1',
-            (condition['project'], condition['commit']),
-        ).fetchone()
-        return row is not None
+        wanted = condition['commit']
+        rows = db.execute('SELECT covers FROM live_releases WHERE project_id=?', (condition['project'],)).fetchall()
+        return any(
+            commit.startswith(wanted) or wanted.startswith(commit)
+            for row in rows for commit in json.loads(row[0])
+        )
 
-    def record_live_release(self, project_id: str, data: dict, actor: str, human: bool = False) -> dict:
+    def record_live_release(
+        self, project_id: str, data: dict, actor: str, human: bool = False, authenticated: bool = False,
+    ) -> dict:
         require(
-            human or actor in LIVE_RELEASE_WRITERS,
+            human or (authenticated and actor in LIVE_RELEASE_WRITERS),
             'Only a human session or a listed release writer may record a live release',
             403,
         )

@@ -142,6 +142,14 @@ class BlockExpiryBench157(unittest.TestCase):
         met = self.store.expire_blocks(time.time() + 2 * DAY)
         self.assertEqual((met[0]['result'], met[0]['to']), ('retry_condition_met', 'ready'))
 
+    def test_bench_252_short_commit_in_a_wait_matches_the_full_sha_in_a_release(self) -> None:
+        condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        self.store.record_live_release('app', {'commit_sha': 'abc1234def5678', 'release_id': 'rel-3',
+                                               'covers': ['abc1234def5678']}, 'release-writer', human=True)
+        met = self.store.expire_blocks(time.time() + DAY)
+        self.assertEqual(met[0]['result'], 'retry_condition_met')
+
     def test_bench_252_live_release_records_only_from_writers_and_with_the_commit_listed(self) -> None:
         valid = {'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['abc1234']}
         with self.assertRaises(Problem):
