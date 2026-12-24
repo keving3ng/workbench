@@ -1241,20 +1241,7 @@ e.kind='completed_at_unknown')""").fetchall():
             if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
                 return
             self.event(db, ticket['id'], ticket['project_id'], 'comment', actor, f'Kevin answered: {outcome}')
-        if option['next'] == 'done':
-            self.complete_answered_ticket(ticket['id'], ticket['version'], outcome, actor, ask_id)
-            return
         self.return_ticket_to_agent(ticket['id'], ask_id, actor)
-
-    def complete_answered_ticket(self, task_id: str, version: int, outcome: str, actor: str, ask_id: str) -> None:
-        try:
-            self.update_task(task_id, {'version': version, 'status': 'done', 'result': f'Kevin answered: {outcome}'},
-                             actor, '')
-        except Problem as problem:
-            with self.transaction() as db:
-                self.event(db, task_id, self.project_of(db, task_id), 'comment', actor,
-                           f'Could not complete after the answer, back to an agent: {problem.message}')
-            self.return_ticket_to_agent(task_id, ask_id, actor)
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
         return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
