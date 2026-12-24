@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from workbench.errors import Problem
-from workbench.store import BLOCK_EXPIRY_LIMIT, Store
+from workbench.store import BLOCK_EXPIRY_LIMIT, LIVE_RELEASE_WRITERS, Store
 
 DAY = 86400
 
@@ -195,6 +195,15 @@ class BlockExpiryBench157(unittest.TestCase):
             self.assertEqual(written['commit_sha'], 'def5678')
             with self.assertRaises(Problem):
                 self.store.void_live_release(1, 'wrong commit', 'bullpen-leon', authenticated=True)
+
+    def test_bench_252_only_the_release_job_and_the_mac_agent_are_listed_writers(self) -> None:
+        release = {'commit_sha': 'abc1234', 'release_id': 'rel-7', 'covers': ['abc1234']}
+        self.assertEqual(sorted(LIVE_RELEASE_WRITERS), ['bullpen-release', 'claude-mac'])
+        others = ('bullpen-leon', 'bullpen-supervisor', 'bullpen-audit', 'bullpen-x', 'bullpen', 'claude-mac:worker')
+        for actor in others:
+            with self.subTest(actor=actor), self.assertRaises(Problem):
+                self.store.record_live_release('app', release, actor, authenticated=True)
+        self.store.record_live_release('app', release, 'claude-mac', authenticated=True)
 
     def test_bench_252_voided_release_no_longer_meets_a_wait_and_keeps_its_history(self) -> None:
         condition = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}

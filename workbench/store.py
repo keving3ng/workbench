@@ -245,7 +245,7 @@ BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 HELD_CANCELLATIONS = ('duplicate', 'superseded')
-LIVE_RELEASE_WRITERS: frozenset[str] = frozenset()
+LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({'bullpen-release', 'claude-mac'})
 RELEASE_ID_LIMIT = 200
 TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
