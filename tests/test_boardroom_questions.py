@@ -246,6 +246,30 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
         self.assertIn(ask['id'], self.open_ids())
 
+    def test_bench_309_kevin_edit_settles_a_confirmed_question(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        ticket = self.store.detail(self.ticket['id'])
+        self.store.update_task(
+            self.ticket['id'], {'version': ticket['version'], 'title': 'New', 'settle_open_question': True},
+            'kevin', '',
+        )
+        after = self.store.detail(self.ticket['id'])
+        self.assertEqual((after['title'], after['status']), ('New', 'ready'))
+        self.assertNotIn(ask['id'], self.open_ids())
+
+    def test_bench_309_refile_window_starts_at_closing_not_filing(self) -> None:
+        ask = self.file()
+        self.confirm(ask['id'])
+        with self.store.transaction() as db:
+            db.execute("UPDATE boardroom_records SET created_at = created_at - ? WHERE id = ?",
+                       (8 * 86400, ask['id']))
+        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.claim = self.store.claim({}, 'worker', self.ticket['id'])
+        with self.assertRaises(Problem) as repeated:
+            self.file(self.body())
+        self.assertEqual(repeated.exception.status, 409)
+
     def test_bench_309_filer_named_unknown_is_refused(self) -> None:
         with self.assertRaises(Problem) as refused:
             self.store.file_question(self.body(), 'filer', 'tok-a', 'unknown', self.claim['claim_token'])

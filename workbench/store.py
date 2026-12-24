@@ -1256,6 +1256,7 @@ e.kind='completed_at_unknown')""").fetchall():
             "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
             (time.time(), actor, task_id),
         )
+        self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
         return self.task(db, task_id)
 
     def pending_questions(self) -> dict:

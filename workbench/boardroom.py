@@ -354,33 +354,60 @@ def question_is_decided(db: sqlite3.Connection, ask_id: str) -> bool:
     ).fetchone() is not None
 
 
+def question_is_declined(db: sqlite3.Connection, ask_id: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ? "
+        "AND json_extract(body,'$.decision') = 'decline'",
+        (ask_id,),
+    ).fetchone() is not None
+
+
 def withdraw_question_record(db: sqlite3.Connection, ask_id: str, actor: str, reason: str) -> str:
     row = live_ask_row(db, ask_id)
     body = json.loads(row['body'])
     require(is_question(body), f'Ask {ask_id} is not a question', 409)
     require(row['status'] == 'live', f'Question {ask_id} is already withdrawn or closed', 409)
     require(not ask_is_resolved(db, record_view(row)), f'Question {ask_id} is already answered', 409)
-    require(not question_is_decided(db, ask_id), f'Question {ask_id} is already decided', 409)
+    require(not question_is_declined(db, ask_id), f'Question {ask_id} was declined', 409)
     db.execute("UPDATE boardroom_records SET status = 'withdrawn' WHERE id = ?", (ask_id,))
     insert_record(db, 'ask_withdrawal', ask_id, {'reason': reason}, actor)
     return body['task_id']
 
 
-def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: float) -> bool:
+def normalised_text(value: str) -> str:
+    return ' '.join(value.split()).casefold()
+
+
+def question_closed_at(db: sqlite3.Connection, ask_id: str) -> float | None:
     row = db.execute(
-        """SELECT 1 FROM boardroom_records r
-        WHERE r.kind = 'ask' AND json_extract(r.body,'$.question') = 1
-        AND json_extract(r.body,'$.task_id') = ? AND lower(trim(json_extract(r.body,'$.what'))) = ?
-        AND lower(trim(json_extract(r.body,'$.why'))) = ? AND r.created_at >= ?
-        AND (r.status = 'withdrawn'
-            OR EXISTS (SELECT 1 FROM boardroom_records c WHERE c.kind = 'ask_confirmation'
-                AND c.subject_key = r.id AND json_extract(c.body,'$.decision') = 'decline')
-            OR EXISTS (SELECT 1 FROM boardroom_records x WHERE x.kind = 'ask_resolution'
-                AND x.subject_key = r.id || '@v1'))
-        LIMIT 1""",
-        (body['task_id'], body['what'].strip().lower(), body['why'].strip().lower(), now - WITHDRAW_RECENT_SECONDS),
+        """SELECT max(t) AS closed FROM (
+            SELECT created_at AS t FROM boardroom_records WHERE kind = 'ask_withdrawal' AND subject_key = ?
+            UNION ALL
+            SELECT created_at FROM boardroom_records WHERE kind = 'ask_confirmation' AND subject_key = ?
+                AND json_extract(body,'$.decision') = 'decline'
+            UNION ALL
+            SELECT created_at FROM boardroom_records WHERE kind = 'ask_resolution' AND subject_key = ? || '@v1'
+        )""",
+        (ask_id, ask_id, ask_id),
     ).fetchone()
-    return row is not None
+    return row['closed'] if row is not None else None
+
+
+def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: float) -> bool:
+    rows = db.execute(
+        """SELECT id, body FROM boardroom_records WHERE kind = 'ask'
+        AND json_extract(body,'$.question') = 1 AND json_extract(body,'$.task_id') = ?""",
+        (body['task_id'],),
+    ).fetchall()
+    wanted = (normalised_text(body['what']), normalised_text(body['why']))
+    for row in rows:
+        previous = json.loads(row['body'])
+        if (normalised_text(previous['what']), normalised_text(previous['why'])) != wanted:
+            continue
+        closed = question_closed_at(db, row['id'])
+        if closed is not None and closed >= now - WITHDRAW_RECENT_SECONDS:
+            return True
+    return False
 
 
 def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: str, actor: str, now: float) -> bool:
