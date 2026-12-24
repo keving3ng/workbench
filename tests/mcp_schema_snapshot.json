@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 41,
+  "mcp_schema_version": 42,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -136,6 +136,7 @@
                           "kind": {
                             "enum": [
                               "commit_live",
+                              "finished_live",
                               "hold_cleared"
                             ],
                             "type": "string"
@@ -143,7 +144,13 @@
                           "label": {
                             "type": "string"
                           },
+                          "open_check": {
+                            "type": "boolean"
+                          },
                           "project": {
+                            "type": "string"
+                          },
+                          "proof": {
                             "type": "string"
                           }
                         },
@@ -603,6 +610,7 @@
                     "kind": {
                       "enum": [
                         "commit_live",
+                        "finished_live",
                         "hold_cleared"
                       ],
                       "type": "string"
@@ -610,7 +618,13 @@
                     "label": {
                       "type": "string"
                     },
+                    "open_check": {
+                      "type": "boolean"
+                    },
                     "project": {
+                      "type": "string"
+                    },
+                    "proof": {
                       "type": "string"
                     }
                   },
@@ -1389,6 +1403,7 @@
                     "kind": {
                       "enum": [
                         "commit_live",
+                        "finished_live",
                         "hold_cleared"
                       ],
                       "type": "string"
@@ -1396,7 +1411,13 @@
                     "label": {
                       "type": "string"
                     },
+                    "open_check": {
+                      "type": "boolean"
+                    },
                     "project": {
+                      "type": "string"
+                    },
+                    "proof": {
                       "type": "string"
                     }
                   },
@@ -2109,6 +2130,7 @@
                     "kind": {
                       "enum": [
                         "commit_live",
+                        "finished_live",
                         "hold_cleared"
                       ],
                       "type": "string"
@@ -2116,7 +2138,13 @@
                     "label": {
                       "type": "string"
                     },
+                    "open_check": {
+                      "type": "boolean"
+                    },
                     "project": {
+                      "type": "string"
+                    },
+                    "proof": {
                       "type": "string"
                     }
                   },

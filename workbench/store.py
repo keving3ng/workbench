@@ -117,10 +117,10 @@ from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usag
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     HUMAN_ONLY_LABELS,
-    guard_problems,
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
+    guard_problems,
     label_keys,
     proof_block_problems,
     verification_problems,
@@ -3855,7 +3855,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return problems + guard_problems(db, task)
 
     def _close_on_release(self, db: sqlite3.Connection, row: sqlite3.Row, blocker: dict, now: float) -> dict:
-        """Close a finished wait once its commit is live; any open gate sends it to review instead."""
         condition = blocker['resolution']['condition']
         problems = self._close_problems(db, row, condition)
         if not problems:
