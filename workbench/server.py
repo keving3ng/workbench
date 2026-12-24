@@ -13,10 +13,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from workbench import okr_collector, routes
 from workbench.actors import require_own_origin
 from workbench.auth import (
-    AuthSettings,
-    AuthStore,
     LOGIN_GATE,
     READ_METHODS,
+    AuthSettings,
+    AuthStore,
     exact_token_agent,
     identify,
     route_template,

@@ -179,7 +179,6 @@ def session_cookie_header(value: str, settings: AuthSettings, max_age: int = SES
 
 
 def exact_token_agent(token: dict | None) -> str | None:
-    """The agent an exact-scoped token speaks for; a prefix-scoped token speaks for no single agent."""
     if token is None or token.get('scope') != 'exact':
         return None
     return token['agent']
