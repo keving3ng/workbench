@@ -9,7 +9,7 @@ from workbench.errors import Problem, require
 
 THREAD_KINDS = ('thread_open', 'thread_post', 'thread_close')
 BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', *THREAD_KINDS)
-DEDICATED_KINDS = ('ask', *THREAD_KINDS)
+DEDICATED_KINDS = ('ask', 'ticket_decision', *THREAD_KINDS)
 THREAD_AUTHORS = {'leon': 'Leon', 'chief-of-staff': 'Chief of Staff'}
 TELEGRAM_MESSAGE_LIMIT = 4096
 RECORD_STATUSES = ('live', 'superseded')
@@ -436,36 +436,42 @@ def validate_decision(body: dict) -> dict:
 
 
 def record_decision(db: sqlite3.Connection, decision: dict, actor: str, source_ask: str | None) -> str:
-    return insert_record(db, 'decision', None, {**decision, 'source_ask': source_ask}, actor)
+    return insert_record(db, 'ticket_decision', None, {**decision, 'source_ask': source_ask}, actor)
 
 
 def decision_recorded_for(db: sqlite3.Connection, ask_id: str) -> bool:
     return db.execute(
-        "SELECT 1 FROM boardroom_records WHERE kind = 'decision' AND json_extract(body,'$.source_ask') = ?",
+        "SELECT 1 FROM boardroom_records WHERE kind = 'ticket_decision' AND json_extract(body,'$.source_ask') = ?",
         (ask_id,),
     ).fetchone() is not None
 
 
 def matching_decision(db: sqlite3.Connection, task_id: str, what: str) -> dict | None:
     rows = db.execute(
-        "SELECT body FROM boardroom_records WHERE kind = 'decision' AND json_extract(body,'$.task_id') = ?",
+        "SELECT body FROM boardroom_records WHERE kind = 'ticket_decision' AND json_extract(body,'$.task_id') = ?",
         (task_id,),
     ).fetchall()
     for row in rows:
         decision = json.loads(row['body'])
-        if normalised_text(decision['what']) == normalised_text(what):
+        if isinstance(decision.get('what'), str) and normalised_text(decision['what']) == normalised_text(what):
             return decision
     return None
 
 
 def task_decisions(db: sqlite3.Connection, task_id: str) -> list[dict]:
     rows = db.execute(
-        "SELECT id, body, created_by, created_at FROM boardroom_records WHERE kind = 'decision' "
+        "SELECT id, body, created_by, created_at FROM boardroom_records WHERE kind = 'ticket_decision' "
         "AND json_extract(body,'$.task_id') = ? ORDER BY created_at, id",
         (task_id,),
     ).fetchall()
-    return [{'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
-             **json.loads(row['body'])} for row in rows]
+    return [decision_view(row) for row in rows]
+
+
+def decision_view(row: sqlite3.Row) -> dict:
+    body = json.loads(row['body'])
+    return {'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
+            'what': body['what'], 'outcome': body['outcome'], 'task_id': body['task_id'],
+            'source_ask': body.get('source_ask')}
 
 
 def unconfirmed_question_ids(db: sqlite3.Connection, now: float) -> list[str]:
