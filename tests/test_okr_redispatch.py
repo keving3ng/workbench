@@ -13,8 +13,7 @@ class RedispatchBench253(unittest.TestCase):
         self.assertIsNone(self.call('GET', path)[2]['repeats'])
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
         key = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'Ship', 'status': 'ready'})[2]['id']
-        store = self.server.store
-        dispatch = dict(machine='host', coordinator='bullpen', model='agent', effort='medium')
+        store, dispatch = self.server.store, dict(machine='host', coordinator='bullpen', model='agent', effort='medium')
         error = 'configuration_change_required does not preserve the existing container environment job '
         for index, reason in enumerate(['wait', 'wait', 'changed', error + '1', error + '2']):
             claim = store.claim({'reason': 'retry'}, 'worker', key)
@@ -24,5 +23,6 @@ class RedispatchBench253(unittest.TestCase):
             store.claim(dict(to_status='blocked', blocker=blocker), 'worker', key, claim['claim_token'], 'release')
         status, _, report = self.call('GET', path)
         self.assertEqual((status, report['repeats'], report['observed']), (200, 2, 5))
-        self.assertEqual(sum(day['repeats'] or 0 for day in report['daily']), 2)
+        history = [sql for sql in test_http.traced(store, self.call, 'GET', path) if 'FROM events' in sql]
+        self.assertEqual((sum(day['repeats'] or 0 for day in report['daily']), len(history)), (2, 1))
         self.assertNotIn('configuration_change_required', str(report))
