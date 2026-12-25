@@ -841,8 +841,14 @@ ROUTES = (
     route('GET', '/api/boardroom/asks', list_open_asks, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/asks/{id}/resolve', resolve_ask, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/boardroom/questions', file_boardroom_question),
-    route('GET', '/api/boardroom/questions/pending', pending_boardroom_questions),
-    route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
+    route(
+        'GET', '/api/boardroom/questions/pending', pending_boardroom_questions,
+        server_only=True, capability='question_confirm',
+    ),
+    route(
+        'POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question,
+        server_only=True, capability='question_confirm',
+    ),
     route('POST', '/api/boardroom/questions/{id}/withdraw', withdraw_boardroom_question),
     route(
         'POST', '/api/boardroom/questions/{id}/shown', mark_question_shown,

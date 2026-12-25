@@ -507,6 +507,7 @@ def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:
             continue
         items.append({
             'id': view['id'],
+            'task_id': body['task_id'],
             'what': body['what'],
             'why': body['why'],
             'kind': body['kind'],
