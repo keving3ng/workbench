@@ -32,7 +32,7 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   const five = [1, 2, 3, 4, 5].map((value) => ({ day: `2026-12-${16 + value}`, value }));
   assert.equal(graph.trendline(five.slice(0, 4), span), null);
   const line = graph.trendline(five, { from: '2026-12-17', to: '2026-12-23' });
-  assert.ok(Math.abs(line.start.y - 1) < 1e-9 && Math.abs(line.end.y - 7) < 1e-9);
+  assert.ok(Math.abs(line.start.y - 1) < 1e-9 && Math.abs(line.end.y - 5) < 1e-9);
   const host = new Node('div');
   const warm = { name: 'warm', points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` };
   const cold = { name: 'cold', points: five.slice(0, 2), previous: null, target: 4, trend: null, label: (value) => `${value} s` };
@@ -42,7 +42,8 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   assert.equal(dots('part-0').length, 5);
   assert.equal(dots('part-1').length, 2);
   assert.ok(svg.children.some((node) => node.attrs.class === 'target part-1'));
-  assert.ok(svg.children.some((node) => node.attrs.class === 'trend part-0'));
+  const drawnTrend = svg.children.find((node) => node.attrs.class === 'trend part-0');
+  assert.equal(drawnTrend.attrs.x2, dots('part-0')[4].attrs.cx);
 });
 
 test('a chart keeps week dots and trendline ends inside the plot', () => {

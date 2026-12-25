@@ -105,9 +105,9 @@ function trendline(points, span) {
 	});
 	const slope = variance ? covariance / variance : 0;
 	const intercept = meanY - slope * meanX;
-	const last = windowLength(span) - 1;
+	const [first, last] = [Math.min(...xs), Math.max(...xs)];
 	return {
-		start: { x: 0, y: intercept },
+		start: { x: first, y: intercept + slope * first },
 		end: { x: last, y: intercept + slope * last },
 	};
 }
@@ -275,7 +275,14 @@ function drawPart(svg, part, chart, index, plot) {
 		svg.append(polylineElement(part.points, chart.span, scales, `current ${partClass}`));
 	}
 	if (part.trend) {
-		svg.append(levelLine(frame, scales.y(part.trend.start.y), scales.y(part.trend.end.y), `trend ${partClass}`));
+		const { start, end } = part.trend;
+		svg.append(svgElement("line", {
+			x1: scales.x(chart.span, shiftDay(chart.span.from, start.x)),
+			x2: scales.x(chart.span, shiftDay(chart.span.from, end.x)),
+			y1: scales.y(start.y),
+			y2: scales.y(end.y),
+			class: `trend ${partClass}`,
+		}));
 	}
 	for (const point of part.points) {
 		svg.append(dotElement(point, part, chart.span, scales, readout, partClass));
