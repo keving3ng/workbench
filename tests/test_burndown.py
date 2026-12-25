@@ -3,6 +3,7 @@ import dataclasses
 import json
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,11 +54,8 @@ class BurndownBench153(unittest.TestCase):
 
     def build(self, project_id: str | None = None, tz: int = TZ, now: float = NOW,
               method: burndown.Method | None = None) -> dict:
-        db = self.store.connect()
-        try:
+        with closing(self.store.connect()) as db:
             return burndown.build(db, project_id, now, tz, method)
-        finally:
-            db.close()
 
     def history(self, days: int = 20, complexity: int = 2) -> None:
         self.add(*[
@@ -189,16 +187,18 @@ class BurndownBench153(unittest.TestCase):
             data = self.build()
         self.assertLess(bench_304_day_index.call_count, 1000)
         self.assertEqual((data['queues']['ready']['error_days'], data['queues']['urgent']['error_days']), (0.0, 2.5))
-        db = self.store.connect()
-        try:
+        with closing(self.store.connect()) as db:
             rows = burndown.compare(db, None, NOW, TZ)
-        finally:
-            db.close()
         self.assertEqual([row['key'] for row in rows], [m.key for m in burndown.METHODS])
         today = rows[0]
         self.assertEqual((today['wanted']['typical_error'], today['wanted']['scored']), (0.0, 25))
         late = [r for r in today['urgent']['records'] if r['error'] is not None]
         self.assertEqual([(r['forecast'], r['error'], r['late']) for r in late[:2]], [(2, 4, True), (2, 3, True)])
+        with patch.object(burndown, 'replay', wraps=burndown.replay) as bench_304_replay:
+            self.add({'status': 'ready', 'complexity': 4, 'created': NOW - 60, 'claim': NOW - 30})
+            self.assertEqual((self.build()['queues']['ready']['tickets'], bench_304_replay.call_count), (2, 0))
+            self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 12 * DAY + 3600})
+            self.assertEqual(self.build()['queues']['urgent']['error_days'], 6.5)
 
     def test_bench_202_forecast_in_usage_complexity_or_count_picks_the_smallest_replay_error(self) -> None:
         self.history(days=40, complexity=2)
