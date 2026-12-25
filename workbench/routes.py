@@ -650,6 +650,15 @@ def withdraw_boardroom_question(c: RouteContext) -> Response:
     return ok(c.store.withdraw_question(c.params['id'], c.actor, None if c.human_session else c.bearer_id, reason))
 
 
+def mark_question_shown(c: RouteContext) -> Response:
+    telegram_user_id = telegram_user_of(c.body()) if can_approve_asks(c) else None
+    require(
+        telegram_user_id is not None and is_kevin_telegram(telegram_user_id) and not can_confirm_questions(c),
+        'Reporting a question as shown needs the approve token with Kevin\'s Telegram id', 403,
+    )
+    return ok(c.store.mark_question_shown(c.params['id']))
+
+
 def confirm_boardroom_question(c: RouteContext) -> Response:
     require(can_confirm_questions(c), 'Confirming a question needs a token granted question_confirm', 403)
     require('boardroom_approve' not in c.capabilities, 'A token that can approve cannot also confirm', 403)
@@ -836,6 +845,10 @@ ROUTES = (
     route('GET', '/api/boardroom/questions/pending', pending_boardroom_questions),
     route('POST', '/api/boardroom/questions/{id}/confirm', confirm_boardroom_question),
     route('POST', '/api/boardroom/questions/{id}/withdraw', withdraw_boardroom_question),
+    route(
+        'POST', '/api/boardroom/questions/{id}/shown', mark_question_shown,
+        server_only=True, capability='boardroom_approve',
+    ),
     route('POST', '/api/boardroom/decisions', record_decision),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),

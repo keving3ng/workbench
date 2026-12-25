@@ -25,6 +25,7 @@ from workbench.boardroom import (
     Confirmer,
     check_decision_slot,
     confirm_question,
+    confirmed_questions,
     decision_recorded_for,
     ensure_boardroom_table,
     file_question,
@@ -38,6 +39,7 @@ from workbench.boardroom import (
     live_ask_row,
     matching_decision,
     missing_record_ids,
+    next_question,
     not_open_question_sql,
     open_asks,
     open_question_id,
@@ -1259,6 +1261,11 @@ e.kind='completed_at_unknown')""").fetchall():
             if seen_by_kevin:
                 record_shown(db, asks)
             return asks
+
+    def mark_question_shown(self, ask_id: str) -> dict:
+        with self.transaction() as db:
+            record_shown(db, [view for view in next_question(confirmed_questions(db)) if view['id'] == ask_id])
+        return {'id': ask_id}
 
     def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
         with self.transaction() as db:

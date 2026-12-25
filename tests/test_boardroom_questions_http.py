@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -57,12 +58,12 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
     def as_token(self, token: dict, agent: str) -> dict:
         return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
 
-    def file_question(self) -> str:
+    def file_question(self, kind: str = 'access_or_login') -> str:
         status, _, body = self.call(
             'POST', '/api/boardroom/questions',
             {
                 'what': 'Rotate the key', 'why': 'In a log', 'recommendation': 'Rotate now',
-                'kind': 'access_or_login', 'task_id': self.ticket['id'],
+                'kind': kind, 'task_id': self.ticket['id'],
                 'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}],
             },
             extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': self.claim['claim_token']},
@@ -97,6 +98,20 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent', telegram_id='1'), 403)
         self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent', telegram_id=None), 403)
         self.assertEqual(self.answer(ask_id, self.approver, 'approver-agent'), 200)
+
+    def test_bullpen_494_only_the_approver_with_kevins_id_reports_a_question_shown_and_starts_its_clock(self) -> None:
+        ask_id = self.file_question('product_direction')
+        self.confirm(ask_id)
+        later = time.time() + 4 * 24 * 3600
+        for token, agent, telegram_id, expected in (
+            (self.filer, 'filer-agent', KEVIN_TELEGRAM_ID, 403), (self.full, 'full-agent', KEVIN_TELEGRAM_ID, 403),
+            (self.approver, 'approver-agent', '1', 403), (self.approver, 'approver-agent', KEVIN_TELEGRAM_ID, 200),
+        ):
+            self.assertEqual(self.store.take_lapsed_recommendations(later), [])
+            status, _, _ = self.call('POST', f'/api/boardroom/questions/{ask_id}/shown',
+                                     {'telegram_user_id': telegram_id}, extra=self.as_token(token, agent))
+            self.assertEqual(status, expected, agent)
+        self.assertEqual(self.store.take_lapsed_recommendations(later), [ask_id])
 
     def test_bench_309_filing_over_http_needs_the_real_claim(self) -> None:
         status, _, body = self.call(
