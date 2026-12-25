@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 from workbench.errors import Problem, require
@@ -10,6 +11,7 @@ EVENT_LIMIT = 200
 DEFAULT_DAYS = 30
 MAX_DAYS = 366
 DAY_SECONDS = 86400.0
+CLOCK_SKEW_SECONDS = 300.0
 PROCESS_START = 'process start'
 HOST_BOOT = 'host boot'
 FIRST_HEALTH_CHECK = 'first health check 200'
@@ -25,6 +27,7 @@ def ensure_restart_table(db: sqlite3.Connection) -> None:
 def _timestamp(value: object, name: str) -> float:
     require(isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0,
             f'{name} must be a Unix timestamp in seconds')
+    require(value <= time.time() + CLOCK_SKEW_SECONDS, f'{name} is in the future; send seconds, not milliseconds')
     return float(value)
 
 

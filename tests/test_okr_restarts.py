@@ -4,7 +4,7 @@ import unittest
 import test_http
 
 from workbench.okr_live import LIVE_METRICS
-from workbench.restarts import RestartWatch
+from workbench.restarts import RestartWatch, write_restart
 
 DAY = 86400.0
 
@@ -39,6 +39,13 @@ class RestartRecoveryBench213(unittest.TestCase):
             self.call('POST', '/api/okr/restarts', {
                 'service': 'runner', 'started_at': started, 'start_event': 'systemd start',
                 'ready_at': started + seconds, 'end_event': 'first job started'})
+        milliseconds = now * 1000
+        with self.server.store.transaction() as db:
+            write_restart(db, {'service': 'runner', 'started_at': milliseconds, 'start_event': 'systemd start',
+                               'ready_at': milliseconds + 1, 'end_event': 'first job started'}, 'old-reporter')
+        refused = self.call('POST', '/api/okr/restarts', {
+            'service': 'runner', 'started_at': milliseconds, 'start_event': 'systemd start'})
+        self.assertEqual(refused[0], 400)
         entries = {entry['metric']: entry for entry in self.call('GET', '/api/okr/summary')[2]['okrs']}
         recovery = entries['restart_recovery_seconds_mean']
         self.assertEqual((recovery['value'], recovery['live']), (60.0, True))

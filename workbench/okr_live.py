@@ -25,8 +25,9 @@ def redispatch_days(store: Store) -> list[dict]:
 
 def restart_days(store: Store) -> list[dict]:
     seconds_by_day: dict[str, list[float]] = {}
+    now = time.time()
     for restart in store.restarts(REPORT_DAYS)['restarts']:
-        if restart['recovery_seconds'] is not None:
+        if restart['recovery_seconds'] is not None and restart['started_at'] <= now:
             day = datetime.fromtimestamp(restart['started_at'], timezone.utc).strftime('%Y-%m-%d')
             seconds_by_day.setdefault(day, []).append(restart['recovery_seconds'])
     return [{'day': day, 'mean_seconds': round(mean(seconds), 1)} for day, seconds in seconds_by_day.items()]
