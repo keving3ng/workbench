@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from okr_snapshot import collected_rows_for, run_snapshot
+from workbench.okr_summary import finished_samples
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -72,6 +73,9 @@ class JonasMinutesShareBench211(unittest.TestCase):
         denied = "if '/workbench/' in path:\n    sys.exit(1)\nif '/check-runs/'"
         narrow = run_snapshot(FAKE_GH.replace("if '/check-runs/'", denied))['jonas_minutes_share_by_day']
         self.assertEqual({d['share_pct'] for d in narrow}, {None}, 'unread repo: no share')
+        rows = [{'metric': 'm', 'value': 95, 'day': '2026-01-01', 'detail': {}},
+                {'metric': 'm', 'value': None, 'day': '2026-01-09', 'detail': {'unreadable_repos': 1}}]
+        self.assertEqual(finished_samples(rows, 'm', '2026-01-09'), [], 'no older share shown')
 
     def test_skipped_job_adds_no_minutes_and_is_still_counted_as_a_job(self) -> None:
         okr_github = importlib.import_module('okr_github')

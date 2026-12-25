@@ -15,8 +15,8 @@ const ROWS = [
     ticket: 'BENCH-232 · I-M4',
     live: '/api/okr/history?metric=bullpen_supervisor_touch_pct',
     value: supervisorShare,
-    note: 'Target: below 15%. Last 100 commits on Bullpen main touching src/coordinator/supervisor.ts, '
-      + 'as a share of all 100. Merges compared with the first parent. Sampled daily in UTC.',
+    note: 'Target: below 15%. Share of the last 100 commits on Bullpen main, merges left out, '
+      + 'that touch src/coordinator/supervisor.ts. Reported by Bullpen daily in UTC.',
   },
   {
     title: 'Agent runs blocked by test restrictions',

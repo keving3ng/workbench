@@ -108,7 +108,8 @@ def readable_runs(since: str) -> tuple[list[tuple[str, dict, list[dict]]], list[
         try:
             found += [(repo, run, jobs) for run, jobs in window_jobs(repo, since)]
         except (subprocess.CalledProcessError, urllib.error.HTTPError) as error:
-            if getattr(error, "code", NO_ACCESS[0]) not in NO_ACCESS:
+            limited = (getattr(error, "headers", None) or {}).get("x-ratelimit-remaining") == "0"
+            if limited or getattr(error, "code", NO_ACCESS[0]) not in NO_ACCESS:
                 raise
             unreadable.append(repo)
     return found, unreadable

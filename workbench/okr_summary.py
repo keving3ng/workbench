@@ -58,8 +58,10 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
 
 
 def finished_samples(rows: list[dict], metric: str | None, today: str) -> list[dict]:
-    return [row for row in rows if row['metric'] == metric and row['value'] is not None
-            and (row['day'] != today or row.get('weekly'))]
+    mine = [row for row in rows if row['metric'] == metric]
+    if mine and (mine[-1].get('detail') or {}).get('unreadable_repos'):
+        return []
+    return [row for row in mine if row['value'] is not None and (row['day'] != today or row.get('weekly'))]
 
 
 def recent_trend(samples: list[dict]) -> dict | None:

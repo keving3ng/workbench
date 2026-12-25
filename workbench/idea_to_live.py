@@ -45,7 +45,8 @@ def events_by_task(db: sqlite3.Connection, task_ids: list[str], kinds: tuple[str
 
 def names_a_release(result: str | None) -> bool:
     text = result or ''
-    return 'release' in text.lower() and RELEASE_ID.search(text) is not None
+    lowered = text.lower()
+    return 'release' in lowered and 'not released' not in lowered and RELEASE_ID.search(text) is not None
 
 
 def week_start(timestamp: float) -> float:
