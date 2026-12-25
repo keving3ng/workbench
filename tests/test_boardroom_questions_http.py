@@ -25,7 +25,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.env.start()
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.filer = self.mint('filer-agent', ['workbench_write'])
-        self.reviewer = self.mint('reviewer-agent', ['workbench_write', 'question_confirm'])
+        self.reviewer = self.mint('reviewer-agent', ['question_confirm'])
         self.approver = self.mint('approver-agent', ['workbench_write', 'boardroom_approve'])
         self.full = self.mint('full-agent', None)
         self.ticket = self.store.create_task(
@@ -112,6 +112,18 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
                                      {'telegram_user_id': telegram_id}, extra=self.as_token(token, agent))
             self.assertEqual(status, expected, agent)
         self.assertEqual(self.store.take_lapsed_recommendations(later), [ask_id])
+
+    def test_bench_309_a_confirm_only_token_confirms_and_can_write_nothing_else(self) -> None:
+        ask_id = self.file_question()
+        agent = self.as_token(self.reviewer, 'reviewer-agent')
+        status, _, body = self.call('GET', '/api/boardroom/questions/pending', extra=agent)
+        self.assertEqual((status, body['items'][0]['task_id']), (200, self.ticket['id']))
+        for method, path in (('PATCH', '/api/tasks/' + self.ticket['id']), ('POST', '/api/tasks'),
+                             ('POST', f'/api/boardroom/asks/{ask_id}/resolve'),
+                             ('POST', '/api/boardroom/questions')):
+            status, _, _ = self.call(method, path, {'title': 'x', 'project_id': 'app', 'version': 1}, extra=agent)
+            self.assertEqual(status, 403, path)
+        self.confirm(ask_id)
 
     def test_bench_309_filing_over_http_needs_the_real_claim(self) -> None:
         status, _, body = self.call(
