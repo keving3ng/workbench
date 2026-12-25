@@ -66,7 +66,7 @@ class Blockers(unittest.TestCase):
         self.assertEqual({k:resolution[k] for k in ('kind','recommendation','options')},question)
         self.assertNotIn('confirmed_by',resolution)
         plain=self.task(blocker=self.blocker(owner='user'))
-        self.assertEqual(plain['blocker']['resolution']['kind'],'')
+        self.assertNotIn('kind',plain['blocker']['resolution'])
         invalid=[
             self.blocker(owner='user',kind='nonsense',recommendation='x',options=['a','b']),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a']*5),
@@ -86,16 +86,9 @@ class Blockers(unittest.TestCase):
         updated=self.store.update_task(task['id'],{'version':task['version'],'blocker':task['blocker']},'agent','')
         self.assertEqual(updated['blocker']['resolution']['kind'],'hands_on')
     def test_invalid_objects_roll_back(self) -> None:
-        invalid = [
-            {},
-            self.blocker(cause='nonsense'),
-            self.blocker(owner='nonsense'),
-            self.blocker(owner='shared'),
-            self.blocker(url='javascript:alert(1)'),
-            self.blocker(url='https://user:secret@example.com'),
-            self.blocker(task_id='APP-999'),
-            self.blocker(user_action='misleading user ask'),
-        ]
+        invalid = [{}, self.blocker(cause='nonsense'), self.blocker(owner='nonsense'), self.blocker(owner='shared'),
+            self.blocker(url='javascript:alert(1)'), self.blocker(url='https://user:secret@example.com'),
+            self.blocker(task_id='APP-999'), self.blocker(user_action='misleading user ask')]
         for b in invalid:
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
@@ -124,13 +117,17 @@ class Blockers(unittest.TestCase):
             mcp.call('update_task',data)
             request.assert_called_once_with('PATCH','/api/tasks/APP-1',{'version':2,'blocker':data['blocker']},'private')
 
-    def test_http_create_update_and_static_delivery(self) -> None:
+    def http(self) -> object:
         from test_http import HTTP
 
         http = HTTP()
         http.setUp()
         self.addCleanup(http.tearDown)
         http.call('POST','/api/projects',{'id':'app','name':'App'})
+        return http
+
+    def test_http_create_update_and_static_delivery(self) -> None:
+        http = self.http()
         status,_,task=http.call('POST','/api/tasks',{'project_id':'app','title':'Blocked','status':'blocked','blocker':self.blocker(owner='user')})
         self.assertEqual(status,201)
         self.assertEqual(task['blocker']['resolution']['owner'],'user')
@@ -152,12 +149,7 @@ class Blockers(unittest.TestCase):
         return self.store.update_task(task['id'],data,owner,claim['claim_token'])
 
     def test_bench_137_bench_229_count_policy_blocks_once_across_resume_and_completion(self) -> None:
-        from test_http import HTTP
-
-        http = HTTP()
-        http.setUp()
-        self.addCleanup(http.tearDown)
-        http.call('POST','/api/projects',{'id':'app','name':'App'})
+        http = self.http()
         self.store=http.server.store
         for route in ('release','update'):
             with self.subTest(route=route):

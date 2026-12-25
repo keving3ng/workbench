@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 42,
+  "mcp_schema_version": 44,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -127,12 +127,45 @@
                       "action": {
                         "type": "string"
                       },
+                      "condition": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "commit": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "commit_live",
+                              "finished_live",
+                              "hold_cleared"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "open_check": {
+                            "type": "boolean"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
+                          "proof": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
                       "kind": {
                         "enum": [
                           "money_or_player_data",
                           "access_or_login",
                           "destructive_or_first_publish",
-                          "hands_on"
+                          "hands_on",
+                          "product_direction"
                         ],
                         "type": "string"
                       },
@@ -588,12 +621,45 @@
                 "action": {
                   "type": "string"
                 },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live",
+                        "finished_live",
+                        "hold_cleared"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "open_check": {
+                      "type": "boolean"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "proof": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
                 "kind": {
                   "enum": [
                     "money_or_player_data",
                     "access_or_login",
                     "destructive_or_first_publish",
-                    "hands_on"
+                    "hands_on",
+                    "product_direction"
                   ],
                   "type": "string"
                 },
@@ -921,7 +987,8 @@
             "money_or_player_data",
             "access_or_login",
             "destructive_or_first_publish",
-            "hands_on"
+            "hands_on",
+            "product_direction"
           ],
           "type": "string"
         },
@@ -1078,7 +1145,6 @@
           "required": [
             "id",
             "version",
-            "claim_token",
             "result"
           ],
           "type": "object"
@@ -1340,6 +1406,33 @@
       ],
       "type": "object"
     },
+    "record_live_release": {
+      "additionalProperties": false,
+      "properties": {
+        "commit_sha": {
+          "type": "string"
+        },
+        "covers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "release_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "commit_sha",
+        "release_id",
+        "covers"
+      ],
+      "type": "object"
+    },
     "record_slate": {
       "additionalProperties": false,
       "properties": {
@@ -1403,12 +1496,45 @@
                 "action": {
                   "type": "string"
                 },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live",
+                        "finished_live",
+                        "hold_cleared"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "open_check": {
+                      "type": "boolean"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "proof": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
                 "kind": {
                   "enum": [
                     "money_or_player_data",
                     "access_or_login",
                     "destructive_or_first_publish",
-                    "hands_on"
+                    "hands_on",
+                    "product_direction"
                   ],
                   "type": "string"
                 },
@@ -2117,12 +2243,45 @@
                 "action": {
                   "type": "string"
                 },
+                "condition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "commit_live",
+                        "finished_live",
+                        "hold_cleared"
+                      ],
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "open_check": {
+                      "type": "boolean"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "proof": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
                 "kind": {
                   "enum": [
                     "money_or_player_data",
                     "access_or_login",
                     "destructive_or_first_publish",
-                    "hands_on"
+                    "hands_on",
+                    "product_direction"
                   ],
                   "type": "string"
                 },
@@ -2392,6 +2551,22 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "void_live_release": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "reason"
       ],
       "type": "object"
     },

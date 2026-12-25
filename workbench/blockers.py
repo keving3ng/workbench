@@ -1,4 +1,5 @@
 import math
+import re
 import time
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -8,9 +9,11 @@ from workbench.errors import require, require_choice, string
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
-QUESTION_KINDS = ('money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'hands_on')
+QUESTION_KINDS = ('money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'hands_on',
+                  'product_direction')
 QUESTION_OPTIONS_LIMIT = 4
 QUESTION_OPTION_CHARS = 200
+CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
@@ -46,6 +49,23 @@ def check_after_warning(raw: object, blocker: dict | None) -> str:
         f"{iso_time(blocker['check_after'])} (24 hours from now). The wait is reassessed then."
     )
 
+
+def condition_warning(raw: object, blocker: dict | None) -> str:
+    if not blocker or not isinstance(raw, dict):
+        return ''
+    resolution = blocker.get('resolution') or {}
+    named = resolution.get('condition') or resolution.get('task_id') or resolution.get('url')
+    if resolution.get('owner') != 'agent' or named:
+        return ''
+    return (
+        'An agent-owned wait should name what ends it: resolution.condition with kind commit_live, project and commit, '
+        'resolution.task_id, or resolution.url. Without one it is only rechecked on the weekly schedule.'
+    )
+
+
+def wait_warnings(raw: object, blocker: dict | None) -> str:
+    return ' '.join(part for part in (check_after_warning(raw, blocker), condition_warning(raw, blocker)) if part)
+
 def validate_blocker(value: object) -> dict | None:
     if value is None:
         return None
@@ -57,7 +77,8 @@ def validate_blocker(value: object) -> dict | None:
     resolution = value.get('resolution')
     require(isinstance(resolution, dict), 'blocker resolution must be an object')
     require(
-        not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url', 'kind', 'recommendation', 'options'},
+        not set(resolution) - {'owner', 'action', 'user_action', 'task_id', 'url', 'condition',
+                               'kind', 'recommendation', 'options'},
         'Unknown blocker resolution field',
     )
     owner = string(resolution, 'owner', required=True)
@@ -81,21 +102,82 @@ def validate_blocker(value: object) -> dict | None:
             safe = False
         require(safe, 'blocker resolution url must be an HTTP(S) URL without credentials')
     question = validate_question(owner, resolution)
+    condition = validate_condition(resolution.get('condition'))
+    require(condition is None or owner == 'agent', 'blocker resolution condition applies only to agent-owned waits')
     check_after = check_after_time(value.get('check_after'))
-    if owner == 'agent' and not task_id and check_after is None:
+    if owner == 'agent' and (not task_id or condition is not None) and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS
-    return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': {
-        'owner': owner, 'action': action, 'user_action': user_action,
-        'task_id': task_id, 'url': url, **question}}
+    shaped = {'owner': owner, 'action': action, 'user_action': user_action, 'task_id': task_id, 'url': url}
+    if condition is not None:
+        shaped['condition'] = condition
+    return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': {**shaped, **question}}
+
+
+COMMIT_PATTERN = re.compile(r'[0-9a-f]{7,40}\Z')
+
+
+def validate_condition(value: object) -> dict | None:
+    if value is None:
+        return None
+    require(isinstance(value, dict), 'blocker resolution condition must be an object. ' + CONDITION_SHAPE)
+    if 'kind' in value:
+        require_choice(value['kind'], CONDITION_KINDS, 'blocker resolution condition kind')
+    if value.get('kind') == 'hold_cleared':
+        return validate_hold_cleared(value)
+    if value.get('kind') == 'finished_live':
+        return validate_finished_live(value)
+    require(set(value) == {'kind', 'project', 'commit'},
+            'blocker resolution condition needs kind, project and commit. ' + CONDITION_SHAPE)
+    project = string(value, 'project', required=True, limit=100)
+    commit = string(value, 'commit', required=True, limit=40)
+    require(COMMIT_PATTERN.match(commit) is not None,
+            'blocker resolution condition commit must be 7 to 40 lowercase hex characters')
+    return {'kind': 'commit_live', 'project': project, 'commit': commit}
+
+
+def validate_hold_cleared(value: dict) -> dict:
+    require(set(value) == {'kind', 'label'},
+            'blocker resolution condition hold_cleared needs kind and label. ' + CONDITION_SHAPE)
+    return {'kind': 'hold_cleared', 'label': string(value, 'label', required=True, limit=100)}
+
+
+def validate_finished_live(value: dict) -> dict:
+    require(set(value) - set(WAIT_AUTHOR_FIELDS) == {'kind', 'project', 'commit', 'proof', 'open_check'},
+            'blocker resolution condition finished_live needs kind, project, commit, proof and open_check. '
+            + CONDITION_SHAPE)
+    project = string(value, 'project', required=True, limit=100)
+    commit = string(value, 'commit', required=True, limit=40)
+    require(COMMIT_PATTERN.match(commit) is not None,
+            'blocker resolution condition commit must be 7 to 40 lowercase hex characters')
+    proof = string(value, 'proof', required=True, limit=4000)
+    require(isinstance(value['open_check'], bool), 'finished_live open_check must be true or false')
+    return {'kind': 'finished_live', 'project': project, 'commit': commit, 'proof': proof,
+            'open_check': value['open_check']}
+
+
+WAIT_AUTHOR_FIELDS = ('set_by', 'set_with_authority')
+
+
+def with_wait_author(blocker: dict | None, actor: str, authority: bool) -> dict | None:
+    condition = ((blocker or {}).get('resolution') or {}).get('condition') or {}
+    if condition.get('kind') == 'finished_live':
+        condition.update(set_by=actor, set_with_authority=authority)
+    return blocker
+
+
+CONDITION_SHAPE = ('Shape: {"kind": "commit_live", "project": "<project id>", "commit": "<sha>"}, '
+                   '{"kind": "finished_live", "project": "<project id>", "commit": "<sha>", "proof": "<text>", '
+                   '"open_check": true or false} or {"kind": "hold_cleared", "label": "<ticket label>"}.')
+
 
 def validate_question(owner: str, resolution: dict) -> dict:
     kind = string(resolution, 'kind', limit=100)
     recommendation = string(resolution, 'recommendation', limit=2000)
     options = resolution.get('options')
     if owner not in ('user', 'shared'):
-        require(not kind and not recommendation and options is None,
+        require(not kind and not recommendation and not options,
                 'kind, recommendation and options apply only when the user owns or shares the resolution')
-        return {'kind': '', 'recommendation': '', 'options': []}
+        return {}
     if kind:
         require(kind in QUESTION_KINDS, 'Kevin question kind must be one of ' + ', '.join(QUESTION_KINDS))
     if options is None:
@@ -105,4 +187,5 @@ def validate_question(owner: str, resolution: dict) -> dict:
         and all(isinstance(option, str) and 0 < len(option.strip()) <= QUESTION_OPTION_CHARS for option in options),
         f'Kevin question options must be up to {QUESTION_OPTIONS_LIMIT} entries of {QUESTION_OPTION_CHARS} characters',
     )
-    return {'kind': kind, 'recommendation': recommendation, 'options': [option.strip() for option in options]}
+    stated = {'kind': kind, 'recommendation': recommendation, 'options': [option.strip() for option in options]}
+    return {key: value for key, value in stated.items() if value}

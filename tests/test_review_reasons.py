@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import test_http
+from proof_fixture import good_proof
 
 from workbench.store import Problem, Store
 
@@ -36,6 +37,23 @@ class ReviewReasonsBench145(unittest.TestCase):
 
     def submit(self, key: str, token: str, **fields) -> dict:
         return self.update(key, token=token, status='review', result='Findings attached.', **fields)
+
+    def held(self, label: str, status: str) -> tuple[str, str]:
+        if status == 'ready':
+            task = {'project_id': 'app', 'title': 'Held', 'status': 'ready', 'labels': [label]}
+            return self.store.create_task(task, 'human')['id'], ''
+        key, token = self.start(labels=[label])
+        if status == 'review':
+            self.submit(key, token, review_reason='decision', reason='Ship it?')
+        return key, '' if status == 'review' else token
+
+    def assert_kept(self, key: str, token: str, change: dict) -> None:
+        before = self.store.detail(key)
+        with self.assertRaises(Problem) as raised:
+            self.update(key, token=token, **change)
+        self.assertIn(before['labels'][0].lower(), raised.exception.message)
+        after = self.store.detail(key)
+        self.assertEqual((after['status'], after['labels']), (before['status'], before['labels']))
 
     def submitted_document(self, key: str, token: str, actor: str = 'agent') -> dict:
         doc = self.store.save_document({'task_id': key, 'title': 'Findings', 'content': 'x', 'kind': 'research'},
@@ -182,6 +200,35 @@ class ReviewReasonsBench145(unittest.TestCase):
         with self.assertRaises(Problem) as rescue:
             self.update(key, actor='sweeper', authenticated=True, status='ready', reason='Stuck')
         self.assertIn('human-step', rescue.exception.message)
+
+    def test_bench_320_a_held_ticket_leaves_review_or_completes_only_by_a_human(self) -> None:
+        done = {'status': 'done', 'result': 'Shipped.'}
+        changes = {'withdraw': ('review', {'status': 'ready', 'reason': 'Later'}),
+                   'strip in review': ('review', {'labels': []}), 'strip in progress': ('in_progress', {'labels': []}),
+                   'submit': ('in_progress', {'status': 'review', 'result': good_proof('abc1234')}),
+                   'complete': ('in_progress', done), 'retroactive': ('ready', {**done, 'retroactive_reason': 'Old'})}
+        for label in ('needs-kevin-deploy', 'Hold', 'human-step'):
+            for name, (status, change) in changes.items():
+                key, token = self.held(label, status)
+                with self.subTest(f'{label}: {name}'):
+                    self.assert_kept(key, token, change)
+            key, token = self.held(label, 'in_progress')
+            current = {'id': key, 'version': self.store.detail(key)['version'], 'claim_token': token, 'result': 'Done.'}
+            with self.subTest(f'{label}: next_task'), self.assertRaises(Problem):
+                self.store.next_task({'complete_current': current}, 'agent')
+            investigation, token = self.start(labels=[label], work_type='research')
+            self.submitted_document(investigation, token)
+            with self.subTest(f'{label}: document submit'):
+                self.assertEqual(self.store.detail(investigation)['status'], 'review')
+            for actor, expected in (('agent', 'review'), ('human', 'ready')):
+                key, _ = self.held(label, 'review')
+                self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, actor)
+                with self.subTest(f'{label}: {actor} saves a document'):
+                    self.assertEqual(self.store.detail(key)['status'], expected)
+            key, _ = self.held(label, 'review')
+            self.assertEqual(self.update(key, actor='human', labels=[])['labels'], [])
+            key, _ = self.held(label, 'ready')
+            self.assertEqual(self.update(key, actor='human', **done)['status'], 'done')
 
     def test_review_4_only_a_human_makes_an_investigation_and_only_review_documents_close_one(self) -> None:
         key, token = self.start(title='Ship caching')

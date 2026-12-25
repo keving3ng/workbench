@@ -1,3 +1,6 @@
+from workbench.errors import unencodable_text
+
+
 def allowed_types(schema: dict) -> tuple[str, ...]:
     declared = schema.get('type', ())
     return (declared,) if isinstance(declared, str) else tuple(declared)
@@ -40,7 +43,12 @@ def value_problem(name: str, value: object, definition: dict, is_stale: bool) ->
         return null_problem(name, schema, definition.get('annotations', {}).get('readOnlyHint') is True)
     if name == 'id' and name in input_schema['required'] and not str(value).strip():
         return 'id must not be empty'
+    broken = unencodable_text(value, name)
+    if broken:
+        return f'{broken} must be valid Unicode text'
     types = allowed_types(schema)
+    if types and set(types) <= {'string', 'null'} and not isinstance(value, str):
+        return f'{name} must be text'
     if types == ('boolean',) and not isinstance(value, bool):
         return f'{name} must be true or false, not {value!r}'
     if types == ('array',):

@@ -19,9 +19,6 @@
     "tests/test_discovery.py": {
       "SIM117": 2
     },
-    "tests/test_documents.py": {
-      "UP031": 3
-    },
     "tests/test_schedules.py": {
       "SLOP003": 1
     },

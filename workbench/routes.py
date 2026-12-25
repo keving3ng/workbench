@@ -1,5 +1,6 @@
 import hmac
 import os
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
@@ -9,7 +10,7 @@ from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS
-from workbench.errors import Problem, page_numbers, require
+from workbench.errors import Problem, page_numbers, require, unencodable_text
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
     DEFAULT_EVENT_LIMIT,
@@ -20,6 +21,8 @@ from workbench.list_views import (
     events_page,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
+from workbench.okr_live import LIVE_METRICS, all_live_rows, live_rows
+from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
@@ -40,6 +43,7 @@ API_INDEX = {
     'documentation': 'See README.md and docs/agents.md in the Workbench repository',
     'endpoints': [
         'GET /api/mcp/tools (MCP tool catalog for adapters older than the server)',
+        'POST /api/mcp/calls {tool, outcome: ok|error|refused} (one MCP tools/call outcome, sent by the adapter)',
         'GET/POST /api/milestones',
         'GET/PATCH /api/milestones/{id}',
         'GET/POST /api/schedules',
@@ -150,6 +154,7 @@ class RouteContext:
     bearer_id: str = ''
     bearer_agent: str = ''
     authenticated: bool = False
+    verified_agent: str | None = None
     capabilities: tuple | None = None
     human: bool = False
     human_session: bool = False
@@ -157,9 +162,10 @@ class RouteContext:
     params: dict = field(default_factory=dict)
 
     def body(self, maximum: int | None = None) -> dict:
-        if maximum is None:
-            return self.read_body()
-        return self.read_body(maximum)
+        data = self.read_body() if maximum is None else self.read_body(maximum)
+        broken = unencodable_text(data, '')
+        require(not broken, f'{broken} must be valid Unicode text')
+        return data
 
 
 @dataclass(frozen=True)
@@ -372,8 +378,18 @@ def write_okr_history(c: RouteContext) -> Response:
     return created({'written': c.store.write_okr_history(c.body())})
 
 
+def record_mcp_call(c: RouteContext) -> Response:
+    return created(c.store.record_mcp_call(c.body(), c.actor))
+
+
 def read_okr_history(c: RouteContext) -> Response:
-    return ok(c.store.read_okr_history(c.query.get('metric')))
+    metric = c.query.get('metric')
+    return ok(live_rows(c.store, metric) if metric in LIVE_METRICS else c.store.read_okr_history(metric))
+
+
+def okr_summary(c: RouteContext) -> Response:
+    rows = c.store.read_okr_history(None) + all_live_rows(c.store)
+    return ok({'okrs': build_summary(OKR_SPECS, rows, time.time())})
 
 
 def agent_completion(c: RouteContext) -> Response:
@@ -642,6 +658,29 @@ def record_dispatch(c: RouteContext) -> Response:
     return created(c.store.record_dispatch(c.params['id'], c.body(), c.actor))
 
 
+def record_live_release(c: RouteContext) -> Response:
+    body = c.body()
+    project_id = str(body.pop('project_id', '') or '')
+    record = c.store.record_live_release(
+        project_id, body, c.actor, human=c.human_session, verified_agent=c.verified_agent,
+    )
+    return created(record)
+
+
+MAX_LIVE_RELEASE_ID_DIGITS = 12
+
+
+def void_live_release(c: RouteContext) -> Response:
+    body = c.body()
+    release_id = c.params['id']
+    require(release_id.isascii() and release_id.isdigit() and len(release_id) <= MAX_LIVE_RELEASE_ID_DIGITS,
+            'Live release not found', 404)
+    return ok(c.store.void_live_release(
+        int(release_id), str(body.get('reason') or ''), c.actor,
+        human=c.human_session, verified_agent=c.verified_agent,
+    ))
+
+
 def record_delivery(c: RouteContext) -> Response:
     return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
 
@@ -712,6 +751,7 @@ ROUTES = (
     route('GET', '/api', api_index, server_only=True),
     route('GET', '/api/meta', api_meta),
     route('GET', '/api/mcp/tools', mcp_tools),
+    route('POST', '/api/mcp/calls', record_mcp_call),
     route('GET', '/api/projects', list_projects),
     route('POST', '/api/projects', create_project),
     route('PATCH', '/api/projects/{id}', update_project),
@@ -744,6 +784,7 @@ ROUTES = (
     route('GET', '/api/okr/test-restrictions', test_restrictions, server_only=True),
     route('GET', '/api/okr/auth-coverage', auth_coverage, server_only=True),
     route('GET', '/api/okr/history', read_okr_history, server_only=True),
+    route('GET', '/api/okr/summary', okr_summary, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
     route('GET', '/api/okr/restarts', read_restarts, server_only=True),
     route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
@@ -797,6 +838,8 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
+    route('POST', '/api/live-releases', record_live_release),
+    route('POST', '/api/live-releases/{id}/void', void_live_release),
     route('POST', '/api/tasks/{id}/checkpoint', checkpoint),
     route('POST', '/api/tasks/{id}/comments', comment),
     *(route('POST', f'/api/tasks/{{id}}/{action}', claim_action(action)) for action in CLAIM_ACTIONS),

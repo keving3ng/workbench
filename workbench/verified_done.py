@@ -18,6 +18,13 @@ def label_key(label: str) -> str:
 
 def label_keys(labels: list[str]) -> set[str]:
     return {label_key(label) for label in labels}
+
+
+def human_hold_labels(task: dict) -> list[str]:
+    return sorted(key for key in label_keys(task['labels'])
+                  if key in HUMAN_ONLY_LABELS or key == 'hold' or key.startswith('needs-kevin'))
+
+
 PROOF_HEADER = '## Proof'
 PROOF_LINE_NAMES = ('change', 'slop', 'tests', 'red/green', 'ui', 'live', 'not verified')
 NOT_APPLICABLE = 'n/a:'
@@ -183,7 +190,7 @@ def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
         problems.append(f"work_type {task['work_type']} always goes to human review")
-    held = sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
+    held = human_hold_labels(task)
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human")
     states = ','.join('?' * len(UNFINISHED_DOCUMENT_STATES))

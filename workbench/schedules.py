@@ -355,23 +355,9 @@ def _legacy_recurrence(values: dict) -> dict | None:
 
 class Schedules:
     def schedule(self, db: sqlite3.Connection, key: str, include_history: bool = False) -> dict:
-        row = db.execute('SELECT * FROM schedules WHERE id=?', (str(key).strip().upper(),)).fetchone()
-        require(row is not None, 'Schedule not found', 404)
-        item = dict(row)
-        item.pop('idempotency_key', None)
-        item['labels'] = json.loads(item['labels'])
-        item['recurrence'] = json.loads(item['recurrence'])
-        item['recurrence_label'] = item['recurrence'].get('label', '')
-        item['enabled'] = bool(item['enabled']) and item['status'] == 'enabled'
-        item['status'] = 'enabled' if item['enabled'] else 'paused'
-        project_row = db.execute('SELECT name FROM projects WHERE id=?', (item['project_id'],)).fetchone()
-        item['project_name'] = project_row['name'] if project_row else item['project_id']
-        if item.get('last_task_id'):
-            task_row = db.execute('SELECT id, title, status, priority, updated_at, completed_at FROM tasks WHERE id=?',
-                                  (item['last_task_id'],)).fetchone()
-            item['last_task'] = dict(task_row) if task_row else None
-        else:
-            item['last_task'] = None
+        found = self.schedules_by_id(db, [str(key).strip().upper()])
+        require(bool(found), f'Schedule not found: {key}', 404)
+        item = found[0]
         if include_history:
             history_rows = db.execute(
                 '''SELECT id, title, status, priority, created_at, updated_at, completed_at, source
@@ -388,6 +374,29 @@ class Schedules:
                 history.append(hitem)
             item['history'] = history
         return item
+
+    def schedules_by_id(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
+        rows = {r['id']: dict(r) for r in db.execute(
+            'SELECT * FROM schedules WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}
+        names = {r['id']: r['name'] for r in db.execute('SELECT id,name FROM projects')}
+        last_ids = [row['last_task_id'] for row in rows.values() if row.get('last_task_id')]
+        last_tasks = {r['id']: dict(r) for r in db.execute(
+            'SELECT id, title, status, priority, updated_at, completed_at FROM tasks '
+            'WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(last_ids),))}
+        items = [rows[key] for key in ids if key in rows]
+        for item in items:
+            item.pop('idempotency_key', None)
+            item['labels'] = json.loads(item['labels'])
+            item['recurrence'] = json.loads(item['recurrence'])
+            item['recurrence_label'] = item['recurrence'].get('label', '')
+            item['enabled'] = bool(item['enabled']) and item['status'] == 'enabled'
+            item['status'] = 'enabled' if item['enabled'] else 'paused'
+            item['project_name'] = names.get(item['project_id'], item['project_id'])
+            item['last_task'] = last_tasks.get(item.get('last_task_id'))
+        return items
+
+    def every_schedule(self, db: sqlite3.Connection) -> list[dict]:
+        return self.schedules_by_id(db, [r[0] for r in db.execute('SELECT id FROM schedules ORDER BY id')])
 
     def get_schedule(self, key: str) -> dict:
         with self.connect() as db:
@@ -431,14 +440,14 @@ class Schedules:
                 ),
                 [*args, limit, offset],
             ).fetchall()
-            return [self.schedule(db, r[0]) for r in rows]
+            return self.schedules_by_id(db, [r[0] for r in rows])
 
     def _resolve_schedule_status(self, data: dict, default_status: str = 'enabled') -> tuple[str, int]:
         has_status = 'status' in data and data['status'] is not None
         has_enabled = 'enabled' in data and data['enabled'] is not None
         if has_status and has_enabled:
             status = str(data['status']).strip().lower()
-            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            require_choice(status, SCHEDULE_STATES, 'schedule status')
             require(isinstance(data['enabled'], bool), 'enabled must be a boolean')
             expected = 'enabled' if data['enabled'] else 'paused'
             require(status == expected, 'status and enabled must match')
@@ -448,7 +457,7 @@ class Schedules:
             return ('enabled' if data['enabled'] else 'paused'), (1 if data['enabled'] else 0)
         if has_status:
             status = str(data['status']).strip().lower()
-            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            require_choice(status, SCHEDULE_STATES, 'schedule status')
             return status, (1 if status == 'enabled' else 0)
         return default_status, (1 if default_status == 'enabled' else 0)
 
@@ -467,7 +476,7 @@ class Schedules:
             'labels must be a list of up to 30 short strings',
         )
         work_type = values.get('work_type', 'planned')
-        require(work_type in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
+        require_choice(work_type, WORK_TYPES, 'work_type')
         complexity = values.get('complexity')
         require(
             complexity is None

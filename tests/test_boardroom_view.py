@@ -43,9 +43,7 @@ class BoardroomViewTests(unittest.TestCase):
 
     def test_links_to_missing_tickets_are_counted_as_hidden(self) -> None:
         present = self.ticket(['boardroom'])
-        self.store.create_boardroom_record(
-            'initiative', 'growth', {'ticket_ids': [present, 'APP-999']}, 'pm',
-        )
+        self.store.create_boardroom_record('initiative', 'growth', {'ticket_ids': [present, 'APP-999']}, 'pm')
         summary = self.store.boardroom_summary(human=True)
         self.assertEqual(summary['hidden'], 1)
         self.assertEqual(summary['initiatives'][0]['linked'], 1)

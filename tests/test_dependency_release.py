@@ -9,8 +9,8 @@ from unittest import mock
 from workbench.store import BLOCK_EDGE_BACKFILL_ENV, Problem, Store
 
 
-def reopen_with_backfill(path: Path) -> Store:
-    with mock.patch.dict(os.environ, {BLOCK_EDGE_BACKFILL_ENV: '1'}):
+def reopen_with_backfill(path: Path, enabled: str = '1') -> Store:
+    with mock.patch.dict(os.environ, {BLOCK_EDGE_BACKFILL_ENV: enabled}):
         return Store(path)
 
 
@@ -44,18 +44,9 @@ class DependencyReleaseBench118(unittest.TestCase):
         return self.make('Waiting', status='blocked', blocker=blocker(cause), depends_on=depends_on)
 
     def finish(self, task: dict, status: str = 'done') -> dict:
-        current = self.store.detail(task['id'])
-        return self.store.update_task(
-            task['id'],
-            {
-                'version': current['version'],
-                'status': status,
-                'result': 'Finished with evidence',
-                'retroactive_reason': 'test',
-            },
-            'human',
-            '',
-        )
+        version = self.store.detail(task['id'])['version']
+        data = {'version': version, 'status': status, 'result': 'Finished with evidence', 'retroactive_reason': 'test'}
+        return self.store.update_task(task['id'], data, 'human', '')
 
     def test_last_dependency_done_moves_dependency_blocked_task_to_ready(self) -> None:
         waiting = self.waiting('dependency', [self.first['id'], self.second['id']])
@@ -105,52 +96,19 @@ class DependencyReleaseBench118(unittest.TestCase):
             after = self.store.detail(task['id'])
             self.assertEqual((after['status'], after['depends_on']), ('in_progress', []))
 
-    def test_bench_252_block_on_a_named_task_records_its_edge_whatever_the_cause(self) -> None:
-        waiting = self.store.create_task({
-            'project_id': self.first['project_id'], 'title': 'Waiting on a Manta failure', 'status': 'blocked',
-            'blocker': {**blocker('external_system', self.first['id']),
-                        'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': self.first['id']}},
-        }, 'agent')
-        self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [self.first['id']])
-        self.assertEqual(self.store.expire_blocks(2**33), [])
-        self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
-        self.finish(self.first)
-        self.assertEqual(self.store.detail(waiting['id'])['status'], 'ready')
-
-    def test_bench_252_reopening_the_store_backfills_a_missing_block_edge(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'db'
-            store = Store(path)
-            store.save_project({'id': 'app', 'name': 'App'}, 'human')
-            first = store.create_task({'project_id': 'app', 'title': 'First'}, 'agent')
-            waiting = store.create_task({
-                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
-                'blocker': {**blocker('external_system', first['id']),
-                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': first['id']}},
-            }, 'agent')
-            with sqlite3.connect(path) as db:
-                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
-            reopened = reopen_with_backfill(path)
-            self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [first['id']])
-            kinds = [e['kind'] for e in reopened.detail(waiting['id'])['events']]
-            self.assertIn('dependency_added', kinds)
-
-    def test_bench_254_backfill_is_off_by_default_and_changes_no_existing_rows(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'db'
-            store = Store(path)
-            store.save_project({'id': 'app', 'name': 'App'}, 'human')
-            first = store.create_task({'project_id': 'app', 'title': 'First'}, 'agent')
-            waiting = store.create_task({
-                'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
-                'blocker': {**blocker('external_system', first['id']),
-                            'resolution': {'owner': 'agent', 'action': 'Wait', 'task_id': first['id']}},
-            }, 'agent')
-            with sqlite3.connect(path) as db:
-                db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
-            with mock.patch.dict(os.environ, {BLOCK_EDGE_BACKFILL_ENV: ''}):
-                reopened = Store(path)
-            self.assertEqual(reopened.detail(waiting['id'])['depends_on'], [])
+    def test_bench_252_bench_254_reopening_backfills_a_missing_block_edge_only_when_enabled(self) -> None:
+        for enabled in ('1', ''):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'db'
+                store = Store(path)
+                store.save_project({'id': 'app', 'name': 'App'}, 'human')
+                first = store.create_task({'project_id': 'app', 'title': 'First'}, 'agent')
+                waiting = self.wait_on(first['id'], store)
+                with sqlite3.connect(path) as db:
+                    db.execute('DELETE FROM dependencies WHERE task_id=?', (waiting['id'],))
+                detail = reopen_with_backfill(path, enabled).detail(waiting['id'])
+                self.assertEqual(detail['depends_on'], [first['id']] if enabled else [])
+                self.assertIn('dependency_added', [e['kind'] for e in detail['events']])
 
     def test_bench_252_bench_261_backfill_skips_an_edge_that_would_complete_a_cycle(self) -> None:
         for parented in (False, True):
@@ -170,28 +128,31 @@ class DependencyReleaseBench118(unittest.TestCase):
                 self.assertEqual(detail['depends_on'], [])
                 self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
 
-    def wait_on(self, task_id: str) -> dict:
-        return self.store.create_task({
+    def wait_on(self, task_id: str, store: Store | None = None) -> dict:
+        return (store or self.store).create_task({
             'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
             'blocker': {'cause': 'external_system', 'reason': 'Waiting', 'resolution': {
                 'owner': 'agent', 'action': 'Wait', 'task_id': task_id}},
         }, 'agent')
 
     def cancel_as(self, task: dict, resolution: str, reason: str) -> None:
-        current = self.store.detail(task['id'])
-        self.store.update_task(task['id'], {
-            'version': current['version'], 'status': 'cancelled',
-            'cancellation': {'resolution': resolution, 'reason': reason},
-        }, 'human', '')
+        version = self.store.detail(task['id'])['version']
+        self.store.update_task(task['id'], {'version': version, 'status': 'cancelled',
+                                            'cancellation': {'resolution': resolution, 'reason': reason}}, 'human', '')
 
-    def test_bench_252_prerequisite_cancelled_as_duplicate_repoints_to_the_named_successor(self) -> None:
-        waiting = self.wait_on(self.first['id'])
-        self.cancel_as(self.first, 'duplicate', f"Duplicate of {self.second['id']}")
-        current = self.store.detail(waiting['id'])
-        self.assertEqual((current['status'], current['depends_on']), ('blocked', [self.second['id']]))
-        self.assertEqual(current['blocker']['resolution']['task_id'], self.second['id'])
-        self.assertIn('prerequisite_repointed', [e['kind'] for e in current['events']])
-        self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+    def test_bench_252_cancelled_prerequisite_repoints_to_a_named_successor_or_holds_the_dependant(self) -> None:
+        for resolution, reason, kind in (('duplicate', f"Duplicate of {self.second['id']}", 'prerequisite_repointed'),
+                                         ('superseded', 'Replaced by a plan we have not written', 'prerequisite_held')):
+            with self.subTest(resolution):
+                prerequisite = self.make('Prerequisite')
+                expected = self.second['id'] if resolution == 'duplicate' else prerequisite['id']
+                waiting = self.wait_on(prerequisite['id'])
+                self.cancel_as(prerequisite, resolution, reason)
+                current = self.store.detail(waiting['id'])
+                self.assertEqual((current['status'], current['depends_on']), ('blocked', [expected]))
+                self.assertEqual(current['blocker']['resolution']['task_id'], expected)
+                self.assertIn(kind, [e['kind'] for e in current['events']])
+                self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
 
     def test_bench_272_ready_dependant_of_a_replaced_prerequisite_waits_for_the_replacement(self) -> None:
         for resolution in ('duplicate', 'superseded'):
@@ -206,17 +167,12 @@ class DependencyReleaseBench118(unittest.TestCase):
                 self.finish(replacement)
                 self.assertIn(dependant['id'], [t['id'] for t in self.store.ready_queue({})['items']])
 
-    def test_bench_252_prerequisite_cancelled_as_superseded_without_successor_holds_the_dependant(self) -> None:
-        waiting = self.wait_on(self.first['id'])
-        self.cancel_as(self.first, 'superseded', 'Replaced by a plan we have not written')
-        current = self.store.detail(waiting['id'])
-        self.assertEqual((current['status'], current['depends_on']), ('blocked', [self.first['id']]))
-        self.assertIn('prerequisite_held', [e['kind'] for e in current['events']])
-
-    def test_bench_252_vivi_111_shaped_wait_is_not_redispatched_or_claimed_before_its_prerequisite_finishes(
+    def test_bench_252_vivi_111_block_on_a_named_task_records_its_edge_and_waits_for_it_whatever_the_cause(
             self) -> None:
         waiting = self.wait_on(self.first['id'])
+        self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [self.first['id']])
         self.assertEqual(self.store.expire_blocks(2**33), [])
+        self.assertNotIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
         with self.assertRaises(Problem):
             self.store.claim({}, 'worker', waiting['id'])
         self.finish(self.first)
@@ -274,8 +230,3 @@ class DependencyReleaseBench118(unittest.TestCase):
             self.store.update_task(
                 self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', ''
             )
-
-
-if __name__ == '__main__':
-    unittest.main()
-

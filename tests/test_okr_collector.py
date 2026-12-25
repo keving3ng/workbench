@@ -12,13 +12,16 @@ okr_github = okr_collector.load_script('okr_github.py')
 
 
 class NextLink(unittest.TestCase):
-    def test_returns_the_next_page_url(self) -> None:
-        header = '<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"'
-        self.assertEqual(okr_github.next_link(header), 'https://api.github.com/x?page=2')
-
-    def test_returns_none_on_the_last_page(self) -> None:
-        self.assertIsNone(okr_github.next_link('<https://api.github.com/x?page=1>; rel="prev"'))
-        self.assertIsNone(okr_github.next_link(None))
+    def test_returns_the_next_page_url_or_none_on_the_last_page(self) -> None:
+        cases = [
+            ('<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=5>; rel="last"',
+             'https://api.github.com/x?page=2'),
+            ('<https://api.github.com/x?page=1>; rel="prev"', None),
+            (None, None),
+        ]
+        for header, expected in cases:
+            with self.subTest(header=header):
+                self.assertEqual(okr_github.next_link(header), expected)
 
 
 class Start(unittest.TestCase):
@@ -51,19 +54,19 @@ class CollectOnce(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_posts_only_metrics_that_are_due(self) -> None:
+    def test_writes_every_row_of_the_snapshot_when_any_metric_is_due(self) -> None:
         now = datetime(2026, 12, 18, 8, 0, tzinfo=timezone.utc)
         self.store.write_okr_history({'rows': [
             {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:30:00Z', 'value': 41.0},
         ]})
         with mock.patch.object(okr_collector, 'load_script', return_value=self.collect):
             written = okr_collector.collect_once(self.store, now)
-        self.assertEqual(written, 2)
+        self.assertEqual(written, 3)
         self.assertEqual([row['metric'] for row in self.store.read_okr_history('pickup_seconds_p90')],
                          ['pickup_seconds_p90'])
         self.assertEqual([row['metric'] for row in self.store.read_okr_history('jonas_minutes_share_pct')],
                          ['jonas_minutes_share_pct'])
-        self.assertEqual(self.store.read_okr_history('pickup_seconds_p50')[0]['value'], 41.0)
+        self.assertEqual([row['value'] for row in self.store.read_okr_history('pickup_seconds_p50')], [41.0, 40.0])
 
 
 if __name__ == '__main__':

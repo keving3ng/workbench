@@ -3,7 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.errors import Problem, require
-from workbench.verified_done import HUMAN_ONLY_LABELS, label_keys
+from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys
 
 HUMAN_ACTOR = 'human'
 DECISION = 'decision'
@@ -51,7 +51,7 @@ def review_reason_input(data: dict) -> str | None:
         return None
     require(
         reason in REVIEW_REASONS,
-        'review_reason must be decision, security_close or proposal_review. ' + REVIEW_EXITS,
+        f"Invalid review_reason '{reason}'; use one of: {', '.join(REVIEW_REASONS)}. {REVIEW_EXITS}",
     )
     return reason
 
@@ -112,7 +112,7 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
-    held = held_labels(task)
+    held = human_hold_labels(task)
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human (security: review_reason "
                         'security_close)')

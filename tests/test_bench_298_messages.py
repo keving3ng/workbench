@@ -3,12 +3,15 @@ import unittest
 from pathlib import Path
 
 from workbench import routes
-from workbench.blockers import CAUSES, OWNERS
+from workbench.blockers import CAUSES, CONDITION_KINDS, OWNERS
 from workbench.documents import KINDS
 from workbench.errors import Problem
 from workbench.planning import MILESTONE_STATES
+from workbench.review_reasons import REVIEW_REASONS
+from workbench.schedules import SCHEDULE_STATES
 from workbench.statuses import NEW_TASK_STATES, STATES
-from workbench.store import Store
+from workbench.store import CANCELLATION_RESOLUTIONS, MODEL_COMPLEXITIES, PROJECT_STATUSES, Store
+from workbench.work_categories import CATEGORIES
 from workbench.work_types import WORK_TYPES
 
 BAD = 'bogus'
@@ -17,6 +20,7 @@ NEW_STATES = ', '.join(NEW_TASK_STATES)
 TASK = {'project_id': 'app', 'title': 'T'}
 UNKNOWN_BLOCKER = {'cause': 'dependency', 'reason': 'r', 'resolution': {'owner': 'agent', 'action': 'a',
                                                                        'task_id': MISSING}}
+DISPATCH = {'machine': 'm', 'coordinator': 'c', 'model': 'm', 'effort': 'medium'}
 
 
 class RefusalsNameTheBadValueBench298(unittest.TestCase):
@@ -56,15 +60,44 @@ class RefusalsNameTheBadValueBench298(unittest.TestCase):
             batch = {'project_id': 'app', 'tasks': [{'title': 'first'}, bad_item]}
             self.refused(('POST', 'tasks/batch', batch), 400, named)
 
+        self.refused(('POST', 'tasks', {**TASK, 'milestone_id': MISSING}), 404, (MISSING,))
+        for collection in ('milestones', 'documents', 'schedules', 'artifacts'):
+            self.refused(('GET', f'{collection}/{MISSING}', {}), 404, (MISSING,))
+
     def check_choices(self) -> None:
+        change = {'version': self.ticket['version']}
+        ticket, review = f"tasks/{self.ticket['id']}", f"documents/{self.document['id']}/reviews"
+        submit = {'action': 'submit', 'version': self.document['version'], 'revision': 1}
+        condition = {**UNKNOWN_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'a', 'condition': {'kind': BAD}}}
+        question = {'id': 'q', 'prompt': 'p', 'type': BAD, 'options': []}
         blocker = {**UNKNOWN_BLOCKER, 'cause': BAD}
         owner = {**UNKNOWN_BLOCKER, 'resolution': {'owner': BAD, 'action': 'a'}}
         for method, path, values, choices in (
             ('POST', 'tasks', {**TASK, 'status': BAD}, (NEW_STATES,)),
             ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': blocker}, CAUSES),
             ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': owner}, OWNERS),
+            ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': condition}, CONDITION_KINDS),
+            ('POST', 'tasks', {**TASK, 'work_type': BAD}, WORK_TYPES),
+            ('POST', 'tasks', {**TASK, 'work_category': BAD}, (*CATEGORIES, 'null')),
+            ('POST', 'tasks', {**TASK, 'model_selection': {'complexity': BAD}}, (*MODEL_COMPLEXITIES, 'null')),
+            ('PATCH', ticket, {**change, 'status': 'cancelled', 'cancellation': {'resolution': BAD}},
+             CANCELLATION_RESOLUTIONS),
+            ('PATCH', ticket, {**change, 'status': 'review', 'result': 'r', 'review_reason': BAD}, REVIEW_REASONS),
+            ('GET', ticket, {'events': BAD}, ('full', 'summary')),
+            ('POST', f'{ticket}/dispatches', {**DISPATCH, 'effort': BAD}, ('medium',)),
+            ('POST', f'{ticket}/dispatches', {**DISPATCH, 'phase': BAD}, ('planning', 'implementation')),
+            ('POST', f'{ticket}/dispatches', {**DISPATCH, 'trigger': BAD}, ('auto', 'tap')),
+            ('POST', f'{ticket}/dispatches', {**DISPATCH, 'outcome': BAD}, ('started', 'failed')),
+            ('PATCH', 'projects/app', {'name': 'App', 'status': BAD}, PROJECT_STATUSES),
+            ('GET', 'projects/app/context', {'sections': BAD}, ('documents', 'memories', 'milestones', 'tasks')),
+            ('GET', 'search', {'q': 'T', 'kind': f'tasks,{BAD}'}, ('comments', 'documents', 'memory', 'tasks', 'all')),
+            ('POST', 'schedules', {**TASK, 'daily_time': '09:00', 'work_type': BAD}, WORK_TYPES),
+            ('POST', 'schedules', {**TASK, 'daily_time': '09:00', 'status': BAD}, SCHEDULE_STATES),
+            ('POST', 'schedules', {**TASK, 'daily_time': '09:00', 'status': BAD, 'enabled': True}, SCHEDULE_STATES),
+            ('POST', review, {**submit, 'decision': {'actions': [BAD]}}, ('approve', 'reject', 'request_changes')),
+            ('POST', review, {**submit, 'decision': {'questions': [question]}}, ('single', 'multiple')),
             ('POST', 'documents', {**TASK, 'content': 'c', 'kind': BAD}, KINDS),
-            ('POST', f"documents/{self.document['id']}/reviews", {'action': BAD}, ('submit', 'publish')),
+            ('POST', review, {'action': BAD}, ('submit', 'publish')),
             ('POST', 'claim-next', {'work_type': BAD}, WORK_TYPES),
             ('POST', 'tasks/next', {'work_type': BAD}, WORK_TYPES),
             ('GET', 'audit', {'event_type': BAD}, ('dispatch', 'delivery', 'schedule')),

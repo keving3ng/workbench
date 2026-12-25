@@ -180,6 +180,12 @@ def session_cookie_header(value: str, settings: AuthSettings, max_age: int = SES
     return f'{session_cookie_name(settings)}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}'
 
 
+def exact_token_agent(token: dict | None) -> str | None:
+    if token is None or token.get('scope') != 'exact':
+        return None
+    return token['agent']
+
+
 def token_allows(token: dict, claimed: str) -> bool:
     if not claimed or claimed == token['agent']:
         return True

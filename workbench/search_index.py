@@ -1,7 +1,10 @@
+import logging
 import sqlite3
 from collections.abc import Iterator
 
-SEARCH_INDEX_VERSION = 2
+SEARCH_INDEX_VERSION = 3
+LOG = logging.getLogger('workbench.search_index')
+WRITE_ONCE_KINDS = ('comments',)
 
 SearchEntry = tuple[str, str, str, str, str, str, str, float, str, str]
 SearchKey = tuple[str, str]
@@ -40,16 +43,51 @@ def has_text(entry: SearchEntry) -> bool:
     return bool(title or body)
 
 
+def ensure_search_keys(db: sqlite3.Connection) -> bool:
+    columns = {row[1] for row in db.execute('PRAGMA table_info(search_index_keys)').fetchall()}
+    current = columns == {'kind', 'entity_id', 'fts_rowid'}
+    if columns and not current:
+        db.execute('DROP TABLE search_index_keys')
+    db.execute('''CREATE TABLE IF NOT EXISTS search_index_keys (
+        kind TEXT NOT NULL, entity_id TEXT NOT NULL, fts_rowid INTEGER NOT NULL, PRIMARY KEY(kind, entity_id))''')
+    return not current
+
+
+def key_rowid(db: sqlite3.Connection, key: SearchKey) -> int | None:
+    row = db.execute('SELECT fts_rowid FROM search_index_keys WHERE kind=? AND entity_id=?', key).fetchone()
+    return None if row is None else int(row[0])
+
+
 def insert_search_entry(db: sqlite3.Connection, entry: SearchEntry) -> None:
-    db.execute(
+    cursor = db.execute(
         'INSERT INTO search_index(kind,entity_id,project_id,task_id,document_id,doc_kind,author,created_at,'
         'title,body) VALUES(?,?,?,?,?,?,?,?,?,?)',
         entry,
     )
+    db.execute(
+        'INSERT INTO search_index_keys(kind,entity_id,fts_rowid) VALUES(?,?,?) '
+        'ON CONFLICT(kind,entity_id) DO UPDATE SET fts_rowid=excluded.fts_rowid',
+        (entry[0], entry[1], cursor.lastrowid),
+    )
+
+
+def remove_search_rows(db: sqlite3.Connection, key: SearchKey) -> None:
+    rowid = key_rowid(db, key)
+    keyed_removed = 0
+    if rowid is not None:
+        keyed_removed = db.execute(
+            'DELETE FROM search_index WHERE rowid=? AND kind=? AND entity_id=?', (rowid, *key),
+        ).rowcount
+    if keyed_removed == 0 and (rowid is not None or key[0] not in WRITE_ONCE_KINDS):
+        removed = db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', key).rowcount
+        if removed:
+            LOG.warning('Search index: %s %s had no current row; removed %d matching row(s)', key[0], key[1], removed)
+    db.execute('DELETE FROM search_index_keys WHERE kind=? AND entity_id=?', key)
 
 
 def index_search_item(db: sqlite3.Connection, kind: str, entity_id: str, *fields: str | float | None) -> None:
-    db.execute('DELETE FROM search_index WHERE kind=? AND entity_id=?', (kind, str(entity_id)))
+    key = (kind, str(entity_id))
+    remove_search_rows(db, key)
     entry = search_entry(kind, entity_id, *fields)
     if has_text(entry):
         insert_search_entry(db, entry)
@@ -129,6 +167,8 @@ def rebuild_postings(db: sqlite3.Connection) -> None:
 
 
 def rebuild_search_index(db: sqlite3.Connection) -> None:
+    ensure_search_keys(db)
     db.execute('DELETE FROM search_index')
+    db.execute('DELETE FROM search_index_keys')
     for entry in expected_search_entries(db):
         insert_search_entry(db, entry)

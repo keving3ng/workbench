@@ -25,6 +25,9 @@ SENSITIVE = re.compile(
 )
 HIDDEN_MESSAGE = 'Details hidden because they looked like configuration'
 RUNNER_PREFIX = 'preflight:'
+ALL_SCOPE = 'all'
+PROJECT_SCOPE = 'project:'
+TASK_SCOPE = 'task:'
 MAX_RESULTS = 500
 MAX_REASONS = 5
 MAX_MESSAGE = 200
@@ -33,6 +36,7 @@ MAX_TTL_SECONDS = 7 * 86400.0
 DEFAULT_NEXT_CHECK_SECONDS = 3600.0
 OFFLINE_GRACE_SECONDS = 300.0
 MAX_ITEMS = 20
+NEVER_CHECKED = {'status': 'never', 'last_check_at': None, 'next_check_due': None}
 
 
 def ensure_preflight_table(db: sqlite3.Connection) -> None:
@@ -49,6 +53,10 @@ def ensure_preflight_table(db: sqlite3.Connection) -> None:
         invalidated_cause TEXT,
         recorded_by TEXT NOT NULL,
         updated_at REAL NOT NULL)''')
+    db.execute('''CREATE TABLE IF NOT EXISTS preflight_invalidations (
+        scope TEXT PRIMARY KEY,
+        cause TEXT NOT NULL,
+        invalidated_at REAL NOT NULL)''')
 
 
 def ensure_runner_tables(db: sqlite3.Connection) -> None:
@@ -112,6 +120,7 @@ def validate_batch(data: object, now: float) -> Batch:
             'runner must be a short lowercase name')
     checked_at = positive_number(data.get('checked_at', now), 'checked_at')
     require(checked_at <= now + OFFLINE_GRACE_SECONDS, 'checked_at cannot be in the future')
+    checked_at = min(checked_at, now)
     ttl = positive_number(data.get('ttl_seconds', DEFAULT_TTL_SECONDS), 'ttl_seconds')
     require(ttl <= MAX_TTL_SECONDS, 'ttl_seconds must be at most 604800')
     every = positive_number(data.get('next_check_seconds', DEFAULT_NEXT_CHECK_SECONDS), 'next_check_seconds')
@@ -126,10 +135,17 @@ def dependency_key(db: sqlite3.Connection, task_id: str) -> str:
     return ','.join(sorted(r[0] for r in db.execute('SELECT depends_on FROM dependencies WHERE task_id=?', (task_id,))))
 
 
+def later_invalidation(db: sqlite3.Connection, task_id: str, project_id: str, checked_at: float) -> tuple:
+    row = db.execute('''SELECT invalidated_at, cause FROM preflight_invalidations
+        WHERE scope IN (?,?,?) AND invalidated_at>=? ORDER BY invalidated_at DESC LIMIT 1''',
+                     (ALL_SCOPE, PROJECT_SCOPE + project_id, TASK_SCOPE + task_id, checked_at)).fetchone()
+    return (None, None) if row is None else tuple(row)
+
+
 def record(db: sqlite3.Connection, batch: Batch, actor: str, now: float) -> dict:
     items = []
     for result in batch.results:
-        task = db.execute('SELECT version FROM tasks WHERE id=?', (result['task_id'],)).fetchone()
+        task = db.execute('SELECT version,project_id FROM tasks WHERE id=?', (result['task_id'],)).fetchone()
         if task is None:
             items.append({'task_id': result['task_id'], 'recorded': False, 'reason': 'unknown_ticket'})
             continue
@@ -137,14 +153,15 @@ def record(db: sqlite3.Connection, batch: Batch, actor: str, now: float) -> dict
         if stored is not None and stored['checked_at'] > batch.checked_at:
             items.append({'task_id': result['task_id'], 'recorded': False, 'reason': 'newer_result_stored'})
             continue
+        invalidated_at, cause = later_invalidation(db, result['task_id'], task['project_id'], batch.checked_at)
         db.execute('''INSERT OR REPLACE INTO preflight_results(task_id, task_version, outcome, reasons, dependencies,
             runner, checked_at, expires_at, invalidated_at, invalidated_cause, recorded_by, updated_at)
-            VALUES(?,?,?,?,?,?,?,?,NULL,NULL,?,?)''',
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
                    (result['task_id'], result['task_version'], result['outcome'],
                     json.dumps(result['reasons'], sort_keys=True), dependency_key(db, result['task_id']),
-                    batch.runner, batch.checked_at, batch.expires_at, actor, now))
+                    batch.runner, batch.checked_at, batch.expires_at, invalidated_at, cause, actor, now))
         items.append({'task_id': result['task_id'], 'recorded': True,
-                      'current': result['task_version'] == task['version']})
+                      'current': cause is None and result['task_version'] == task['version']})
     write_heartbeat(db, {'name': RUNNER_PREFIX + batch.runner, 'next_due_at': batch.next_check_at,
                          'detail': f'{sum(i["recorded"] for i in items)} preflight results'}, actor, now)
     return {'runner': batch.runner, 'checked_at': batch.checked_at, 'results': items}
@@ -159,15 +176,21 @@ def invalidate(db: sqlite3.Connection, data: object, now: float) -> dict:
             'Send exactly one of project_id, task_ids or all: true')
     sql = 'UPDATE preflight_results SET invalidated_at=?, invalidated_cause=?, updated_at=? WHERE checked_at<=?'
     args: list = [now, cause, now, now]
+    scopes = [ALL_SCOPE]
     if project is not None:
         require(isinstance(project, str) and project.strip(), 'project_id must be a project id')
         sql += ' AND task_id IN (SELECT id FROM tasks WHERE project_id=?)'
         args.append(project)
+        scopes = [PROJECT_SCOPE + r[0] for r in db.execute('SELECT id FROM projects WHERE id=?', (project,))]
     elif tasks is not None:
         require(isinstance(tasks, list) and 0 < len(tasks) <= MAX_RESULTS and all(isinstance(t, str) for t in tasks),
                 'task_ids must be a list of ticket ids')
-        sql += f" AND task_id IN ({','.join('?' * len(tasks))})"
-        args.extend(t.upper() for t in tasks)
+        marks, ids = ','.join('?' * len(tasks)), [t.upper() for t in tasks]
+        sql += f' AND task_id IN ({marks})'
+        args.extend(ids)
+        scopes = [TASK_SCOPE + r[0] for r in db.execute(f'SELECT id FROM tasks WHERE id IN ({marks})', ids)]
+    db.executemany('INSERT OR REPLACE INTO preflight_invalidations(scope, cause, invalidated_at) VALUES(?,?,?)',
+                   [(scope, cause, now) for scope in scopes])
     return {'cause': cause, 'invalidated': db.execute(sql, args).rowcount}
 
 
@@ -175,11 +198,21 @@ def table_exists(db: sqlite3.Connection, name: str) -> bool:
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
+def runner_state(db: sqlite3.Connection, now: float) -> dict:
+    beat = db.execute('SELECT beat_at,next_due_at FROM heartbeats WHERE name LIKE ? ORDER BY beat_at DESC LIMIT 1',
+                      (RUNNER_PREFIX + '%',)).fetchone() if table_exists(db, 'heartbeats') else None
+    if beat is None:
+        return dict(NEVER_CHECKED)
+    late = beat['next_due_at'] is not None and now > beat['next_due_at'] + OFFLINE_GRACE_SECONDS
+    return {'status': 'offline' if late else 'online', 'last_check_at': beat['beat_at'],
+            'next_check_due': beat['next_due_at']}
+
+
 @dataclass
 class Evidence:
     rows: dict[str, dict] = field(default_factory=dict)
     versions: dict[str, int] = field(default_factory=dict)
-    runner: dict = field(default_factory=lambda: {'status': 'never', 'last_check_at': None, 'next_check_due': None})
+    runner: dict = field(default_factory=lambda: dict(NEVER_CHECKED))
 
 
 def load_evidence(db: sqlite3.Connection, now: float) -> Evidence:
@@ -191,13 +224,15 @@ def load_evidence(db: sqlite3.Connection, now: float) -> Evidence:
         marks = ','.join('?' * len(evidence.rows))
         found = db.execute(f'SELECT id,version FROM tasks WHERE id IN ({marks})', list(evidence.rows))
         evidence.versions = dict(found)
-    beat = db.execute('SELECT beat_at,next_due_at FROM heartbeats WHERE name LIKE ? ORDER BY beat_at DESC LIMIT 1',
-                      (RUNNER_PREFIX + '%',)).fetchone() if table_exists(db, 'heartbeats') else None
-    if beat is not None:
-        late = beat['next_due_at'] is not None and now > beat['next_due_at'] + OFFLINE_GRACE_SECONDS
-        evidence.runner = {'status': 'offline' if late else 'online', 'last_check_at': beat['beat_at'],
-                           'next_check_due': beat['next_due_at']}
+    evidence.runner = runner_state(db, now)
     return evidence
+
+
+def clock_marker(db: sqlite3.Connection, now: float) -> str:
+    if not table_exists(db, 'preflight_results'):
+        return ''
+    expired = db.execute('SELECT count(*) FROM preflight_results WHERE expires_at<=?', (now,)).fetchone()[0]
+    return f"{expired}-{runner_state(db, now)['status']}"
 
 
 def stale_cause(row: dict, version: int | None, depends: set[str], now: float) -> str | None:

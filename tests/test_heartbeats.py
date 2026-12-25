@@ -185,7 +185,3 @@ class HeartbeatBench172(unittest.TestCase):
         self.assertEqual(self.check(port, unreachable_telegram, *push), 0)
         self.assertIn('recovered', PUSHED[1]['text'])
         self.assertEqual(len(PUSHED), 2)
-
-
-if __name__ == '__main__':
-    unittest.main()

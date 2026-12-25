@@ -16,9 +16,10 @@ class ReviewQueueBlockersBench125(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def task_in_review(self, work_type: str = 'planned') -> dict:
+    def task_in_review(self, work_type: str = 'planned', **extra) -> dict:
         task = self.store.create_task(
-            {'project_id': 'app', 'title': 'Parent ' + work_type, 'status': 'ready', 'work_type': work_type}, 'human'
+            {'project_id': 'app', 'title': 'Parent ' + work_type, 'status': 'ready', 'work_type': work_type, **extra},
+            'human',
         )
         claim=self.store.claim({},'agent',task['id'])
         return self.store.update_task(
@@ -33,6 +34,11 @@ class ReviewQueueBlockersBench125(unittest.TestCase):
             {'project_id': 'app', 'title': title, 'status': 'ready', 'parent_id': parent['id'], 'work_type': work_type},
             'human',
         )
+
+    def finish(self, task: dict) -> None:
+        claim=self.store.claim({},'agent',task['id'])
+        data={'version':claim['version'],'status':'done','result':'Done.'}
+        self.store.update_task(task['id'],data,'agent',claim['claim_token'])
 
     def approve(self, task: dict) -> dict:
         current=self.store.detail(task['id'])
@@ -58,24 +64,15 @@ class ReviewQueueBlockersBench125(unittest.TestCase):
 
     def test_task_with_unfinished_dependency_waits_until_the_dependency_is_done(self) -> None:
         blocker=self.store.create_task({'project_id':'app','title':'Blocker','status':'ready'},'human')
-        claim=self.store.claim({},'agent',blocker['id'])
-        self.store.update_task(blocker['id'],{'version':claim['version'],'status':'done','result':'Done.'},'agent',claim['claim_token'])
-        waiter=self.store.create_task({'project_id':'app','title':'Waiter','status':'ready','depends_on':[blocker['id']]},'human')
-        claim=self.store.claim({},'agent',waiter['id'])
-        parent = self.store.update_task(
-            waiter['id'],
-            {'version': claim['version'], 'status': 'review', **DECIDE, 'result': 'Done. Evidence attached.'},
-            'agent',
-            claim['claim_token'],
-        )
+        self.finish(blocker)
+        parent=self.task_in_review(depends_on=[blocker['id']])
         self.store.update_task(blocker['id'],{'version':self.store.detail(blocker['id'])['version'],'status':'ready'},'human','')
         self.assertNotIn(parent['id'],self.queue_task_ids())
         self.assertIn(blocker['id'],self.store.review_waiting()[0]['reason'])
         with self.assertRaises(Problem) as raised:
             self.approve(parent)
         self.assertIn(blocker['id'],str(raised.exception))
-        claim=self.store.claim({},'agent',blocker['id'])
-        self.store.update_task(blocker['id'],{'version':claim['version'],'status':'done','result':'Done.'},'agent',claim['claim_token'])
+        self.finish(blocker)
         self.assertIn(parent['id'],self.queue_task_ids())
         self.assertEqual(self.store.review_waiting(),[])
 

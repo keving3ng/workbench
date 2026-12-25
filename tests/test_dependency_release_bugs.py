@@ -30,17 +30,23 @@ class BugHunt(unittest.TestCase):
 
     def finish(self, task: dict) -> None:
         current = self.store.detail(task['id'])
-        self.store.update_task(
-            task['id'],
-            {'version': current['version'], 'status': 'done', 'result': 'Done', 'retroactive_reason': 'test'},
-            'human',
-            '',
-        )
+        self.store.update_task(task['id'], {'version': current['version'], 'status': 'done', 'result': 'Done',
+                                            'retroactive_reason': 'test'}, 'human', '')
+
+    def waiting_on(self, prerequisite: dict) -> dict:
+        return self.make('Waiting', status='blocked', blocker=dependency_blocker(prerequisite['id']),
+                         depends_on=[prerequisite['id']])
+
+    def cancel_as_duplicate_of(self, prerequisite: dict, successor: dict) -> None:
+        current = self.store.detail(prerequisite['id'])
+        self.store.update_task(prerequisite['id'], {
+            'version': current['version'], 'status': 'cancelled',
+            'cancellation': {'resolution': 'duplicate', 'reason': f"Duplicate of {successor['id']}"},
+        }, 'human', '')
 
     def test_next_task_complete_current_leaves_dependants_blocked(self) -> None:
         first = self.make('First', priority=1)
-        waiting = self.make('Waiting', status='blocked', blocker=dependency_blocker(first['id']),
-                            depends_on=[first['id']])
+        waiting = self.waiting_on(first)
         claimed = self.store.claim({}, 'agent', first['id'])
         self.store.next_task({'complete_current': {
             'id': first['id'], 'version': claimed['version'], 'claim_token': claimed['claim_token'],
@@ -53,32 +59,21 @@ class BugHunt(unittest.TestCase):
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
         self.finish(successor)
-        waiting = self.make('Waiting', status='blocked', blocker=dependency_blocker(prerequisite['id']),
-                            depends_on=[prerequisite['id']])
-        current = self.store.detail(prerequisite['id'])
-        self.store.update_task(prerequisite['id'], {
-            'version': current['version'], 'status': 'cancelled',
-            'cancellation': {'resolution': 'duplicate', 'reason': f"Duplicate of {successor['id']}"},
-        }, 'human', '')
+        waiting = self.waiting_on(prerequisite)
+        self.cancel_as_duplicate_of(prerequisite, successor)
         released = self.store.detail(waiting['id'])
-        self.assertEqual(released['depends_on'], [successor['id']])
-        self.assertEqual(released['blocked_by'], [])
-        self.assertEqual(released['status'], 'ready')
+        self.assertEqual((released['depends_on'], released['blocked_by'], released['status']),
+                         ([successor['id']], [], 'ready'))
 
     def test_duplicate_cancel_does_not_release_an_unrelated_ticket_while_its_successor_is_open(self) -> None:
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
-        waiting = self.make('Waiting', status='blocked', blocker=dependency_blocker(prerequisite['id']),
-                            depends_on=[prerequisite['id']])
+        waiting = self.waiting_on(prerequisite)
         bystander = self.make('Bystander', status='blocked', blocker={
             'cause': 'dependency', 'reason': 'Needs a decision',
             'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']},
         })
-        current = self.store.detail(prerequisite['id'])
-        self.store.update_task(prerequisite['id'], {
-            'version': current['version'], 'status': 'cancelled',
-            'cancellation': {'resolution': 'duplicate', 'reason': f"Duplicate of {successor['id']}"},
-        }, 'human', '')
+        self.cancel_as_duplicate_of(prerequisite, successor)
         self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
         self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')
 

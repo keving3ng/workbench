@@ -8,7 +8,7 @@ import time
 from collections.abc import Collection
 from pathlib import PurePath
 
-from workbench.errors import page_numbers, require, string
+from workbench.errors import page_numbers, require, require_choice, string
 
 FIRST_PRINTABLE_ORD = 32
 MAX_SOURCE_JSON_CHARS = 10000
@@ -29,6 +29,13 @@ def picture_type(content: bytes) -> str | None:
     return None
 
 
+def artifact_value(row: sqlite3.Row) -> dict:
+    value = dict(row)
+    value['source'] = json.loads(value['source'])
+    value.pop('source_key', None)
+    return value
+
+
 class Artifacts:
     def artifact(self, db: sqlite3.Connection, key: str, content: bool = False) -> dict:
         fields = (
@@ -40,11 +47,8 @@ class Artifacts:
             )
         )
         row=db.execute(f'SELECT {fields} FROM artifacts WHERE id=?',(key.upper(),)).fetchone()
-        require(row is not None,'Artifact not found',404)
-        value=dict(row)
-        value['source']=json.loads(value['source'])
-        value.pop('source_key',None)
-        return value
+        require(row is not None,f'Artifact not found: {key}',404)
+        return artifact_value(row)
 
     def list_artifacts(self, filters: dict) -> list[dict]:
         sql='SELECT id FROM artifacts WHERE 1=1'
@@ -144,10 +148,9 @@ class Artifacts:
     def project_context(self, key: str, sections: Collection[str] | None = None) -> dict:
         allowed={'project','milestones','memories','documents','tasks'}
         if sections is not None:
-            require(
-                isinstance(sections, (list, tuple, set)) and all(s in allowed for s in sections),
-                'sections must contain only: ' + ', '.join(sorted(allowed)),
-            )
+            require(isinstance(sections, (list, tuple, set)), 'sections must be a list')
+            for section in sections:
+                require_choice(section, sorted(allowed), 'section')
             sections=set(sections)
         else:
             sections=allowed

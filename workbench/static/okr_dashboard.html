@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workbench · OKR dashboard</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/okr_dashboard.css">
+</head>
+<body>
+<main class="dash-page">
+  <header class="dash-head">
+    <h1>Platform OKRs</h1>
+    <p class="muted" id="dash-status">Loading…</p>
+    <button id="dash-retry" type="button" hidden>Retry</button>
+    <a href="/okr">Raw data page →</a>
+  </header>
+  <div class="dash-layout">
+    <section class="graph-panel" aria-label="Graph">
+      <h2 id="graph-title" aria-live="polite">Pick a card to see its graph</h2>
+      <p id="graph-key" class="graph-key"></p>
+      <div id="graph-chart" class="graph-chart"></div>
+      <div id="graph-bar" class="graph-controls"></div>
+    </section>
+    <div id="dash-categories"></div>
+  </div>
+</main>
+<script src="/connection.js"></script>
+<script src="/okr_graph.js"></script>
+<script src="/okr_dashboard.js"></script>
+</body>
+</html>

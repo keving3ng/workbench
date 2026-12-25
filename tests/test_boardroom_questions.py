@@ -285,6 +285,29 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(money['id'])
         self.assertEqual(self.open_ids(), [money['id']])
 
+    def test_bench_309_only_a_product_question_takes_its_recommendation_after_three_days(self) -> None:
+        cases = [('product_direction', True), ('money_or_player_data', False), ('access_or_login', False),
+                 ('destructive_or_first_publish', False), ('hands_on', False)]
+        for kind, lapses in cases:
+            with self.subTest(kind):
+                ask = self.file(self.body(what=f'Choose for {kind}', kind=kind, task_id=self.fresh_ticket()))
+                self.confirm(ask['id'])
+                self.assertEqual(self.store.take_lapsed_recommendations(), [])
+                later = time.time() + 4 * 24 * 3600
+                self.assertEqual(ask['id'] in self.store.take_lapsed_recommendations(later), lapses)
+                if lapses:
+                    decided = self.store.detail(ask['body']['task_id'])['decisions']
+                    self.assertEqual([(entry['created_by'], entry['outcome']) for entry in decided],
+                                     [('system', 'Rotate now')])
+                else:
+                    self.store.withdraw_question(ask['id'], 'human', None, 'next case')
+        with self.assertRaisesRegex(Problem, 'option labels'):
+            self.file(self.body(kind='product_direction', recommendation='Either', task_id=self.fresh_ticket()))
+
+    def fresh_ticket(self) -> str:
+        self.new_ticket()
+        return self.ticket['id']
+
     def kevin_ticket_ids(self) -> list[str]:
         return [item['id'] for item in self.store.your_actions({'project_id': 'app'})['items']]
 

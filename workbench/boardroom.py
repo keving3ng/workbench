@@ -232,6 +232,10 @@ def validate_question(body: dict) -> dict:
     )
     checked = [validate_option(option) for option in options]
     require(len({option['label'] for option in checked}) == len(checked), 'question option labels must differ')
+    require(
+        kind != LAPSING_KIND or body['recommendation'].strip() in [option['label'] for option in checked],
+        'a product_direction question must recommend one of its option labels',
+    )
     return {
         'what': body['what'].strip(),
         'why': body['why'].strip(),
@@ -510,6 +514,37 @@ def pending_questions(db: sqlite3.Connection, now: float) -> list[dict]:
             'overdue': now - view['created_at'] > QUESTION_CONFIRM_WINDOW_SECONDS,
         })
     return sorted(items, key=lambda item: item['filed_at'])
+
+
+LAPSING_KIND = 'product_direction'
+LAPSE_SECONDS = 3 * 24 * 3600
+
+
+def confirmed_questions(db: sqlite3.Connection) -> list[dict]:
+    rows = db.execute("SELECT * FROM boardroom_records WHERE kind = 'ask' AND status = 'live'").fetchall()
+    views = [record_view(row) for row in rows]
+    return [view for view in views if is_question(view['body']) and question_is_open_for_answer(db, view)]
+
+
+def shown_at(db: sqlite3.Connection, ask_id: str) -> float | None:
+    row = db.execute(
+        "SELECT min(created_at) AS shown FROM boardroom_records WHERE kind = 'ask_shown' AND subject_key = ?",
+        (ask_id,),
+    ).fetchone()
+    return row['shown']
+
+
+def lapsed_questions(db: sqlite3.Connection, now: float) -> list[dict]:
+    questions = confirmed_questions(db)
+    for current in next_question(questions):
+        if shown_at(db, current['id']) is None:
+            insert_record(db, 'ask_shown', current['id'], {'ask': current['id']}, 'system')
+    lapsed = []
+    for view in questions:
+        shown = shown_at(db, view['id'])
+        if view['body']['kind'] == LAPSING_KIND and shown is not None and now - shown >= LAPSE_SECONDS:
+            lapsed.append(view)
+    return lapsed
 
 
 def answered_before(db: sqlite3.Connection, ask_id: str, version: int) -> bool:

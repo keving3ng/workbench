@@ -17,6 +17,7 @@ from workbench.auth import (
     READ_METHODS,
     AuthSettings,
     AuthStore,
+    exact_token_agent,
     identify,
     route_template,
     session_cookie,
@@ -45,6 +46,10 @@ STATIC_FILES = {
     '/okr.json': 'okr.json',
     '/okr.css': 'okr.css',
     '/okr.js': 'okr.js',
+    '/okr/dashboard': 'okr_dashboard.html',
+    '/okr_dashboard.css': 'okr_dashboard.css',
+    '/okr_dashboard.js': 'okr_dashboard.js',
+    '/okr_graph.js': 'okr_graph.js',
     '/asks.css': 'asks.css',
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',
@@ -357,6 +362,7 @@ class Handler(BaseHTTPRequestHandler):
             bearer_id=self.identity.token['id'] if self.identity.token else '',
             bearer_agent=self.identity.token['agent'] if self.identity.token else '',
             authenticated=self.identity.authenticated,
+            verified_agent=exact_token_agent(self.identity.token),
             capabilities=self.capabilities(),
             human=self.identity.human,
             human_session=self.identity.human_session,
@@ -432,6 +438,8 @@ class LeaseSweeper(ScheduleTicker):
             LOG.info('Requeued %s: lease of %s expired', item['id'], item['old_owner'])
         for ask_id in self.store.withdraw_stale_questions():
             LOG.info('Question %s withdrawn: nobody confirmed it', ask_id)
+        for ask_id in self.store.take_lapsed_recommendations():
+            LOG.info('Question %s unanswered: took its recommendation', ask_id)
         for item in self.store.expire_blocks():
             LOG.info('Block on %s expired (%s, to %s, expiry %s)', item['id'], item['result'], item['to'],
                      item['expiry'])

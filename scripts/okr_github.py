@@ -135,7 +135,7 @@ def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
 
 def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
     started, completed = job.get("started_at"), job.get("completed_at")
-    if not started or not completed:
+    if not started or not completed or job.get("conclusion") == "skipped":
         return
     labels = job.get("labels", [])
     kind = "jonas" if JONAS_LABEL in labels else "other_self_hosted" if "self-hosted" in labels else "github_hosted"
@@ -168,11 +168,14 @@ def add_job(job: dict, tally: dict) -> None:
         if JONAS_LABEL in labels:
             tally["never_started"] += 1
         return
+    if JONAS_LABEL in labels:
+        tally["pickups"].append((parse(started) - parse(job.get("created_at"))).total_seconds())
+    if job.get("conclusion") == "skipped":
+        return
     minutes = (parse(completed) - parse(started)).total_seconds() / 60
     tally["all_minutes"] += minutes
     if JONAS_LABEL in labels:
         tally["jonas_minutes"] += minutes
-        tally["pickups"].append((parse(started) - parse(job.get("created_at"))).total_seconds())
 
 
 GREEN_CONCLUSIONS = ("success", "skipped", "neutral")

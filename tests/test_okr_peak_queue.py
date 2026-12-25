@@ -1,12 +1,9 @@
-import json
-import os
-import runpy
-import subprocess
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from okr_snapshot import collected_rows_for, run_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
@@ -45,20 +42,12 @@ else:
 
 class PeakQueueTimeBench215(unittest.TestCase):
     def test_bench_215_p90_wait_counts_only_jobs_queued_while_every_runner_slot_was_busy(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            gh = Path(directory) / 'gh'
-            gh.write_text(FAKE_GH)
-            gh.chmod(0o755)
-            env = {**os.environ, 'PATH': f'{directory}{os.pathsep}{os.environ["PATH"]}', 'MAX_RUNNERS': '2'}
-            output = Path(directory) / 'okr.json'
-            subprocess.run([sys.executable, str(ROOT / 'scripts/okr_github.py'), str(output)],
-                           env=env, check=True, capture_output=True, timeout=60)
-            snapshot = json.loads(output.read_text())
+        snapshot = run_snapshot(FAKE_GH, env={'MAX_RUNNERS': '2'})
         days = {row['day']: row for row in snapshot['peak_queue_by_day']}
         self.assertEqual(len(days), 7)
         self.assertEqual(days[DAY], {'day': DAY, 'p90_seconds': 840.0, 'jobs': 3, 'peak_minutes': 25.0})
         self.assertEqual(snapshot['max_runners'], 2)
-        rows_for = runpy.run_path(str(ROOT / 'scripts/okr_collect.py'))['rows_for']
+        rows_for = collected_rows_for()
         posted = [row for row in rows_for(snapshot) if row['metric'] == 'runner_queue_seconds_at_peak_p90']
         self.assertEqual(len(posted), 7)
         self.assertIn((DAY, 840.0, 25.0), [(row['day'], row['value'], row['detail']['peak_minutes']) for row in posted])

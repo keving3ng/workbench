@@ -42,7 +42,8 @@ class WaitForWorkBench75(unittest.TestCase):
         self.assertNotIn('description', result['ready'][0])
         self.assertEqual(self.clock.sleeps, [])
 
-    def test_times_out_with_backoff_advice(self) -> None:
+    def test_times_out_with_backoff_advice_when_only_needs_spec_work_exists(self) -> None:
+        self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'needs_spec'}, 'human')
         result = self.wait(project_id='app', timeout_s='5')
         self.assertFalse(result['found'])
         self.assertIn('back off', result['advice'])
@@ -59,10 +60,6 @@ class WaitForWorkBench75(unittest.TestCase):
         result = self.wait(project_id='app', timeout_s='60')
         self.assertTrue(result['found'])
         self.assertLess(result['waited_seconds'], 60)
-
-    def test_needs_spec_and_blocked_tasks_do_not_wake(self) -> None:
-        self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'needs_spec'}, 'human')
-        self.assertFalse(self.wait(project_id='app', timeout_s='3')['found'])
 
     def test_timeout_is_clamped(self) -> None:
         self.assertEqual(wait_seconds_from({'timeout_s': '9999'}), MAX_WAIT_SECONDS)

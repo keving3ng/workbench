@@ -664,6 +664,54 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class LiveReleaseWiringBench252(unittest.TestCase):
+    tearDown = test_http.HTTP.tearDown
+    call = test_http.HTTP.call
+
+    def setUp(self) -> None:
+        test_http.HTTP.setUp(self)
+        LOGIN_GATE.failure_delay = 0
+        self.server.auth_settings = AuthSettings(mode='off', password_hash='')
+        status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
+        self.assertEqual(status, 201)
+        self.server.auth_settings = AuthSettings(mode='enforce', password_hash='')
+
+    def mint(self, agent: str, scope: str) -> dict:
+        return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': scope, 'label': 'test'}, 'test')
+
+    def bearer(self, token: dict, agent: str | None) -> dict:
+        headers = {'Authorization': 'Bearer ' + token['token']}
+        if agent is not None:
+            headers['X-Agent'] = agent
+        return headers
+
+    def record(self, headers: dict) -> tuple:
+        body = {'project_id': 'tst', 'commit_sha': 'abc1234', 'release_id': 'rel-1', 'covers': ['abc1234']}
+        return self.call('POST', '/api/live-releases', body, auth=False, extra=headers)
+
+    def test_bench_252_an_exact_claude_mac_token_may_record_a_live_release(self) -> None:
+        token = self.mint('claude-mac', 'exact')
+        for agent in ('claude-mac', None):
+            with self.subTest(x_agent=agent):
+                status, _, _ = self.record(self.bearer(token, agent))
+                self.assertEqual(status, 201)
+
+    def test_bench_252_a_prefix_claude_mac_token_cannot_record_a_live_release_by_naming_itself(self) -> None:
+        token = self.mint('claude-mac', 'prefix')
+        for agent in ('claude-mac', None):
+            with self.subTest(x_agent=agent):
+                status, _, _ = self.record(self.bearer(token, agent))
+                self.assertEqual(status, 403)
+        rows = self.server.store.connect().execute('SELECT COUNT(*) FROM live_releases').fetchone()
+        self.assertEqual(rows[0], 0)
+
+    def test_bench_252_a_non_numeric_release_id_is_not_found_not_a_server_error(self) -> None:
+        token = self.mint('claude-mac', 'exact')
+        status, _, _ = self.call('POST', '/api/live-releases/abc/void', {'reason': 'x'}, auth=False,
+                                 extra=self.bearer(token, 'claude-mac'))
+        self.assertEqual(status, 404)
+
+
 class WriteGrantBench240(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call

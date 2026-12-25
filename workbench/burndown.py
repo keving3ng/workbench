@@ -20,6 +20,7 @@ SEED = 153
 CAP_DAYS = 365
 CHUNK_DAYS = 32
 PICK_CACHE_SIZE = 8
+REPLAY_CACHE_SIZE = 64
 BULK_SIZE = 5
 BULK_SECONDS = 600
 DEFAULT_POINTS = 1.0
@@ -241,7 +242,7 @@ class Clock:
 
 
 def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = None,
-            skip: frozenset[int] = frozenset()) -> list[tuple[float, float, float]]:
+            skip: frozenset[int] = frozenset(), own_speed: bool = False) -> list[tuple[float, float, float]]:
     counted = [t for t in facts.tickets if t.counted]
     if not counted:
         return []
@@ -251,14 +252,13 @@ def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = Non
     arrived = dict.fromkeys(days, 0.0)
     finished = dict.fromkeys(days, 0.0)
     for ticket in counted:
-        if priorities is not None and ticket.priority not in priorities:
-            continue
         if ticket.done_day in skip:
             continue
-        if ticket.done_day in done:
+        own = priorities is None or ticket.priority in priorities
+        if ticket.done_day in done and (own or not own_speed):
             done[ticket.done_day] += ticket.size
             finished[ticket.done_day] += 1
-        if ticket.active and ticket.created_day in arrived:
+        if own and ticket.active and ticket.created_day in arrived:
             arrived[ticket.created_day] += ticket.size
     return [(done[day], arrived[day], finished[day]) for day in days]
 
@@ -475,14 +475,11 @@ def outlier_days(past: list[tuple[float, float, float]], clock: Clock, method: M
 
 
 def class_pace(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> Pace:
-    every = history(facts, clock)
-    skip = outlier_days(every, clock, method)
-    if skip:
-        every = history(facts, clock, skip=skip)
-    own = history(facts, clock, priorities, skip)
-    if method.class_speed:
-        every = own
-    return pace([(e[0], o[1], e[2]) for e, o in zip(every, own, strict=True)], method.cap)
+    past = history(facts, clock, priorities)
+    skip = outlier_days(past, clock, method)
+    if skip or method.class_speed:
+        past = history(facts, clock, priorities, skip, method.class_speed)
+    return pace(past, method.cap)
 
 
 def estimate(method: Method, points: float, speed: Pace) -> int | None:
@@ -547,6 +544,8 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
 def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...],
            days: int = REPLAY_DAYS) -> list[dict]:
     records = []
+    finished = sorted((t for t in facts.tickets if t.counted and t.priority in priorities and t.status == 'done'
+                       and t.completed_at is not None), key=attrgetter('completed_at'))
     for back in range(days, 0, -1):
         day = clock.today - back
         as_of = day * DAY - clock.offset
@@ -560,12 +559,10 @@ def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ..
         forecast = estimate(method, points, class_pace(known, then, method, priorities)) if queue else None
         actual = None
         running = 0.0
-        later = sorted((t.completed_at, t.size) for t in facts.tickets if t.counted and t.priority in priorities
-                       and t.status == 'done' and t.completed_at is not None and t.completed_at >= as_of)
-        for completed_at, size in later:
-            running += size
+        for ticket in finished[bisect_left(finished, as_of, key=attrgetter('completed_at')):]:
+            running += ticket.size
             if running >= points - 1e-9:
-                actual = clock.day(completed_at) - day + 1
+                actual = clock.day(ticket.completed_at) - day + 1
                 break
         elapsed = clock.today - day
         error, late = None, False
@@ -581,6 +578,23 @@ def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ..
 def typical_error(records: list[dict]) -> float | None:
     errors = [r['error'] for r in records if r['error'] is not None]
     return float(statistics.median(errors)) if len(errors) >= MIN_SCORED else None
+
+
+def replay_error(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> float | None:
+    if method.startable:
+        return typical_error(replay(facts, clock, method, priorities))
+    rows = tuple([(t.id, t.project_id, '', 'done' if t.status == 'done' else 'open', t.complexity, t.created_at,
+                   t.completed_at, None, t.active, 0.0, False, t.counted, None, None, t.priority, t.work_type, t.usage,
+                   t.created_day, t.done_day)
+                  for t in facts.tickets if t.completed_at is not None or t.created_day < clock.today])
+    return replay_error_inputs(rows, clock.today, clock.offset, method, priorities)
+
+
+@functools.lru_cache(maxsize=REPLAY_CACHE_SIZE)
+def replay_error_inputs(rows: tuple[tuple, ...], today: int, offset: int, method: Method,
+                        priorities: tuple[int, ...]) -> float | None:
+    clock = Clock(today * DAY - offset, offset)
+    return typical_error(replay(Facts([Ticket(*row) for row in rows]), clock, method, priorities))
 
 
 def done_totals(facts: Facts, clock: Clock) -> list[dict]:
@@ -608,7 +622,7 @@ def done_totals(facts: Facts, clock: Clock) -> list[dict]:
 
 def unit_errors(facts: Facts, clock: Clock) -> dict[str, float | None]:
     calibrated = size_tickets(facts.tickets, BY_UNIT['usage']) == 'usage'
-    return {unit: typical_error(replay(facts, clock, BY_UNIT[unit], WANTED)) if unit != 'usage' or calibrated
+    return {unit: replay_error(facts, clock, BY_UNIT[unit], WANTED) if unit != 'usage' or calibrated
             else None for unit in UNITS}
 
 
@@ -623,8 +637,8 @@ def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_min
     facts = load(db, project_id, clock)
     scores = unit_errors(facts, clock) if method is None else {}
     method = method or most_accurate(scores)
-    errors = {URGENT: typical_error(replay(facts, clock, method, URGENT)),
-              WANTED: scores[method.unit] if scores else typical_error(replay(facts, clock, method, WANTED))}
+    errors = {URGENT: replay_error(facts, clock, method, URGENT),
+              WANTED: scores[method.unit] if scores else replay_error(facts, clock, method, WANTED)}
     unit = size_tickets(facts.tickets, method)
     result = projection(clock, facts, method, errors)
     estimated = sum(1 for t in facts.tickets if t.active and t.status in OPEN_STATES and t.estimated)

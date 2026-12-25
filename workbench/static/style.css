@@ -250,3 +250,4 @@ header{font-size:13px}.content{max-width:1500px;padding:44px 40px}.page-heading{
 
 .decisions-panel{border-left:3px solid var(--text-success,#2e7d32);padding-left:12px}
 .decision-entry{font-weight:600}
+@media(min-width:721px) and (max-width:1050px){.page-heading{flex-wrap:wrap}.page-heading-actions{flex-wrap:wrap;flex-shrink:1;min-width:0}}

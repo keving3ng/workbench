@@ -3,7 +3,8 @@ import unittest
 
 import test_http
 
-from workbench.restarts import RestartWatch
+from workbench.okr_live import LIVE_METRICS
+from workbench.restarts import RestartWatch, write_restart
 
 DAY = 86400.0
 
@@ -30,6 +31,31 @@ class RestartRecoveryBench213(unittest.TestCase):
         self.assertEqual((second['start_event'], second['started_at'], second['end_event']),
                          ('host boot', now - 100, 'first health check 200'))
         self.assertAlmostEqual(second['recovery_seconds'], 100, delta=5)
+
+    def test_bench_322_live_reports_reach_the_dashboard_and_leave_the_full_history_alone(self) -> None:
+        now = time.time()
+        for days, seconds in ((2, 90), (2, 30), (4, 10)):
+            started = now - days * DAY - seconds
+            self.call('POST', '/api/okr/restarts', {
+                'service': 'runner', 'started_at': started, 'start_event': 'systemd start',
+                'ready_at': started + seconds, 'end_event': 'first job started'})
+        milliseconds = now * 1000
+        with self.server.store.transaction() as db:
+            write_restart(db, {'service': 'runner', 'started_at': milliseconds, 'start_event': 'systemd start',
+                               'ready_at': milliseconds + 1, 'end_event': 'first job started'}, 'old-reporter')
+        refused = self.call('POST', '/api/okr/restarts', {
+            'service': 'runner', 'started_at': milliseconds, 'start_event': 'systemd start'})
+        self.assertEqual(refused[0], 400)
+        entries = {entry['metric']: entry for entry in self.call('GET', '/api/okr/summary')[2]['okrs']}
+        recovery = entries['restart_recovery_seconds_mean']
+        self.assertEqual((recovery['value'], recovery['live']), (60.0, True))
+        for metric in LIVE_METRICS:
+            with self.subTest(metric=metric):
+                status, _, rows = self.call('GET', f'/api/okr/history?metric={metric}')
+                self.assertEqual(status, 200, rows)
+                self.assertEqual([row['day'] for row in rows], sorted(row['day'] for row in rows))
+                self.assertIn(metric, entries)
+        self.assertEqual(self.call('GET', '/api/okr/history')[2], [])
 
     def test_bench_213_reported_restarts_give_the_30_day_mean_and_keep_the_first_end(self) -> None:
         now = time.time()

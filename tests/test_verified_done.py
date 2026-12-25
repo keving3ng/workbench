@@ -134,17 +134,8 @@ class VerifiedDoneBench115(unittest.TestCase):
         submitted_doc = self.store.review_document(
             doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token
         )
-        self.store.review_document(
-            doc['id'],
-            {
-                'version': submitted_doc['version'],
-                'revision': doc['revision'],
-                'action': 'request_changes',
-                'feedback': 'Revise.',
-            },
-            'human',
-            human=True,
-        )
+        self.store.review_document(doc['id'], {'version': submitted_doc['version'], 'revision': doc['revision'],
+            'action': 'request_changes', 'feedback': 'Revise.'}, 'human', human=True)
         token = self.store.claim({}, 'agent', key)['claim_token']
         with self.assertRaises(Problem) as raised:
             self.update(key, token=token, status='review', result=proof())
@@ -187,11 +178,7 @@ class VerifiedDoneBench115(unittest.TestCase):
                 self.assertIn('PR is not merged yet', event['body'])
 
     def test_bench_115_gate_uses_stored_type_labels_and_result_not_the_request(self) -> None:
-        attacks = {
-            'work_type': {'work_type': 'planned'},
-            'labels': {'labels': []},
-            'result': {'result': proof()},
-        }
+        attacks = {'work_type': {'work_type': 'planned'}, 'labels': {'labels': []}, 'result': {'result': proof()}}
         for name, change in attacks.items():
             with self.subTest(name):
                 key = self.in_review(

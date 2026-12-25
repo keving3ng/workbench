@@ -83,9 +83,7 @@ class RetentionPolicyTests(unittest.TestCase):
                     raise PermissionError("file is locked")
                 path.unlink()
 
-            report = run_cleanup(
-                [root], CleanupOptions(30, False, now, brain_root=root, unlink_fn=flaky_unlink)
-            )
+            report = run_cleanup([root], CleanupOptions(30, False, now, brain_root=root, unlink_fn=flaky_unlink))
             self.assertEqual(report.deleted_count, 1)
             self.assertEqual(len(report.errors), 1)
             self.assertEqual(report.errors[0][0], locked)

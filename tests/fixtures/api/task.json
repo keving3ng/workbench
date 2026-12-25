@@ -48,7 +48,7 @@
     {
       "actor": "agent-one",
       "body": "claim",
-      "created_at": 1800000000.006,
+      "created_at": 1800000000.008,
       "id": 3,
       "kind": "claim",
       "project_id": "app",
@@ -58,7 +58,7 @@
     {
       "actor": "agent-one",
       "body": "{\"status\": \"review\", \"result\": \"Done in abc1234.\"}",
-      "created_at": 1800000000.012,
+      "created_at": 1800000000.014,
       "id": 4,
       "kind": "updated",
       "project_id": "app",
@@ -81,7 +81,7 @@
     "description": "",
     "id": "app",
     "instructions": "",
-    "last_activity_at": 1800000000.045,
+    "last_activity_at": 1800000000.057,
     "locations": {
       "mac": "/code/app"
     },
@@ -119,8 +119,10 @@
     "total_tickets": 0,
     "work_items": 0
   },
+  "text_edited_by": "human",
+  "text_edited_by_authenticated": false,
   "title": "Ship the feature",
-  "updated_at": 1800000000.011,
+  "updated_at": 1800000000.013,
   "updated_by": "agent-one",
   "version": 3,
   "waiting": null,

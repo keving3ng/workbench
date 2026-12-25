@@ -1,8 +1,10 @@
 import http.client
 import json
+import logging
 import os
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -11,6 +13,7 @@ from workbench.argument_values import refuse_invalid_values
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
+from workbench.mcp_calls import TOOL_NAME_LIMIT
 from workbench.mcp_tools import LIST_TOOLS, MCP_LIST_LIMIT, ROUTES, TOOLS
 from workbench.tool_arguments import (
     RELOAD_HINT,
@@ -26,6 +29,9 @@ from workbench.waiting import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024
 
+
+LOG = logging.getLogger('workbench.mcp')
+OUTCOME_REPORT_TIMEOUT_SECONDS = 2
 
 def route_request(spec: dict, data: dict) -> object:
     args = dict(data)
@@ -222,15 +228,22 @@ def document_task_id(name: str, data: dict) -> str:
 def claimed_task_id(name: str, data: dict, spec: dict | None) -> str:
     if CLAIM_CACHE is None or data.get('claim_token'):
         return ''
+    if name == 'next_task':
+        current = data.get('complete_current')
+        return '' if not isinstance(current, dict) or current.get('claim_token') else str(current.get('id') or '')
     key = (spec or {}).get('claim_token')
     if key:
         return str(data.get(key) or '')
     return document_task_id(name, data)
 
 
-def inject_cached_token(data: dict, task_id: str) -> dict:
+def inject_cached_token(name: str, data: dict, task_id: str) -> dict:
     token = CLAIM_CACHE.get(task_id) if task_id else None
-    return {**data, 'claim_token': token} if token else data
+    if not token:
+        return data
+    if name == 'next_task':
+        return {**data, 'complete_current': {**data['complete_current'], 'claim_token': token}}
+    return {**data, 'claim_token': token}
 
 
 def remember_claim_tokens(name: str, data: dict, result: object) -> None:
@@ -258,7 +271,7 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
 def call(name: str, data: dict, spec: dict | None = None) -> object:
     spec = spec or ROUTES.get(name)
     task_id = claimed_task_id(name, data, spec)
-    prepared = inject_cached_token(data, task_id)
+    prepared = inject_cached_token(name, data, task_id)
     token_was_injected = prepared is not data
     try:
         result = dispatch_tool(name, prepared, spec)
@@ -355,11 +368,32 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload), flush=True)
 
 
+def report_call_outcome(tool: str, outcome: str) -> None:
+    try:
+        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome}, timeout=OUTCOME_REPORT_TIMEOUT_SECONDS)
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
+        LOG.warning('MCP call outcome not recorded for %s (%s): %s: %s', tool, outcome, type(error).__name__, error)
+
+
 class Session:
-    def __init__(self) -> None:
+    def __init__(self, report: Callable[[str, str], None] | None = None) -> None:
         self.initialized = False
         self.ready = False
         self.listed_version = CATALOG.version
+        self.report = report
+        self.outcome: tuple[str, str] | None = None
+
+    def call_tool(self, params: dict) -> dict:
+        name = str(params.get('name'))[:TOOL_NAME_LIMIT] or 'unnamed'
+        self.outcome = (name, 'refused')
+        result = call_tool(params, SCHEMA_PROBE, CATALOG)
+        self.outcome = (name, 'error' if result['isError'] else 'ok')
+        return result
+
+    def report_outcome(self) -> None:
+        outcome, self.outcome = self.outcome, None
+        if outcome is not None and self.report is not None:
+            self.report(*outcome)
 
     def notify(self, message: dict) -> None:
         if message.get('method') == 'notifications/initialized' and self.initialized:
@@ -388,7 +422,7 @@ class Session:
             self.listed_version = CATALOG.version
             return {'tools': CATALOG.tools}
         if method == 'tools/call':
-            return call_tool(params, SCHEMA_PROBE, CATALOG)
+            return self.call_tool(params)
         return None
 
     def handle_message(self, message: dict) -> None:
@@ -420,13 +454,15 @@ class Session:
             emit({'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Parse error'}})
         except (ValueError, TypeError, KeyError) as error:
             emit({'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32602, 'message': str(error)}})
+        finally:
+            self.report_outcome()
 
 
 def main() -> None:
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
-    session = Session()
+    session = Session(report_call_outcome)
     for line in sys.stdin:
         session.handle_line(line)
 

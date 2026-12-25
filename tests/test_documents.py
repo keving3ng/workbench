@@ -21,15 +21,8 @@ class DocumentWorkflow(unittest.TestCase):
     def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self, **kwargs) -> dict:
-        return self.store.save_document(
-            {
-                'task_id': self.task['id'],
-                'title': 'Cache proposal',
-                'content': '# Recommendation\nUse local storage.',
-                **kwargs,
-            },
-            'writer',
-        )
+        return self.store.save_document({'task_id': self.task['id'], 'title': 'Cache proposal',
+            'content': '# Recommendation\nUse local storage.', **kwargs}, 'writer')
 
     def decision(self, doc: dict, action: str, **kwargs) -> dict:
         return self.store.review_document(
@@ -67,16 +60,8 @@ class DocumentWorkflow(unittest.TestCase):
         changed=self.decision(submitted,'request_changes',feedback='Compare storage quotas and alternatives.')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
         second=self.store.claim({'project_id':'app'},'writer-two')
-        revised = self.store.save_document(
-            {
-                'version': changed['version'],
-                'title': doc['title'],
-                'content': '## Alternatives\nCompared storage quotas.',
-            },
-            'writer-two',
-            doc['id'],
-            second['claim_token'],
-        )
+        revised = self.store.save_document({'version': changed['version'], 'title': doc['title'],
+            'content': '## Alternatives\nCompared storage quotas.'}, 'writer-two', doc['id'], second['claim_token'])
         self.assertEqual(revised['revision'],2)
         self.assertEqual(revised['status'],'draft')
         submitted2=self.store.review_document(doc['id'],{'version':revised['version'],'revision':2,'action':'submit'},'writer-two',second['claim_token'])
@@ -211,7 +196,7 @@ class DocumentWorkflow(unittest.TestCase):
 
     def test_bench94_decision_validation(self) -> None:
         def option(i: int):
-            return {'id':'o%d'%i,'label':'Option %d'%i}
+            return {'id':f'o{i}','label':f'Option {i}'}
         def question(**kw):
             return {'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
         invalid = {
@@ -220,7 +205,7 @@ class DocumentWorkflow(unittest.TestCase):
             'unknown action': {'actions': ['deny']},
             'repeated action': {'actions': ['approve', 'approve']},
             'no way to answer': {'actions': []},
-            'too many questions': {'questions': [question(id='q%d' % i) for i in range(11)]},
+            'too many questions': {'questions': [question(id=f'q{i}') for i in range(11)]},
             'duplicate question ids': {'questions': [question(), question()]},
             'one option': {'questions': [question(options=[option(1)])]},
             'too many options': {'questions': [question(options=[option(i) for i in range(13)])]},
@@ -260,25 +245,14 @@ class DocumentWorkflow(unittest.TestCase):
         decision = {
             'actions': ['approve'],
             'questions': [
-                {
-                    'id': 'transport',
-                    'prompt': 'Transport?',
-                    'options': [
-                        {'id': 'poll', 'label': 'Long polling'},
-                        {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
-                    ],
-                    'recommended': 'poll',
-                },
-                {
-                    'id': 'alerts',
-                    'prompt': 'Alerts?',
-                    'type': 'multiple',
-                    'options': [
-                        {'id': 'review', 'label': 'Reviews'},
-                        {'id': 'blocked', 'label': 'Blocked'},
-                        {'id': 'done', 'label': 'Done'},
-                    ],
-                },
+                {'id': 'transport', 'prompt': 'Transport?', 'options': [
+                    {'id': 'poll', 'label': 'Long polling'},
+                    {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
+                ], 'recommended': 'poll'},
+                {'id': 'alerts', 'prompt': 'Alerts?', 'type': 'multiple', 'options': [
+                    {'id': 'review', 'label': 'Reviews'}, {'id': 'blocked', 'label': 'Blocked'},
+                    {'id': 'done', 'label': 'Done'},
+                ]},
             ],
         }
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit','decision':decision},'writer',claim['claim_token'])

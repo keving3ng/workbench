@@ -669,7 +669,7 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     if operation == 'list':
         return _list_issues(github)
     if operation not in {'inspect', 'import'}:
-        raise IntakeError('operation must be list, inspect or import.')
+        raise IntakeError(f"Invalid operation '{operation}'; use one of: list, inspect, import.")
     if operation == 'import':
         _workbench_base_url()
     issue = _load_issue(args, github)

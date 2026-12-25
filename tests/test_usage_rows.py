@@ -1,8 +1,9 @@
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,23 +14,24 @@ from workbench.errors import Problem
 from workbench.routes import RouteContext, handle
 from workbench.store import Store
 
-NOW = datetime(2026, 12, 20, 12, tzinfo=UTC).timestamp()
+NOW = time.time()
+
+
+def ago(**delta: float) -> str:
+    return (datetime.fromtimestamp(NOW, UTC) - timedelta(**delta)).isoformat(timespec='milliseconds')
 
 
 def usage(**changes: object) -> dict:
     row = {
         'idempotency_key': 'sess-1:BENCH-237',
-        'session_id': 'sess-1',
-        'task_id': 'BENCH-237',
-        'source': 'coordinator',
-        'machine': 'jonas',
+        'session_id': 'sess-1', 'task_id': 'BENCH-237', 'source': 'coordinator', 'machine': 'jonas',
         'model': 'claude-opus-5-5,claude-haiku-5-5',
         'input_tokens': 1200,
         'output_tokens': 340,
         'cache_read_input_tokens': 9000,
         'cache_creation_input_tokens': 800,
         'estimated_cost_usd': 0.42,
-        'recorded_at': '2026-12-20T11:58:00.000Z',
+        'recorded_at': ago(minutes=2),
     }
     row.update(changes)
     return row
@@ -71,7 +73,7 @@ class UsageRowsBench237(unittest.TestCase):
         self.assertEqual(self.http('POST', usage())[0], 401)
         self.assertEqual(self.http('GET', None)[0], 401)
         token = AuthStore(self.store).mint_token({'agent': 'bullpen'}, 'kevin')['token']
-        fresh = usage(prompt='SECRET PROMPT', api_key='sk-SECRET', recorded_at=datetime.now(UTC).isoformat())
+        fresh = usage(prompt='SECRET PROMPT', api_key='sk-SECRET')
         status, stored = self.http('POST', fresh, token)
         self.assertEqual((status, stored['reporter']), (201, 'bullpen'))
         self.assertEqual(self.http('POST', usage(recorded_at=stored['recorded_at']), token)[0], 409)
@@ -89,7 +91,7 @@ class UsageRowsBench237(unittest.TestCase):
         self.post(usage(idempotency_key='sess-3:unattributed:turn-9', session_id='sess-3', task_id=None,
                         source='leon_chat', machine=None, model='', cache_read_input_tokens=None))
         self.post(usage(idempotency_key='sess-old:BENCH-9', session_id='sess-old', task_id='BENCH-9',
-                        recorded_at='2026-11-25T08:00:00+00:00'))
+                        recorded_at=ago(days=25)))
         tickets = {row['ticket']: row for row in self.read(days='7')['tickets']}
         self.assertEqual(set(tickets), {'BENCH-237', 'unattributed'})
         retried = tickets['BENCH-237']
@@ -100,7 +102,7 @@ class UsageRowsBench237(unittest.TestCase):
         self.assertEqual((unattributed['cache_read_input_tokens'], unattributed['cache_read_input_tokens_unknown']),
                          (None, 1))
         late = self.read(days='30', idempotency_key='sess-old:BENCH-9')['items']
-        self.assertEqual(late[0]['recorded_at'], '2026-11-25T08:00:00.000Z')
+        self.assertEqual(late[0]['recorded_at'], ago(days=25).replace('+00:00', 'Z'))
         [partial] = self.read(idempotency_key='sess-2:BENCH-237')['items']
         self.assertEqual(partial['quality_flags'], ['estimated_output', 'partial'])
         self.assertIsNone(self.read(idempotency_key='sess-3:unattributed:turn-9')['items'][0]['model'])
@@ -157,8 +159,8 @@ class UsageRowsBench237(unittest.TestCase):
             (usage(estimated_cost_usd='0.4'), 400),
             (usage(quality_flags='partial'), 400),
             (usage(recorded_at='yesterday'), 400),
-            (usage(recorded_at='2026-12-20T11:00:00'), 400),
-            (usage(recorded_at='2026-12-21T12:00:00Z'), 400),
+            (usage(recorded_at=ago(hours=1)[:-6]), 400),
+            (usage(recorded_at=ago(days=-1)), 400),
             (usage(agent='leon'), 403),
         ]
         for row, status in bad:
