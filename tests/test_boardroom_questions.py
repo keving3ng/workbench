@@ -295,6 +295,8 @@ class BoardroomQuestions(unittest.TestCase):
                 later = time.time() + 4 * 24 * 3600
                 self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'never shown to him')
                 self.assertEqual(self.open_ids(), [ask['id']])
+                self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'only a token fetched it')
+                self.store.list_open_asks(human=True, seen_by_kevin=True)
                 self.assertEqual(self.store.take_lapsed_recommendations(), [])
                 if lapses:
                     money = self.file(self.body(what='Pay', kind='money_or_player_data', task_id=self.fresh_ticket()),

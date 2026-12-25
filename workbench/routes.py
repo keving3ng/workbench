@@ -559,7 +559,9 @@ def boardroom_summary(c: RouteContext) -> Response:
 
 
 def list_open_asks(c: RouteContext) -> Response:
-    return ok({'items': c.store.list_open_asks(human=c.human_session or can_approve_asks(c))})
+    return ok({'items': c.store.list_open_asks(
+        human=c.human_session or can_approve_asks(c), seen_by_kevin=c.human_session,
+    )})
 
 
 def can_approve_asks(c: RouteContext) -> bool:

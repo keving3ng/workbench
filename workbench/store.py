@@ -1252,11 +1252,12 @@ e.kind='completed_at_unknown')""").fetchall():
             row = db.execute('SELECT * FROM boardroom_records WHERE id=?', (record_id,)).fetchone()
             return record_view(row)
 
-    def list_open_asks(self, human: bool) -> list[dict]:
+    def list_open_asks(self, human: bool, seen_by_kevin: bool = False) -> list[dict]:
         require(human, 'Only Kevin can read open Asks', 403)
         with self.transaction() as db:
             asks = open_asks(db)
-            record_shown(db, asks)
+            if seen_by_kevin:
+                record_shown(db, asks)
             return asks
 
     def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
