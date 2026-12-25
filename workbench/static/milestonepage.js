@@ -168,6 +168,12 @@
     return parts;
   }
 
+  function selectTab(doc, hooks, key, focus) {
+    hooks.selectTab(key, focus);
+    if (!doc.defaultView.matchMedia('(max-width:720px)').matches) return;
+    doc.getElementById('milestone-tab-' + key)?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }
+
   function tabList(doc, state, hooks) {
     const list = make(doc, 'div', undefined, 'milestone-tabs');
     list.setAttribute('role', 'tablist');
@@ -185,7 +191,7 @@
       tab.onclick = event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
         event.preventDefault();
-        hooks.selectTab(key);
+        selectTab(doc, hooks, key);
       };
       return tab;
     });
@@ -194,7 +200,7 @@
       const moves = { ArrowRight: index + 1, ArrowLeft: index - 1 + TABS.length, Home: 0, End: TABS.length - 1 };
       if (!(event.key in moves)) return;
       event.preventDefault();
-      hooks.selectTab(TABS[moves[event.key] % TABS.length][0], true);
+      selectTab(doc, hooks, TABS[moves[event.key] % TABS.length][0], true);
     };
     list.append(...tabs);
     return list;

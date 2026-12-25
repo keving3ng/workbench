@@ -12,15 +12,9 @@ class Node {
     this.dataset = {};
     this.attributes = {};
   }
-  append(...nodes) {
-    this.children.push(...nodes);
-  }
-  replaceChildren(...nodes) {
-    this.children = nodes;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  setAttribute(name, value) { this.attributes[name] = value; }
 }
 const doc = { createElement: tag => new Node(tag) };
 const text = node => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(' '));
@@ -54,7 +48,7 @@ test('BENCH-245: tickets filter by search, project and state and group by what h
   assert.deepEqual(tasks.map(page.blockerReason), ['', 'Waiting on payment sandbox', 'Waits on JEM-1', '', '']);
 });
 
-test('BENCH-245: dependency and analytics tabs work without an add-on and fall back when one fails', () => {
+test('BENCH-245, BENCH-292: tabs work without an add-on, fall back when one fails and come to the top of a phone screen when chosen', () => {
   const milestone = { id: 'I-M3', title: 'Offline', status: 'active', projects: [], tasks, summary: { ...summary, states: { blocked: 1 }, done: 1, counted: 5 } };
   const hooks = {
     href: id => '#' + id, tabHref: tab => '?' + tab, listHref: '/', lifecycle: { active: 'Active' }, statusNames: {}, summaryLines: () => ['1/5 done'],
@@ -69,12 +63,19 @@ test('BENCH-245: dependency and analytics tabs work without an add-on and fall b
   const links = node => [...(node.className === 'dependency-focus-link' ? [node.href] : []), ...(node.children || []).flatMap(links)];
   assert.deepEqual(links(held), ['?focus=KEG-1&from=tickets']);
   assert.match(text(panel('analytics')), /Blocked 1.*Done 1 of 5/);
-  page.registerTab('analytics', () => {
-    throw new Error('analytics offline');
-  });
+  page.registerTab('analytics', () => { throw new Error('analytics offline'); });
   assert.match(text(panel('analytics')), /could not load \(analytics offline\).*Blocked 1/);
   page.registerTab('analytics', target => target.append('Burn-up chart'));
   assert.equal(text(panel('analytics')), 'Burn-up chart');
+  for (const [matches, expected] of [[true, ['tickets', 'start milestone-tab-tickets', 'analytics', 'start milestone-tab-analytics']], [false, ['tickets', 'analytics']]]) {
+    const seen = [];
+    const getElementById = id => ({ scrollIntoView: ({ block }) => seen.push(`${block} ${id}`) });
+    const screen = { ...doc, getElementById, defaultView: { matchMedia: () => ({ matches }) } };
+    const strip = page.render(screen, milestone, { tab: 'overview', filters: {} }, { ...hooks, selectTab: key => seen.push(key) }).children[1];
+    strip.children[1].onclick({ preventDefault() {} });
+    strip.onkeydown({ key: 'End', preventDefault() {} });
+    assert.deepEqual(seen, expected);
+  }
 });
 
 const pageHooks = {
