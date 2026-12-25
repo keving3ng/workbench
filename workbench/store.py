@@ -78,7 +78,7 @@ from workbench.paused import (
     visible_task_sql,
 )
 from workbench.planning import Planning, listed_ids, progress
-from workbench.preflight import ensure_runner_tables
+from workbench.preflight import clock_marker, ensure_runner_tables
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
@@ -1846,7 +1846,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 db.execute(f'SELECT coalesce(max(updated_at),0) FROM {table}').fetchone()[0]
                 for table in CHANGE_MARKER_TABLES if table in present
             ]
-        return f"{newest_event}-{max(stamps):.6f}"
+            clock = clock_marker(db, time.time())
+        return f"{newest_event}-{max(stamps):.6f}-{clock}"
 
     def status_counts(self, filters: dict) -> dict:
         with self.connect() as db:

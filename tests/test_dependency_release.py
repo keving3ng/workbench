@@ -230,8 +230,3 @@ class DependencyReleaseBench118(unittest.TestCase):
             self.store.update_task(
                 self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', ''
             )
-
-
-if __name__ == '__main__':
-    unittest.main()
-

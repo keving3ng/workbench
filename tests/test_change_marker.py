@@ -14,21 +14,17 @@ class ChangeMarkerBench106(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_marker_is_stable_until_something_changes_then_moves(self) -> None:
-        first = self.store.change_marker()
-        self.assertEqual(self.store.change_marker(), first)
+    def test_marker_is_stable_until_a_write_with_or_without_an_event_moves_it(self) -> None:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'human')
-        created = self.store.change_marker()
-        self.assertNotEqual(created, first)
-        self.store.update_task(task['id'], {'version': task['version'], 'title': 'Work, renamed'}, 'human', '')
-        self.assertNotEqual(self.store.change_marker(), created)
-
-    def test_milestone_edits_without_an_event_still_move_the_marker(self) -> None:
-        milestone = self.store.save_milestone({'project_id': 'app', 'title': 'Launch', 'outcome': 'Ship it'}, 'human')
-        before = self.store.change_marker()
-        self.store.save_milestone({'title': 'Launch v2', 'version': milestone['version']}, 'human', milestone['id'])
-        self.assertNotEqual(self.store.change_marker(), before)
-
-
-if __name__ == '__main__':
-    unittest.main()
+        plan = self.store.save_milestone({'project_id': 'app', 'title': 'Launch', 'outcome': 'Ship it'}, 'human')
+        writes = {
+            'create': lambda: self.store.create_task({'project_id': 'app', 'title': 'New'}, 'human'),
+            'rename': lambda: self.store.update_task(task['id'], {'version': 1, 'title': 'Renamed'}, 'human', ''),
+            'milestone': lambda: self.store.save_milestone({'title': 'v2', 'version': 1}, 'human', plan['id']),
+        }
+        for name, write in writes.items():
+            with self.subTest(write=name):
+                before = self.store.change_marker()
+                self.assertEqual(self.store.change_marker(), before)
+                write()
+                self.assertNotEqual(self.store.change_marker(), before)

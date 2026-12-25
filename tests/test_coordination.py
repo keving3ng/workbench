@@ -712,6 +712,3 @@ class Coordination(unittest.TestCase):
         self.assertEqual([t['id'] for t in detail['tasks']], [task['id']])
         self.assertEqual(migrated.save_milestone({'title': 'Initiative after migration'}, 'human')['id'], 'I-M1')
         self.assertEqual(migrated.save_milestone({'project_id': 'app', 'title': 'Next'}, 'human')['id'], 'APP-M2')
-
-if __name__ == '__main__':
-    unittest.main()

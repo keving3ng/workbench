@@ -260,7 +260,3 @@ class ScheduleTests(unittest.TestCase):
             'recurrence': {'kind': 'interval', 'hours': 6},
         }, 'human')
         self.assertEqual(sched['id'], 'APP-S1')
-
-
-if __name__ == '__main__':
-    unittest.main()

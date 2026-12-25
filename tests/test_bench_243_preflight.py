@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,6 +46,9 @@ class PreflightEvidenceBench243(unittest.TestCase):
         listed = next(m for m in self.store.milestones({}) if m['id'] == key)['summary']
         return [self.store.milestone_detail(key)['summary'], listed]
 
+    def states(self, task: dict) -> list[str]:
+        return [view['member_states'][task['id']]['state'] for view in self.views(self.milestone)]
+
     def test_bench_243_counts_need_current_positive_evidence_in_list_and_detail(self) -> None:
         ok, changed, unsupported, missing, unchecked = (self.make(n) for n in ('Ok', 'Edit', 'Odd', 'Gone', 'New'))
         held = self.make('Held', self.held)
@@ -64,8 +68,8 @@ class PreflightEvidenceBench243(unittest.TestCase):
             self.assertNotIn('abcdef', json.dumps(summary))
             self.assertEqual(next(i for i in evidence['items'] if i['id'] == unchecked['id'])['cause'], 'not_checked')
             self.assertIn(('clear_preflight', 'kevin'), {(a['action'], a['owner']) for a in summary['next_actions']})
-        held_summary = self.views(self.held)[0]
-        self.assertEqual((held_summary['states']['blocked'], held_summary['next_action']['action']), (1, 'lift_hold'))
+        for view in self.views(self.held):
+            self.assertEqual((view['states']['blocked'], view['next_action']['action']), (1, 'lift_hold'))
         self.assertEqual(self.store.change_marker(), before)
 
         self.store.update_task(changed['id'], {'version': changed['version'], 'title': 'Edited'}, 'human', '')
@@ -85,11 +89,32 @@ class PreflightEvidenceBench243(unittest.TestCase):
         refused = self.views(self.milestone)[1]['member_states'][ok['id']]
         self.assertEqual((refused['state'], refused['evidence']['owner']), ('blocked', 'kevin'))
 
+        for change in ('heartbeats SET next_due_at=?', 'preflight_results SET expires_at=?'):
+            before = self.store.change_marker()
+            with sqlite3.connect(self.store.path) as db:
+                db.execute(f'UPDATE {change}', (time.time() - HOUR,))
+            self.assertNotEqual(self.store.change_marker(), before)
+        for view in self.views(self.milestone):
+            self.assertEqual(view['evidence']['preflight']['runner']['status'], 'offline')
+            causes = [view['member_states'][t['id']]['evidence']['cause'] for t in (unchecked, ok)]
+            self.assertEqual(causes, ['runner_offline', 'expired'])
+
+    def test_bench_243_result_checked_before_an_invalidation_stays_stale_however_late_it_arrives(self) -> None:
         with sqlite3.connect(self.store.path) as db:
-            db.execute("UPDATE heartbeats SET next_due_at=? WHERE name='preflight:bullpen'", (time.time() - HOUR,))
-        offline = self.views(self.milestone)[0]
-        self.assertEqual(offline['evidence']['preflight']['runner']['status'], 'offline')
-        self.assertEqual(offline['member_states'][unchecked['id']]['evidence']['cause'], 'runner_offline')
+            db.execute('DROP TABLE preflight_invalidations')
+        self.store = self.server.store = Store(self.store.path)
+        for scope, stored in product(('project_id', 'task_ids', 'all'), (True, False)):
+            with self.subTest(scope=scope, stored=stored):
+                task = self.make('Late')
+                if stored:
+                    self.post('/api/preflight', {'checked_at': time.time() + 100, 'results': [self.result(task)]})
+                before = time.time()
+                target = {'project_id': 'app', 'task_ids': [task['id']], 'all': True}[scope]
+                self.post('/api/preflight/invalidate', {'cause': 'permission', scope: target})
+                self.post('/api/preflight', {'checked_at': before, 'results': [self.result(task)]})
+                self.assertEqual(self.states(task), ['stale_evidence'] * 2)
+                self.post('/api/preflight', {'results': [self.result(task)]})
+                self.assertEqual(self.states(task), ['executable'] * 2)
 
     def test_bench_243_rejects_unknown_outcomes_and_refusals_without_reasons(self) -> None:
         task = self.make('Ticket')

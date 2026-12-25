@@ -986,6 +986,3 @@ class HTTP(unittest.TestCase):
         self.assertEqual(third['id'],prereq['id'])
         self.call('PATCH','/api/tasks/'+prereq['id'],{'version':third['version'],'status':'done','result':'ok'},extra={'X-Claim-Token':third['claim_token']})
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items'][0]['id'],blocked['id'])
-
-if __name__ == '__main__':
-    unittest.main()

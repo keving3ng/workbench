@@ -205,7 +205,3 @@ class MilestoneSummaryBench241(unittest.TestCase):
         snap = milestone_summary.Snapshot(tasks, {}, {}, {}, set(), 0.0, False)
         summary = milestone_summary.summarize(snap, list(tasks))
         self.assertEqual((summary['done'], summary['open'], summary['percent']), (total - 1, 1, 99))
-
-
-if __name__ == '__main__':
-    unittest.main()
