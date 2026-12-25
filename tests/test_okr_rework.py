@@ -36,22 +36,23 @@ class ReworkRateBench249(unittest.TestCase):
         self.patch(reopened, {'status': 'ready'})
         self.patch(finding, {'status': 'blocked', 'blocker': blocker('Gauntlet finding: missing migration test')})
         self.patch(waiting, {'status': 'blocked', 'blocker': blocker('waiting for the release', 'external_system')})
-        with self.server.store.transaction() as db:
+        with (store := self.server.store).transaction() as db:
             db.execute("INSERT INTO events(task_id,project_id,kind,actor,body,created_at) "
                        "VALUES (?,'app','updated','agent-one',?,strftime('%s','now'))",
                        (unreadable, json.dumps({'status': 'blocked'})))
-        older = self.ship(weeks_ago=1)
-        self.patch(older, {'status': 'ready'})
+        self.patch(older := self.ship(weeks_ago=1), {'status': 'ready'})
         self.ship(agent={'X-Agent': 'codex'})
-        status, _, report = self.call('GET', '/api/okr/rework')
-        self.assertEqual(status, 200, report)
-        oldest, _, last_week, this_week = report['weekly']
-        counts = (this_week['shipped'], this_week['known'], this_week['rework'], this_week['unknown'])
-        self.assertEqual((counts, this_week['rework_pct']), ((5, 4, 2, 1), 50.0))
-        tickets = {ticket['id']: ticket['rework'] for ticket in this_week['tickets']}
-        expected = {clean: False, reopened: True, finding: True, waiting: False, unreadable: None}
-        self.assertEqual(tickets, expected)
-        self.assertEqual((last_week['tickets'][0]['id'], last_week['rework_pct']), (older, 100.0))
-        self.assertEqual((oldest['shipped'], oldest['rework_pct']), (0, None))
-        store = self.server.store
+        oldest, _, last_week, this_week = self.call('GET', '/api/okr/rework')[2]['weekly']
+        self.assertEqual(tuple(this_week[key] for key in ('shipped', 'known', 'rework', 'unknown', 'rework_pct')),
+                         (5, 4, 2, 1, 50.0))
+        self.assertEqual({ticket['id']: ticket['rework'] for ticket in this_week['tickets']},
+                         {clean: False, reopened: True, finding: True, waiting: False, unreadable: None})
+        self.assertEqual((last_week['tickets'][0]['id'], last_week['rework_pct'], oldest['shipped'],
+                          oldest['rework_pct']), (older, 100.0, 0, None))
         self.assertEqual(len(test_http.traced(store, store.rework_rate)), 2)
+        earlier = self.ship()
+        with store.transaction() as db:
+            db.execute('UPDATE tasks SET completed_at=completed_at-172800 WHERE id=?', (earlier,))
+            db.execute("UPDATE tasks SET work_type='research' WHERE id=?", (unreadable,))
+        shipped = [row['value'] for row in self.call('GET', '/api/okr/history?metric=changes_shipped')[2]]
+        self.assertEqual(shipped, [1, 0, 1], 'BENCH-326: zero days kept, research left out')

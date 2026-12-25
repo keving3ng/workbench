@@ -41,6 +41,7 @@ LIVE_METRICS: dict[str, LiveMetric] = {
         lambda store: store.agent_completion(REPORT_DAYS)['daily'], 'day', 'rate_pct'),
     'idea_to_live_hours_median': LiveMetric(lambda store: store.idea_to_live()['weekly'], 'week', 'median_hours'),
     'waiting_on_kevin_hours_mean': LiveMetric(lambda store: store.waiting_on_kevin()['weekly'], 'week', 'mean_hours'),
+    'changes_shipped': LiveMetric(lambda store: store.shipped_per_day()['daily'], 'day', 'shipped'),
     'rework_pct': LiveMetric(lambda store: store.rework_rate()['weekly'], 'week', 'rework_pct'),
     'claude_usage_usd_mean': LiveMetric(lambda store: store.claude_usage()['weekly'], 'week', 'mean_usd'),
     'auth_coverage_pct': LiveMetric(lambda store: AuthStore(store).auth_coverage_daily(), 'day', 'coverage_pct'),

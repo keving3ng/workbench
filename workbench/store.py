@@ -140,6 +140,7 @@ from workbench.statuses import (
     status_input,
 )
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
+from workbench.throughput import shipped_per_day_report
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
@@ -1230,6 +1231,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def rework_rate(self, now: float | None = None) -> dict:
         with self.connect() as db:
             return rework_report(db, time.time() if now is None else now)
+
+    def shipped_per_day(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return shipped_per_day_report(db, time.time() if now is None else now)
 
     def claude_usage(self, now: float | None = None) -> dict:
         with self.connect() as db:
