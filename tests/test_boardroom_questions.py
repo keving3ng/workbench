@@ -312,6 +312,8 @@ class BoardroomQuestions(unittest.TestCase):
                     self.assertEqual((ticket['status'], ticket['decisions']), ('ready', []))
                 else:
                     self.store.withdraw_question(ask['id'], 'human', None, 'next case')
+        with self.assertRaisesRegex(Problem, 'up to 1000'):
+            self.file(self.body(why='x' * 1001, task_id=self.fresh_ticket()))
         with self.assertRaisesRegex(Problem, 'option labels'):
             self.file(self.body(kind='product_direction', recommendation='Either', task_id=self.fresh_ticket()))
 

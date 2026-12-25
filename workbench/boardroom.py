@@ -197,6 +197,7 @@ def resolve_ask(db: sqlite3.Connection, request: AskResolution) -> dict:
 QUESTION_TEXT_FIELDS = ('what', 'why', 'recommendation')
 QUESTION_CONFIRM_DECISIONS = ('confirm', 'decline')
 QUESTION_REASON_CHARS = 2000
+QUESTION_TEXT_CHARS = 1000
 QUESTION_OPTIONS_MINIMUM = 2
 QUESTION_CONFIRM_WINDOW_SECONDS = 24 * 3600
 
@@ -220,7 +221,8 @@ def validate_option(option: object) -> dict:
 def validate_question(body: dict) -> dict:
     for field in QUESTION_TEXT_FIELDS:
         value = body.get(field)
-        require(isinstance(value, str) and value.strip() != '', f'question.{field} must be a non-empty string')
+        require(isinstance(value, str) and 0 < len(value.strip()) <= QUESTION_TEXT_CHARS,
+                f'question.{field} must be text of up to {QUESTION_TEXT_CHARS} characters')
     kind = body.get('kind')
     require(kind in QUESTION_KINDS, 'question.kind must be one of ' + ', '.join(QUESTION_KINDS))
     task_id = body.get('task_id')
