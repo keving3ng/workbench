@@ -133,10 +133,7 @@ class Audit(unittest.TestCase):
 
         client = test_http.HTTP()
         client.server = type('Server', (), {'store': self.store})()
-        status, _, res = client.call('POST', '/api/slates', {
-            'task_ids': [self.task['id']],
-            'total_complexity': 3
-        })
+        status, _, res = client.call('POST', '/api/slates', {'task_ids': [self.task['id']], 'total_complexity': 3})
         self.assertEqual(status, 201)
         self.assertEqual(res['kind'], 'slate')
 

@@ -228,15 +228,22 @@ def document_task_id(name: str, data: dict) -> str:
 def claimed_task_id(name: str, data: dict, spec: dict | None) -> str:
     if CLAIM_CACHE is None or data.get('claim_token'):
         return ''
+    if name == 'next_task':
+        current = data.get('complete_current')
+        return '' if not isinstance(current, dict) or current.get('claim_token') else str(current.get('id') or '')
     key = (spec or {}).get('claim_token')
     if key:
         return str(data.get(key) or '')
     return document_task_id(name, data)
 
 
-def inject_cached_token(data: dict, task_id: str) -> dict:
+def inject_cached_token(name: str, data: dict, task_id: str) -> dict:
     token = CLAIM_CACHE.get(task_id) if task_id else None
-    return {**data, 'claim_token': token} if token else data
+    if not token:
+        return data
+    if name == 'next_task':
+        return {**data, 'complete_current': {**data['complete_current'], 'claim_token': token}}
+    return {**data, 'claim_token': token}
 
 
 def remember_claim_tokens(name: str, data: dict, result: object) -> None:
@@ -264,7 +271,7 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
 def call(name: str, data: dict, spec: dict | None = None) -> object:
     spec = spec or ROUTES.get(name)
     task_id = claimed_task_id(name, data, spec)
-    prepared = inject_cached_token(data, task_id)
+    prepared = inject_cached_token(name, data, task_id)
     token_was_injected = prepared is not data
     try:
         result = dispatch_tool(name, prepared, spec)

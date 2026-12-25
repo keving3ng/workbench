@@ -19,6 +19,27 @@ def require_sqlite_integer(value: int, name: str) -> None:
     require(SQLITE_MIN_INTEGER <= value <= SQLITE_MAX_INTEGER, f'{name} is outside the 64-bit integer range')
 
 
+def is_encodable(text: str) -> bool:
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def unencodable_text(value: object, label: str) -> str:
+    if isinstance(value, str):
+        return '' if is_encodable(value) else label
+    children = ()
+    if isinstance(value, dict):
+        if not all(is_encodable(key) for key in value if isinstance(key, str)):
+            return f'{label} field name'.strip()
+        children = ((f'{label}.{key}' if label else str(key), item) for key, item in value.items())
+    elif isinstance(value, list):
+        children = ((f'{label}[{index}]', item) for index, item in enumerate(value))
+    return next((found for name, item in children if (found := unencodable_text(item, name))), '')
+
+
 def string(data: dict, key: str, default: str = '', required: bool = False, limit: int = 50000) -> str:
     value = data.get(key, default)
     require(isinstance(value, str) and len(value) <= limit, f'{key} must be text (maximum {limit} characters)')

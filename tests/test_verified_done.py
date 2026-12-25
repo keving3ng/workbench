@@ -178,11 +178,7 @@ class VerifiedDoneBench115(unittest.TestCase):
                 self.assertIn('PR is not merged yet', event['body'])
 
     def test_bench_115_gate_uses_stored_type_labels_and_result_not_the_request(self) -> None:
-        attacks = {
-            'work_type': {'work_type': 'planned'},
-            'labels': {'labels': []},
-            'result': {'result': proof()},
-        }
+        attacks = {'work_type': {'work_type': 'planned'}, 'labels': {'labels': []}, 'result': {'result': proof()}}
         for name, change in attacks.items():
             with self.subTest(name):
                 key = self.in_review(

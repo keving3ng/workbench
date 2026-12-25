@@ -516,7 +516,7 @@ TOOLS = [
                     'result': TEXT,
                     'complexity': {'type': 'integer', 'minimum': 1, 'maximum': 10},
                 },
-                'required': ['id', 'version', 'claim_token', 'result'],
+                'required': ['id', 'version', 'result'],
                 'additionalProperties': False,
             },
             'project_id': TEXT,

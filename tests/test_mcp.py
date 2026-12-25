@@ -218,17 +218,10 @@ class MCP(unittest.TestCase):
                 'recurrence': {'kind': 'daily', 'time': '02:00'},
             })
 
-            mcp.call('update_schedule', {
-                'id': 'APP-S1',
-                'version': 1,
-                'enabled': False,
-            })
+            mcp.call('update_schedule', {'id': 'APP-S1', 'version': 1, 'enabled': False})
             request.assert_called_with('PATCH', '/api/schedules/APP-S1', {'version': 1, 'enabled': False})
 
-            mcp.call('update_schedule', {
-                'id': 'APP-S1',
-                'trigger': True,
-            })
+            mcp.call('update_schedule', {'id': 'APP-S1', 'trigger': True})
             request.assert_called_with('POST', '/api/schedules/APP-S1/trigger', {})
 
     def test_search_content_mcp_tool_definition_and_dispatch(self) -> None:

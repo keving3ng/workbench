@@ -10,7 +10,7 @@ from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import ASK_OUTCOMES, AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS
-from workbench.errors import Problem, page_numbers, require
+from workbench.errors import Problem, page_numbers, require, unencodable_text
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
     DEFAULT_EVENT_LIMIT,
@@ -160,9 +160,10 @@ class RouteContext:
     params: dict = field(default_factory=dict)
 
     def body(self, maximum: int | None = None) -> dict:
-        if maximum is None:
-            return self.read_body()
-        return self.read_body(maximum)
+        data = self.read_body() if maximum is None else self.read_body(maximum)
+        broken = unencodable_text(data, '')
+        require(not broken, f'{broken} must be valid Unicode text')
+        return data
 
 
 @dataclass(frozen=True)

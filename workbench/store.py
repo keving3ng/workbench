@@ -50,6 +50,8 @@ from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
 from workbench.errors import (
+    SQLITE_MAX_INTEGER,
+    SQLITE_MIN_INTEGER,
     Problem,
     ReopenRefused,
     page_numbers,
@@ -4128,6 +4130,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             if reply is not None:
                 require(
                     type(reply) is int
+                    and SQLITE_MIN_INTEGER <= reply <= SQLITE_MAX_INTEGER
                     and db.execute(
                         "SELECT 1 FROM events WHERE id=? AND task_id=? AND kind='comment'", (reply, task['id'])
                     ).fetchone(),
