@@ -76,8 +76,12 @@ function textElement(tag, className, text) {
   return node;
 }
 
+function hasGraph(entry) {
+  return Boolean(entry.metric) && entry.value !== null;
+}
+
 function nameElement(entry) {
-  if (!entry.metric) return textElement('div', 'name', entry.title);
+  if (!hasGraph(entry)) return textElement('div', 'name', entry.title);
   const button = textElement('button', 'name', entry.title);
   button.type = 'button';
   button.setAttribute('aria-pressed', 'false');
@@ -115,7 +119,7 @@ function tileElement(entry) {
 const GRAPH_RANGES = [7, 30, 90];
 const LEGEND = 'Solid: recorded values · grey dashed: previous period · red or blue dashed: target · amber: trend';
 const GROUPINGS = ['day', 'week'];
-const WIDE_SCREEN = '(min-width: 1000px)';
+const WIDE_SCREEN = '(min-width: 1000px) and (min-height: 501px)';
 const selectButtons = new Map();
 let shownGraph = null;
 let summaryEntries = [];
@@ -197,7 +201,7 @@ function showPartKey(entries) {
 }
 
 function firstEntryToShow(entries) {
-  const withHistory = entries.filter((entry) => entry.metric);
+  const withHistory = entries.filter(hasGraph);
   return withHistory.find((entry) => entry.metric === graphState.okr)
     ?? withHistory.find((entry) => targetStatus(entry) === 'red')
     ?? withHistory.find(isOffTarget)

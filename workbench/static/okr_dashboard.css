@@ -29,6 +29,7 @@
 .dash-tile .age.overdue { color: #b42318; }
 .muted { color: var(--text-muted, #5f675f); }
 
+.graph { display: block; width: 100%; height: auto; }
 .dash-layout { display: grid; gap: 16px; align-items: start; }
 #dash-categories { display: grid; gap: 16px; min-width: 0; }
 .graph-panel { position: sticky; top: 0; z-index: 2; min-width: 0; max-height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 10px; background: #fff; box-shadow: 0 4px 12px rgb(0 0 0 / 10%); }
@@ -38,7 +39,7 @@
 .graph-key .part-0 { color: #2f5d46; }
 .graph-key .part-1 { color: #2b5a8a; }
 .graph-key span::before { content: "● "; }
-.graph-chart { min-height: calc(min(100vw - 54px, 640px) * 0.344 + 26px); }
+.graph-chart { min-height: calc(min(100vw - 54px, 465px) * 0.344 + 26px); }
 .graph-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .graph-controls details { width: 100%; }
 .graph-controls details label { flex-direction: row; margin: 6px 12px 0 0; }
@@ -47,10 +48,12 @@
 .graph-controls details p { margin: 6px 0 0; font-size: 12px; }
 .graph-controls summary { cursor: pointer; }
 .graph-controls button { padding: 4px 8px; border: 1px solid var(--border, #ddd); border-radius: 6px; }
+html { scroll-padding-top: 320px; }
 @media (max-width: 999px) {
-  html { scroll-padding-top: 280px; }
+  .graph { max-height: 160px; }
 }
-@media (min-width: 1000px) {
+@media (min-width: 1000px), (min-width: 700px) and (max-height: 500px) {
+  html { scroll-padding-top: 0; }
   .dash-page { max-width: 1400px; }
   .dash-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .graph-panel { order: 1; top: 16px; max-height: calc(100vh - 32px); }
@@ -60,7 +63,6 @@
   .graph { max-height: 40vh; }
   .graph-chart { min-height: 0; }
 }
-.graph { display: block; width: 100%; height: auto; }
 .graph .current { fill: none; stroke: #2f5d46; stroke-width: 2; }
 .graph .previous { fill: none; stroke: #9aa39a; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .graph .trend { stroke: #b07a1a; stroke-width: 1.5; }

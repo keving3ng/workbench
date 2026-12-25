@@ -51,6 +51,7 @@ class OkrSummaryTests(unittest.TestCase):
             ([40.0, None, 50.0, 48.0, 400.0], {'change': 'up', 'usual': 48.0}),
             ([40.0, 50.0, 48.0, 20.0], {'change': 'down', 'usual': 48.0}),
             ([40.0, 50.0, 48.0, 50.0], {'change': 'flat', 'usual': 48.0}),
+            ([1.2, 1.3, 1.2, 1.3, 1.3], {'change': 'flat', 'usual': 1.25}),
             ([0.0, 0.0, 0.0, 0.0], {'change': 'flat', 'usual': 0.0}),
             ([900.0, 900.0, *[10.0] * 7, 20.0], {'change': 'up', 'usual': 10.0}),
         )

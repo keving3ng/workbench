@@ -54,9 +54,10 @@ def recent_trend(samples: list[dict]) -> dict | None:
     earlier = [sample['value'] for sample in samples[:-1]][-TREND_SAMPLES:]
     if len(earlier) < TREND_MIN_SAMPLES:
         return None
-    usual = round(median(earlier), 1)
-    moved = samples[-1]['value'] - usual
-    if abs(moved) <= STEADY_SHARE * abs(usual):
+    middle = median(earlier)
+    usual = round(middle, 2)
+    moved = samples[-1]['value'] - middle
+    if abs(moved) <= STEADY_SHARE * abs(middle):
         return {'change': 'flat', 'usual': usual}
     return {'change': 'up' if moved > 0 else 'down', 'usual': usual}
 

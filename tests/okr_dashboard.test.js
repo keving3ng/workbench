@@ -69,15 +69,21 @@ const okr = (title, fields = {}) => ({
 });
 
 test('test_bench_319 clicking a card shows it in the one graph, marks it and keeps it in the address', async () => {
-  const entries = [okr('Slow', { value: 200 }), okr('Fast'), okr('Unkept', { metric: null })];
-  const page = loadDashboard(entries, { search: '?days=7&grouping=week' });
+  const entries = [okr('Slow', { value: 200 }), okr('Fast'), okr('Unkept', { metric: null }), okr('Unrecorded', { value: null })];
+  const twoMonthsAgo = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+  const readHistory = async () => ({ loaded: true, result: [{ day: twoMonthsAgo, value: 5, recorded_at: 0 }] });
+  const page = loadDashboard(entries, { search: '?days=7&grouping=week', readHistory });
   await flushPromises();
   assert.deepEqual(page.selected(), ['Slow']);
   page.card('Fast').children[0].click();
   assert.deepEqual(page.selected(), ['Fast']);
   assert.equal(page.byId['graph-title'].textContent, 'Fast');
   assert.equal(page.addresses.at(-1), '?days=7&grouping=week&okr=fast');
-  assert.equal(page.card('Unkept').children[0].listeners.click, undefined);
+  for (const title of ['Unkept', 'Unrecorded']) assert.equal(page.card(title).children[0].listeners.click, undefined);
+  await flushPromises();
+  assert.equal(page.byId['graph-chart'].children.length, 0);
+  page.byId['graph-bar'].children.find((button) => button.textContent === '90 days').click();
+  assert.equal(page.byId['graph-chart'].children[0].tagName, 'svg');
   const shared = loadDashboard([...entries, okr('Calm', { category: 'Folded' })], { search: '?okr=calm' });
   await flushPromises();
   assert.deepEqual(shared.selected(), ['Calm']);
