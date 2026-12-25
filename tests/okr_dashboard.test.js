@@ -117,6 +117,9 @@ test('test_bench_327 a graph with two series can show either one, in its own col
   page.card('Pickup jobs').children[0].click();
   await flushPromises();
   assert.deepEqual([dots(), buttons().length], [['dot part-0'], 0]);
+  const unlike = loadDashboard(['Warm start', 'Cold start'].map((name) => okr(name, { ticket: 'X' })), { search: '?okr=cold%20start' });
+  await flushPromises();
+  assert.equal(unlike.byId['graph-title'].textContent, 'Cold start');
 });
 
 test('test_bench_319 a slow earlier graph never replaces the card clicked last', async () => {
