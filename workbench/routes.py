@@ -21,6 +21,7 @@ from workbench.list_views import (
     events_page,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
+from workbench.okr_live import LIVE_METRICS, all_live_rows, live_rows
 from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
@@ -379,11 +380,13 @@ def record_mcp_call(c: RouteContext) -> Response:
 
 
 def read_okr_history(c: RouteContext) -> Response:
-    return ok(c.store.read_okr_history(c.query.get('metric')))
+    metric = c.query.get('metric')
+    return ok(live_rows(c.store, metric) if metric in LIVE_METRICS else c.store.read_okr_history(metric))
 
 
 def okr_summary(c: RouteContext) -> Response:
-    return ok({'okrs': build_summary(OKR_SPECS, c.store.read_okr_history(None), time.time())})
+    rows = c.store.read_okr_history(None) + all_live_rows(c.store)
+    return ok({'okrs': build_summary(OKR_SPECS, rows, time.time())})
 
 
 def agent_completion(c: RouteContext) -> Response:

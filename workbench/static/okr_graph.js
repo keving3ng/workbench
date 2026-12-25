@@ -1,6 +1,15 @@
 const DAY_MS = 86400000;
 const TREND_MIN_SAMPLES = 5;
-const CHART = { width: 640, height: 220, pad: 28 };
+const FALLBACK_WIDTH = 640;
+const NARROW_WIDTH = 420;
+const NARROW_CHART = { height: 190, dates: 3 };
+const WIDE_CHART = { height: 250, dates: 5 };
+const MARGIN = { top: 32, right: 14, bottom: 40 };
+const TICK_LETTER_WIDTH = 7;
+const TICK_GAP = 8;
+const VALUE_STEPS = 5;
+const ROUND_STEPS = [1, 2, 5, 10];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function shiftDay(day, offset) {
@@ -39,7 +48,7 @@ function dailyPoints(historyRows) {
 			byDay.set(row.day, {
 				day: row.day,
 				value: row.value,
-				source: sourceText(row.recorded_at),
+				source: row.live ? "worked out live" : sourceText(row.recorded_at),
 			});
 	}
 	return [...byDay.values()];
@@ -105,21 +114,63 @@ function plotOffset(span, day) {
 	return Math.min(Math.max(dayDifference(span.from, day), 0), last);
 }
 
-function xFor(span, day) {
-	const last = windowLength(span) - 1;
-	const offset = plotOffset(span, day);
-	const fraction = last ? offset / last : 0.5;
-	return CHART.pad + fraction * (CHART.width - 2 * CHART.pad);
+function roundStep(range) {
+	const rough = range / VALUE_STEPS;
+	const power = 10 ** Math.floor(Math.log10(rough));
+	return power * ROUND_STEPS.find((step) => step * power >= rough * (1 - Number.EPSILON));
 }
 
-function scaleFor(values, target) {
-	const all = target === null ? values : [...values, target];
-	const low = Math.min(...all);
-	const span = Math.max(...all) - low || 1;
-	return (value) =>
-		CHART.height -
-		CHART.pad -
-		((value - low) / span) * (CHART.height - 2 * CHART.pad);
+function valueTicks(values) {
+	const flat = Math.min(...values) === Math.max(...values);
+	const covered = flat ? [0, values[0] || 1] : values;
+	const low = Math.min(...covered);
+	const high = Math.max(...covered);
+	const step = roundStep(high - low);
+	const decimals = Math.max(0, -Math.floor(Math.log10(step)));
+	const first = Math.floor(low / step);
+	const last = Math.ceil(high / step);
+	return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toFixed(decimals)));
+}
+
+function dateTicks(span, wanted) {
+	const last = windowLength(span) - 1;
+	const count = Math.min(wanted, last + 1);
+	if (count === 1) return [span.from];
+	return Array.from({ length: count }, (_, index) => shiftDay(span.from, Math.round((index * last) / (count - 1))));
+}
+
+function dateText(day, span) {
+	const [year, month, date] = day.split("-").map(Number);
+	const text = `${MONTHS[month - 1]} ${date}`;
+	return span.from.slice(0, 4) === span.to.slice(0, 4) ? text : `${text}, ${year}`;
+}
+
+function frameFor(hostWidth, ticks) {
+	const width = hostWidth || FALLBACK_WIDTH;
+	const { height, dates } = width < NARROW_WIDTH ? NARROW_CHART : WIDE_CHART;
+	const longestTick = Math.max(...ticks.map((tick) => String(tick).length));
+	return {
+		width,
+		height,
+		dates,
+		left: longestTick * TICK_LETTER_WIDTH + 2 * TICK_GAP,
+		right: width - MARGIN.right,
+		top: MARGIN.top,
+		bottom: height - MARGIN.bottom,
+	};
+}
+
+function scalesFor(frame, ticks) {
+	const low = ticks[0];
+	const range = ticks[ticks.length - 1] - low;
+	return {
+		x: (span, day) => {
+			const last = windowLength(span) - 1;
+			const fraction = last ? plotOffset(span, day) / last : 0.5;
+			return frame.left + fraction * (frame.right - frame.left);
+		},
+		y: (value) => frame.bottom - ((value - low) / range) * (frame.bottom - frame.top),
+	};
 }
 
 function svgElement(tag, attributes) {
@@ -129,18 +180,24 @@ function svgElement(tag, attributes) {
 	return node;
 }
 
-function polylineElement(points, span, y, className) {
+function textElementAt(text, x, y, className) {
+	const node = svgElement("text", { x, y, class: className });
+	node.textContent = text;
+	return node;
+}
+
+function polylineElement(points, span, scales, className) {
 	const coordinates = points
-		.map((point) => `${xFor(span, point.day)},${y(point.value)}`)
+		.map((point) => `${scales.x(span, point.day)},${scales.y(point.value)}`)
 		.join(" ");
 	return svgElement("polyline", { points: coordinates, class: className });
 }
 
-function dotElement(point, part, span, y, readout, partClass) {
+function dotElement(point, part, span, scales, readout, partClass) {
 	const dot = svgElement("circle", {
-		cx: xFor(span, point.day),
-		cy: y(point.value),
-		r: 4,
+		cx: scales.x(span, point.day),
+		cy: scales.y(point.value),
+		r: 3,
 		class: `dot ${partClass}`,
 		tabindex: 0,
 	});
@@ -160,34 +217,60 @@ function partValues(part) {
 	return values;
 }
 
-function drawPart(svg, part, chart, index, y, readout) {
+function levelLine(frame, y1, y2, className) {
+	return svgElement("line", { x1: frame.left, x2: frame.right, y1, y2, class: className });
+}
+
+function drawValueAxis(svg, frame, scales, ticks, title) {
+	for (const tick of ticks) {
+		const level = scales.y(tick);
+		svg.append(
+			levelLine(frame, level, level, "gridline"),
+			textElementAt(String(tick), frame.left - TICK_GAP, level, "tick value-tick"),
+		);
+	}
+	svg.append(
+		svgElement("line", { x1: frame.left, x2: frame.left, y1: frame.top, y2: frame.bottom, class: "axis" }),
+		textElementAt(title, TICK_GAP / 2, TICK_GAP, "axis-title value-title"),
+	);
+}
+
+function dateTickPlace(index, count) {
+	if (count === 1) return "middle";
+	if (index === 0) return "first";
+	return index === count - 1 ? "last" : "middle";
+}
+
+function drawDateAxis(svg, frame, scales, span, title) {
+	const days = dateTicks(span, frame.dates);
+	svg.append(levelLine(frame, frame.bottom, frame.bottom, "axis"));
+	days.forEach((day, index) => {
+		const x = scales.x(span, day);
+		svg.append(
+			svgElement("line", { x1: x, x2: x, y1: frame.bottom, y2: frame.bottom + TICK_GAP / 2, class: "axis" }),
+			textElementAt(dateText(day, span), x, frame.bottom + 2 * TICK_GAP, `tick date-tick ${dateTickPlace(index, days.length)}`),
+		);
+	});
+	svg.append(textElementAt(title, (frame.left + frame.right) / 2, frame.height - TICK_GAP / 2, "axis-title date-title"));
+}
+
+function drawPart(svg, part, chart, index, plot) {
+	const { frame, scales, readout } = plot;
 	const partClass = `part-${index}`;
 	if (part.target !== null) {
-		svg.appendChild(svgElement("line", {
-			x1: CHART.pad,
-			x2: CHART.width - CHART.pad,
-			y1: y(part.target),
-			y2: y(part.target),
-			class: `target ${partClass}`,
-		}));
+		svg.append(levelLine(frame, scales.y(part.target), scales.y(part.target), `target ${partClass}`));
 	}
 	if (part.previous) {
-		svg.appendChild(polylineElement(part.previous, chart.previousSpan, y, `previous ${partClass}`));
+		svg.append(polylineElement(part.previous, chart.previousSpan, scales, `previous ${partClass}`));
 	}
 	if (part.points.length) {
-		svg.appendChild(polylineElement(part.points, chart.span, y, `current ${partClass}`));
+		svg.append(polylineElement(part.points, chart.span, scales, `current ${partClass}`));
 	}
 	if (part.trend) {
-		svg.appendChild(svgElement("line", {
-			x1: CHART.pad,
-			x2: CHART.width - CHART.pad,
-			y1: y(part.trend.start.y),
-			y2: y(part.trend.end.y),
-			class: `trend ${partClass}`,
-		}));
+		svg.append(levelLine(frame, scales.y(part.trend.start.y), scales.y(part.trend.end.y), `trend ${partClass}`));
 	}
 	for (const point of part.points) {
-		svg.appendChild(dotElement(point, part, chart.span, y, readout, partClass));
+		svg.append(dotElement(point, part, chart.span, scales, readout, partClass));
 	}
 }
 
@@ -199,13 +282,18 @@ function drawChart(host, chart) {
 	}
 	const readout = document.createElement("p");
 	readout.className = "graph-readout";
-	const y = scaleFor(chart.parts.flatMap(partValues), null);
+	const ticks = valueTicks(chart.parts.flatMap(partValues));
+	const frame = frameFor(host.clientWidth, ticks);
+	const scales = scalesFor(frame, ticks);
 	const svg = svgElement("svg", {
-		viewBox: `0 0 ${CHART.width} ${CHART.height}`,
+		viewBox: `0 0 ${frame.width} ${frame.height}`,
 		class: "graph",
 		role: "img",
+		"aria-label": `${chart.valueTitle} by ${chart.dateTitle.toLowerCase()}`,
 	});
-	chart.parts.forEach((part, index) => drawPart(svg, part, chart, index, y, readout));
+	drawValueAxis(svg, frame, scales, ticks, chart.valueTitle);
+	drawDateAxis(svg, frame, scales, chart.span, chart.dateTitle);
+	chart.parts.forEach((part, index) => drawPart(svg, part, chart, index, { frame, scales, readout }));
 	host.append(svg, readout);
 }
 
@@ -218,6 +306,7 @@ if (typeof module !== "undefined" && module.exports) {
 		pointsInWindow,
 		groupPoints,
 		trendline,
+		valueTicks,
 		drawChart,
 		median,
 	};

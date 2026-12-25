@@ -20,7 +20,7 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
                                  'target': 60,
                                  'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0,
-                                 'trend': None, 'ticket': ''})
+                                 'live': False, 'fills_in': '', 'trend': None, 'ticket': ''})
 
     def test_row_without_history_reports_null_not_zero(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')

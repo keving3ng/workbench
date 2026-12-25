@@ -39,7 +39,7 @@
 .graph-key .part-0 { color: #2f5d46; }
 .graph-key .part-1 { color: #2b5a8a; }
 .graph-key span::before { content: "● "; }
-.graph-chart { min-height: calc(min(100vw - 54px, 465px) * 0.344 + 26px); }
+.graph-chart { min-height: 216px; }
 .graph-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .graph-controls details { width: 100%; }
 .graph-controls details label { flex-direction: row; margin: 6px 12px 0 0; }
@@ -48,19 +48,16 @@
 .graph-controls details p { margin: 6px 0 0; font-size: 12px; }
 .graph-controls summary { cursor: pointer; }
 .graph-controls button { padding: 4px 8px; border: 1px solid var(--border, #ddd); border-radius: 6px; }
-html { scroll-padding-top: 320px; }
-@media (max-width: 999px) {
-  .graph { max-height: 160px; }
-}
+html { scroll-padding-top: 420px; }
 @media (min-width: 1000px), (min-width: 700px) and (max-height: 500px) {
   html { scroll-padding-top: 0; }
   .dash-page { max-width: 1400px; }
   .dash-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .graph-panel { order: 1; top: 16px; max-height: calc(100vh - 32px); }
-  .graph-chart { min-height: 220px; }
+  .graph-chart { min-height: 276px; }
 }
 @media (max-height: 500px) {
-  .graph { max-height: 40vh; }
+  .graph { max-height: 46vh; }
   .graph-chart { min-height: 0; }
 }
 .graph .current { fill: none; stroke: #2f5d46; stroke-width: 2; }
@@ -81,3 +78,12 @@ html { scroll-padding-top: 320px; }
 .graph .dot.part-0 { fill: #2f5d46; }
 .graph .dot.part-1 { fill: #2b5a8a; }
 .graph .target.part-1 { stroke: #2b5a8a; }
+
+.graph text { font-size: 12px; fill: #5f675f; }
+.graph .axis { stroke: #8a928a; stroke-width: 1; }
+.graph .gridline { stroke: #e8ebe6; stroke-width: 1; }
+.graph .value-tick { text-anchor: end; dominant-baseline: middle; }
+.graph .value-title { dominant-baseline: middle; }
+.graph .axis-title { font-weight: 600; }
+.graph .date-title, .graph .date-tick.middle { text-anchor: middle; }
+.graph .date-tick.last { text-anchor: end; }

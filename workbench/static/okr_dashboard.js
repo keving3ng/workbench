@@ -11,6 +11,8 @@ const UNIT_FORMAT = {
   $: (value) => `~$${value}`,
   count: (value) => `${value}`,
 };
+const UNIT_TITLES = { s: 'Seconds', min: 'Minutes', '%': 'Percent', h: 'Hours', $: 'Dollars', count: 'Count' };
+const DATE_TITLES = { day: 'Day', week: 'Week starting' };
 
 function formatValue(entry) {
   if (entry.value === null) return 'No value yet';
@@ -54,7 +56,8 @@ function trendText(entry) {
 }
 
 function ageText(entry) {
-  if (entry.age_hours === null) return 'no recording';
+  if (entry.live) return 'worked out live';
+  if (entry.age_hours === null) return entry.fills_in || 'no recording';
   const overdue = entry.age_hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS;
   const text = entry.age_hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(entry.age_hours)} h ago`;
   return overdue ? `${text} · overdue` : text;
@@ -242,7 +245,13 @@ function drawGraph() {
   const span = currentSpan();
   const previousSpan = previousWindowOf(span);
   const parts = shownGraph.entries.map((entry, index) => partFor(entry, shownGraph.dailyByMetric[index], span, previousSpan));
-  drawChart(document.getElementById('graph-chart'), { span, previousSpan, parts });
+  drawChart(document.getElementById('graph-chart'), {
+    span,
+    previousSpan,
+    parts,
+    valueTitle: UNIT_TITLES[shownGraph.entries[0].unit] ?? shownGraph.entries[0].unit,
+    dateTitle: DATE_TITLES[graphState.grouping],
+  });
   const short = parts.filter((part) => part.points.length < TREND_MIN_SAMPLES);
   document.getElementById('graph-note').textContent = short.length
     ? `Trendline needs ${TREND_MIN_SAMPLES} or more samples; ${short.map((part) => `${part.name} has ${part.points.length}`).join(', ')}.`
@@ -386,5 +395,6 @@ document.getElementById('dash-retry').addEventListener('click', () => {
   load();
 });
 
+addEventListener('resize', drawGraph);
 buildRangeBar();
 load();

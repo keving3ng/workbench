@@ -1,0 +1,61 @@
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from statistics import mean
+
+from workbench import redispatches
+from workbench.auth import AuthStore
+from workbench.store import Store
+
+REPORT_DAYS = 30
+
+
+@dataclass(frozen=True)
+class LiveMetric:
+    read_periods: Callable[[Store], list[dict]]
+    period_field: str
+    value_field: str
+
+
+def redispatch_days(store: Store) -> list[dict]:
+    with store.connect() as db:
+        return redispatches.report(db)['daily']
+
+
+def restart_days(store: Store) -> list[dict]:
+    seconds_by_day: dict[str, list[float]] = {}
+    for restart in store.restarts(REPORT_DAYS)['restarts']:
+        if restart['recovery_seconds'] is not None:
+            day = datetime.fromtimestamp(restart['started_at'], timezone.utc).strftime('%Y-%m-%d')
+            seconds_by_day.setdefault(day, []).append(restart['recovery_seconds'])
+    return [{'day': day, 'mean_seconds': round(mean(seconds), 1)} for day, seconds in seconds_by_day.items()]
+
+
+LIVE_METRICS: dict[str, LiveMetric] = {
+    'repeat_blocked_dispatches': LiveMetric(redispatch_days, 'day', 'repeats'),
+    'runs_blocked_by_test_rules': LiveMetric(
+        lambda store: store.test_restriction_report()['daily'], 'day', 'blocked'),
+    'agent_tasks_clean_pct': LiveMetric(
+        lambda store: store.agent_completion(REPORT_DAYS)['daily'], 'day', 'rate_pct'),
+    'idea_to_live_hours_median': LiveMetric(lambda store: store.idea_to_live()['weekly'], 'week', 'median_hours'),
+    'waiting_on_kevin_hours_mean': LiveMetric(lambda store: store.waiting_on_kevin()['weekly'], 'week', 'mean_hours'),
+    'rework_pct': LiveMetric(lambda store: store.rework_rate()['weekly'], 'week', 'rework_pct'),
+    'claude_usage_usd_mean': LiveMetric(lambda store: store.claude_usage()['weekly'], 'week', 'mean_usd'),
+    'auth_coverage_pct': LiveMetric(lambda store: AuthStore(store).auth_coverage_daily(), 'day', 'coverage_pct'),
+    'restart_recovery_seconds_mean': LiveMetric(restart_days, 'day', 'mean_seconds'),
+}
+
+
+def live_rows(store: Store, metric: str) -> list[dict]:
+    source = LIVE_METRICS[metric]
+    now = time.time()
+    rows = [{
+        'metric': metric, 'sampled_at': f'{period[source.period_field]}T00:00:00Z', 'day': period[source.period_field],
+        'value': period[source.value_field], 'detail': {}, 'recorded_at': now, 'live': True,
+    } for period in source.read_periods(store)]
+    return sorted(rows, key=lambda row: row['day'])
+
+
+def all_live_rows(store: Store) -> list[dict]:
+    return [row for metric in LIVE_METRICS for row in live_rows(store, metric)]
