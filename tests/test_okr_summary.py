@@ -20,7 +20,7 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
                                  'target': 60,
                                  'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0,
-                                 'live': False, 'fills_in': '', 'trend': None, 'ticket': ''})
+                                 'live': False, 'weekly': False, 'fills_in': '', 'trend': None, 'ticket': ''})
 
     def test_row_without_history_reports_null_not_zero(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
@@ -43,6 +43,8 @@ class OkrSummaryTests(unittest.TestCase):
         now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc).timestamp()
         rows = [row('share', '2026-12-23', 98.0, 14), row('share', today, 0.0, 1)]
         self.assertEqual(build_summary((spec,), rows, now)[0]['value'], 98.0)
+        this_week = [rows[0], {**rows[1], 'value': 97.0, 'weekly': True}]
+        self.assertEqual(build_summary((spec,), this_week, now)[0]['value'], 97.0)
 
     def test_bench_319_trend_compares_the_latest_value_with_the_usual_one(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')

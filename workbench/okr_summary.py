@@ -53,7 +53,8 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
 
 
 def finished_samples(rows: list[dict], metric: str | None, today: str) -> list[dict]:
-    return [row for row in rows if row['metric'] == metric and row['value'] is not None and row['day'] != today]
+    return [row for row in rows if row['metric'] == metric and row['value'] is not None
+            and (row['day'] != today or row.get('weekly'))]
 
 
 def recent_trend(samples: list[dict]) -> dict | None:
@@ -87,6 +88,7 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
         'day': sample['day'] if sample else None,
         'age_hours': age_hours(sample['recorded_at'], now) if sample else None,
         'live': bool(sample and sample.get('live')),
+        'weekly': bool(sample and sample.get('weekly')),
         'fills_in': spec.fills_in,
         'trend': recent_trend(samples),
         'ticket': spec.ticket,

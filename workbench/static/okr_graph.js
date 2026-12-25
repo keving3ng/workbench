@@ -2,9 +2,12 @@ const DAY_MS = 86400000;
 const TREND_MIN_SAMPLES = 5;
 const FALLBACK_WIDTH = 640;
 const NARROW_WIDTH = 420;
-const NARROW_CHART = { height: 190, dates: 3 };
-const WIDE_CHART = { height: 250, dates: 5 };
+const NARROW_CHART = { height: 190 };
+const WIDE_CHART = { height: 250 };
 const MARGIN = { top: 32, right: 14, bottom: 40 };
+const MAX_DATES = 5;
+const MIN_DATES = 2;
+const DATE_GAP = 24;
 const TICK_LETTER_WIDTH = 7;
 const TICK_GAP = 8;
 const VALUE_STEPS = 5;
@@ -120,16 +123,22 @@ function roundStep(range) {
 	return power * ROUND_STEPS.find((step) => step * power >= rough * (1 - Number.EPSILON));
 }
 
-function valueTicks(values) {
+function valueTicks(values, smallestStep) {
 	const flat = Math.min(...values) === Math.max(...values);
 	const covered = flat ? [0, values[0] || 1] : values;
 	const low = Math.min(...covered);
 	const high = Math.max(...covered);
-	const step = roundStep(high - low);
+	const step = Math.max(roundStep(high - low), smallestStep);
 	const decimals = Math.max(0, -Math.floor(Math.log10(step)));
 	const first = Math.floor(low / step);
 	const last = Math.ceil(high / step);
 	return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toFixed(decimals)));
+}
+
+function datesThatFit(frame, span) {
+	const longest = Math.max(dateText(span.from, span).length, dateText(span.to, span).length);
+	const room = Math.floor((frame.right - frame.left) / (longest * TICK_LETTER_WIDTH + DATE_GAP));
+	return Math.min(Math.max(room, MIN_DATES), MAX_DATES);
 }
 
 function dateTicks(span, wanted) {
@@ -147,12 +156,11 @@ function dateText(day, span) {
 
 function frameFor(hostWidth, ticks) {
 	const width = hostWidth || FALLBACK_WIDTH;
-	const { height, dates } = width < NARROW_WIDTH ? NARROW_CHART : WIDE_CHART;
+	const { height } = width < NARROW_WIDTH ? NARROW_CHART : WIDE_CHART;
 	const longestTick = Math.max(...ticks.map((tick) => String(tick).length));
 	return {
 		width,
 		height,
-		dates,
 		left: longestTick * TICK_LETTER_WIDTH + 2 * TICK_GAP,
 		right: width - MARGIN.right,
 		top: MARGIN.top,
@@ -241,8 +249,8 @@ function dateTickPlace(index, count) {
 	return index === count - 1 ? "last" : "middle";
 }
 
-function drawDateAxis(svg, frame, scales, span, title) {
-	const days = dateTicks(span, frame.dates);
+function drawDateAxis(svg, frame, scales, span) {
+	const days = dateTicks(span, datesThatFit(frame, span));
 	svg.append(levelLine(frame, frame.bottom, frame.bottom, "axis"));
 	days.forEach((day, index) => {
 		const x = scales.x(span, day);
@@ -251,7 +259,7 @@ function drawDateAxis(svg, frame, scales, span, title) {
 			textElementAt(dateText(day, span), x, frame.bottom + 2 * TICK_GAP, `tick date-tick ${dateTickPlace(index, days.length)}`),
 		);
 	});
-	svg.append(textElementAt(title, (frame.left + frame.right) / 2, frame.height - TICK_GAP / 2, "axis-title date-title"));
+	svg.append(textElementAt("Date", (frame.left + frame.right) / 2, frame.height - TICK_GAP / 2, "axis-title date-title"));
 }
 
 function drawPart(svg, part, chart, index, plot) {
@@ -282,17 +290,17 @@ function drawChart(host, chart) {
 	}
 	const readout = document.createElement("p");
 	readout.className = "graph-readout";
-	const ticks = valueTicks(chart.parts.flatMap(partValues));
+	const ticks = valueTicks(chart.parts.flatMap(partValues), chart.smallestStep);
 	const frame = frameFor(host.clientWidth, ticks);
 	const scales = scalesFor(frame, ticks);
 	const svg = svgElement("svg", {
 		viewBox: `0 0 ${frame.width} ${frame.height}`,
 		class: "graph",
 		role: "img",
-		"aria-label": `${chart.valueTitle} by ${chart.dateTitle.toLowerCase()}`,
+		"aria-label": `${chart.valueTitle} by date`,
 	});
 	drawValueAxis(svg, frame, scales, ticks, chart.valueTitle);
-	drawDateAxis(svg, frame, scales, chart.span, chart.dateTitle);
+	drawDateAxis(svg, frame, scales, chart.span);
 	chart.parts.forEach((part, index) => drawPart(svg, part, chart, index, { frame, scales, readout }));
 	host.append(svg, readout);
 }

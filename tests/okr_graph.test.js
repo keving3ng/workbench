@@ -36,7 +36,7 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   const host = new Node('div');
   const warm = { name: 'warm', points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` };
   const cold = { name: 'cold', points: five.slice(0, 2), previous: null, target: 4, trend: null, label: (value) => `${value} s` };
-  graph.drawChart(host, { span, previousSpan: null, parts: [warm, cold], valueTitle: 'Seconds', dateTitle: 'Day' });
+  graph.drawChart(host, { span, previousSpan: null, parts: [warm, cold], valueTitle: 'Seconds', smallestStep: 0 });
   const svg = host.children[0];
   const dots = (part) => svg.children.filter((node) => node.attrs.class === `dot ${part}`);
   assert.equal(dots('part-0').length, 5);
@@ -51,7 +51,7 @@ test('a chart keeps week dots and trendline ends inside the plot', () => {
   const host = new Node('div');
   const points = [{ day: '2026-12-14', value: 40, source: 'x' }, { day: '2026-12-21', value: 60, source: 'y' }];
   const part = { name: 'x', points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` };
-  graph.drawChart(host, { span, previousSpan: null, parts: [part], valueTitle: 'Percent', dateTitle: 'Week starting' });
+  graph.drawChart(host, { span, previousSpan: null, parts: [part], valueTitle: 'Percent', smallestStep: 0 });
   const svg = host.children[0];
   const dot = svg.children.find((node) => node.attrs.class === 'dot part-0');
   assert.ok(Number(dot.attrs.cx) >= 28 && Number(dot.attrs.cx) <= 612);
@@ -60,7 +60,12 @@ test('a chart keeps week dots and trendline ends inside the plot', () => {
   const shown = (kind) => svg.children.filter((node) => node.attrs.class.startsWith(kind)).map((node) => node.textContent);
   assert.deepEqual(shown('tick value-tick'), ['0', '200', '400', '600', '800', '1000']);
   assert.deepEqual(shown('tick date-tick'), ['Dec 17', 'Dec 19', 'Dec 20', 'Dec 22', 'Dec 23']);
-  assert.deepEqual(shown('axis-title'), ['Percent', 'Week starting']);
+  graph.drawChart(host, { span: { from: '2026-12-07', to: '2027-01-05' }, previousSpan: null, parts: [part], valueTitle: 'Percent', smallestStep: 0 });
+  const acrossYears = host.children[0].children.filter((node) => node.attrs.class.startsWith('tick date-tick'));
+  assert.equal(acrossYears[0].textContent, 'Dec 7, 2026');
+  const edges = acrossYears.map((node) => node.attrs.x);
+  assert.ok(edges.slice(1).every((x, index) => x - edges[index] > 'Dec 7, 2026'.length * 7));
+  assert.deepEqual(shown('axis-title'), ['Percent', 'Date']);
 });
 
 test('test_bench_321 value ticks are round and cover flat, zero, small and negative values', () => {
@@ -73,6 +78,7 @@ test('test_bench_321 value ticks are round and cover flat, zero, small and negat
     [[0.04, 0.05], [0.04, 0.042, 0.044, 0.046, 0.048, 0.05]],
     [[-40, 396], [-100, 0, 100, 200, 300, 400]],
   ];
-  for (const [values, ticks] of cases) assert.deepEqual(plain(valueTicks(values)), ticks);
+  for (const [values, ticks] of cases) assert.deepEqual(plain(valueTicks(values, 0)), ticks);
+  assert.deepEqual(plain(valueTicks([0, 1], 1)), [0, 1]);
 });
 

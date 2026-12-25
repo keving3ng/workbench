@@ -12,7 +12,6 @@ const UNIT_FORMAT = {
   count: (value) => `${value}`,
 };
 const UNIT_TITLES = { s: 'Seconds', min: 'Minutes', '%': 'Percent', h: 'Hours', $: 'Dollars', count: 'Count' };
-const DATE_TITLES = { day: 'Day', week: 'Week starting' };
 
 function formatValue(entry) {
   if (entry.value === null) return 'No value yet';
@@ -56,7 +55,7 @@ function trendText(entry) {
 }
 
 function ageText(entry) {
-  if (entry.live) return 'worked out live';
+  if (entry.live) return `worked out live · ${entry.weekly ? 'week of ' : ''}${dateText(entry.day, { from: entry.day, to: entry.day })}`;
   if (entry.age_hours === null) return entry.fills_in || 'no recording';
   const overdue = entry.age_hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS;
   const text = entry.age_hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(entry.age_hours)} h ago`;
@@ -125,6 +124,7 @@ const GROUPINGS = ['day', 'week'];
 const WIDE_SCREEN = '(min-width: 1000px) and (min-height: 501px)';
 const selectButtons = new Map();
 let shownGraph = null;
+let drawnWidth = null;
 let summaryEntries = [];
 const graphState = readGraphState(location.search);
 
@@ -240,8 +240,13 @@ function partFor(entry, daily, span, previousSpan) {
   };
 }
 
+function redrawIfWidthChanged() {
+  if (document.getElementById('graph-chart').clientWidth !== drawnWidth) drawGraph();
+}
+
 function drawGraph() {
   if (!shownGraph?.dailyByMetric) return;
+  drawnWidth = document.getElementById('graph-chart').clientWidth;
   const span = currentSpan();
   const previousSpan = previousWindowOf(span);
   const parts = shownGraph.entries.map((entry, index) => partFor(entry, shownGraph.dailyByMetric[index], span, previousSpan));
@@ -250,7 +255,7 @@ function drawGraph() {
     previousSpan,
     parts,
     valueTitle: UNIT_TITLES[shownGraph.entries[0].unit] ?? shownGraph.entries[0].unit,
-    dateTitle: DATE_TITLES[graphState.grouping],
+    smallestStep: shownGraph.entries[0].unit === 'count' ? 1 : 0,
   });
   const short = parts.filter((part) => part.points.length < TREND_MIN_SAMPLES);
   document.getElementById('graph-note').textContent = short.length
@@ -395,6 +400,6 @@ document.getElementById('dash-retry').addEventListener('click', () => {
   load();
 });
 
-addEventListener('resize', drawGraph);
+addEventListener('resize', redrawIfWidthChanged);
 buildRangeBar();
 load();

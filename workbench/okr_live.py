@@ -54,6 +54,7 @@ def live_rows(store: Store, metric: str) -> list[dict]:
     rows = [{
         'metric': metric, 'sampled_at': f'{period[source.period_field]}T00:00:00Z', 'day': period[source.period_field],
         'value': period[source.value_field], 'detail': {}, 'recorded_at': now, 'live': True,
+        'weekly': source.period_field == 'week',
     } for period in source.read_periods(store)]
     return sorted(rows, key=lambda row: row['day'])
 
