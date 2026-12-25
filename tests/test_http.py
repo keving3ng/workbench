@@ -4,7 +4,6 @@ import re
 import sqlite3
 import tempfile
 import time
-import unicodedata
 import unittest
 import urllib.parse
 from collections.abc import Callable
@@ -798,10 +797,8 @@ class HTTP(unittest.TestCase):
         task = self.call('POST','/api/tasks',{'project_id':'app','title':'Plan quokka rollout'})[2]
         self.call('POST','/api/tasks/'+task['id']+'/comments',{'body':'quokka comment'})
         for kind in ('memory','proposal'):
-            created = self.call(
-                'POST','/api/documents',{'project_id':'app','kind':kind,'title':kind,'content':'quokka notes'}
-            )
-            self.assertEqual(created[0],201)
+            note = {'project_id':'app','kind':kind,'title':kind,'content':'quokka notes'}
+            self.assertEqual(self.call('POST','/api/documents',note)[0],201)
         for query,expected in (
             ('memory',[('documents','memory')]),
             ('memories',[('documents','memory')]),
@@ -815,25 +812,13 @@ class HTTP(unittest.TestCase):
                 hits = sorted((item['kind'],item['document_kind']) for item in res['items'])
                 self.assertEqual(hits,expected)
 
-    def test_bench_284_decomposed_unicode_query_finds_composed_title(self) -> None:
+    def test_bench_284_285_unicode_forms_and_underscore_terms_still_match(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})
-        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Update r\u00e9sum\u00e9 template'})[2]
-        hits = {}
-        for form in ('NFC','NFD'):
-            query = urllib.parse.quote(unicodedata.normalize(form,'r\u00e9sum\u00e9'))
-            status,_,res = self.call('GET','/api/search?q='+query)
-            self.assertEqual(status,200)
-            hits[form] = [item['parent_id'] for item in res['items']]
-        self.assertEqual(hits,{'NFC':[task['id']],'NFD':[task['id']]})
-
-    def test_bench_285_underscore_only_term_is_ignored_and_other_terms_match(self) -> None:
-        self.call('POST','/api/projects',{'id':'app','name':'App'})
-        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Fix the parser'})[2]
-        for query in ('fix%20_%20parser','fix%20__%20parser'):
+        task = self.call('POST','/api/tasks',{'project_id':'app','title':'Fix r\u00e9sum\u00e9 parser'})[2]
+        for query in ('r\u00e9sum\u00e9','re\u0301sume\u0301','fix _ parser','fix __ parser'):
             with self.subTest(query=query):
-                status,_,res = self.call('GET','/api/search?q='+query)
-                self.assertEqual(status,200)
-                self.assertEqual([item['parent_id'] for item in res['items']],[task['id']])
+                status,_,res = self.call('GET','/api/search?q='+urllib.parse.quote(query))
+                self.assertEqual((status,[item['parent_id'] for item in res['items']]),(200,[task['id']]))
         self.assertEqual(self.call('GET','/api/search?q=___')[0],400)
 
     def test_workspace_initiative_without_project_over_http(self) -> None:
