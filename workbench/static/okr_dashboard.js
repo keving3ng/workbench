@@ -1,6 +1,8 @@
 const DAILY_INTERVAL_HOURS = 24;
 const OVERDUE_INTERVALS = 2;
 const SECONDS_PER_HOUR = 3600;
+const NEAR_TARGET_SHARE = 0.2;
+const STATUS_WORDS = { green: 'On target', yellow: 'Just off target', red: 'Off target' };
 const UNIT_FORMAT = {
   s: (value) => `${Math.round(value)} s`,
   min: (value) => `${value} min`,
@@ -15,17 +17,40 @@ function formatValue(entry) {
   return UNIT_FORMAT[entry.unit] ? UNIT_FORMAT[entry.unit](entry.value) : `${entry.value} ${entry.unit}`;
 }
 
+function missesTarget(entry) {
+  return entry.direction === 'lower' ? entry.value > entry.target : entry.value < entry.target;
+}
+
 function targetStatus(entry) {
   if (entry.value === null || entry.target === null || !entry.direction) return 'none';
-  const meets = entry.direction === 'lower' ? entry.value <= entry.target : entry.value >= entry.target;
-  return meets ? 'on' : 'off';
+  if (!missesTarget(entry)) return 'green';
+  const miss = Math.abs(entry.value - entry.target);
+  return miss <= NEAR_TARGET_SHARE * Math.abs(entry.target) ? 'yellow' : 'red';
+}
+
+function isOffTarget(entry) {
+  return ['yellow', 'red'].includes(targetStatus(entry));
 }
 
 function targetText(entry, status) {
   if (entry.target === null || !entry.direction) return 'No target yet';
   if (status === 'none') return 'No value yet';
   const comparison = entry.direction === 'lower' ? 'under' : 'at least';
-  return `${status === 'on' ? 'On target' : 'Off target'} · ${comparison} ${entry.target}${entry.unit === '%' ? '%' : ''}`;
+  return `${STATUS_WORDS[status]} · ${comparison} ${formatValue({ value: entry.target, unit: entry.unit })}`;
+}
+
+function trendVerdict(entry) {
+  if (!entry.direction || entry.trend.change === 'flat') return '';
+  const improving = (entry.direction === 'lower') === (entry.trend.change === 'down');
+  return improving ? 'better' : 'worse';
+}
+
+function trendText(entry) {
+  const usual = formatValue({ value: entry.trend.usual, unit: entry.unit });
+  if (entry.trend.change === 'flat') return `→ Steady, usually ${usual}`;
+  const verdict = trendVerdict(entry);
+  const movement = entry.trend.change === 'up' ? '▲ Up' : '▼ Down';
+  return `${movement} from the usual ${usual}${verdict ? ` · ${verdict}` : ''}`;
 }
 
 function ageText(entry) {
@@ -44,37 +69,55 @@ function groupByCategory(entries) {
   return groups;
 }
 
+function textElement(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function nameElement(entry) {
+  if (!entry.metric) return textElement('div', 'name', entry.title);
+  const button = textElement('button', 'name', entry.title);
+  button.type = 'button';
+  button.setAttribute('aria-pressed', 'false');
+  button.addEventListener('click', () => {
+    selectOkr(entry);
+    writeGraphState();
+  });
+  selectButtons.set(entry.metric, button);
+  return button;
+}
+
+function rawRowLink(entry) {
+  const link = textElement('a', '', 'Raw row');
+  link.href = `/okr#okr-${entry.ticket.toLowerCase()}`;
+  return link;
+}
+
 function tileElement(entry) {
   const status = targetStatus(entry);
   const overdue = entry.age_hours !== null && entry.age_hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS;
-  const tile = document.createElement('div');
-  tile.className = `dash-tile${status === 'off' ? ' off' : ''}`;
-  tile.innerHTML = `<div class="name"></div><div class="value"></div>`
-    + `<div class="status ${status}"></div><div class="age${overdue ? ' overdue' : ''}"></div>`;
-  tile.children[0].textContent = entry.title;
-  tile.children[1].textContent = formatValue(entry);
-  tile.children[2].textContent = targetText(entry, status);
-  tile.children[3].textContent = ageText(entry);
-  if (entry.ticket) {
-    const link = document.createElement('a');
-    link.href = `/okr#okr-${entry.ticket.toLowerCase()}`;
-    link.textContent = 'Raw row';
-    tile.appendChild(link);
-  }
-  if (entry.metric) {
-    tile.appendChild(graphButton(entry, tile));
-  } else {
-    const none = document.createElement('div');
-    none.className = 'age';
-    none.textContent = 'No history kept';
-    tile.appendChild(none);
-  }
+  const tile = textElement('div', `dash-tile ${status}`, '');
+  tile.append(
+    nameElement(entry),
+    textElement('div', 'value', formatValue(entry)),
+    textElement('div', `status ${status}`, targetText(entry, status)),
+  );
+  if (entry.trend) tile.append(textElement('div', `trend ${trendVerdict(entry)}`, trendText(entry)));
+  else if (entry.value !== null) tile.append(textElement('div', 'trend', 'Too few recordings for a trend'));
+  tile.append(textElement('div', `age${overdue ? ' overdue' : ''}`, ageText(entry)));
+  if (!entry.metric) tile.append(textElement('div', 'age', 'No history kept'));
+  if (entry.ticket) tile.append(rawRowLink(entry));
   return tile;
 }
 
 const GRAPH_RANGES = [7, 30, 90];
+const LEGEND = 'Solid: recorded values · grey dashed: previous period · red or blue dashed: target · amber: trend';
 const GROUPINGS = ['day', 'week'];
-const openGraphs = new Set();
+const WIDE_SCREEN = '(min-width: 1000px)';
+const selectButtons = new Map();
+let shownGraph = null;
 let summaryEntries = [];
 const graphState = readGraphState(location.search);
 
@@ -100,6 +143,7 @@ function readGraphState(search) {
     custom: validCustom(params.get('from'), params.get('to')),
     grouping: GROUPINGS.includes(params.get('grouping')) ? params.get('grouping') : 'day',
     compare: params.get('compare') === '1',
+    okr: params.get('okr'),
     endDay: yesterdayDay(),
   };
 }
@@ -114,6 +158,7 @@ function writeGraphState() {
   }
   params.set('grouping', graphState.grouping);
   if (graphState.compare) params.set('compare', '1');
+  if (graphState.okr) params.set('okr', graphState.okr);
   history.replaceState(null, '', `?${params}`);
 }
 
@@ -125,26 +170,7 @@ function changeGraphs(change) {
   Object.assign(graphState, change);
   writeGraphState();
   syncRangeBar();
-  for (const graph of openGraphs) graph.redraw();
-}
-
-function graphButton(entry, tile) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'graph-open';
-  button.textContent = 'Graph';
-  let open = null;
-  button.addEventListener('click', () => {
-    if (open) {
-      open.close();
-      open = null;
-      button.textContent = 'Graph';
-      return;
-    }
-    open = openGraph(entry, tile);
-    button.textContent = 'Hide graph';
-  });
-  return button;
+  drawGraph();
 }
 
 function partEntriesFor(entry) {
@@ -152,46 +178,47 @@ function partEntriesFor(entry) {
   return siblings.length ? siblings : [entry];
 }
 
-function openGraph(entry, tile) {
-  const panel = document.createElement('div');
-  panel.className = 'dash-graph';
-  const chart = document.createElement('div');
-  const note = document.createElement('p');
-  note.className = 'muted';
-  panel.append(chart, note, legendElement());
-  tile.classList.add('has-graph');
-  tile.appendChild(panel);
-  const graph = { entries: partEntriesFor(entry), dailyByMetric: null, redraw: () => drawGraph(graph, chart, note) };
-  openGraphs.add(graph);
-  loadHistory(graph, chart);
-  return {
-    close: () => {
-      openGraphs.delete(graph);
-      panel.remove();
-      tile.classList.remove('has-graph');
-    },
-  };
+function selectOkr(entry) {
+  graphState.okr = entry.metric;
+  for (const [metric, button] of selectButtons) {
+    button.setAttribute('aria-pressed', String(metric === entry.metric));
+  }
+  shownGraph = { entries: partEntriesFor(entry), dailyByMetric: null };
+  document.getElementById('graph-title').textContent = entry.title;
+  showPartKey(shownGraph.entries);
+  loadHistory(shownGraph);
 }
 
-function legendElement() {
-  const legend = document.createElement('p');
-  legend.className = 'graph-legend muted';
-  legend.textContent = 'Solid lines: recorded values, green for the first part and blue for the second · '
-    + 'grey dashed: previous period · dashed red or blue: target · amber: trend';
-  return legend;
+function showPartKey(entries) {
+  const key = document.getElementById('graph-key');
+  key.replaceChildren();
+  if (entries.length < 2) return;
+  entries.forEach((entry, index) => key.append(textElement('span', `part-${index}`, entry.title)));
 }
 
-async function loadHistory(graph, chart) {
+function firstEntryToShow(entries) {
+  const withHistory = entries.filter((entry) => entry.metric);
+  return withHistory.find((entry) => entry.metric === graphState.okr)
+    ?? withHistory.find((entry) => targetStatus(entry) === 'red')
+    ?? withHistory.find(isOffTarget)
+    ?? withHistory[0];
+}
+
+async function loadHistory(graph) {
+  const chart = document.getElementById('graph-chart');
+  document.getElementById('graph-note').textContent = '';
+  chart.replaceChildren();
   chart.textContent = 'Loading…';
   const reports = await Promise.all(graph.entries.map((entry) => (
     WorkbenchConnection.readWorkbench(`/okr/history?metric=${encodeURIComponent(entry.metric)}`)
   )));
+  if (graph !== shownGraph) return;
   if (reports.some((report) => !report.loaded)) {
-    chart.textContent = 'Could not load this graph.';
+    chart.textContent = 'Could not load this graph. Click the card to try again.';
     return;
   }
   graph.dailyByMetric = reports.map((report) => dailyPoints(report.result));
-  graph.redraw();
+  drawGraph();
 }
 
 function partFor(entry, daily, span, previousSpan) {
@@ -206,14 +233,14 @@ function partFor(entry, daily, span, previousSpan) {
   };
 }
 
-function drawGraph(graph, chart, note) {
-  if (!graph.dailyByMetric) return;
+function drawGraph() {
+  if (!shownGraph?.dailyByMetric) return;
   const span = currentSpan();
   const previousSpan = previousWindowOf(span);
-  const parts = graph.entries.map((entry, index) => partFor(entry, graph.dailyByMetric[index], span, previousSpan));
-  drawChart(chart, { span, previousSpan, parts });
+  const parts = shownGraph.entries.map((entry, index) => partFor(entry, shownGraph.dailyByMetric[index], span, previousSpan));
+  drawChart(document.getElementById('graph-chart'), { span, previousSpan, parts });
   const short = parts.filter((part) => part.points.length < TREND_MIN_SAMPLES);
-  note.textContent = short.length
+  document.getElementById('graph-note').textContent = short.length
     ? `Trendline needs ${TREND_MIN_SAMPLES} or more samples; ${short.map((part) => `${part.name} has ${part.points.length}`).join(', ')}.`
     : '';
 }
@@ -268,11 +295,22 @@ function buildRangeBar() {
   compare.type = 'checkbox';
   compare.id = 'graph-compare';
   compare.addEventListener('change', () => changeGraphs({ compare: compare.checked }));
-  bar.append(labelled('From', from), labelled('To', to), labelled('Group by', grouping), labelled('Compare previous period', compare));
-  const status = document.createElement('p');
+  const status = textElement('p', 'muted', '');
   status.id = 'graph-range';
-  status.className = 'muted';
-  bar.appendChild(status);
+  const note = textElement('p', 'muted', '');
+  note.id = 'graph-note';
+  const options = document.createElement('details');
+  options.open = matchMedia(WIDE_SCREEN).matches;
+  options.append(
+    textElement('summary', '', 'More options'),
+    labelled('From', from),
+    labelled('To', to),
+    labelled('Group by', grouping),
+    labelled('Compare previous period', compare),
+    note,
+    textElement('p', 'muted', LEGEND),
+  );
+  bar.append(status, options);
   syncRangeBar();
 }
 
@@ -291,15 +329,20 @@ function syncRangeBar() {
   document.getElementById('graph-range').textContent = `Showing ${span.from} to ${span.to} (${windowLength(span)} days)`;
 }
 
+function statusCounts(entries) {
+  const count = (status) => entries.filter((entry) => targetStatus(entry) === status).length;
+  return `${count('red')} red · ${count('yellow')} yellow · ${count('green')} green · ${count('none')} without a status`;
+}
+
 function categorySummary(entries) {
-  const off = entries.filter((entry) => targetStatus(entry) === 'off').length;
+  const off = entries.filter(isOffTarget).length;
   return off ? `${off} off target` : 'nothing off target';
 }
 
-function categoryElement(category, entries) {
+function categoryElement(category, entries, shownFirst) {
   const details = document.createElement('details');
   details.className = 'dash-category';
-  details.open = entries.some((entry) => targetStatus(entry) === 'off');
+  details.open = entries.some((entry) => isOffTarget(entry) || entry === shownFirst);
   const summary = document.createElement('summary');
   summary.textContent = `${category} · ${entries.length} OKRs · ${categorySummary(entries)}`;
   const grid = document.createElement('div');
@@ -312,12 +355,15 @@ function categoryElement(category, entries) {
 
 function renderDashboard(entries) {
   summaryEntries = entries;
+  selectButtons.clear();
+  const shownFirst = firstEntryToShow(entries);
   const host = document.getElementById('dash-categories');
   host.replaceChildren();
   for (const [category, group] of groupByCategory(entries)) {
-    host.appendChild(categoryElement(category, group));
+    host.appendChild(categoryElement(category, group, shownFirst));
   }
-  document.getElementById('dash-status').textContent = `${entries.length} OKRs · live from Workbench`;
+  document.getElementById('dash-status').textContent = `${entries.length} OKRs · ${statusCounts(entries)}`;
+  if (shownFirst) selectOkr(shownFirst);
 }
 
 async function load() {

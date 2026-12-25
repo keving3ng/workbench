@@ -4,31 +4,38 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { Node, flushPromises } = require('./dom_stub.js');
 
-function loadDashboard(entries) {
-  const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range'];
+function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }) } = {}) {
+  const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
   const byId = Object.fromEntries(ids.map((id) => [id, new Node('div')]));
   const document = {
     getElementById: (id) => byId[id],
     querySelectorAll: () => [],
     createElement: (tag) => new Node(tag),
+    createElementNS: (namespace, tag) => new Node(tag),
   };
+  const addresses = [];
   const context = {
     document,
     AbortSignal: { timeout: () => undefined },
     fetch: async () => ({}),
-    location: { search: '' },
-    history: { replaceState: () => undefined },
+    location: { search },
+    matchMedia: () => ({ matches: false }),
+    history: { replaceState: (state, title, address) => addresses.push(address) },
     URLSearchParams,
     console,
     WorkbenchConnection: {
       timeoutFor: () => 1000,
-      readWorkbench: async () => ({ loaded: true, result: { okrs: entries } }),
+      readWorkbench: async (path) => (path === '/okr/summary' ? { loaded: true, result: { okrs: entries } } : readHistory(path)),
     },
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync('workbench/static/okr_graph.js', 'utf8'), context);
   vm.runInContext(fs.readFileSync('workbench/static/okr_dashboard.js', 'utf8'), context);
-  return { context, host: byId['dash-categories'], retry: byId['dash-retry'] };
+  const host = byId['dash-categories'];
+  const cards = () => host.children.flatMap((category) => category.children[1].children);
+  const card = (title) => cards().find((tile) => tile.children[0].textContent === title);
+  const selected = () => cards().map((tile) => tile.children[0]).filter((name) => name.attrs['aria-pressed'] === 'true').map((name) => name.textContent);
+  return { host, byId, card, selected, addresses };
 }
 
 function madeUpEntries(count, categories) {
@@ -53,7 +60,61 @@ test('dashboard renders every OKR, folds categories, opens only off-target ones 
   const byName = Object.fromEntries(host.children.map((node) => [node.children[0].textContent, node]));
   assert.equal(byName['Calm · 1 OKRs · nothing off target'].open, false);
   assert.equal(byName['Busy · 1 OKRs · 1 off target'].open, true);
-  const tile = byName['X · 1 OKRs · nothing off target'].children[1].children[0];
-  assert.equal(tile.children[1].textContent, 'No value yet');
-  assert.equal(tile.children[3].textContent, 'no recording');
+  const texts = byName['X · 1 OKRs · nothing off target'].children[1].children[0].children.map((node) => node.textContent);
+  assert.ok(texts.includes('No value yet') && texts.includes('no recording'));
+});
+
+const okr = (title, fields = {}) => ({
+  title, metric: title.toLowerCase(), category: 'Runners', unit: 's', target: 60, direction: 'lower', value: 10, trend: null, age_hours: 1, ticket: title, ...fields,
+});
+
+test('test_bench_319 clicking a card shows it in the one graph, marks it and keeps it in the address', async () => {
+  const entries = [okr('Slow', { value: 200 }), okr('Fast'), okr('Unkept', { metric: null })];
+  const page = loadDashboard(entries, { search: '?days=7&grouping=week' });
+  await flushPromises();
+  assert.deepEqual(page.selected(), ['Slow']);
+  page.card('Fast').children[0].click();
+  assert.deepEqual(page.selected(), ['Fast']);
+  assert.equal(page.byId['graph-title'].textContent, 'Fast');
+  assert.equal(page.addresses.at(-1), '?days=7&grouping=week&okr=fast');
+  assert.equal(page.card('Unkept').children[0].listeners.click, undefined);
+  const shared = loadDashboard([...entries, okr('Calm', { category: 'Folded' })], { search: '?okr=calm' });
+  await flushPromises();
+  assert.deepEqual(shared.selected(), ['Calm']);
+  assert.equal(shared.host.children[1].open, true);
+});
+
+test('test_bench_319 a slow earlier graph never replaces the card clicked last', async () => {
+  const waiting = {};
+  const readHistory = (path) => new Promise((resolve) => { waiting[path.split('=')[1]] = resolve; });
+  const page = loadDashboard([okr('First'), okr('Second')], { readHistory });
+  await flushPromises();
+  page.card('Second').children[0].click();
+  waiting.second({ loaded: true, result: [] });
+  await flushPromises();
+  waiting.first({ loaded: false });
+  await flushPromises();
+  assert.equal(page.byId['graph-chart'].textContent, 'No recordings in this range.');
+});
+
+test('test_bench_319 status light and trend say how each OKR is doing', async () => {
+  const cases = [
+    [{ value: 60 }, 'green', 'On target · under 60 s'],
+    [{ value: 72 }, 'yellow', 'Just off target · under 60 s'],
+    [{ value: 73 }, 'red', 'Off target · under 60 s'],
+    [{ value: 48, direction: 'higher' }, 'yellow', 'Just off target · at least 60 s'],
+    [{ value: 1, target: 0 }, 'red', 'Off target · under 0 s'],
+    [{ target: null }, 'none', 'No target yet'],
+    [{ value: null }, 'none', 'No value yet'],
+    [{ trend: { change: 'up', usual: 5 } }, 'trend worse', '▲ Up from the usual 5 s · worse'],
+    [{ trend: { change: 'up', usual: 5 }, direction: 'higher' }, 'trend better', '▲ Up from the usual 5 s · better'],
+    [{ trend: { change: 'down', usual: 5 }, direction: null }, 'trend ', '▼ Down from the usual 5 s'],
+    [{ trend: { change: 'flat', usual: 5 } }, 'trend ', '→ Steady, usually 5 s'],
+  ];
+  const page = loadDashboard(cases.map(([fields], index) => okr(`Case ${index}`, fields)));
+  await flushPromises();
+  cases.forEach(([, className, text], index) => {
+    const shown = page.card(`Case ${index}`).children.findLast((node) => node.textContent === text);
+    assert.ok(shown.className.endsWith(className), `${text}: ${shown.className}`);
+  });
 });

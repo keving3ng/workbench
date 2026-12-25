@@ -20,7 +20,7 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
                                  'target': 60,
                                  'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0,
-                                 'ticket': ''})
+                                 'trend': None, 'ticket': ''})
 
     def test_row_without_history_reports_null_not_zero(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
@@ -43,6 +43,21 @@ class OkrSummaryTests(unittest.TestCase):
         now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc).timestamp()
         rows = [row('share', '2026-12-23', 98.0, 14), row('share', today, 0.0, 1)]
         self.assertEqual(build_summary((spec,), rows, now)[0]['value'], 98.0)
+
+    def test_bench_319_trend_compares_the_latest_value_with_the_usual_one(self) -> None:
+        spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
+        cases = (
+            ([40.0, 50.0, 400.0], None),
+            ([40.0, None, 50.0, 48.0, 400.0], {'change': 'up', 'usual': 48.0}),
+            ([40.0, 50.0, 48.0, 20.0], {'change': 'down', 'usual': 48.0}),
+            ([40.0, 50.0, 48.0, 50.0], {'change': 'flat', 'usual': 48.0}),
+            ([0.0, 0.0, 0.0, 0.0], {'change': 'flat', 'usual': 0.0}),
+            ([900.0, 900.0, *[10.0] * 7, 20.0], {'change': 'up', 'usual': 10.0}),
+        )
+        for values, trend in cases:
+            with self.subTest(values=values):
+                rows = [row('pickup', f'2026-12-{day:02d}', value, 1) for day, value in enumerate(values, 1)]
+                self.assertEqual(build_summary((spec,), rows, NOW)[0]['trend'], trend)
 
     def test_scales_to_sixty_okrs_in_eight_categories_without_code_changes(self) -> None:
         specs = tuple(

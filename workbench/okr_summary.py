@@ -1,9 +1,13 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from statistics import median
 
 SECONDS_PER_HOUR = 3600.0
 LOWER_IS_BETTER = 'lower'
 HIGHER_IS_BETTER = 'higher'
+TREND_SAMPLES = 7
+TREND_MIN_SAMPLES = 3
+STEADY_SHARE = 0.05
 
 
 @dataclass(frozen=True)
@@ -42,11 +46,19 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
 )
 
 
-def latest_sample(rows: list[dict], metric: str, today: str) -> dict | None:
-    for row in reversed(rows):
-        if row['metric'] == metric and row['value'] is not None and row['day'] != today:
-            return row
-    return None
+def finished_samples(rows: list[dict], metric: str | None, today: str) -> list[dict]:
+    return [row for row in rows if row['metric'] == metric and row['value'] is not None and row['day'] != today]
+
+
+def recent_trend(samples: list[dict]) -> dict | None:
+    earlier = [sample['value'] for sample in samples[:-1]][-TREND_SAMPLES:]
+    if len(earlier) < TREND_MIN_SAMPLES:
+        return None
+    usual = round(median(earlier), 1)
+    moved = samples[-1]['value'] - usual
+    if abs(moved) <= STEADY_SHARE * abs(usual):
+        return {'change': 'flat', 'usual': usual}
+    return {'change': 'up' if moved > 0 else 'down', 'usual': usual}
 
 
 def age_hours(recorded_at: float, now: float) -> float:
@@ -55,7 +67,8 @@ def age_hours(recorded_at: float, now: float) -> float:
 
 def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
     today = datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%d')
-    sample = latest_sample(rows, spec.metric, today) if spec.metric else None
+    samples = finished_samples(rows, spec.metric, today)
+    sample = samples[-1] if samples else None
     return {
         'title': spec.title,
         'metric': spec.metric,
@@ -66,6 +79,7 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
         'value': sample['value'] if sample else None,
         'day': sample['day'] if sample else None,
         'age_hours': age_hours(sample['recorded_at'], now) if sample else None,
+        'trend': recent_trend(samples),
         'ticket': spec.ticket,
     }
 
