@@ -44,12 +44,8 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   assert.ok(svg.children.some((node) => node.attrs.class === 'target part-1'));
   const drawnTrend = svg.children.find((node) => node.attrs.class === 'trend part-0');
   assert.equal(drawnTrend.attrs.x2, dots('part-0')[4].attrs.cx);
-  const labels = () => host.children[0].children.filter((node) => node.attrs.class.startsWith('target-label'));
-  assert.deepEqual(labels().map((node) => `${node.textContent} ${node.attrs.class}`), [
-    'cold target 4 s target-label part-1', 'warm target 3 s target-label part-0',
-  ]);
-  graph.drawChart(host, { span, previousSpan: null, parts: [{ ...warm, target: 4 }, cold], valueTitle: 'Seconds', smallestStep: 0 });
-  assert.ok(Math.abs(labels()[0].attrs.y - labels()[1].attrs.y) >= 14, 'BENCH-327: equal targets keep readable labels');
+  const lineKey = host.children[1].children.map((node) => `${node.className}: ${node.textContent}`);
+  assert.deepEqual(lineKey, ['recorded: Recorded', 'target part-0: warm target 3 s', 'target part-1: cold target 4 s', 'trend: Trend']);
 });
 
 test('a chart keeps week dots and trendline ends inside the plot', () => {

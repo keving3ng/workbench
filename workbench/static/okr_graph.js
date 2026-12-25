@@ -13,9 +13,6 @@ const TICK_GAP = 8;
 const VALUE_STEPS = 5;
 const ROUND_STEPS = [1, 2, 5, 10];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const TARGET_LABEL_RISE = 5;
-const TARGET_LABEL_DROP = 14;
-const TARGET_LABEL_ROOM = 24;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function shiftDay(day, offset) {
@@ -265,37 +262,23 @@ function drawDateAxis(svg, frame, scales, span) {
 	svg.append(textElementAt("Date", (frame.left + frame.right) / 2, frame.height - TICK_GAP / 2, "axis-title date-title"));
 }
 
-function drawTargetLabels(svg, frame, scales, parts) {
-	const highestFirst = parts
-		.filter((part) => part.target !== null)
-		.map((part) => ({ part, level: scales.y(part.target) }))
-		.sort((a, b) => a.level - b.level);
-	let previousY = Number.NEGATIVE_INFINITY;
-	for (const { part, level } of highestFirst) {
-		const aboveLine = level - TARGET_LABEL_RISE;
-		const crowded = aboveLine - previousY < TARGET_LABEL_ROOM;
-		const y = crowded ? Math.max(level, previousY) + TARGET_LABEL_DROP : aboveLine;
-		const text = `${part.shortName} target ${part.label(part.target)}`.trim();
-		svg.append(textElementAt(text, frame.left + TICK_GAP, y, `target-label part-${part.slot}`));
-		previousY = y;
-	}
+function lineKeyItem(className, text) {
+	const item = document.createElement("span");
+	item.className = className;
+	item.textContent = text;
+	return item;
 }
 
 function lineKey(parts) {
-	const kinds = [
-		["recorded", "Recorded", true],
-		["target", "Target", parts.some((part) => part.target !== null)],
-		["trend", "Trend", parts.some((part) => part.trend)],
-		["previous", "Previous period", parts.some((part) => part.previous?.length)],
-	];
 	const key = document.createElement("p");
 	key.className = "line-key";
-	for (const [kind, text] of kinds.filter(([, , drawn]) => drawn)) {
-		const item = document.createElement("span");
-		item.className = kind;
-		item.textContent = text;
-		key.append(item);
+	key.append(lineKeyItem("recorded", "Recorded"));
+	for (const part of parts.filter((candidate) => candidate.target !== null)) {
+		const text = part.shortName ? `${part.shortName} target` : "Target";
+		key.append(lineKeyItem(`target part-${part.slot}`, `${text} ${part.label(part.target)}`));
 	}
+	if (parts.some((part) => part.trend)) key.append(lineKeyItem("trend", "Trend"));
+	if (parts.some((part) => part.previous?.length)) key.append(lineKeyItem("previous", "Previous period"));
 	return key;
 }
 
@@ -345,7 +328,6 @@ function drawChart(host, chart) {
 	});
 	drawValueAxis(svg, frame, scales, ticks, chart.valueTitle);
 	drawDateAxis(svg, frame, scales, chart.span);
-	drawTargetLabels(svg, frame, scales, chart.parts);
 	for (const part of chart.parts) drawPart(svg, part, chart, { frame, scales, readout });
 	host.append(svg, lineKey(chart.parts), readout);
 }
