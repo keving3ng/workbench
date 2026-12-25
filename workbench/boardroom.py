@@ -528,8 +528,10 @@ def confirmed_questions(db: sqlite3.Connection) -> list[dict]:
 
 def shown_at(db: sqlite3.Connection, ask_id: str) -> float | None:
     row = db.execute(
-        "SELECT min(created_at) AS shown FROM boardroom_records WHERE kind = 'ask_shown' AND subject_key = ?",
-        (ask_id,),
+        """SELECT min(created_at) AS shown FROM boardroom_records WHERE kind = 'ask_shown' AND subject_key = ?
+        AND rowid > COALESCE((SELECT max(rowid) FROM boardroom_records
+            WHERE kind = 'ask_hidden' AND subject_key = ?), 0)""",
+        (ask_id, ask_id),
     ).fetchone()
     return row['shown']
 
@@ -540,9 +542,18 @@ def record_shown(db: sqlite3.Connection, asks: list[dict]) -> None:
             insert_record(db, 'ask_shown', view['id'], {'ask': view['id']}, 'system')
 
 
+def restart_hidden_clocks(db: sqlite3.Connection, questions: list[dict]) -> None:
+    for view in questions:
+        if shown_at(db, view['id']) is not None:
+            insert_record(db, 'ask_hidden', view['id'], {'ask': view['id']}, 'system')
+
+
 def lapsed_questions(db: sqlite3.Connection, now: float) -> list[dict]:
     lapsed = []
-    for view in next_question(confirmed_questions(db)):
+    questions = confirmed_questions(db)
+    head = next_question(questions)
+    restart_hidden_clocks(db, [view for view in questions if view not in head])
+    for view in head:
         shown = shown_at(db, view['id'])
         if view['body']['kind'] == LAPSING_KIND and shown is not None and now - shown >= LAPSE_SECONDS:
             lapsed.append(view)

@@ -304,6 +304,8 @@ class BoardroomQuestions(unittest.TestCase):
                     self.confirm(money['id'])
                     self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'hidden behind another')
                     self.store.withdraw_question(money['id'], 'human', None, 'next case')
+                    self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'the clock restarts')
+                    self.store.list_open_asks(human=True, seen_by_kevin=True)
                 self.assertEqual(ask['id'] in self.store.take_lapsed_recommendations(later), lapses)
                 if lapses:
                     ticket = self.store.detail(ask['body']['task_id'])
