@@ -91,6 +91,34 @@ test('test_bench_319 clicking a card shows it in the one graph, marks it and kee
   assert.equal(shared.host.children[1].open, true);
 });
 
+test('test_bench_327 a graph with two series can show either one, in its own color and scale', async () => {
+  const entries = [['Pickup, p95 warm', 's'], ['Pickup, p95 cold', 's'], ['Pickup jobs', 'count']]
+    .map(([title, unit]) => okr(title, { ticket: 'BENCH-207', unit }));
+  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const readHistory = async (path) => ({ loaded: true, result: [{ day, value: path.endsWith('warm') ? 396 : 40, recorded_at: 0 }] });
+  const page = loadDashboard(entries, { search: '?days=7&series=pickup%2C%20p95%20cold', readHistory });
+  await flushPromises();
+  const drawn = (kind) => page.byId['graph-chart'].children[0].children.filter((node) => node.attrs.class.startsWith(kind));
+  const dots = () => drawn('dot').map((node) => node.attrs.class);
+  const titleAndTop = () => [page.byId['graph-title'].textContent, drawn('tick value-tick').at(-1).textContent];
+  const buttons = () => page.byId['graph-key'].children;
+  const show = (text) => buttons().find((button) => button.textContent === text).click();
+  const pressed = () => buttons().filter((button) => button.attrs['aria-pressed'] === 'true').map((button) => button.textContent);
+  assert.deepEqual([dots(), titleAndTop(), page.selected(), pressed()], [['dot part-1'], ['Pickup, p95 cold', '60'], ['Pickup, p95 cold'], ['cold']]);
+  show('Show all');
+  assert.deepEqual([dots(), titleAndTop(), pressed()], [['dot part-0', 'dot part-1'], ['Pickup, p95', '400'], ['Show all']]);
+  show('warm');
+  assert.deepEqual([dots(), titleAndTop()], [['dot part-0'], ['Pickup, p95 warm', '400']]);
+  assert.match(page.addresses.at(-1), /&series=pickup%2C\+p95\+warm$/);
+  page.card('Pickup, p95 cold').children[0].click();
+  await flushPromises();
+  assert.deepEqual([dots(), pressed()], [['dot part-0', 'dot part-1'], ['Show all']]);
+  assert.doesNotMatch(page.addresses.at(-1), /series/);
+  page.card('Pickup jobs').children[0].click();
+  await flushPromises();
+  assert.deepEqual([dots(), buttons().length], [['dot part-0'], 0]);
+});
+
 test('test_bench_319 a slow earlier graph never replaces the card clicked last', async () => {
   const waiting = {};
   const readHistory = (path) => new Promise((resolve) => { waiting[path.split('=')[1]] = resolve; });

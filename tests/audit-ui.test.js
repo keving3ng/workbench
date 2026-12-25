@@ -14,13 +14,13 @@ function harness(){
     document:{createTextNode:text=>new Node('text',text)},time:()=>'',duration:()=>'',labels:require('../workbench/static/labels.js'),
     openTask:()=>{},load:async()=>{},api:(...args)=>c.api(...args),onTypeChange:()=>c.onTypeChange(),
     selectedProject:()=>c.selected,currentSequence:()=>c.sequence,currentView:()=>'audit'});
+  c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:c.audit.state.type});c.request=String(c.audit.query());};
   c.audit.state.type='review';
   return {context:c,nodes,audit:c.audit};
 }
 function find(node,tag){return node.tag===tag?node:node.children?.map(child=>find(child,tag)).find(Boolean);}
 test('audit control is accessible and changing type resets cursor before requesting fresh data',async()=>{
   const {context:c,nodes,audit}=harness();audit.state.items=[{id:20}];audit.state.before=10;
-  c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:audit.state.type});c.request=String(audit.query());};
   audit.state.items=[];audit.render();const select=find(nodes['#task-list'],'select');nodes['#audit-event-type']=select;
   assert.equal(select.attrs['aria-label'],'Filter audit activity type');assert.equal(select.value,'review');
   select.value='completed';await select.onchange();
@@ -38,37 +38,18 @@ test('older audit pages keep project/type filters and discard a stale response a
 });
 test('slate announcements render task links, complexity, time budget, and are filterable',async()=>{
   const {context:c,nodes,audit}=harness();
-  audit.state.items=[{
-    id:55,
-    kind:'slate',
-    actor:'agent-1',
-    project_id:'bench',
-    task_id:'BENCH-65',
-    metadata:{
-      task_ids:['BENCH-65','BENCH-59'],
-      total_complexity:6,
-      time_budget_hours:3,
-      rationale:'Focused on priority MCP tools'
-    },
-    created_at:0
-  }];
+  const metadata={task_ids:['BENCH-65','BENCH-59'],total_complexity:6,time_budget_hours:3,rationale:'Focused on priority MCP tools'};
+  audit.state.items=[{id:55,kind:'slate',actor:'agent-1',project_id:'bench',task_id:'BENCH-65',metadata,created_at:0}];
   audit.render();
-  const list=find(nodes['#task-list'],'ol');
-  assert.ok(list);
-  const entry=list.children[0];
-  assert.ok(entry);
+  const entry=find(nodes['#task-list'],'ol').children[0];
   const title=entry.children[0];
   assert.ok(title.children[0].textContent.includes('agent-1 announced a 6-point slate (3h): '));
   assert.equal(title.children.filter(ch=>ch.tag==='a').map(ch=>ch.textContent).join(','),'BENCH-65,BENCH-59');
-  const rationale=entry.children.find(ch=>ch.tag==='p'&&ch.textContent.includes('Rationale: Focused on priority MCP tools'));
-  assert.ok(rationale);
-
-  c.onTypeChange=async()=>{c.url=navigation.build({view:'audit',project:c.selected,auditType:audit.state.type});c.request=String(audit.query());};
+  assert.ok(entry.children.some(ch=>ch.tag==='p'&&ch.textContent.includes('Rationale: Focused on priority MCP tools')));
   const select=find(nodes['#task-list'],'select');
   select.value='slate';
   await select.onchange();
   assert.equal(c.request,'limit=50&project_id=bench&event_type=slate');
-  assert.equal(navigation.parse(c.url).auditType,'slate');
 });
 test('BENCH-119/BENCH-251: claim and status events use the recorded destination label, never "undefined" or an invented status',()=>{
   const {nodes,audit}=harness(),base={actor:'agent-1',project_id:'vivi',task_id:'VIVI-111',created_at:0};

@@ -34,12 +34,28 @@
 #dash-categories { display: grid; gap: 16px; min-width: 0; }
 .graph-panel { position: sticky; top: 0; z-index: 2; min-width: 0; max-height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 10px; background: #fff; box-shadow: 0 4px 12px rgb(0 0 0 / 10%); }
 .graph-panel h2 { margin: 0; font-size: 15px; }
-.graph-key { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.part-0 { --series: #1f6fd0; }
+.part-1 { --series: #d9541a; }
+.part-2 { --series: #00875f; }
+.graph-key { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .graph-key:empty { display: none; }
-.graph-key .part-0 { color: #2f5d46; }
-.graph-key .part-1 { color: #2b5a8a; }
-.graph-key span::before { content: "● "; }
-.graph-chart { min-height: 216px; }
+.graph-key button { display: inline-flex; gap: 6px; align-items: center; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border, #ddd); border-radius: 18px; background: #fff; }
+.graph-key button[aria-pressed="true"] { font-weight: 600; border-color: #2f5d46; background: #e3ebdf; }
+.graph-key button:not(.every-part)::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--series, #5f675f); border-radius: 50%; background: var(--series, #5f675f); }
+.graph-key button.part-1::before { background: #fff; }
+.line-key { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-muted, #5f675f); }
+.line-key span { display: inline-flex; gap: 6px; align-items: center; }
+.line-key span::before { content: ""; width: 24px; border-top: 2px solid #5f675f; }
+.line-key .target::before { border-top-style: dashed; }
+.line-key .trend::before { border-top: 3px dotted #5f675f; }
+.line-key .previous::before { opacity: 0.4; }
+.graph .current { fill: none; stroke: var(--series, #5f675f); stroke-width: 2.5; }
+.graph .previous { fill: none; stroke: var(--series, #5f675f); stroke-width: 2; opacity: 0.4; }
+.graph .trend { stroke: var(--series, #5f675f); stroke-width: 2.5; stroke-dasharray: 0.1 6; stroke-linecap: round; }
+.graph .target { stroke: var(--series, #5f675f); stroke-width: 1.5; stroke-dasharray: 8 5; }
+.graph .dot { fill: var(--series, #5f675f); stroke: #fff; stroke-width: 1.5; }
+.graph .dot.part-1 { fill: #fff; stroke: var(--series); stroke-width: 2; }
+.graph-chart { min-height: 238px; }
 .graph-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .graph-controls details { width: 100%; }
 .graph-controls details label { flex-direction: row; margin: 6px 12px 0 0; }
@@ -54,17 +70,15 @@ html { scroll-padding-top: 420px; }
   .dash-page { max-width: 1400px; }
   .dash-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .graph-panel { order: 1; top: 16px; max-height: calc(100vh - 32px); }
-  .graph-chart { min-height: 276px; }
+  .graph-chart { min-height: 298px; }
+}
+@media (pointer: coarse) {
+  .graph-key button { min-height: 44px; }
 }
 @media (max-height: 500px) {
   .graph { max-height: 46vh; }
   .graph-chart { min-height: 0; }
 }
-.graph .current { fill: none; stroke: #2f5d46; stroke-width: 2; }
-.graph .previous { fill: none; stroke: #9aa39a; stroke-width: 1.5; stroke-dasharray: 4 3; }
-.graph .trend { stroke: #b07a1a; stroke-width: 1.5; }
-.graph .target { vector-effect: non-scaling-stroke; stroke: #b42318; stroke-width: 1.5; stroke-dasharray: 6 4; }
-.graph .dot { fill: #2f5d46; }
 
 .graph-controls button[aria-pressed="true"] { font-weight: 600; border-color: #2f5d46; }
 .graph-controls label { display: inline-flex; gap: 4px; align-items: center; }
@@ -72,13 +86,9 @@ html { scroll-padding-top: 420px; }
 #graph-range { margin: 0; font-size: 12px; }
 
 
-.graph .current.part-0 { stroke: #2f5d46; }
-.graph .current.part-1 { stroke: #2b5a8a; }
-.graph .dot.part-0 { fill: #2f5d46; }
-.graph .dot.part-1 { fill: #2b5a8a; }
-.graph .target.part-1 { stroke: #2b5a8a; }
 
 .graph text { font-size: 12px; fill: #5f675f; }
+.graph .target-label { font-weight: 600; fill: #333a33; stroke: #fff; stroke-width: 4; paint-order: stroke; }
 .graph .axis { stroke: #8a928a; stroke-width: 1; }
 .graph .gridline { stroke: #e8ebe6; stroke-width: 1; }
 .graph .value-tick { text-anchor: end; dominant-baseline: middle; }

@@ -88,6 +88,7 @@ function nameElement(entry) {
   button.type = 'button';
   button.setAttribute('aria-pressed', 'false');
   button.addEventListener('click', () => {
+    graphState.series = null;
     selectOkr(entry);
     writeGraphState();
   });
@@ -112,7 +113,6 @@ function tileElement(entry) {
 }
 
 const GRAPH_RANGES = [7, 30, 90];
-const LEGEND = 'Solid: recorded values · grey dashed: previous period · red or blue dashed: target · amber: trend';
 const GROUPINGS = ['day', 'week'];
 const WIDE_SCREEN = '(min-width: 1000px) and (min-height: 501px)';
 const selectButtons = new Map();
@@ -144,6 +144,7 @@ function readGraphState(search) {
     grouping: GROUPINGS.includes(params.get('grouping')) ? params.get('grouping') : 'day',
     compare: params.get('compare') === '1',
     okr: params.get('okr'),
+    series: params.get('series'),
     endDay: yesterdayDay(),
   };
 }
@@ -159,6 +160,7 @@ function writeGraphState() {
   params.set('grouping', graphState.grouping);
   if (graphState.compare) params.set('compare', '1');
   if (graphState.okr) params.set('okr', graphState.okr);
+  if (graphState.series) params.set('series', graphState.series);
   history.replaceState(null, '', `?${params}`);
 }
 
@@ -174,26 +176,71 @@ function changeGraphs(change) {
 }
 
 function partEntriesFor(entry) {
-  const siblings = summaryEntries.filter((other) => other.metric && other.ticket && other.ticket === entry.ticket);
+  const siblings = summaryEntries.filter((other) => (
+    other.metric && other.ticket && other.ticket === entry.ticket && other.unit === entry.unit
+  ));
   return siblings.length ? siblings : [entry];
 }
 
 function selectOkr(entry) {
   graphState.okr = entry.metric;
-  for (const [metric, button] of selectButtons) {
-    button.setAttribute('aria-pressed', String(metric === entry.metric));
-  }
-  shownGraph = { entries: partEntriesFor(entry), dailyByMetric: null };
-  document.getElementById('graph-title').textContent = entry.title;
-  showPartKey(shownGraph.entries);
+  const entries = partEntriesFor(entry);
+  shownGraph = { entries, sharedTitle: sharedTitle(entries), dailyByMetric: null };
+  if (!entries.some((other) => other.metric === graphState.series)) graphState.series = null;
+  buildSeriesFilter(shownGraph);
+  syncSeries();
   loadHistory(shownGraph);
 }
 
-function showPartKey(entries) {
+function sharedTitle(entries) {
+  const [first, ...others] = entries.map((entry) => entry.title.split(' '));
+  const differsAt = first.findIndex((word, index) => others.some((words) => words[index] !== word));
+  return first.slice(0, differsAt === -1 ? first.length : differsAt).join(' ');
+}
+
+function shortNameOf(entry, graph) {
+  return entry.title.slice(graph.sharedTitle.length).trim();
+}
+
+function visibleEntries() {
+  return shownGraph.entries.filter((entry) => !graphState.series || entry.metric === graphState.series);
+}
+
+function showSeries(series) {
+  graphState.series = series;
+  writeGraphState();
+  syncSeries();
+  drawGraph();
+}
+
+function syncSeries() {
+  const visible = visibleEntries();
+  for (const [metric, button] of selectButtons) {
+    button.setAttribute('aria-pressed', String(visible.some((entry) => entry.metric === metric)));
+  }
+  for (const button of document.getElementById('graph-key').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.series === (graphState.series ?? '')));
+  }
+  const title = visible.length === 1 ? visible[0].title : shownGraph.sharedTitle.replace(/,$/, '');
+  document.getElementById('graph-title').textContent = title || visible[0].title;
+}
+
+function seriesButton(text, series, className) {
+  const button = textElement('button', className, text);
+  button.type = 'button';
+  button.dataset.series = series ?? '';
+  button.addEventListener('click', () => showSeries(series));
+  return button;
+}
+
+function buildSeriesFilter(graph) {
   const key = document.getElementById('graph-key');
   key.replaceChildren();
-  if (entries.length < 2) return;
-  entries.forEach((entry, index) => key.append(textElement('span', `part-${index}`, entry.title)));
+  if (graph.entries.length < 2) return;
+  key.append(seriesButton('Show all', null, 'every-part'));
+  graph.entries.forEach((entry, slot) => (
+    key.append(seriesButton(shortNameOf(entry, graph) || entry.title, entry.metric, `part-${slot}`))
+  ));
 }
 
 function firstEntryToShow(entries) {
@@ -221,10 +268,14 @@ async function loadHistory(graph) {
   drawGraph();
 }
 
-function partFor(entry, daily, span, previousSpan) {
+function partFor(entry, span, previousSpan) {
+  const slot = shownGraph.entries.indexOf(entry);
+  const daily = shownGraph.dailyByMetric[slot];
   const points = groupPoints(pointsInWindow(daily, span), graphState.grouping);
   return {
     name: entry.title,
+    shortName: shortNameOf(entry, shownGraph),
+    slot,
     points,
     previous: graphState.compare ? groupPoints(pointsInWindow(daily, previousSpan), graphState.grouping) : null,
     target: entry.target,
@@ -242,7 +293,7 @@ function drawGraph() {
   drawnWidth = document.getElementById('graph-chart').clientWidth;
   const span = currentSpan();
   const previousSpan = previousWindowOf(span);
-  const parts = shownGraph.entries.map((entry, index) => partFor(entry, shownGraph.dailyByMetric[index], span, previousSpan));
+  const parts = visibleEntries().map((entry) => partFor(entry, span, previousSpan));
   drawChart(document.getElementById('graph-chart'), {
     span,
     previousSpan,
@@ -319,7 +370,6 @@ function buildRangeBar() {
     labelled('Group by', grouping),
     labelled('Compare previous period', compare),
     note,
-    textElement('p', 'muted', LEGEND),
   );
   bar.append(status, options);
   syncRangeBar();

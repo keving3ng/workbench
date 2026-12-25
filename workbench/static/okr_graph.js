@@ -13,6 +13,9 @@ const TICK_GAP = 8;
 const VALUE_STEPS = 5;
 const ROUND_STEPS = [1, 2, 5, 10];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const TARGET_LABEL_RISE = 5;
+const TARGET_LABEL_DROP = 14;
+const TARGET_LABEL_ROOM = 24;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function shiftDay(day, offset) {
@@ -205,7 +208,7 @@ function dotElement(point, part, span, scales, readout, partClass) {
 	const dot = svgElement("circle", {
 		cx: scales.x(span, point.day),
 		cy: scales.y(point.value),
-		r: 3,
+		r: 3.5,
 		class: `dot ${partClass}`,
 		tabindex: 0,
 	});
@@ -262,9 +265,40 @@ function drawDateAxis(svg, frame, scales, span) {
 	svg.append(textElementAt("Date", (frame.left + frame.right) / 2, frame.height - TICK_GAP / 2, "axis-title date-title"));
 }
 
-function drawPart(svg, part, chart, index, plot) {
+function drawTargetLabels(svg, frame, scales, parts) {
+	const highestFirst = parts
+		.filter((part) => part.target !== null)
+		.map((part) => ({ part, level: scales.y(part.target) }))
+		.sort((a, b) => a.level - b.level);
+	highestFirst.forEach(({ part, level }, index) => {
+		const crowded = index > 0 && level - highestFirst[index - 1].level < TARGET_LABEL_ROOM;
+		const y = crowded ? level + TARGET_LABEL_DROP : level - TARGET_LABEL_RISE;
+		const text = `${part.shortName} target ${part.label(part.target)}`.trim();
+		svg.append(textElementAt(text, frame.left + TICK_GAP, y, `target-label part-${part.slot}`));
+	});
+}
+
+function lineKey(parts) {
+	const kinds = [
+		["recorded", "Recorded", true],
+		["target", "Target", parts.some((part) => part.target !== null)],
+		["trend", "Trend", parts.some((part) => part.trend)],
+		["previous", "Previous period", parts.some((part) => part.previous?.length)],
+	];
+	const key = document.createElement("p");
+	key.className = "line-key";
+	for (const [kind, text] of kinds.filter(([, , drawn]) => drawn)) {
+		const item = document.createElement("span");
+		item.className = kind;
+		item.textContent = text;
+		key.append(item);
+	}
+	return key;
+}
+
+function drawPart(svg, part, chart, plot) {
 	const { frame, scales, readout } = plot;
-	const partClass = `part-${index}`;
+	const partClass = `part-${part.slot}`;
 	if (part.target !== null) {
 		svg.append(levelLine(frame, scales.y(part.target), scales.y(part.target), `target ${partClass}`));
 	}
@@ -308,8 +342,9 @@ function drawChart(host, chart) {
 	});
 	drawValueAxis(svg, frame, scales, ticks, chart.valueTitle);
 	drawDateAxis(svg, frame, scales, chart.span);
-	chart.parts.forEach((part, index) => drawPart(svg, part, chart, index, { frame, scales, readout }));
-	host.append(svg, readout);
+	for (const part of chart.parts) drawPart(svg, part, chart, { frame, scales, readout });
+	drawTargetLabels(svg, frame, scales, chart.parts);
+	host.append(svg, lineKey(chart.parts), readout);
 }
 
 if (typeof module !== "undefined" && module.exports) {

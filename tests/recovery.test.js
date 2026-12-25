@@ -17,16 +17,13 @@ test('badge appears only for stalled tasks and is announced as status',()=>{
 test('checkpoint panel shows worktree, branch, commit, progress and step; absent when none recorded',()=>{
   const t=text(R.panel(doc,expired));
   for(const v of ['/w/APP-1','task/APP-1','abc123','Store done','Wire routes','Recovery checkpoint','resume from this point'])assert.ok(t.includes(v),v);
-  assert.equal(R.panel(doc,{...expired,checkpoint:null}),null);
-  assert.equal(R.panel(doc,{...expired,checkpoint:{}}),null);
+  for(const checkpoint of [null,{}])assert.equal(R.panel(doc,{...expired,checkpoint}),null);
   assert.match(text(R.panel(doc,{...expired,status:'ready',claim_owner:null})),/successor claim receives/);
 });
 test('re-queue button only for stalled tasks and calls handler once with the task',async()=>{
   assert.equal(R.requeueButton(doc,{...expired,status:'ready'},()=>{}),null);
   const calls=[];const b=R.requeueButton(doc,expired,t=>calls.push(t.id));assert.equal(b.textContent,'Resume / Re-queue task');
   b.onclick();assert.deepEqual(calls,['APP-1']);
-});
-test('scripts, routes and UI hooks are wired',()=>{
   assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/recovery\.js.*app\.js/);
   assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/recovery.js': 'recovery.js'/);
 });

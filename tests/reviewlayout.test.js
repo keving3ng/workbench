@@ -12,11 +12,7 @@ test('BENCH-121: review screens read title, decision buttons, acceptance criteri
     rest: [el('div', 'result'), el('div', 'description')]
   });
   assert.deepEqual(names(arranged), ['kind', 'title', 'buttons', 'Acceptance criteria', 'criteria', 'result', 'description']);
-});
-
-test('BENCH-121: no acceptance section when the item has no acceptance criteria', () => {
-  assert.deepEqual(Layout.acceptanceSection(el, ''), []);
-  assert.deepEqual(Layout.acceptanceSection(el, undefined), []);
+  for (const missing of ['', undefined]) assert.deepEqual(Layout.acceptanceSection(el, missing), []);
 });
 
 test('BENCH-122: review page lists the queue and open item above the auto-done section', () => {

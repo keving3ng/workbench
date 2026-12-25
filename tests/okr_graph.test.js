@@ -34,8 +34,8 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   const line = graph.trendline(five, { from: '2026-12-17', to: '2026-12-23' });
   assert.ok(Math.abs(line.start.y - 1) < 1e-9 && Math.abs(line.end.y - 5) < 1e-9);
   const host = new Node('div');
-  const warm = { name: 'warm', points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` };
-  const cold = { name: 'cold', points: five.slice(0, 2), previous: null, target: 4, trend: null, label: (value) => `${value} s` };
+  const warm = { name: 'warm', shortName: 'warm', slot: 0, points: five, previous: null, target: 3, trend: line, label: (value) => `${value} s` };
+  const cold = { name: 'cold', shortName: 'cold', slot: 1, points: five.slice(0, 2), previous: null, target: 4, trend: null, label: (value) => `${value} s` };
   graph.drawChart(host, { span, previousSpan: null, parts: [warm, cold], valueTitle: 'Seconds', smallestStep: 0 });
   const svg = host.children[0];
   const dots = (part) => svg.children.filter((node) => node.attrs.class === `dot ${part}`);
@@ -44,6 +44,12 @@ test('windows, medians per week, offsets-based trendline and a chart with one do
   assert.ok(svg.children.some((node) => node.attrs.class === 'target part-1'));
   const drawnTrend = svg.children.find((node) => node.attrs.class === 'trend part-0');
   assert.equal(drawnTrend.attrs.x2, dots('part-0')[4].attrs.cx);
+  const labels = () => host.children[0].children.filter((node) => node.attrs.class.startsWith('target-label'));
+  assert.deepEqual(labels().map((node) => `${node.textContent} ${node.attrs.class}`), [
+    'cold target 4 s target-label part-1', 'warm target 3 s target-label part-0',
+  ]);
+  graph.drawChart(host, { span, previousSpan: null, parts: [{ ...warm, target: 4 }, cold], valueTitle: 'Seconds', smallestStep: 0 });
+  assert.ok(Math.abs(labels()[0].attrs.y - labels()[1].attrs.y) >= 14, 'BENCH-327: equal targets keep readable labels');
 });
 
 test('a chart keeps week dots and trendline ends inside the plot', () => {
@@ -51,7 +57,7 @@ test('a chart keeps week dots and trendline ends inside the plot', () => {
   const span = { from: '2026-12-17', to: '2026-12-23' };
   const host = new Node('div');
   const points = [{ day: '2026-12-14', value: 40, source: 'x' }, { day: '2026-12-21', value: 60, source: 'y' }];
-  const part = { name: 'x', points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` };
+  const part = { name: 'x', shortName: '', slot: 0, points, previous: null, target: null, trend: { start: { x: 0, y: 500 }, end: { x: 6, y: 900 } }, label: (v) => `${v}` };
   graph.drawChart(host, { span, previousSpan: null, parts: [part], valueTitle: 'Percent', smallestStep: 0 });
   const svg = host.children[0];
   const dot = svg.children.find((node) => node.attrs.class === 'dot part-0');
