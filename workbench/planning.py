@@ -251,7 +251,7 @@ JOIN tree ON tree.id=t.id''',
     def milestone(self, db: sqlite3.Connection, key: str, with_tasks: bool = False, show_paused: bool = False) -> dict:
         require(self.schema_version>=MILESTONES_SCHEMA_VERSION,'No milestones in this frozen legacy snapshot',404)
         found = self.milestone_members(db, [key.upper()], show_paused)
-        require(bool(found),'Milestone not found',404)
+        require(bool(found),f'Milestone not found: {key}',404)
         item, member_ids = found[0]
         if with_tasks:
             item['tasks'] = self.tasks_by_id(db, member_ids)

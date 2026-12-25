@@ -356,7 +356,7 @@ def _legacy_recurrence(values: dict) -> dict | None:
 class Schedules:
     def schedule(self, db: sqlite3.Connection, key: str, include_history: bool = False) -> dict:
         found = self.schedules_by_id(db, [str(key).strip().upper()])
-        require(bool(found), 'Schedule not found', 404)
+        require(bool(found), f'Schedule not found: {key}', 404)
         item = found[0]
         if include_history:
             history_rows = db.execute(
@@ -447,7 +447,7 @@ class Schedules:
         has_enabled = 'enabled' in data and data['enabled'] is not None
         if has_status and has_enabled:
             status = str(data['status']).strip().lower()
-            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            require_choice(status, SCHEDULE_STATES, 'schedule status')
             require(isinstance(data['enabled'], bool), 'enabled must be a boolean')
             expected = 'enabled' if data['enabled'] else 'paused'
             require(status == expected, 'status and enabled must match')
@@ -457,7 +457,7 @@ class Schedules:
             return ('enabled' if data['enabled'] else 'paused'), (1 if data['enabled'] else 0)
         if has_status:
             status = str(data['status']).strip().lower()
-            require(status in SCHEDULE_STATES, 'status must be enabled or paused')
+            require_choice(status, SCHEDULE_STATES, 'schedule status')
             return status, (1 if status == 'enabled' else 0)
         return default_status, (1 if default_status == 'enabled' else 0)
 
@@ -476,7 +476,7 @@ class Schedules:
             'labels must be a list of up to 30 short strings',
         )
         work_type = values.get('work_type', 'planned')
-        require(work_type in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
+        require_choice(work_type, WORK_TYPES, 'work_type')
         complexity = values.get('complexity')
         require(
             complexity is None

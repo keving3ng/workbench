@@ -57,10 +57,7 @@ class ScheduleTests(unittest.TestCase):
         )
 
         for invalid in (
-            '',
-            'not a cron',
-            {'kind': 'interval', 'hours': 0},
-            {'kind': 'daily', 'time': '25:00'},
+            '', 'not a cron', {'kind': 'interval', 'hours': 0}, {'kind': 'daily', 'time': '25:00'},
             {'kind': 'cron', 'cron': '99 * * * *'},
         ):
             with self.assertRaises(Problem):
@@ -144,9 +141,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertIsNone(sched['last_task_id'])
 
         retry = self.store.create_schedule({
-            'project_id': 'app',
-            'title': 'Duplicate call',
-            'recurrence': {'kind': 'interval', 'hours': 12},
+            'project_id': 'app', 'title': 'Duplicate call', 'recurrence': {'kind': 'interval', 'hours': 12},
             'idempotency_key': 'sched-nightly-1',
         }, 'human')
         self.assertEqual(retry['id'], sched['id'])
@@ -154,19 +149,13 @@ class ScheduleTests(unittest.TestCase):
         for bad_priority in (0, 3, 4, -1):
             with self.assertRaises(Problem):
                 self.store.create_schedule({
-                    'project_id': 'app',
-                    'title': 'Invalid priority schedule',
-                    'priority': bad_priority,
+                    'project_id': 'app', 'title': 'Invalid priority schedule', 'priority': bad_priority,
                     'recurrence': {'kind': 'interval', 'hours': 6},
                 }, 'human')
 
         paused = self.store.create_schedule({
-            'project_id': 'ops',
-            'title': 'Weekly audit',
-            'priority': 2,
-            'enabled': False,
-            'recurrence': {'kind': 'daily', 'time': '03:00'},
-            'now': now,
+            'project_id': 'ops', 'title': 'Weekly audit', 'priority': 2, 'enabled': False,
+            'recurrence': {'kind': 'daily', 'time': '03:00'}, 'now': now,
         }, 'human')
         self.assertEqual(paused['id'], 'OPS-S1')
         self.assertEqual(paused['status'], 'paused')
@@ -181,20 +170,15 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual([s['id'] for s in self.store.list_schedules({'status': 'paused'})], ['OPS-S1'])
 
         updated_paused = self.store.update_schedule('APP-S1', {
-            'version': sched['version'],
-            'enabled': False,
-            'title': 'Nightly health check v2',
-            'now': now + 100,
+            'version': sched['version'], 'enabled': False, 'title': 'Nightly health check v2', 'now': now + 100,
         }, 'human')
         self.assertFalse(updated_paused['enabled'])
         self.assertEqual(updated_paused['status'], 'paused')
         self.assertEqual(updated_paused['title'], 'Nightly health check v2')
 
         re_enabled = self.store.update_schedule('APP-S1', {
-            'version': updated_paused['version'],
-            'status': 'enabled',
-            'recurrence': {'kind': 'interval', 'hours': 12},
-            'now': now + 200,
+            'version': updated_paused['version'], 'status': 'enabled',
+            'recurrence': {'kind': 'interval', 'hours': 12}, 'now': now + 200,
         }, 'human')
         self.assertTrue(re_enabled['enabled'])
         self.assertEqual(re_enabled['next_run_at'], now + 200 + 12 * 3600)
@@ -202,16 +186,10 @@ class ScheduleTests(unittest.TestCase):
     def test_tick_schedules_spawns_ready_tasks_and_is_idempotent(self) -> None:
         t0 = 1790000000.0
         sched = self.store.create_schedule({
-            'project_id': 'app',
-            'title': 'Run integration smoke suite',
-            'description': 'Execute end-to-end smoke checks.',
-            'acceptance': 'All smoke checks pass.',
-            'priority': 1,
-            'labels': ['smoke', 'ci'],
-            'work_type': 'planned',
-            'complexity': 3,
-            'recurrence': {'kind': 'interval', 'hours': 4},
-            'now': t0,
+            'project_id': 'app', 'title': 'Run integration smoke suite',
+            'description': 'Execute end-to-end smoke checks.', 'acceptance': 'All smoke checks pass.',
+            'priority': 1, 'labels': ['smoke', 'ci'], 'work_type': 'planned', 'complexity': 3,
+            'recurrence': {'kind': 'interval', 'hours': 4}, 'now': t0,
         }, 'human')
         due_at = sched['next_run_at']
         self.assertEqual(due_at, t0 + 4 * 3600)
@@ -248,11 +226,8 @@ class ScheduleTests(unittest.TestCase):
     def test_background_ticker_spawns_due_schedule_automatically(self) -> None:
         now = time.time()
         sched = self.store.create_schedule({
-            'project_id': 'app',
-            'title': 'Background tick test task',
-            'priority': 2,
-            'recurrence': {'kind': 'interval', 'hours': 1},
-            'next_run_at': now - 5,
+            'project_id': 'app', 'title': 'Background tick test task', 'priority': 2,
+            'recurrence': {'kind': 'interval', 'hours': 1}, 'next_run_at': now - 5,
         }, 'human')
         ticker = ScheduleTicker(self.store, interval=0.05).start()
         try:
@@ -270,10 +245,7 @@ class ScheduleTests(unittest.TestCase):
 
     def test_schema_10_to_11_migration_backward_compatibility(self) -> None:
         existing_task = self.store.create_task({
-            'project_id': 'app',
-            'title': 'Pre-existing v10 task',
-            'status': 'ready',
-            'priority': 2,
+            'project_id': 'app', 'title': 'Pre-existing v10 task', 'status': 'ready', 'priority': 2,
         }, 'human')
         with sqlite3.connect(self.db_path) as db:
             db.execute('DROP INDEX IF EXISTS schedules_due')
@@ -284,9 +256,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(migrated.schema_version, 13)
         self.assertEqual(migrated.detail(existing_task['id'])['title'], 'Pre-existing v10 task')
         sched = migrated.create_schedule({
-            'project_id': 'app',
-            'title': 'Post-migration schedule',
-            'priority': 2,
+            'project_id': 'app', 'title': 'Post-migration schedule', 'priority': 2,
             'recurrence': {'kind': 'interval', 'hours': 6},
         }, 'human')
         self.assertEqual(sched['id'], 'APP-S1')

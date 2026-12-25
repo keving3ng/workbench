@@ -86,6 +86,11 @@ def require_optional_choice(value: object, choices: Iterable[str], label: str) -
         require_choice(value, choices, label)
 
 
+def require_nullable_choice(value: object, choices: Iterable[str], label: str) -> None:
+    allowed = tuple(choices)
+    require(value is None or value in allowed, f"Invalid {label} '{value}'; use one of: {', '.join(allowed)} or null")
+
+
 class ReopenRefused(Problem):
     def __init__(self, message: str, task_id: str) -> None:
         super().__init__(409, message)

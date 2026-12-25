@@ -9,6 +9,7 @@ from workbench.errors import require, require_choice, string
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
           'verification', 'missing_information', 'resource', 'custom')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
+CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
@@ -112,14 +113,14 @@ def validate_condition(value: object) -> dict | None:
     if value is None:
         return None
     require(isinstance(value, dict), 'blocker resolution condition must be an object. ' + CONDITION_SHAPE)
+    if 'kind' in value:
+        require_choice(value['kind'], CONDITION_KINDS, 'blocker resolution condition kind')
     if value.get('kind') == 'hold_cleared':
         return validate_hold_cleared(value)
     if value.get('kind') == 'finished_live':
         return validate_finished_live(value)
     require(set(value) == {'kind', 'project', 'commit'},
             'blocker resolution condition needs kind, project and commit. ' + CONDITION_SHAPE)
-    require(value['kind'] == 'commit_live',
-            'blocker resolution condition kind must be commit_live or hold_cleared. ' + CONDITION_SHAPE)
     project = string(value, 'project', required=True, limit=100)
     commit = string(value, 'commit', required=True, limit=40)
     require(COMMIT_PATTERN.match(commit) is not None,

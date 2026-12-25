@@ -47,11 +47,7 @@ class RoutineDocuments(unittest.TestCase):
 
     def test_bench_255_routine_is_refused_with_a_decision_or_a_non_boolean(self) -> None:
         task=self.ticket('Investigate refusals', [])
-        cases=[
-            {'routine':True,'decision':{'actions':['approve','reject']}},
-            {'routine':'yes'},
-            {'routine':1},
-        ]
+        cases=[{'routine':True,'decision':{'actions':['approve','reject']}}, {'routine':'yes'}, {'routine':1}]
         for extra in cases:
             with self.subTest(extra=extra), self.assertRaises(Problem):
                 self.submit(task,'proposal',**extra)

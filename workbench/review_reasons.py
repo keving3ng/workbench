@@ -51,7 +51,7 @@ def review_reason_input(data: dict) -> str | None:
         return None
     require(
         reason in REVIEW_REASONS,
-        'review_reason must be decision, security_close or proposal_review. ' + REVIEW_EXITS,
+        f"Invalid review_reason '{reason}'; use one of: {', '.join(REVIEW_REASONS)}. {REVIEW_EXITS}",
     )
     return reason
 

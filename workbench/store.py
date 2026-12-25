@@ -58,6 +58,7 @@ from workbench.errors import (
     require,
     require_choice,
     require_current_version,
+    require_nullable_choice,
     require_optional_choice,
     require_sqlite_integer,
     string,
@@ -180,6 +181,7 @@ def priority_input(data: dict) -> dict:
     return values
 
 BATCH_TITLE_CHARS = 80
+SEARCH_KINDS = ('comments', 'documents', 'memory', 'tasks')
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules', 'preflight_results')
@@ -401,8 +403,7 @@ def model_selection(value: object) -> dict | None:
     require(isinstance(value, dict), 'model_selection must be an object or null')
     require(not set(value).difference(MODEL_SELECTION_FIELDS), 'model_selection has unknown fields')
     complexity = value.get('complexity')
-    require(complexity is None or complexity in MODEL_COMPLEXITIES,
-            'model_selection.complexity must be bounded, moderate, complex or null')
+    require_nullable_choice(complexity, MODEL_COMPLEXITIES, 'model_selection.complexity')
     separate_plan = value.get('separate_plan')
     require(separate_plan is None or type(separate_plan) is bool,
             'model_selection.separate_plan must be boolean or null')
@@ -426,8 +427,7 @@ def cancellation(value: object) -> dict | None:
     require(isinstance(value, dict), 'cancellation must be an object or null')
     require(not set(value).difference({'resolution', 'reason'}), 'cancellation has unknown fields')
     resolution = string(value, 'resolution', required=True)
-    require(resolution in CANCELLATION_RESOLUTIONS,
-            'cancellation.resolution must be wont_do, cancelled, duplicate, superseded or requester_withdrew')
+    require_choice(resolution, CANCELLATION_RESOLUTIONS, 'cancellation.resolution')
     reason = string(value, 'reason', default='', required=False, limit=10000)
     return {'resolution': resolution, 'reason': reason}
 
@@ -1417,7 +1417,7 @@ e.kind='completed_at_unknown')""").fetchall():
             elif p in ('task', 'tasks'):
                 normalized.append('tasks')
             else:
-                raise Problem(400, 'kind must be comments, documents, memory, tasks, or all')
+                raise Problem(400, f"Invalid search kind '{p}'; use one of: {', '.join(SEARCH_KINDS)}, or all alone")
         if 'documents' in normalized:
             normalized = [k for k in normalized if k != 'memory']
         return list(dict.fromkeys(normalized))
@@ -1621,7 +1621,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 'locations must map machine names to repository paths',
             )
             status = values.get('status', 'active')
-            require(status in PROJECT_STATUSES, 'status must be one of: ' + ', '.join(PROJECT_STATUSES))
+            require_choice(status, PROJECT_STATUSES, 'project status')
             status_reason = string(values, 'status_reason', limit=500) if status != 'active' else ''
             resume_on = string(values, 'resume_on', limit=10) if status != 'active' else ''
             if resume_on:
@@ -1692,7 +1692,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 return {'items':[],'total':0}
             sql, args = where
             list_view = filters.get('view') or 'full'
-            require(list_view in LIST_VIEWS, 'view must be full or list')
+            require_choice(list_view, LIST_VIEWS, 'view')
             limit, offset = page_numbers(filters, 100, 500)
             order = self._listing_order(filters, status)
             total=db.execute('SELECT count(*) FROM ('+sql+')', args).fetchone()[0]
@@ -1770,7 +1770,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def _listing_order(self, filters: dict, status: str | None) -> str:
         sort_by=filters.get('sort_by') or ('completed' if status=='done' else '')
         direction=filters.get('sort_direction') or ('desc' if sort_by in ('updated','completed') else 'asc')
-        require(direction in ('asc','desc'),'sort_direction must be asc or desc')
+        require_choice(direction, ('asc', 'desc'), 'sort_direction')
         sort_columns = {
             'task': 'title COLLATE NOCASE',
             'priority': 'priority',
@@ -1889,7 +1889,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             data['status'] == 'cancelled' or data['cancellation'] is None,
             'cancellation only applies when status is cancelled',
         )
-        require(data['work_type'] in WORK_TYPES, 'work_type must be planned, experimental, research or proposal')
+        require_choice(data['work_type'], WORK_TYPES, 'work_type')
         data['work_category'] = work_categories.category_input(data.get('work_category'))
         require(
             type(data['priority']) is int and 0 <= data['priority'] <= MAX_PRIORITY,
@@ -3416,7 +3416,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
     @staticmethod
     def _claim_release(db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
         to_status=req.data.get('to_status') or 'ready'
-        require(to_status in RELEASE_STATUSES,f"to_status must be one of: {', '.join(RELEASE_STATUSES)}")
+        require_choice(to_status, RELEASE_STATUSES, 'to_status')
         require(
             to_status == 'blocked' or req.data.get('blocker') is None,
             'A blocker is only kept with to_status=blocked; pass to_status=blocked or drop the blocker',
@@ -4106,7 +4106,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         return returned
 
     def detail(self, key: str, events: str = 'full') -> dict:
-        require(events in ('full', 'summary'), 'events must be full or summary')
+        require_choice(events, ('full', 'summary'), 'events')
         with self.connect() as db:
             task = self.task(db,key)
             task['parent'] = self.task(db,task['parent_id']) if task['parent_id'] else None
@@ -4142,19 +4142,19 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
         metadata={k:string(data,k,required=True,limit=200) for k in ('machine','coordinator','model')}
         metadata['effort']=string(data,'effort',required=True,limit=30)
-        require(metadata['effort']=='medium','Dispatch effort must be medium')
+        require_choice(metadata['effort'], ('medium',), 'dispatch effort')
         if 'phase' in data:
             phase=string(data,'phase',required=True,limit=30)
-            require(phase in ('planning','implementation'),'Dispatch phase must be planning or implementation')
+            require_choice(phase, ('planning', 'implementation'), 'dispatch phase')
             metadata['phase']=phase
         for field in ('run_id','directive'):
             if data.get(field):
                 metadata[field]=string(data,field,limit=200)
         if data.get('trigger'):
             metadata['trigger']=string(data,'trigger',limit=10)
-            require(metadata['trigger'] in ('auto','tap'),'Dispatch trigger must be auto or tap')
+            require_choice(metadata['trigger'], ('auto', 'tap'), 'dispatch trigger')
         outcome=data.get('outcome','started')
-        require(outcome in ('started','failed'),'Dispatch outcome must be started or failed')
+        require_choice(outcome, ('started', 'failed'), 'dispatch outcome')
         if outcome=='failed':
             metadata['reason']=string(data,'reason',required=True,limit=500)
         with self.transaction() as db:

@@ -1,12 +1,11 @@
 import sqlite3
 
-from workbench.errors import require
+from workbench.errors import require, require_nullable_choice
 from workbench.verified_done import label_keys
 
 CATEGORIES = ('product', 'factory', 'evaluation', 'emergency')
 FALLBACK_CATEGORY = 'product'
 CATEGORY_TABLES = ('tasks', 'milestones', 'projects')
-CATEGORY_HELP = 'work_category must be product, factory, evaluation, emergency or null'
 
 
 def ensure_category_columns(db: sqlite3.Connection) -> None:
@@ -16,7 +15,7 @@ def ensure_category_columns(db: sqlite3.Connection) -> None:
 
 
 def category_input(value: object) -> str | None:
-    require(value is None or value in CATEGORIES, CATEGORY_HELP)
+    require_nullable_choice(value, CATEGORIES, 'work_category')
     return value
 
 

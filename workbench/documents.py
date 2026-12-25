@@ -94,10 +94,9 @@ def review_request(data: object) -> dict | None:
     require(isinstance(questions,list),'decision.questions must be a list')
     require(len(questions)<=MAX_QUESTIONS,f'decision allows at most {MAX_QUESTIONS} questions')
     actions=data.get('actions',[] if questions else list(DECISION_ACTIONS))
-    require(
-        isinstance(actions, list) and all(a in DECISION_ACTIONS for a in actions),
-        'decision.actions must list approve, reject or request_changes',
-    )
+    require(isinstance(actions, list), 'decision.actions must be a list')
+    for action in actions:
+        require_choice(action, DECISION_ACTIONS, 'decision action')
     require(len(set(actions))==len(actions),'decision.actions must not repeat')
     require(actions or questions,'decision needs at least one action or question so the reviewer can answer')
     clean=[]
@@ -113,7 +112,7 @@ def review_request(data: object) -> dict | None:
         require(qid not in seen,'Question ids must be unique')
         seen.add(qid)
         kind=question.get('type','single')
-        require(kind in ('single','multiple'),where+' type must be single or multiple')
+        require_choice(kind, ('single', 'multiple'), where + ' type')
         options=question.get('options')
         require(
             isinstance(options, list) and MIN_OPTIONS <= len(options) <= MAX_OPTIONS,
@@ -208,7 +207,7 @@ def require_current_revision(data: dict, doc: dict) -> None:
 class Documents:
     def document(self, db: sqlite3.Connection, key: str, history: bool = False) -> dict:
         found = self.documents_by_id(db, [key.upper()], history)
-        require(bool(found),'Document not found',404)
+        require(bool(found),f'Document not found: {key}',404)
         return found[0]
 
     def documents_by_id(self, db: sqlite3.Connection, ids: list[str], history: bool = False) -> list[dict]:
