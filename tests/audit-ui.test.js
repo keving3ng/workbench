@@ -49,7 +49,7 @@ test('slate announcements render task links, complexity, time budget, and are fi
   const select=find(nodes['#task-list'],'select');
   select.value='slate';
   await select.onchange();
-  assert.equal(c.request,'limit=50&project_id=bench&event_type=slate');
+  assert.deepEqual([c.request,navigation.parse(c.url).auditType],['limit=50&project_id=bench&event_type=slate','slate']);
 });
 test('BENCH-119/BENCH-251: claim and status events use the recorded destination label, never "undefined" or an invented status',()=>{
   const {nodes,audit}=harness(),base={actor:'agent-1',project_id:'vivi',task_id:'VIVI-111',created_at:0};

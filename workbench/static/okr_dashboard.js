@@ -185,7 +185,7 @@ function partEntriesFor(entry) {
 function selectOkr(entry) {
   graphState.okr = entry.metric;
   const entries = partEntriesFor(entry);
-  shownGraph = { entries, sharedTitle: sharedTitle(entries), dailyByMetric: null };
+  shownGraph = { entries, title: entry.title, sharedTitle: sharedTitle(entries), dailyByMetric: null };
   if (!entries.some((other) => other.metric === graphState.series)) graphState.series = null;
   buildSeriesFilter(shownGraph);
   syncSeries();
@@ -199,7 +199,8 @@ function sharedTitle(entries) {
 }
 
 function shortNameOf(entry, graph) {
-  return entry.title.slice(graph.sharedTitle.length).trim();
+  if (graph.entries.length < 2) return '';
+  return entry.title.slice(graph.sharedTitle.length).trim() || entry.title;
 }
 
 function visibleEntries() {
@@ -222,7 +223,7 @@ function syncSeries() {
     button.setAttribute('aria-pressed', String(button.dataset.series === (graphState.series ?? '')));
   }
   const title = visible.length === 1 ? visible[0].title : shownGraph.sharedTitle.replace(/,$/, '');
-  document.getElementById('graph-title').textContent = title || visible[0].title;
+  document.getElementById('graph-title').textContent = title || shownGraph.title;
 }
 
 function seriesButton(text, series, className) {
@@ -239,7 +240,7 @@ function buildSeriesFilter(graph) {
   if (graph.entries.length < 2) return;
   key.append(seriesButton('Show all', null, 'every-part'));
   graph.entries.forEach((entry, slot) => (
-    key.append(seriesButton(shortNameOf(entry, graph) || entry.title, entry.metric, `part-${slot}`))
+    key.append(seriesButton(shortNameOf(entry, graph), entry.metric, `part-${slot}`))
   ));
 }
 

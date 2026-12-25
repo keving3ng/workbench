@@ -88,7 +88,7 @@ html { scroll-padding-top: 420px; }
 
 
 .graph text { font-size: 12px; fill: #5f675f; }
-.graph .target-label { font-weight: 600; fill: #333a33; stroke: #fff; stroke-width: 4; paint-order: stroke; }
+.graph .target-label { pointer-events: none; font-weight: 600; fill: #333a33; stroke: #fff; stroke-width: 4; paint-order: stroke; }
 .graph .axis { stroke: #8a928a; stroke-width: 1; }
 .graph .gridline { stroke: #e8ebe6; stroke-width: 1; }
 .graph .value-tick { text-anchor: end; dominant-baseline: middle; }

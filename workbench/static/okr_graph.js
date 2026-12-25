@@ -270,12 +270,15 @@ function drawTargetLabels(svg, frame, scales, parts) {
 		.filter((part) => part.target !== null)
 		.map((part) => ({ part, level: scales.y(part.target) }))
 		.sort((a, b) => a.level - b.level);
-	highestFirst.forEach(({ part, level }, index) => {
-		const crowded = index > 0 && level - highestFirst[index - 1].level < TARGET_LABEL_ROOM;
-		const y = crowded ? level + TARGET_LABEL_DROP : level - TARGET_LABEL_RISE;
+	let previousY = Number.NEGATIVE_INFINITY;
+	for (const { part, level } of highestFirst) {
+		const aboveLine = level - TARGET_LABEL_RISE;
+		const crowded = aboveLine - previousY < TARGET_LABEL_ROOM;
+		const y = crowded ? Math.max(level, previousY) + TARGET_LABEL_DROP : aboveLine;
 		const text = `${part.shortName} target ${part.label(part.target)}`.trim();
 		svg.append(textElementAt(text, frame.left + TICK_GAP, y, `target-label part-${part.slot}`));
-	});
+		previousY = y;
+	}
 }
 
 function lineKey(parts) {
@@ -342,8 +345,8 @@ function drawChart(host, chart) {
 	});
 	drawValueAxis(svg, frame, scales, ticks, chart.valueTitle);
 	drawDateAxis(svg, frame, scales, chart.span);
-	for (const part of chart.parts) drawPart(svg, part, chart, { frame, scales, readout });
 	drawTargetLabels(svg, frame, scales, chart.parts);
+	for (const part of chart.parts) drawPart(svg, part, chart, { frame, scales, readout });
 	host.append(svg, lineKey(chart.parts), readout);
 }
 
