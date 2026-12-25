@@ -5,6 +5,7 @@ from workbench.errors import Problem
 from workbench.store import RESERVED_AGENT_NAMES
 
 HUMAN_ACTOR = 'human'
+SIGNED_OUT_ACTOR = 'signed-out'
 BROWSER_FETCH_SITES = frozenset({'same-origin'})
 SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 DEFAULT_PORTS = {'http': 80, 'https': 443}

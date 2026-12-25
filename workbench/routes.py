@@ -156,7 +156,6 @@ class RouteContext:
     authenticated: bool = False
     verified_agent: str | None = None
     capabilities: tuple | None = None
-    human: bool = False
     human_session: bool = False
     auth_mode: str = 'off'
     params: dict = field(default_factory=dict)
@@ -283,7 +282,7 @@ def list_milestones(c: RouteContext) -> Response:
 
 
 def create_milestone(c: RouteContext) -> Response:
-    return created(c.store.save_milestone(c.body(), c.actor, human=c.human))
+    return created(c.store.save_milestone(c.body(), c.actor, human=c.human_session))
 
 
 def milestone_detail(c: RouteContext) -> Response:
@@ -291,7 +290,7 @@ def milestone_detail(c: RouteContext) -> Response:
 
 
 def update_milestone(c: RouteContext) -> Response:
-    return ok(c.store.save_milestone(c.body(), c.actor, c.params['id'], c.human))
+    return ok(c.store.save_milestone(c.body(), c.actor, c.params['id'], c.human_session))
 
 
 def list_schedules(c: RouteContext) -> Response:
@@ -363,7 +362,7 @@ def stuck_chains(c: RouteContext) -> Response:
 
 
 def complete_user_action(c: RouteContext) -> Response:
-    return ok(c.store.complete_user_action(c.params['id'], c.body(), c.actor, human=c.human))
+    return ok(c.store.complete_user_action(c.params['id'], c.body(), c.actor, human=c.human_session))
 
 
 def task_counts(c: RouteContext) -> Response:
@@ -504,7 +503,7 @@ def record_agent_run(c: RouteContext) -> Response:
 
 def record_usage_row(c: RouteContext) -> Response:
     require(c.authenticated, 'Usage rows need an agent token', 401)
-    require(not c.human, 'Usage rows are reported by agents, not by a signed-in person', 403)
+    require(not c.human_session, 'Usage rows are reported by agents, not by a signed-in person', 403)
     status, row = c.store.record_usage_row(c.body(USAGE_BODY_LIMIT), c.actor)
     return Response(status, row)
 
@@ -623,7 +622,7 @@ def reported_approver_of(body: dict) -> str | None:
 
 
 def review_task(c: RouteContext) -> Response:
-    return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human))
+    return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human_session))
 
 
 def file_boardroom_question(c: RouteContext) -> Response:
@@ -693,7 +692,7 @@ def void_live_release(c: RouteContext) -> Response:
 
 
 def record_delivery(c: RouteContext) -> Response:
-    return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human))
+    return created(c.store.record_delivery(c.params['id'], c.body(), c.actor, c.token, c.human_session))
 
 
 def checkpoint(c: RouteContext) -> Response:
@@ -736,7 +735,7 @@ def diff_document(c: RouteContext) -> Response:
 
 
 def review_document(c: RouteContext) -> Response:
-    return ok(c.store.review_document(c.params['id'], c.body(), c.actor, c.token, human=c.human))
+    return ok(c.store.review_document(c.params['id'], c.body(), c.actor, c.token, human=c.human_session))
 
 
 def audit(c: RouteContext) -> Response:

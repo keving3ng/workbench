@@ -344,12 +344,10 @@ class Coordination(unittest.TestCase):
         legacy=self.task(title='Legacy cancelled',status='cancelled')
         self.assertIsNone(legacy['cancellation'])
         wont_do=self.task(title='Unsupported API metric',status='cancelled',cancellation={
-            'resolution':'wont_do',
-            'reason':'Official API does not expose media_product_type for Instagram Login.'
+            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'
         })
         self.assertEqual(wont_do['cancellation'],{
-            'resolution':'wont_do',
-            'reason':'Official API does not expose media_product_type for Instagram Login.'
+            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'
         })
         with sqlite3.connect(self.store.path) as db:
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
@@ -358,8 +356,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual(migrated.schema_version,13)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
-            'resolution':'wont_do',
-            'reason':'Intentionally not pursuing after docs review.'
+            'resolution':'wont_do', 'reason':'Intentionally not pursuing after docs review.'
         }},'human','')
         self.assertEqual(updated['cancellation']['resolution'],'wont_do')
         audit_items=migrated.audit({'project_id':'app'})['items']
@@ -516,10 +513,7 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
                 'complete_current': {
-                    'id': t1['id'],
-                    'version': claim1['version'],
-                    'claim_token': 'wrong-token',
-                    'result': 'Finished'
+                    'id': t1['id'], 'version': claim1['version'], 'claim_token': 'wrong-token', 'result': 'Finished'
                 }
             }, 'agent-fence')
         self.assertEqual(ctx.exception.status, 409)
@@ -533,10 +527,7 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
                 'complete_current': {
-                    'id': t1['id'],
-                    'version': v_after_doc,
-                    'claim_token': claim1['claim_token'],
-                    'result': 'Finished'
+                    'id': t1['id'], 'version': v_after_doc, 'claim_token': claim1['claim_token'], 'result': 'Finished'
                 }
             }, 'agent-fence')
         self.assertEqual(ctx.exception.status, 409)

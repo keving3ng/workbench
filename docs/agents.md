@@ -242,7 +242,7 @@ For document creation, revisions, and submitting work for human review, see [doc
 
 ## HTTP reference
 
-API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (see [Authentication](#authentication-bench-85)). The name `human` (any case) is reserved for the web UI and is rejected as an `X-Agent` value. Requests without `X-Agent` or a token are browser requests by `human`; browser writes require `X-Workbench-Request: 1` and the browser-set `Sec-Fetch-Site: same-origin` header, and count as authenticated only with the signed-in session.
+API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (see [Authentication](#authentication-bench-85)). The name `human` (any case) is reserved for the web UI and is rejected as an `X-Agent` value. Requests without `X-Agent` or a token are browser requests: `human` with the signed-in session, otherwise `signed-out`, in every rollout mode (BENCH-277). Browser writes require `X-Workbench-Request: 1` and the browser-set `Sec-Fetch-Site: same-origin` header; those headers alone never count as Kevin.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -250,7 +250,7 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | GET, POST | `/api/okr/restarts` | Time to recover after a restart (BENCH-213). `GET ?days=30` (1-366) lists each restart newest first with `started_at`, `start_event`, `ready_at`, `end_event` and `recovery_seconds`, plus `mean_recovery_seconds` over the recovered ones, `not_recovered` and `by_service`. Workbench records its own: start is the process start, or the host boot when the host rebooted since its previous start; end is its first `/readyz` or `/healthz` 200. Other services (runner, controller) POST `{service, started_at, start_event}` when they start and the same `service`/`started_at` with `ready_at` and `end_event` (first job started) when they recover; timestamps are Unix seconds and the first recorded end is kept |
 | GET, POST | `/api/projects` | List or create project context; `GET ?compact=true` returns only `id`, `name`, `active_tasks` and `status` (the MCP `projects` tool defaults to compact; pass `detail=true` for everything) |
 | PATCH | `/api/projects/{id}` | Edit project context. `require_proof` (true or false) makes `planned` and `experimental` tickets need a complete `## Proof` block before they move to review or done (research and proposal tickets are exempt; the error lists each missing line and says to run `slop.py proof`). `status` (`active`, `paused`, `archived`) with `status_reason` and `resume_on` (YYYY-MM-DD) puts a project on hold: its tickets leave `ready-queue`, `claim-next` and `next_task`, and claiming one returns 409 `project_paused` (heartbeat, release and transfer still work). Its tickets also leave `your-actions`, `GET /api/tasks?status=blocked` or `status=review`, the Blocked and Review tab counts and the review queue (BENCH-185), as do blocked tickets elsewhere that wait on one of its tickets (blocker `resolution.task_id` or an unfinished dependency), without changing status; `include_paused=true` or a `project_id` naming the project shows them, a direct id read always works, and they return when the project is active again. Pausing also parks the project's `ready` and `blocked` tickets as `needs_spec` with label `paused-project` (the cleared blocker stays in the audit event), a ready or blocked ticket filed into a paused project is parked on creation, and resuming returns labelled `needs_spec` tickets to `ready` except those with `source.external` (BENCH-186) |
-| GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives |
+| GET, POST | `/api/milestones` | List/filter (`project_id`, `scope`, `status`, `q`) or create project milestones and workspace initiatives. Lifting a dispatch hold, major initiatives and `work_category` need the signed-in session, here and on `PATCH` |
 | GET, PATCH | `/api/milestones/{id}` | Read contained work or edit with `version` |
 | GET, POST | `/api/tasks` | Search/list or file tickets; `GET ?compact=true` returns summary fields, `GET ?view=list` the short row fields the web task list shows (no description, acceptance, result or checkpoint; trimmed blocker, receipt and subtask progress). `/api/tasks/{id}` and the list without these options return every field |
 | GET, PATCH | `/api/tasks/{id}` | Read full context or edit with `version`. Comments come in full; every other event is a short line (`id`, `kind`, `actor`, `created_at`, changed `fields`). `?events=full` (MCP `task` with `events: "full"`) returns every event with its body, including old and new text of edits (BENCH-154) |
@@ -265,12 +265,12 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | GET | `/api/tasks/probably-finished` | Open, unclaimed tickets (not `in_progress`) whose work looks finished: newest delivery receipt `healthy`, an approved linked document, or every subtask done or cancelled with at least one done. Each item lists `rules` and `evidence`; read-only, never closes a ticket (BENCH-159). Shown on the Blocked tab as "Probably finished" |
 | GET | `/api/tasks/stuck-chains` | Blocked tickets whose wait chain can never reach done: `reason` `circular` (the chain of `depends_on`, `blocked_by` and `blocker.resolution.task_id` links loops; `cycle` lists it) or `cancelled_resolution` (the chain reaches a block whose resolution names a cancelled ticket). Each item has `chain` from the ticket to the problem. Optional `project_id`; read-only (BENCH-174) |
 | GET | `/api/your-actions` | Blocked tickets waiting on the user (owner `user` or `shared`), oldest first, with `user_action` and `count` |
-| POST | `/api/tasks/{id}/user-action-done` | Signed-in human only: the manual step is done; the ticket returns to `ready` |
+| POST | `/api/tasks/{id}/user-action-done` | Signed-in session only: the manual step is done; the ticket returns to `ready` |
 | POST | `/api/tasks/{id}/comments` | Discuss and reply |
 | GET | `/api/events?after={id}` | Consume activity by cursor; `limit` (default 100) and `compact=true` |
 | GET, POST | `/api/documents` | List/filter documents or create a task document |
 | GET, PATCH | `/api/documents/{id}` | Read revisions/reviews or save a new revision |
-| POST | `/api/documents/{id}/reviews` | Submit for review; human decisions require a browser session |
+| POST | `/api/documents/{id}/reviews` | Submit for review; human decisions require the signed-in session |
 | GET | `/api/export` | Consistent JSON snapshot without credentials |
 
 All timestamps are Unix seconds in UTC. IDs, versions, dependency IDs, structured event metadata, and claim ownership are explicit JSON fields. A successful idempotent create returns the existing ticket with the same creation response status. API errors return `{"error":"message"}` with an appropriate HTTP status.
@@ -506,7 +506,7 @@ Bullpen does not start a ticket filed unauthenticated until Kevin approves it. W
 
 | Mode | Behaviour |
 | --- | --- |
-| `off` (default) | Writes are accepted without a credential and attributed from the `X-Agent` label |
+| `off` (default) | Writes are accepted without a credential and attributed from the `X-Agent` label, or to `signed-out` without one. Kevin's actions (task and document decisions, user-action-done, lifting holds, closing held tickets) still need the signed-in session, so set `WORKBENCH_ADMIN_PASSWORD_HASH` to use them locally |
 | `warn` | As `off`, and each unauthenticated write is counted by actor, method and route; review the list under `GET /api/auth/tokens` (`unauthenticated_writes`) |
 | `enforce` | Writes need a token or the signed-in session (401 `token_required` / `login_required` / `invalid_token`); reads stay open |
 

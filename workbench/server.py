@@ -364,7 +364,6 @@ class Handler(BaseHTTPRequestHandler):
             authenticated=self.identity.authenticated,
             verified_agent=exact_token_agent(self.identity.token),
             capabilities=self.capabilities(),
-            human=self.identity.human,
             human_session=self.identity.human_session,
             auth_mode=self.auth_settings().mode,
         )

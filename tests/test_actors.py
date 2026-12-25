@@ -3,13 +3,12 @@ import unittest
 from pathlib import Path
 
 import test_http
+from session_fixture import signed_in
 
 from workbench.local import dispatch
 from workbench.store import Problem, Store
 
 DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
-
-BROWSER = test_http.BROWSER
 
 CROSS_SITE = {'X-Workbench-Request': '1', 'Sec-Fetch-Site': 'cross-site'}
 CURL_ANONYMOUS = {'X-Workbench-Request': '1'}
@@ -62,7 +61,7 @@ class ActorAttributionBench71(unittest.TestCase):
             400,
         )
         status, _, approved = self.call(
-            'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER
+            'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=signed_in(self.server)
         )
         self.assertEqual(status, 200)
         self.assertEqual(approved['status'], 'done')

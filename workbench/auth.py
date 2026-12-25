@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 from weakref import WeakKeyDictionary
 
-from workbench.actors import HUMAN_ACTOR, agent_actor, require_browser_origin
+from workbench.actors import HUMAN_ACTOR, SIGNED_OUT_ACTOR, agent_actor, require_browser_origin
 from workbench.errors import Problem
 
 ID_SEGMENT_INDEX = 2
@@ -81,7 +81,6 @@ class AuthSettings:
 class Identity:
     actor: str
     authenticated: bool
-    human: bool
     human_session: bool
     token: dict | None = None
 
@@ -469,7 +468,7 @@ def identify(headers: Mapping[str, str], method: str, settings: AuthSettings, au
             'Workbench writes need a bearer token: set WORKBENCH_TOKEN_FILE (see docs/agents.md, Authentication)',
             'token_required',
         )
-    return Identity(actor=actor, authenticated=False, human=False, human_session=False)
+    return Identity(actor=actor, authenticated=False, human_session=False)
 
 
 def _token_identity(token: dict, claimed: str, is_write: bool) -> Identity:
@@ -484,14 +483,14 @@ def _token_identity(token: dict, claimed: str, is_write: bool) -> Identity:
             '(workbench_write or a named capability); reads still work.',
             'write_access_required',
         )
-    return Identity(actor=claimed or token['agent'], authenticated=True, human=False, human_session=False, token=token)
+    return Identity(actor=claimed or token['agent'], authenticated=True, human_session=False, token=token)
 
 
 def _browser_identity(headers: Mapping[str, str], is_write: bool, settings: AuthSettings, auth: AuthStore) -> Identity:
     if is_write:
         require_browser_origin(headers)
     if settings.login_configured and auth.session_valid(session_cookie(headers, settings), settings.password_hash):
-        return Identity(actor=HUMAN_ACTOR, authenticated=True, human=True, human_session=True)
+        return Identity(actor=HUMAN_ACTOR, authenticated=True, human_session=True)
     if is_write and settings.mode == 'enforce':
         raise Problem(401, 'Sign in to Workbench to make changes', 'login_required')
-    return Identity(actor=HUMAN_ACTOR, authenticated=False, human=settings.mode != 'enforce', human_session=False)
+    return Identity(actor=SIGNED_OUT_ACTOR, authenticated=False, human_session=False)

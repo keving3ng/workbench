@@ -2,8 +2,8 @@ import time
 import unittest
 
 import test_http
+from session_fixture import signed_in
 
-BROWSER = test_http.BROWSER
 DAY = 86400
 
 
@@ -26,7 +26,8 @@ class AgentCompletionBench216(unittest.TestCase):
 
     def human_edit(self, task: dict) -> None:
         body = {'version': task['version'], 'result': 'fixed by hand'}
-        self.assertEqual(self.call('PATCH', f"/api/tasks/{task['id']}", body, auth=False, extra=BROWSER)[0], 200)
+        kevin = signed_in(self.server)
+        self.assertEqual(self.call('PATCH', f"/api/tasks/{task['id']}", body, auth=False, extra=kevin)[0], 200)
 
     def test_bench_216_daily_rate_counts_clean_agent_completions_with_the_rule(self) -> None:
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
@@ -38,9 +39,10 @@ class AgentCompletionBench216(unittest.TestCase):
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?', (time.time() - 2 * DAY, old['id']))
         self.human_edit(old)
         by_hand = {'project_id': 'app', 'title': 'by hand', 'status': 'ready'}
-        human = self.call('POST', '/api/tasks', by_hand, auth=False, extra=BROWSER)[2]
+        kevin = signed_in(self.server)
+        human = self.call('POST', '/api/tasks', by_hand, auth=False, extra=kevin)[2]
         closed = {'version': human['version'], 'status': 'done', 'result': 'done by hand'}
-        self.assertEqual(self.call('PATCH', f"/api/tasks/{human['id']}", closed, auth=False, extra=BROWSER)[0], 200)
+        self.assertEqual(self.call('PATCH', f"/api/tasks/{human['id']}", closed, auth=False, extra=kevin)[0], 200)
         status, _, report = self.call('GET', '/api/okr/agent-completion?days=3')
         self.assertEqual(status, 200, report)
         self.assertIn('Manual fix', report['rule'])

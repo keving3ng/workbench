@@ -52,7 +52,7 @@ class UsageRowsBench237(unittest.TestCase):
     def read(self, actor: str = 'kevin', human_session: bool = True, **query: str) -> dict:
         context = RouteContext(
             store=self.store, actor=actor, query=query, read_body=lambda maximum=None: {}, has_body=lambda: False,
-            authenticated=True, human=human_session, human_session=human_session,
+            authenticated=True, human_session=human_session,
         )
         return handle('GET', ['api', 'usage-rows'], context).data
 

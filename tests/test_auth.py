@@ -144,15 +144,43 @@ class CredentialsBench85(unittest.TestCase):
                 detail = self.call('GET', '/api/tasks/' + task['id'])[2]
                 self.assertIs(detail['created_by_authenticated'], False)
 
-    def test_spoofed_human_with_forged_browser_headers_is_not_authenticated(self) -> None:
+    def test_bench_277_browser_headers_alone_never_act_as_kevin_in_any_mode(self) -> None:
         status, _, task = self.create(BROWSER)
-        self.assertEqual(status, 201)
-        self.assertEqual(task['created_by'], 'human')
+        self.assertEqual((status, task['created_by']), (201, 'signed-out'))
         self.assertFalse(task['created_by_authenticated'])
         self.use_mode('enforce')
         status, _, body = self.create(BROWSER)
-        self.assertEqual(status, 401)
-        self.assertEqual(body['code'], 'login_required')
+        self.assertEqual((status, body['code']), (401, 'login_required'))
+        store = self.server.store
+        ticket = {'project_id': 'tst', 'title': 't'}
+        steps = {'cause': 'user_input', 'reason': 'DNS',
+                 'resolution': {'owner': 'user', 'action': 'Do', 'user_action': '1. Go'}}
+        blocked = store.create_task({**ticket, 'status': 'blocked', 'blocker': steps}, 'a')['id']
+        held, reviewed, shipped = (store.create_task({**ticket, 'status': 'ready', 'labels': labels}, 'a')['id']
+                                   for labels in (['security'], [], []))
+        store.update_task(reviewed, {'version': 1, 'status': 'review', **DECIDE, 'result': 'Evidence'}, 'a', '')
+        doc = store.save_document({'project_id': 'tst', 'kind': 'proposal', 'title': 'd', 'content': 'c'}, 'a')
+        store.review_document(doc['id'], {'version': 1, 'revision': 1, 'action': 'submit'}, 'a')
+        milestone = store.save_milestone({'project_id': 'tst', 'title': 'm', 'dispatch_hold': True}, 'a')['id']
+        major = {'project_id': 'tst', 'title': 'big', 'work_category': 'factory', 'major_initiative': True}
+        receipt = {'commit_sha': 'abc1234', 'branch': 'main', 'health_status': 'healthy'}
+        requests = [
+            ('POST', f'/api/tasks/{blocked}/user-action-done', {'version': 1}, 403),
+            ('POST', f'/api/tasks/{reviewed}/review', {'version': 2, 'action': 'approve'}, 403),
+            ('POST', f'/api/tasks/{shipped}/delivery', receipt, 409),
+            ('POST', f"/api/documents/{doc['id']}/reviews", {'version': 2, 'revision': 1, 'action': 'approve'}, 403),
+            ('POST', '/api/milestones', major, 403),
+            ('PATCH', f'/api/milestones/{milestone}', {'version': 1, 'dispatch_hold': False}, 403),
+            ('PATCH', f'/api/tasks/{held}', {'version': 1, 'status': 'done', 'result': 'Shipped'}, 403),
+        ]
+        for mode in ('off', 'warn', 'enforce', 'signed in'):
+            self.use_mode('warn' if mode == 'signed in' else mode)
+            extra = {**BROWSER, **self.login()} if mode == 'signed in' else BROWSER
+            expected = {'enforce': (401,), 'signed in': (200, 201)}.get(mode)
+            for method, path, body, refused in requests:
+                with self.subTest(mode=mode, path=path):
+                    status, _, answer = self.call(method, path, body, auth=False, extra=extra)
+                    self.assertIn(status, expected or (refused,), answer)
 
     def test_enforce_rejects_every_unauthenticated_write_and_keeps_reads_open(self) -> None:
         self.use_mode('enforce')
@@ -465,9 +493,8 @@ class CredentialsBench85(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(listing['scope'], 'all')
         self.assertEqual(sorted(item['agent'] for item in listing['items']), ['agent-a', 'agent-b', 'claude-mac'])
-        self.assertEqual(
-            sorted(row['actor'] for row in listing['unauthenticated_writes']), ['agent-a-leon', 'codex-mac', 'human']
-        )
+        actors = sorted(row['actor'] for row in listing['unauthenticated_writes'])
+        self.assertEqual(actors, ['agent-a-leon', 'codex-mac', 'signed-out'])
         exposed = json.dumps(listing)
         for raw in (token['token'], prefixed['token'], keg['token']):
             self.assertNotIn(raw, exposed)

@@ -5,10 +5,10 @@ from pathlib import Path
 
 import test_http
 from proof_fixture import good_proof
+from session_fixture import signed_in
 
 from workbench.store import Problem, Store
 
-BROWSER = test_http.BROWSER
 DAY = 24 * 3600
 USER_BLOCKER = {
     'cause': 'user_input',
@@ -272,8 +272,7 @@ class ReviewReasonsBench145(unittest.TestCase):
             self.assertEqual(raised.exception.status, 400)
         superseded = {'resolution': 'superseded', 'reason': f'Replaced by {live}'}
         callers = {
-            'security review: unauthenticated': ('agent', False),
-            'other agent, fresh submitter': ('sweeper', True),
+            'security review: unauthenticated': ('agent', False), 'other agent, fresh submitter': ('sweeper', True),
         }
         for name, (actor, authenticated) in callers.items():
             with self.subTest(name), self.assertRaises(Problem) as raised:
@@ -345,7 +344,7 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
         done = {'version': first['version'], 'note': 'CNAME added'}
         self.assertEqual(self.call('POST', f"/api/tasks/{first['id']}/user-action-done", done)[0], 403)
         status, _, ready = self.call('POST', f"/api/tasks/{first['id']}/user-action-done", done, auth=False,
-                                     extra=BROWSER)
+                                     extra=signed_in(self.server))
         self.assertEqual((status, ready['status'], ready['blocker']), (200, 'ready', None))
         comments = [event['body'] for event in self.call('GET', f"/api/tasks/{first['id']}")[2]['events']
                     if event['kind'] == 'comment']
