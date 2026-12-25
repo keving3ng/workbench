@@ -95,12 +95,6 @@ function nameElement(entry) {
   return button;
 }
 
-function rawRowLink(entry) {
-  const link = textElement('a', '', 'Raw row');
-  link.href = `/okr#okr-${entry.ticket.toLowerCase()}`;
-  return link;
-}
-
 function tileElement(entry) {
   const status = targetStatus(entry);
   const overdue = entry.age_hours !== null && entry.age_hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS;
@@ -114,7 +108,6 @@ function tileElement(entry) {
   else if (entry.value !== null) tile.append(textElement('div', 'trend', 'Too few recordings for a trend'));
   tile.append(textElement('div', `age${overdue ? ' overdue' : ''}`, ageText(entry)));
   if (!entry.metric) tile.append(textElement('div', 'age', 'No history kept'));
-  if (entry.ticket) tile.append(rawRowLink(entry));
   return tile;
 }
 

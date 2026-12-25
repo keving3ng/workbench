@@ -71,7 +71,6 @@ html { scroll-padding-top: 420px; }
 .graph-readout { margin: 0; font-size: 13px; min-height: 1.2em; }
 #graph-range { margin: 0; font-size: 12px; }
 
-.dash-tile a { position: relative; z-index: 1; align-self: flex-start; font-size: 12px; text-decoration: underline; }
 
 .graph .current.part-0 { stroke: #2f5d46; }
 .graph .current.part-1 { stroke: #2b5a8a; }
