@@ -60,16 +60,9 @@ class Blockers(unittest.TestCase):
             b=self.blocker(owner=owner,**({'user_action':'Approve the access request'} if owner=='shared' else {}))
             self.assertEqual(self.task(blocker=b)['blocker']['resolution']['owner'],owner)
     def test_invalid_objects_roll_back(self) -> None:
-        invalid = [
-            {},
-            self.blocker(cause='nonsense'),
-            self.blocker(owner='nonsense'),
-            self.blocker(owner='shared'),
-            self.blocker(url='javascript:alert(1)'),
-            self.blocker(url='https://user:secret@example.com'),
-            self.blocker(task_id='APP-999'),
-            self.blocker(user_action='misleading user ask'),
-        ]
+        invalid = [{}, self.blocker(cause='nonsense'), self.blocker(owner='nonsense'), self.blocker(owner='shared'),
+            self.blocker(url='javascript:alert(1)'), self.blocker(url='https://user:secret@example.com'),
+            self.blocker(task_id='APP-999'), self.blocker(user_action='misleading user ask')]
         for b in invalid:
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)

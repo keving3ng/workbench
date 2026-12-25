@@ -129,19 +129,11 @@ class ScheduleTests(unittest.TestCase):
 
     def test_schedule_crud_and_validation(self) -> None:
         now = 1790000000.0
-        sched = self.store.create_schedule({
-            'project_id': 'app',
-            'title': 'Nightly health check',
-            'description': 'Verify all services are healthy.',
-            'acceptance': 'Health checks pass.',
-            'priority': 1,
-            'labels': ['ops', 'nightly'],
-            'work_type': 'planned',
-            'complexity': 2,
-            'recurrence': {'kind': 'interval', 'hours': 24},
-            'now': now,
-            'idempotency_key': 'sched-nightly-1',
-        }, 'human')
+        sched = self.store.create_schedule({'project_id': 'app', 'title': 'Nightly health check',
+            'description': 'Verify all services are healthy.', 'acceptance': 'Health checks pass.', 'priority': 1,
+            'labels': ['ops', 'nightly'], 'work_type': 'planned', 'complexity': 2,
+            'recurrence': {'kind': 'interval', 'hours': 24}, 'now': now, 'idempotency_key': 'sched-nightly-1'
+            }, 'human')
 
         self.assertEqual(sched['id'], 'APP-S1')
         self.assertEqual(sched['priority'], 1)

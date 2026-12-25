@@ -3,7 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.errors import Problem, require
-from workbench.verified_done import HUMAN_ONLY_LABELS, label_keys
+from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys
 
 HUMAN_ACTOR = 'human'
 DECISION = 'decision'
@@ -84,11 +84,6 @@ def held_labels(task: dict) -> list[str]:
     return sorted(label_keys(task['labels']) & HUMAN_ONLY_LABELS)
 
 
-def human_hold_labels(task: dict) -> list[str]:
-    return sorted(key for key in label_keys(task['labels'])
-                  if key in HUMAN_ONLY_LABELS or key == 'hold' or key.startswith('needs-kevin'))
-
-
 def require_reason_fits(task: dict, reason: str, question: str) -> None:
     require(
         reason == SECURITY_CLOSE or not is_security_ticket(task),
@@ -117,7 +112,7 @@ def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     problems = []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
-    held = held_labels(task)
+    held = human_hold_labels(task)
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human (security: review_reason "
                         'security_close)')

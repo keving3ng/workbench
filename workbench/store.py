@@ -86,7 +86,6 @@ from workbench.review_reasons import (
     USER_OWNERS,
     TaskChange,
     action_item,
-    human_hold_labels,
     is_investigation,
     proposal_close_problems,
     refuse_reasonless_submission,
@@ -117,10 +116,10 @@ from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usag
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
     CHANGE_LINE,
-    HUMAN_ONLY_LABELS,
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
+    human_hold_labels,
     label_keys,
     proof_block_problems,
     proof_lines,
@@ -2412,9 +2411,21 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 {**details, 'next_action': f'heartbeat {key} (or claim it again), then retry'},
             )
 
+    @staticmethod
+    def require_no_human_hold(task: dict, actor: str) -> None:
+        held=human_hold_labels(task)
+        require(
+            actor==HUMAN_ACTOR or not held,
+            f"Label {', '.join(held)} keeps this ticket with a human: only Kevin completes it",
+            403,
+            'submit_for_review with review_reason decision (security_close for a security ticket), or release it '
+            'as blocked with resolution owner user',
+        )
+
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
+        self.require_no_human_hold(self.task(db,key),actor)
         if actor==HUMAN_ACTOR or retroactive_reason:
             return
         try:
@@ -2997,7 +3008,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if actor==HUMAN_ACTOR:
             return
         kept=label_keys(values['labels'])
-        removed=sorted((label_keys(old['labels'])&HUMAN_ONLY_LABELS)-kept)
+        removed=sorted(set(human_hold_labels(old))-kept)
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],
@@ -3513,6 +3524,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
         require_current_version(version, old['version'])
         self.guard_claim(db, key, actor, token, required=True)
         require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
+        self.require_no_human_hold(old, actor)
         self.require_proof_block(db, old, {**old, 'status': 'done', 'result': result})
         require(not self.gating_children(db, old),
                 'Finish or cancel all subtickets before closing the parent', 409)
@@ -3890,9 +3902,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         if not condition.get('set_with_authority'):
             problems.append('the wait was not set by a human or by the agent holding the claim')
         task = self.task(db, row['id'])
-        held = human_hold_labels(task)
-        if held:
-            problems.append(f"label {', '.join(held)} keeps this ticket with a human")
         unfinished = db.execute(
             "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
             "WHERE d.task_id=? AND dep.status!='done'",

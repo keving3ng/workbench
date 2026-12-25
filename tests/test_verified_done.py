@@ -134,17 +134,8 @@ class VerifiedDoneBench115(unittest.TestCase):
         submitted_doc = self.store.review_document(
             doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}, 'agent', token
         )
-        self.store.review_document(
-            doc['id'],
-            {
-                'version': submitted_doc['version'],
-                'revision': doc['revision'],
-                'action': 'request_changes',
-                'feedback': 'Revise.',
-            },
-            'human',
-            human=True,
-        )
+        self.store.review_document(doc['id'], {'version': submitted_doc['version'], 'revision': doc['revision'],
+            'action': 'request_changes', 'feedback': 'Revise.'}, 'human', human=True)
         token = self.store.claim({}, 'agent', key)['claim_token']
         with self.assertRaises(Problem) as raised:
             self.update(key, token=token, status='review', result=proof())

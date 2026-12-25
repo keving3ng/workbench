@@ -12,12 +12,8 @@ DAY = 24 * 3600
 
 def row(doc_id: str, status: str, age_days: float, kind: str = 'proposal') -> dict:
     return {
-        'id': doc_id,
-        'title': f'Title {doc_id}',
-        'kind': kind,
-        'status': status,
-        'created_by': 'bullpen-audit',
-        'updated_at': NOW - age_days * DAY,
+        'id': doc_id, 'title': f'Title {doc_id}', 'kind': kind, 'status': status,
+        'created_by': 'bullpen-audit', 'updated_at': NOW - age_days * DAY,
     }
 
 

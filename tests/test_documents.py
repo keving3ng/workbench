@@ -21,15 +21,8 @@ class DocumentWorkflow(unittest.TestCase):
     def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self, **kwargs) -> dict:
-        return self.store.save_document(
-            {
-                'task_id': self.task['id'],
-                'title': 'Cache proposal',
-                'content': '# Recommendation\nUse local storage.',
-                **kwargs,
-            },
-            'writer',
-        )
+        return self.store.save_document({'task_id': self.task['id'], 'title': 'Cache proposal',
+            'content': '# Recommendation\nUse local storage.', **kwargs}, 'writer')
 
     def decision(self, doc: dict, action: str, **kwargs) -> dict:
         return self.store.review_document(
@@ -67,16 +60,8 @@ class DocumentWorkflow(unittest.TestCase):
         changed=self.decision(submitted,'request_changes',feedback='Compare storage quotas and alternatives.')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'ready')
         second=self.store.claim({'project_id':'app'},'writer-two')
-        revised = self.store.save_document(
-            {
-                'version': changed['version'],
-                'title': doc['title'],
-                'content': '## Alternatives\nCompared storage quotas.',
-            },
-            'writer-two',
-            doc['id'],
-            second['claim_token'],
-        )
+        revised = self.store.save_document({'version': changed['version'], 'title': doc['title'],
+            'content': '## Alternatives\nCompared storage quotas.'}, 'writer-two', doc['id'], second['claim_token'])
         self.assertEqual(revised['revision'],2)
         self.assertEqual(revised['status'],'draft')
         submitted2=self.store.review_document(doc['id'],{'version':revised['version'],'revision':2,'action':'submit'},'writer-two',second['claim_token'])

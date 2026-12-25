@@ -31,7 +31,7 @@ from workbench.review_reasons import (
 from workbench.role_memory import is_reserved_title
 from workbench.search_index import index_search_item
 from workbench.statuses import TERMINAL
-from workbench.verified_done import AUTO_DONE_NOTE
+from workbench.verified_done import AUTO_DONE_NOTE, human_hold_labels
 from workbench.work_types import WORK_TYPES
 
 KEPT_FEEDBACK_CHARS = 49000
@@ -611,7 +611,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor == HUMAN_ACTOR:
             return True
-        if held_labels(task) or task.get('review_reason') == SECURITY_CLOSE:
+        if human_hold_labels(task) or task.get('review_reason') == SECURITY_CLOSE:
             return False
         return actor == self.review_submitter(db, task['id'])
 
