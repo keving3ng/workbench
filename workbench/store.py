@@ -46,6 +46,7 @@ from workbench.boardroom import (
     post_record,
     recently_withdrawn_same_question,
     record_decision,
+    record_shown,
     record_view,
     refuse_web_answer_to_question,
     release_ticket_for_question,
@@ -1253,8 +1254,10 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def list_open_asks(self, human: bool) -> list[dict]:
         require(human, 'Only Kevin can read open Asks', 403)
-        with self.connect() as db:
-            return open_asks(db)
+        with self.transaction() as db:
+            asks = open_asks(db)
+            record_shown(db, asks)
+            return asks
 
     def create_ask(self, body: dict, actor: str, supersedes: str | None = None) -> dict:
         with self.transaction() as db:
@@ -1332,8 +1335,6 @@ e.kind='completed_at_unknown')""").fetchall():
         resolve_ask(db, AskResolution(ask_id, question['version'], outcome, 'system'))
         payload = {'ask': ask_id, 'version': question['version'], 'outcome': outcome, 'unanswered': True}
         self.event(db, None, None, 'ask_resolved', 'system', json.dumps(payload, sort_keys=True))
-        record_decision(db, {'task_id': question['task_id'], 'what': question['what'], 'outcome': outcome},
-                        'system', ask_id)
         comment = f'No answer in 3 days; taking the recommendation: {outcome}'
         self.close_question(db, ask_id, QuestionClosure('system', comment))
 

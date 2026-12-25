@@ -292,13 +292,20 @@ class BoardroomQuestions(unittest.TestCase):
             with self.subTest(kind):
                 ask = self.file(self.body(what=f'Choose for {kind}', kind=kind, task_id=self.fresh_ticket()))
                 self.confirm(ask['id'])
-                self.assertEqual(self.store.take_lapsed_recommendations(), [])
                 later = time.time() + 4 * 24 * 3600
+                self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'never shown to him')
+                self.assertEqual(self.open_ids(), [ask['id']])
+                self.assertEqual(self.store.take_lapsed_recommendations(), [])
+                if lapses:
+                    money = self.file(self.body(what='Pay', kind='money_or_player_data', task_id=self.fresh_ticket()),
+                                      bearer='tok-c')
+                    self.confirm(money['id'])
+                    self.assertEqual(self.store.take_lapsed_recommendations(later), [], 'hidden behind another')
+                    self.store.withdraw_question(money['id'], 'human', None, 'next case')
                 self.assertEqual(ask['id'] in self.store.take_lapsed_recommendations(later), lapses)
                 if lapses:
-                    decided = self.store.detail(ask['body']['task_id'])['decisions']
-                    self.assertEqual([(entry['created_by'], entry['outcome']) for entry in decided],
-                                     [('system', 'Rotate now')])
+                    ticket = self.store.detail(ask['body']['task_id'])
+                    self.assertEqual((ticket['status'], ticket['decisions']), ('ready', []))
                 else:
                     self.store.withdraw_question(ask['id'], 'human', None, 'next case')
         with self.assertRaisesRegex(Problem, 'option labels'):

@@ -560,8 +560,11 @@ TOOLS = [
     tool(
         'file_question',
         'File a question for Kevin about a ticket you hold a claim on. It starts unconfirmed and reaches no one until '
-        'another token confirms it. kind: money_or_player_data, access_or_login, destructive_or_first_publish or '
-        'hands_on. options: 2 to 4 objects {label, next}; next is done or agent, and either way the ticket goes '
+        'another token confirms it. kind: money_or_player_data, access_or_login, destructive_or_first_publish, '
+        'hands_on or product_direction. Only product_direction has a time limit: unanswered 3 days after Kevin was '
+        'shown it, its recommendation (which must be one of the option labels) is taken. Never use it for anything '
+        'involving the other four. options: 2 to 4 objects {label, next}; next is done or agent, and either way '
+        'the ticket goes  '
         'back to an agent, which completes it through the normal claim path (the default is agent). claim_token is '
         'the claim on task_id.',
         {

@@ -534,13 +534,15 @@ def shown_at(db: sqlite3.Connection, ask_id: str) -> float | None:
     return row['shown']
 
 
+def record_shown(db: sqlite3.Connection, asks: list[dict]) -> None:
+    for view in asks:
+        if is_question(view['body']) and shown_at(db, view['id']) is None:
+            insert_record(db, 'ask_shown', view['id'], {'ask': view['id']}, 'system')
+
+
 def lapsed_questions(db: sqlite3.Connection, now: float) -> list[dict]:
-    questions = confirmed_questions(db)
-    for current in next_question(questions):
-        if shown_at(db, current['id']) is None:
-            insert_record(db, 'ask_shown', current['id'], {'ask': current['id']}, 'system')
     lapsed = []
-    for view in questions:
+    for view in next_question(confirmed_questions(db)):
         shown = shown_at(db, view['id'])
         if view['body']['kind'] == LAPSING_KIND and shown is not None and now - shown >= LAPSE_SECONDS:
             lapsed.append(view)
