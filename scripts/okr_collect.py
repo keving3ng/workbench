@@ -1,6 +1,5 @@
 import json
 import os
-import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
@@ -28,41 +27,11 @@ METRIC_INTERVAL_SECONDS = {
 METRIC_FIELDS = ('pickup_seconds_p50', 'pickup_seconds_p90')
 RUNNER_SUCCESS_METRIC = 'runner_success_pct'
 JONAS_SHARE_METRIC = 'jonas_minutes_share_pct'
-JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes')
+JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes', 'unreadable_repos')
 CI_PER_PR_METRICS = (('ci_minutes_per_pr_median', 'median_minutes'), ('ci_minutes_per_pr_p90', 'p90_minutes'))
 PEAK_QUEUE_METRIC = 'runner_queue_seconds_at_peak_p90'
 PICKUP_METRICS = (('runner_pickup_seconds_p95_warm', 'warm'), ('runner_pickup_seconds_p95_cold', 'cold'))
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
-
-
-SUPERVISOR_METRIC = 'bullpen_supervisor_touch_pct'
-SUPERVISOR_PATH = b'src/coordinator/supervisor.ts'
-
-
-def supervisor_sample(repo: Path, ref: str, window: int = 100) -> dict:
-    raw = subprocess.check_output(
-        ['git', 'log', '--no-color', '--no-notes', '--no-renames', '--diff-merges=first-parent',
-         '--format=%x00%H', '--name-only', f'-{window}', ref, '--'], cwd=repo, timeout=30,
-    )
-    commits = raw.split(b'\0')[1:]
-    if len(commits) != window:
-        raise ValueError('Insufficient history for supervisor OKR')
-    touches = sum(SUPERVISOR_PATH in entry.splitlines()[1:] for entry in commits)
-    return {
-        'metric': SUPERVISOR_METRIC, 'sampled_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'value': 100 * touches / window,
-        'detail': {'touches': touches, 'commits': window, 'head': commits[0].splitlines()[0].decode('ascii')},
-    }
-
-
-def collect_supervisor(url: str, token: str, history: list[dict], now: datetime) -> None:
-    latest = last_sample_times(history).get(SUPERVISOR_METRIC)
-    if latest and latest.astimezone(timezone.utc).date() == now.date():
-        return
-    repo = Path(__file__).resolve().parents[2] / 'bullpen'
-    subprocess.run(['git', 'fetch', '--no-tags', '--no-write-fetch-head', 'origin',
-                    'refs/heads/main:refs/remotes/origin/main'], check=True, cwd=repo, timeout=60)
-    post_rows(url, token, [supervisor_sample(repo, 'refs/remotes/origin/main')])
 
 
 def fastest_interval_seconds() -> int:
@@ -103,7 +72,7 @@ def rows_for(snapshot: dict) -> list[dict]:
         rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': RUNNER_SUCCESS_METRIC,
                      'value': entry['rate_pct'], 'detail': detail})
     for entry in snapshot['jonas_minutes_share_by_day']:
-        detail = {key: entry[key] for key in JONAS_SHARE_MINUTES}
+        detail = {key: entry.get(key, 0) for key in JONAS_SHARE_MINUTES}
         detail['generated_at'] = generated
         rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': JONAS_SHARE_METRIC,
                      'value': entry['share_pct'], 'detail': detail})
@@ -148,10 +117,6 @@ def main() -> None:
     token = os.environ['WORKBENCH_TOKEN']
     history = fetch_history(url)
     now = datetime.now(timezone.utc)
-    try:
-        collect_supervisor(url, token, history, now)
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
-        print(f'Supervisor OKR unavailable: {type(error).__name__}', file=sys.stderr)
     due = due_metrics(history, now)
     if not due:
         print(json.dumps({'written': 0, 'due': []}))

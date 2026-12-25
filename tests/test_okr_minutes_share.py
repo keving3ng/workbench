@@ -69,6 +69,9 @@ class JonasMinutesShareBench211(unittest.TestCase):
         rows_for = collected_rows_for()
         posted = [row for row in rows_for(snapshot) if row['metric'] == 'jonas_minutes_share_pct']
         self.assertEqual([(row['day'], row['value']) for row in posted], [(d['day'], d['share_pct']) for d in days])
+        denied = "if '/workbench/' in path:\n    sys.exit(1)\nif '/check-runs/'"
+        narrow = run_snapshot(FAKE_GH.replace("if '/check-runs/'", denied))['jonas_minutes_share_by_day']
+        self.assertEqual({d['share_pct'] for d in narrow}, {None}, 'unread repo: no share')
 
     def test_skipped_job_adds_no_minutes_and_is_still_counted_as_a_job(self) -> None:
         okr_github = importlib.import_module('okr_github')

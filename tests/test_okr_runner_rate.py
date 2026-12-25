@@ -29,6 +29,7 @@ JOBS = [
     job(7, '2026-12-17', 'failure', SETUP_OK),
     job(8, '2026-12-17', 'cancelled', SETUP_OK),
     job(9, '2026-12-17', 'failure', SETUP_OK),
+    job(10, '2026-12-17', 'failure', [*SETUP_OK[:1], {'name': 'Run tests', 'status': 'in_progress'}]),
 ]
 
 FAKE_GH = f'''#!{sys.executable}
@@ -64,7 +65,7 @@ class RunnerSuccessRateBench210(unittest.TestCase):
         self.assertEqual(snapshot['runner_success_by_day'], [
             {'day': '2026-12-16', 'rate_pct': 66.7, 'succeeded': 2, 'runner_failures': 1,
              'code_failures_excluded': 1, 'code_failures_unchecked': 0},
-            {'day': '2026-12-17', 'rate_pct': 50.0, 'succeeded': 1, 'runner_failures': 1,
+            {'day': '2026-12-17', 'rate_pct': 33.3, 'succeeded': 1, 'runner_failures': 2,
              'code_failures_excluded': 1, 'code_failures_unchecked': 1},
         ])
         self.assertIn('GitHub loses the runner', snapshot['runner_failure_rule'])

@@ -11,17 +11,21 @@ from pathlib import Path
 
 REPOS = ["partiful-api", "jonas-config", "kwant", "keg-discord", "vivisualizer", "keg-watch",
          "vivoot", "tv-but-better", "kegrun", "icloud-mover", "botkit", "bots"]
+HOSTED_REPOS = ["workbench", "bullpen", "overpour", "vball-tracker", "open-volleyball-analysis",
+                "boardroom", "kgeng.dev", "matchamap"]
 JONAS_LABEL = "jonas"
 WINDOW_DAYS = 7
 DECILES = 10
 RUNNER_LOST_MARKERS = ("lost communication with the server", "received a shutdown signal",
                        "was not acquired by runner")
 SETUP_STEP = "Set up job"
+NO_ACCESS = (403, 404)
+FINISHED_JOBS: dict[tuple, list[dict]] = {}
 FAILED_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 RUNNER_FAILURE_RULE = (
     "A job counts as a runner failure only if GitHub loses the runner (runner lost communication, "
     "shut down mid-job or was never acquired) or the job dies during runner setup (its 'Set up job' "
-    "step did not succeed). Every other failure is a code failure and is left out. "
+    "step did not succeed or a step never finished). Every other failure is a code failure and is left out. "
     "Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day the job finished. "
     "Cancelled and skipped jobs are not counted."
 )
@@ -84,6 +88,32 @@ def jobs_for(repo: str, run_id: int) -> list[dict]:
     return jobs
 
 
+def window_jobs(repo: str, since: str) -> list[tuple[dict, list[dict]]]:
+    found = []
+    for run in runs_for(repo, since):
+        key = (repo, run["id"], run.get("updated_at"))
+        jobs = FINISHED_JOBS.get(key)
+        if jobs is None:
+            jobs = jobs_for(repo, run["id"])
+            if run.get("status") == "completed":
+                FINISHED_JOBS[key] = jobs
+        found.append((run, jobs))
+    return found
+
+
+def readable_runs(since: str) -> tuple[list[tuple[str, dict, list[dict]]], list[str]]:
+    found = [(repo, run, jobs) for repo in REPOS for run, jobs in window_jobs(repo, since)]
+    unreadable = []
+    for repo in HOSTED_REPOS:
+        try:
+            found += [(repo, run, jobs) for run, jobs in window_jobs(repo, since)]
+        except (subprocess.CalledProcessError, urllib.error.HTTPError) as error:
+            if getattr(error, "code", NO_ACCESS[0]) not in NO_ACCESS:
+                raise
+            unreadable.append(repo)
+    return found, unreadable
+
+
 def annotations_for(repo: str, job_id: int) -> list[str] | None:
     try:
         pages = gh_json(f"repos/keving3ng/{repo}/check-runs/{job_id}/annotations?per_page=100")
@@ -102,6 +132,8 @@ def runner_outcome(job: dict, messages: list[str]) -> str | None:
         return "runner"
     if conclusion == "cancelled":
         return None
+    if any(step.get("status", "completed") != "completed" for step in job.get("steps") or []):
+        return "runner"
     setup = next((step for step in job.get("steps") or [] if step.get("name") == SETUP_STEP), None)
     return "code" if setup and setup.get("conclusion") == "success" else "runner"
 
@@ -143,7 +175,7 @@ def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
     day[kind] += (parse(completed) - parse(started)).total_seconds() / 60
 
 
-def jonas_share_by_day(days: dict[str, dict], today: datetime) -> list[dict]:
+def jonas_share_by_day(days: dict[str, dict], today: datetime, unreadable: list[str]) -> list[dict]:
     rows = []
     for back in range(WINDOW_DAYS - 1, -1, -1):
         day = (today - timedelta(days=back)).strftime("%Y-%m-%d")
@@ -151,7 +183,8 @@ def jonas_share_by_day(days: dict[str, dict], today: datetime) -> list[dict]:
         total = sum(minutes.values())
         rows.append({
             "day": day,
-            "share_pct": round(100 * minutes["jonas"] / total, 1) if total else None,
+            "share_pct": round(100 * minutes["jonas"] / total, 1) if total and not unreadable else None,
+            **({"unreadable_repos": len(unreadable)} if unreadable else {}),
             "jonas_minutes": round(minutes["jonas"], 1),
             "github_hosted_minutes": round(minutes["github_hosted"], 1),
             "other_self_hosted_minutes": round(minutes["other_self_hosted"], 1),
@@ -365,16 +398,16 @@ def compute_snapshot() -> dict:
     minute_days: dict[str, dict] = {}
     jonas_intervals: list[tuple] = []
     pickups: list[tuple] = []
-    for repo in REPOS:
-        for run in runs_for(repo, since):
-            for job in jobs_for(repo, run["id"]):
-                add_job(job, tally)
-                add_runner_outcome(repo, job, runner_days)
-                add_minutes_by_day(job, minute_days)
-                add_jonas_interval(job, jonas_intervals)
-                add_pickup(job, pickups)
-            if run.get("event") == "pull_request":
-                add_pr_run(repo, run, prs)
+    found, unreadable = readable_runs(since)
+    for repo, run, jobs in found:
+        for job in jobs:
+            add_job(job, tally)
+            add_runner_outcome(repo, job, runner_days)
+            add_minutes_by_day(job, minute_days)
+            add_jonas_interval(job, jonas_intervals)
+            add_pickup(job, pickups)
+        if run.get("event") == "pull_request":
+            add_pr_run(repo, run, prs)
     started_pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
     ci_minutes = [result[1] for result in map(push_to_green, prs.values()) if result]
     return {
@@ -390,8 +423,9 @@ def compute_snapshot() -> dict:
         "pickup_sample": len(started_pickups),
         "pickup_by_day": pickup_by_day(pickups, jonas_intervals, now),
         "pickup_rule": PICKUP_RULE,
-        "jonas_minutes_share_pct": round(100 * jonas_minutes / all_minutes, 1) if all_minutes else None,
-        "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now),
+        "jonas_minutes_share_pct": (
+            round(100 * jonas_minutes / all_minutes, 1) if all_minutes and not unreadable else None),
+        "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now, unreadable),
         "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_p90": round(p90(ci_minutes), 1) if ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),

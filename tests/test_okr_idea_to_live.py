@@ -40,6 +40,9 @@ class IdeaToLiveBench247(unittest.TestCase):
         self.assertEqual(hours, {linked[0]: 30.0, linked[1]: 10.0, linked[2]: 2.0, missing: None})
         self.assertEqual((last_week['median_hours'], last_week['shipped'], last_week['missing_release']), (None, 1, 1))
         self.assertEqual((oldest['median_hours'], oldest['shipped']), (None, 0))
+        with self.server.store.transaction() as db:
+            db.execute('UPDATE tasks SET result=? WHERE id=?', (f'Live in release {"a1" * 16}', missing))
+        self.assertEqual(self.call('GET', '/api/okr/idea-to-live')[2]['weekly'][-1]['missing_release'], 0)
 
 
 if __name__ == '__main__':

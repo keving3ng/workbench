@@ -1,5 +1,3 @@
-import runpy
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,22 +13,6 @@ class OkrHistoryBench212(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.directory.cleanup()
-
-    def test_bench_232_window_includes_unrelated_commits_and_matches_only_the_exact_path(self) -> None:
-        repo = Path(self.directory.name) / 'bullpen'
-        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
-        target = repo / 'src/coordinator/supervisor.ts'
-        target.parent.mkdir(parents=True)
-        for n, path in enumerate([target, target, repo / 'supervisor.ts']):
-            path.write_text(str(n))
-            subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
-            subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
-                            'commit', '--no-gpg-sign', '-qm', str(n)], cwd=repo, check=True)
-        collector = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/okr_collect.py'))
-        sample = collector['supervisor_sample'](repo, 'HEAD', 2)
-        self.store.write_okr_history({'rows': [sample]})
-        row, = self.store.read_okr_history('bullpen_supervisor_touch_pct')
-        self.assertEqual((row['value'], row['detail']['touches'], row['detail']['commits']), (50, 1, 2))
 
     def test_same_sample_time_is_replaced_and_other_times_are_kept_separately(self) -> None:
         sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}

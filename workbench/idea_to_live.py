@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import statistics
 import time
@@ -7,9 +8,11 @@ DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
 EPOCH_TO_MONDAY = 4 * DAY_SECONDS
 WEEKS = 4
+RELEASE_ID = re.compile(r'\b[0-9a-f]{32}\b')
 RULE = (
     'Bullpen-shipped ticket: done, and claimed at least once by a Bullpen agent (actor bullpen or bullpen-*). '
-    'Idea to live = the first delivery receipt carrying a release_id minus the ticket creation time. Weeks run '
+    'Idea to live = the first delivery receipt carrying a release_id minus the ticket creation time; without a '
+    'receipt, a result that names a release id counts from the time the ticket was done. Weeks run '
     'Monday to Sunday UTC by the day the ticket reached done; the current week is partial. The weekly median uses '
     'tickets with a release link; a week with none is unknown, and tickets without one are counted as missing.'
 )
@@ -18,7 +21,7 @@ BULLPEN_CLAIMED = '''EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.ki
              AND (e.actor='bullpen' OR e.actor LIKE 'bullpen-%'))'''
 
 SHIPPED_TASKS = '''
-SELECT t.id, t.created_at, t.completed_at,
+SELECT t.id, t.created_at, t.completed_at, t.result,
   (SELECT min(e.created_at) FROM events e WHERE e.task_id=t.id AND e.kind='task_delivered' AND json_valid(e.body)
      AND trim(coalesce(json_extract(e.body,'$.release_id'),''))!='') AS live_at
 FROM tasks t WHERE t.status='done' AND t.completed_at>=:start AND t.completed_at<:end
@@ -38,6 +41,11 @@ def events_by_task(db: sqlite3.Connection, task_ids: list[str], kinds: tuple[str
     for row in rows:
         grouped[row['task_id']].append(row)
     return grouped
+
+
+def names_a_release(result: str | None) -> bool:
+    text = result or ''
+    return 'release' in text.lower() and RELEASE_ID.search(text) is not None
 
 
 def week_start(timestamp: float) -> float:
@@ -62,11 +70,14 @@ def idea_to_live_report(db: sqlite3.Connection, now: float) -> dict:
         start = week_start(task['completed_at'])
         week = weeks[start]
         week['shipped'] += 1
-        ticket = {'id': task['id'], 'created_at': task['created_at'], 'live_at': task['live_at'], 'hours': None}
-        if task['live_at'] is None:
+        live_at = task['live_at']
+        if live_at is None and names_a_release(task['result']):
+            live_at = task['completed_at']
+        ticket = {'id': task['id'], 'created_at': task['created_at'], 'live_at': live_at, 'hours': None}
+        if live_at is None:
             week['missing_release'] += 1
         else:
-            elapsed = max(0.0, task['live_at'] - task['created_at']) / 3600
+            elapsed = max(0.0, live_at - task['created_at']) / 3600
             ticket['hours'] = round(elapsed, 1)
             week['linked'] += 1
             hours[start].append(elapsed)
