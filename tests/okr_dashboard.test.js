@@ -66,7 +66,7 @@ test('dashboard renders every OKR, folds categories, opens only off-target ones 
 });
 
 const okr = (title, fields = {}) => ({
-  title, metric: title.toLowerCase(), category: 'Runners', unit: 's', target: 60, direction: 'lower', value: 10, trend: null, age_hours: 1, ticket: title, ...fields,
+  title, metric: title.toLowerCase(), category: 'Runners', unit: 's', target: 60, direction: 'lower', value: 10, trend: null, age_hours: 1, ...fields,
 });
 
 test('test_bench_319 clicking a card shows it in the one graph, marks it and keeps it in the address', async () => {
