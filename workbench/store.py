@@ -30,7 +30,6 @@ from workbench.boardroom import (
     AskResolution,
     Confirmer,
     build_approval_stands,
-    build_text_key,
     check_decision_slot,
     confirm_question,
     confirmed_questions,
@@ -1418,9 +1417,7 @@ e.kind='completed_at_unknown')""").fetchall():
     def add_decision(self, body: dict, actor: str, human: bool, telegram_user_id: str | None) -> dict:
         decision = validate_decision(body)
         with self.transaction() as db:
-            task = self.task(db, decision['task_id'])
-            if decision['approves_build']:
-                decision['approved_text'] = build_text_key(task)
+            self.task(db, decision['task_id'])
             record_id = record_decision(db, decision, actor, None)
             self.event(db, decision['task_id'], self.project_of(db, decision['task_id']), 'comment', actor,
                        f'Kevin decided: {decision["what"]} -> {decision["outcome"]}')

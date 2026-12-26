@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from workbench.blockers import QUESTION_KINDS, QUESTION_OPTION_CHARS, QUESTION_OPTIONS_LIMIT
 from workbench.errors import Problem, require
+from workbench.verified_done import human_hold_labels, label_keys
 
 THREAD_KINDS = ('thread_open', 'thread_post', 'thread_close')
 BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', *THREAD_KINDS)
@@ -427,6 +428,7 @@ def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: st
 
 DECISION_TEXT_CHARS = 500
 DECISION_OUTCOME_CHARS = 200
+BUILD_TEXT_FIELDS = ('title', 'description', 'acceptance')
 
 
 def validate_decision(body: dict) -> dict:
@@ -439,17 +441,29 @@ def validate_decision(body: dict) -> dict:
     require(isinstance(outcome, str) and 0 < len(outcome.strip()) <= DECISION_OUTCOME_CHARS,
             f'outcome is required (up to {DECISION_OUTCOME_CHARS} characters)', 400)
     closes = body.get('closes') is True
-    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip(), 'closes': closes,
-            'approves_build': body.get('approves_build') is True}
+    decision = {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip(), 'closes': closes}
+    if body.get('approves_build') is True:
+        decision.update(approved_build(body.get('approved')))
+    return decision
+
+
+def approved_build(seen: object) -> dict:
+    require(isinstance(seen, dict) and all(isinstance(seen.get(name), str) for name in BUILD_TEXT_FIELDS)
+            and isinstance(seen.get('labels'), list),
+            'approves_build needs approved: the title, description, acceptance and labels Kevin approved', 400)
+    return {'approves_build': True, 'approved_text': build_text_key(seen),
+            'approved_labels': sorted(label_keys([str(label) for label in seen['labels']]))}
 
 
 def build_text_key(task: dict) -> str:
-    return normalised_text('\n'.join((task['title'], task['description'], task['acceptance'])))
+    return normalised_text('\n'.join(task[name] for name in BUILD_TEXT_FIELDS))
 
 
 def build_approval_stands(db: sqlite3.Connection, task: dict) -> bool:
     decisions = task_decisions(db, task['id'])
-    return bool(decisions) and decisions[-1]['approved_text'] == build_text_key(task)
+    if not decisions or decisions[-1]['approved_text'] != build_text_key(task):
+        return False
+    return set(human_hold_labels(task)) <= set(decisions[-1]['approved_labels'])
 
 
 def record_decision(db: sqlite3.Connection, decision: dict, actor: str, source_ask: str | None) -> str:
@@ -490,6 +504,7 @@ def decision_view(row: sqlite3.Row) -> dict:
             'what': body['what'], 'outcome': body['outcome'], 'task_id': body['task_id'],
             'closes': body.get('closes') is True,
             'approved_text': body.get('approved_text'),
+            'approved_labels': body.get('approved_labels') or [],
             'source_ask': body.get('source_ask')}
 
 
