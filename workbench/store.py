@@ -131,7 +131,7 @@ from workbench.review_reasons import (
 )
 from workbench.rework_rate import rework_report
 from workbench.role_memory import ensure_role_documents, ensure_role_table, write_role_memory
-from workbench.run_metrics import ensure_run_metrics_table, insert_run, validate_run
+from workbench.run_metrics import ensure_run_metrics_table, insert_run, minutes_report, validate_run
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
 from workbench.search_index import ensure_search_keys, index_search_item, rebuild_search_index, retitle_task_comments
@@ -1560,6 +1560,10 @@ e.kind='completed_at_unknown')""").fetchall():
         if runs:
             position['run'] = [runs[-1]['recorded_at'], runs[-1]['agent'], runs[-1]['run_key']]
         return {'tasks': tasks, 'events': events, 'runs': runs, 'cursor': encode_cursor(position), 'more': more}
+
+    def run_minutes(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return minutes_report(db, time.time() if now is None else now)
 
     def run_summary(self) -> list[dict]:
         with self.connect() as db:

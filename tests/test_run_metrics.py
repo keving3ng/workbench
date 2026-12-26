@@ -32,6 +32,12 @@ class RunMetricsTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
+    def test_bench_329_run_minutes_give_median_and_longest_and_skip_runs_with_no_turns(self) -> None:
+        for key, seconds, turns in (('a', 60, 1), ('b', 120, 1), ('c', 600, 1), ('idle', 9000, 0)):
+            self.store.record_run(run(run_key=key, duration_seconds=seconds, turns=turns), 'leon')
+        day, = self.store.run_minutes(run()['started_at'])['daily']
+        self.assertEqual((day['median_minutes'], day['longest_minutes']), (2.0, 10.0))
+
     def test_a_successful_run_is_recorded_with_its_day(self) -> None:
         stored = self.store.record_run(run(), 'leon')
         self.assertEqual(stored['day'], '2026-12-15')

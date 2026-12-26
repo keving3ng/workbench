@@ -1,12 +1,19 @@
 import sqlite3
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from statistics import median
 
 from workbench.errors import Problem, require
 
 RUN_OUTCOMES = ('succeeded', 'failed')
 TABLE = 'agent_run_loop'
 RUN_KEY_LIMIT = 200
+MINUTE_SECONDS = 60
+REPORT_DAYS = 30
+MINUTES_RULE = (
+    'Agent run time: minutes from claim to last activity of each reported run, by the UTC day it started. '
+    'Runs with no turns are left out, and runs stopped by a release are never reported.'
+)
 
 
 def ensure_run_metrics_table(db: sqlite3.Connection) -> None:
@@ -106,3 +113,13 @@ def summary(db: sqlite3.Connection) -> list[dict]:
            ORDER BY day DESC, agent'''
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def minutes_report(db: sqlite3.Connection, now: float) -> dict:
+    first = (datetime.fromtimestamp(now, tz=UTC) - timedelta(days=REPORT_DAYS - 1)).strftime('%Y-%m-%d')
+    minutes: dict[str, list[float]] = {}
+    for row in db.execute(f'SELECT day, duration_seconds FROM {TABLE} WHERE turns > 0 AND day >= ?', (first,)):
+        minutes.setdefault(row['day'], []).append(row['duration_seconds'] / MINUTE_SECONDS)
+    daily = [{'day': day, 'median_minutes': round(median(values), 1), 'longest_minutes': round(max(values), 1)}
+             for day, values in sorted(minutes.items())]
+    return {'rule': MINUTES_RULE, 'daily': daily}
