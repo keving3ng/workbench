@@ -211,7 +211,9 @@ class ReviewReasonsBench145(unittest.TestCase):
             if label == 'decision':
                 self.assertEqual(self.update(key, token=token, **change)['status'], 'done', 'BENCH-338')
                 self.update(key, actor='human', status='ready')
-                self.assert_kept(key, self.store.claim({}, 'agent', key)['claim_token'], change)
+                again = self.store.claim({}, 'agent', key)['claim_token']
+                self.assert_kept(key, again, change)
+                self.store.claim({'to_status': 'ready'}, 'agent', key, again, 'release')
                 self.store.add_decision(answer, 'bullpen', False, '1')
                 for status, blocker in (('blocked', USER_BLOCKER), ('ready', None)):
                     self.update(key, actor='human', status=status, blocker=blocker)

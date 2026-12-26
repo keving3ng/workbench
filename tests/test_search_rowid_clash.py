@@ -57,8 +57,7 @@ class SearchRowidClash(unittest.TestCase):
         self.store.comment(self.task['id'], {'body': 'roundthree'}, 'agent')
         self.old_process_comment('roundfour')
         self.store.comment(self.task['id'], {'body': 'roundfive'}, 'agent')
-        self.assertEqual(self.saved_comment_bodies(),
-                         ['roundone', 'roundtwo', 'roundthree', 'roundfour', 'roundfive'])
+        self.assertEqual(self.saved_comment_bodies(), ['roundone', 'roundtwo', 'roundthree', 'roundfour', 'roundfive'])
         for word in ('roundone', 'roundthree', 'roundfive'):
             self.assertEqual(len(self.found(self.store, word)), 1, word)
 
