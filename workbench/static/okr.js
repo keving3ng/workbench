@@ -28,21 +28,25 @@ const ROWS = [
       + 'Seven UTC days, today partial. A dash means no agent blocks were observed.',
   },
   {
-    title: 'Runner job pickup time (queued to started), p95',
+    title: 'Runner job pickup time (queued to started), p95 and average',
     ticket: 'BENCH-207',
     history: [
       {
-        metric: 'runner_pickup_seconds_p95_warm', label: 'p95 warm', unit: 's',
+        metric: 'runner_pickup_seconds_p95_warm', label: 'Busy (other jobs running)', valueLabel: 'p95', unit: 's',
+        companion: { metric: 'runner_pickup_seconds_avg_warm', label: 'average' },
         note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started`,
       },
       {
-        metric: 'runner_pickup_seconds_p95_cold', label: 'p95 cold', unit: 's',
+        metric: 'runner_pickup_seconds_p95_cold', label: 'Idle (no jobs running)', valueLabel: 'p95', unit: 's',
+        companion: { metric: 'runner_pickup_seconds_avg_cold', label: 'average' },
         note: (d) => `${detailField(d, 'jobs')} jobs, ${detailField(d, 'never_started')} never started`,
       },
     ],
-    note: 'Proposed target, awaiting confirmation: p95 under 60 s warm (a jonas job already running when queued) '
-      + 'and under 3 min cold (scale-up from zero). Every queued jonas job counts, including jobs still waiting '
-      + 'or cancelled before a runner took them. By UTC day queued, last 7 days (today is partial), 12 runner repos',
+    note: 'Busy: at least one other jonas job was already running when this one was queued. Idle: none was. '
+      + 'Busy does not mean a spare runner was waiting. Proposed target, awaiting confirmation: p95 under 60 s '
+      + 'busy and under 3 min idle. The average covers the same jobs and has no target. Every queued jonas job '
+      + 'counts, including jobs still waiting or cancelled before a runner took them. By UTC day queued, '
+      + 'last 7 days (today is partial), 12 runner repos',
   },
   {
     title: '% of Actions minutes on the Jonas runner',
@@ -276,8 +280,12 @@ function historyPath(metric) {
 function requestPaths() {
   return ROWS.flatMap((row) => {
     if (row.live) return [row.live];
-    return (row.history ?? []).map((part) => historyPath(part.metric));
+    return (row.history ?? []).flatMap(partMetrics).map(historyPath);
   });
+}
+
+function partMetrics(part) {
+  return part.companion ? [part.metric, part.companion.metric] : [part.metric];
 }
 
 function latestPerDay(samples) {
@@ -320,36 +328,51 @@ function detailField(detail, key) {
   return detail?.[key] ?? '—';
 }
 
-function dayText(day, part) {
-  const label = day.day === todayUtc() ? ' so far' : '';
-  const note = part.note ? ` (${part.note(day.detail ?? {})})` : '';
-  return `${day.day}${label}: ${sampleText(day, part.unit)}${note}`;
+function valueText(day, part, companionDays) {
+  const own = sampleText(day, part.unit);
+  if (!part.companion) return own;
+  const other = companionDays.get(day.day);
+  return `${part.valueLabel} ${own}, ${part.companion.label} ${other ? sampleText(other, part.unit) : '—'}`;
 }
 
-function headlineText(part, days, withValue) {
+function dayText(day, part, companionDays) {
+  const label = day.day === todayUtc() ? ' so far' : '';
+  const note = part.note ? ` (${part.note(day.detail ?? {})})` : '';
+  return `${day.day}${label}: ${valueText(day, part, companionDays)}${note}`;
+}
+
+function headlineText(part, withValue, companionDays) {
   const complete = withValue.filter(isCompleteDay);
   const lastComplete = complete.at(-1);
   const headline = lastComplete ?? withValue.at(-1);
   if (!headline) return `${part.label}: no values yet`;
   const prefix = headline === withValue.at(-1) ? '' : 'last value ';
-  return `${part.label} ${prefix}${dayText(headline, part)} · ${ageText(headline.recorded_at)}`;
+  return `${part.label} ${prefix}${dayText(headline, part, companionDays)} · ${ageText(headline.recorded_at)}`;
 }
 
-function partText(part, samples) {
+function partText(part, samples, companionDays) {
   const days = latestPerDay(samples);
   if (!days.length) return `${part.label}: no samples recorded yet`;
   const withValue = days.filter((day) => day.value !== null);
-  const lines = days.slice(-DAYS_SHOWN).reverse().map((day) => dayText(day, part));
-  return [headlineText(part, days, withValue), ...lines].join('\n');
+  const lines = days.slice(-DAYS_SHOWN).reverse().map((day) => dayText(day, part, companionDays));
+  return [headlineText(part, withValue, companionDays), ...lines].join('\n');
 }
 
-function partValue(part, report) {
+function companionDaysOf(part, reports) {
+  const report = part.companion ? reports[historyPath(part.companion.metric)] : null;
+  const samples = report?.loaded ? report.result : [];
+  return new Map(latestPerDay(samples).map((sample) => [sample.day, sample]));
+}
+
+function partValue(part, reports) {
+  const report = reports[historyPath(part.metric)];
   if (!answered(report)) return NOT_LOADED;
-  return report.loaded ? partText(part, report.result) : 'sign in to Workbench to see it';
+  if (!report.loaded) return 'sign in to Workbench to see it';
+  return partText(part, report.result, companionDaysOf(part, reports));
 }
 
 function historyValue(row, reports) {
-  return row.history.map((part) => partValue(part, reports[historyPath(part.metric)])).join('\n');
+  return row.history.map((part) => partValue(part, reports)).join('\n\n');
 }
 
 function rowValue(row, reports) {

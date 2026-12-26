@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Node, flushPromises } = require('./dom_stub.js');
+const { loadOkrPage } = require('./okr_page_stub.js');
 
 function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }) } = {}) {
   const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
@@ -158,4 +159,12 @@ test('test_bench_319 status light and trend say how each OKR is doing', async ()
     const shown = page.card(`Case ${index}`).children.findLast((node) => node.textContent === text);
     assert.ok(shown.className.endsWith(className), `${text}: ${shown.className}`);
   });
+});
+
+test('test_bench_336 the pickup row shows p95 and average per day, named busy and idle', async () => {
+  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const sample = (value) => [{ day, value, recorded_at: 0, detail: { jobs: 3, never_started: 1 } }];
+  const row = await loadOkrPage({ runner_pickup_seconds_p95_warm: sample(549), runner_pickup_seconds_avg_warm: sample(240), runner_pickup_seconds_p95_cold: sample(700) });
+  const lines = row('bench-207').children[1].textContent.split('\n');
+  assert.deepEqual([lines[0].split(' ')[0], lines[1], lines[3].split(' ')[0], lines[4]], ['Busy', `${day}: p95 549 s, average 240 s (3 jobs, 1 never started)`, 'Idle', `${day}: p95 700 s, average — (3 jobs, 1 never started)`]);
 });

@@ -23,10 +23,14 @@ class OkrSpec:
 
 
 OKR_SPECS: tuple[OkrSpec, ...] = (
-    OkrSpec('Runner pickup, p95 warm', 'Runners', 's', 'runner_pickup_seconds_p95_warm', 60, LOWER_IS_BETTER,
+    OkrSpec('Runner pickup, p95 busy', 'Runners', 's', 'runner_pickup_seconds_p95_warm', 60, LOWER_IS_BETTER,
         ticket='BENCH-207'),
-    OkrSpec('Runner pickup, p95 cold', 'Runners', 's', 'runner_pickup_seconds_p95_cold', 180, LOWER_IS_BETTER,
+    OkrSpec('Runner pickup, p95 idle', 'Runners', 's', 'runner_pickup_seconds_p95_cold', 180, LOWER_IS_BETTER,
         ticket='BENCH-207'),
+    OkrSpec('Runner pickup, average busy', 'Runners', 's', 'runner_pickup_seconds_avg_warm', ticket='BENCH-336',
+        fills_in='Fills in on the next hourly collection'),
+    OkrSpec('Runner pickup, average idle', 'Runners', 's', 'runner_pickup_seconds_avg_cold', ticket='BENCH-336',
+        fills_in='Fills in on the next hourly collection'),
     OkrSpec('Jonas share of Actions minutes', 'Runners', '%', 'jonas_minutes_share_pct', ticket='BENCH-211',
         fills_in='Fills in once the GitHub token can read every repo'),
     OkrSpec('Runner job success', 'Runners', '%', 'runner_success_pct', ticket='BENCH-210'),

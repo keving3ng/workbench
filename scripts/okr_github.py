@@ -65,7 +65,18 @@ def gh_json(path: str) -> object:
     out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True, check=True)
     if not out.stdout.startswith(("[", "{")):
         return out.stdout
-    return json.loads("[" + out.stdout.replace("][", ",") + "]")
+    return json_pages(out.stdout.strip())
+
+
+def json_pages(text: str) -> list:
+    decoder = json.JSONDecoder()
+    pages = []
+    position = 0
+    while position < len(text):
+        page, end = decoder.raw_decode(text, position)
+        pages.append(page)
+        position = len(text) - len(text[end:].lstrip())
+    return pages
 
 
 def parse(ts: str) -> datetime:
@@ -341,9 +352,11 @@ PICKUP_RULE = (
     "Pickup = started_at minus created_at for every jonas-label job created that UTC day in the 12 runner repos. "
     "Jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
     "a runner (cancelled while queued) counts created to completed, so dropping jobs cannot improve the number. "
-    "Cold = no jonas job was running when the job was queued (the controller had to scale up from zero); "
-    "warm = at least one was. p95 per day for each; target p95 under 60 s warm and under 180 s cold, "
-    "breached when the day's p95 is over target. Proposed target, awaiting Kevin's confirmation."
+    "Busy = at least one other jonas job was running when the job was queued; idle = none was. Busy does not "
+    "mean a spare runner was waiting, and idle does not mean one had to be started. p95 and average per day "
+    "for each, over the same jobs. Target p95 under 60 s busy and under 180 s idle, breached when the day's "
+    "p95 is over target; the averages have no target. Proposed target, awaiting Kevin's confirmation. "
+    "Stored metric names keep the earlier words: warm is busy, cold is idle."
 )
 
 
@@ -378,9 +391,11 @@ def pickup_by_day(pickups: list[tuple], intervals: list[tuple], now: datetime) -
         row: dict = {"day": day}
         for regime, target in PICKUP_TARGET_SECONDS.items():
             waits = days.get((day, regime), [])
-            value = round(p95([wait for wait, _ in waits]), 1) if waits else None
+            seconds = [wait for wait, _ in waits]
+            value = round(p95(seconds), 1) if waits else None
             row[regime] = {
                 "p95_seconds": value,
+                "avg_seconds": round(statistics.fmean(seconds), 1) if waits else None,
                 "jobs": len(waits),
                 "never_started": sum(not ran for _, ran in waits),
                 "target_seconds": target,

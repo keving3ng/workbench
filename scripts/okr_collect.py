@@ -1,3 +1,4 @@
+import itertools
 import json
 import os
 import sys
@@ -22,6 +23,8 @@ METRIC_INTERVAL_SECONDS = {
     'runner_queue_seconds_at_peak_p90': DAY_SECONDS,
     'runner_pickup_seconds_p95_warm': DAY_SECONDS,
     'runner_pickup_seconds_p95_cold': DAY_SECONDS,
+    'runner_pickup_seconds_avg_warm': DAY_SECONDS,
+    'runner_pickup_seconds_avg_cold': DAY_SECONDS,
 }
 
 METRIC_FIELDS = ('pickup_seconds_p50', 'pickup_seconds_p90')
@@ -30,7 +33,12 @@ JONAS_SHARE_METRIC = 'jonas_minutes_share_pct'
 JONAS_SHARE_MINUTES = ('jonas_minutes', 'github_hosted_minutes', 'other_self_hosted_minutes', 'unreadable_repos')
 CI_PER_PR_METRICS = (('ci_minutes_per_pr_median', 'median_minutes'), ('ci_minutes_per_pr_p90', 'p90_minutes'))
 PEAK_QUEUE_METRIC = 'runner_queue_seconds_at_peak_p90'
-PICKUP_METRICS = (('runner_pickup_seconds_p95_warm', 'warm'), ('runner_pickup_seconds_p95_cold', 'cold'))
+PICKUP_REGIMES = ('warm', 'cold')
+PICKUP_JOB_COUNTS = ('jobs', 'never_started')
+PICKUP_VALUES = (
+    ('runner_pickup_seconds_p95_{regime}', 'p95_seconds', (*PICKUP_JOB_COUNTS, 'target_seconds', 'breached')),
+    ('runner_pickup_seconds_avg_{regime}', 'avg_seconds', PICKUP_JOB_COUNTS),
+)
 RUNNER_COUNTS = ('succeeded', 'runner_failures', 'code_failures_excluded', 'code_failures_unchecked')
 
 
@@ -60,6 +68,16 @@ def due_metrics(history: list[dict], now: datetime) -> set[str]:
     }
 
 
+def pickup_rows(entry: dict, rule: str, generated: str) -> list[dict]:
+    rows = []
+    for regime, (metric, field, detail_keys) in itertools.product(PICKUP_REGIMES, PICKUP_VALUES):
+        detail = {key: entry[regime][key] for key in detail_keys}
+        detail.update(rule=rule, generated_at=generated)
+        rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': metric.format(regime=regime),
+                     'value': entry[regime][field], 'detail': detail})
+    return rows
+
+
 def rows_for(snapshot: dict) -> list[dict]:
     generated = snapshot['generated_at']
     rows = [
@@ -86,11 +104,7 @@ def rows_for(snapshot: dict) -> list[dict]:
         rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': PEAK_QUEUE_METRIC,
                      'value': entry['p90_seconds'], 'detail': detail})
     for entry in snapshot['pickup_by_day']:
-        for metric, regime in PICKUP_METRICS:
-            detail = {key: value for key, value in entry[regime].items() if key != 'p95_seconds'}
-            detail.update(rule=snapshot['pickup_rule'], generated_at=generated)
-            rows.append({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': metric,
-                         'value': entry[regime]['p95_seconds'], 'detail': detail})
+        rows.extend(pickup_rows(entry, snapshot['pickup_rule'], generated))
     for row in rows:
         row['day'] = row['sampled_at'][:10]
     return rows

@@ -2,7 +2,7 @@
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
   .muted { color: var(--text-muted, #5f675f); }
 .okr-page { padding: 16px; max-width: 960px; margin: 0 auto; }
-.okr-page td:nth-child(2) { white-space: pre-line; }
+.okr-page td:nth-child(2) { white-space: pre-line; width: 44%; }
 .okr-page td { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .okr-page thead { display: none; }
@@ -10,6 +10,6 @@
   .okr-page td { display: block; padding: 2px 0; border: 0; overflow-wrap: break-word; }
   .okr-page td:first-child { font-weight: 600; }
   .okr-page td:first-child .muted { font-weight: 400; }
-  .okr-page td:nth-child(2) { margin: 6px 0 4px; }
+  .okr-page td:nth-child(2) { margin: 6px 0 4px; width: auto; }
 }
 tr.hit { outline: 2px solid #2f5d46; }
