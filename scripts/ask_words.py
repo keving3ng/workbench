@@ -11,7 +11,7 @@ ASKING_WORDS = re.compile(
     re.IGNORECASE)
 TELLING_WORDS = re.compile(
     r'\b(please (allow|fix|look|pick|try|run|reply|answer|say|tell|confirm|approve|open|sign|paste|check|close|'
-    r'install|choose)|(reply|say|answer) (yes|no(?! longer)|with|[a-e]\b)|options?: a\b|'
+    r'install|choose)|(reply|say|answer) (yes|no(?! longer)|with|(?-i:[A-E])\b)|options?: a\b|'
     r'(send|paste) me (the|what|its|your|a)\b|'
     r'i need (from )?(you|your|kevin)\b|(needs?|waiting (on|for)|until) (you|your|kevin|kevin\'s) '
     r'(to|say|says|yes|ok|okay|approval|approve|answer|decision|decide|merge|go|go-ahead|pick|choose)\b|'

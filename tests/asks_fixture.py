@@ -56,8 +56,9 @@ def message(day: int, key: str, text: str) -> str:
     return json.dumps({'timestamp': f'2026-12-{day}T10:00:00Z', 'message': {'content': [block]}})
 
 
-def arrived(text: str) -> str:
-    return json.dumps({'type': 'queue-operation', 'operation': 'enqueue', 'content': text})
+def arrived(day: int, text: str) -> str:
+    return json.dumps({'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': f'2026-12-{day}T10:05:00Z',
+                       'content': f'<relay from="coordinator">{text}</relay>'})
 
 
 def write_mac_files(folder: Path) -> tuple[Path, Path]:
@@ -65,12 +66,15 @@ def write_mac_files(folder: Path) -> tuple[Path, Path]:
     (transcripts / 'one').mkdir(parents=True)
     logs.mkdir()
     (transcripts / 'one' / 'a.jsonl').write_text('\n'.join((
+        message(19, 'i', 'Done.'),
         message(20, 'a', 'The graph is live. See https://x.test/?a=should-i'),
         message(20, 'h', 'Want me to file these two tickets?'),
-        arrived('<relay from="coordinator"><note>Yes, file them.</note></relay>'),
+        arrived(20, '<note>Yes, file them.</note>'),
         message(20, 'b', 'It passed. Can I release APP-7 tonight, with the new colours and layout?'),
         message(20, 'b', 'It passed. Can I release APP-7 tonight, with the new colours and layout?'),
-        arrived('<relay from="coordinator"><cited id="1" author="user">yes</cited><note>Go.</note></relay>'),
+        arrived(20, '<cited id="1" author="user">yes</cited><note>Go.</note>'),
+        message(22, 'j', 'May I close the four old tickets?'),
+        arrived(22, "<note>I'll bring that to Kevin as one question.</note>"),
         message(21, 'c', 'Can I release APP-7 tonight, with the new colours and layout?'),
         message(21, 'd', 'Please run this:\n```bash\nmake it\n```'),
         message(21, 'e', 'Which one do you want, the red or the blue?'),

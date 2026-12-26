@@ -18,7 +18,12 @@ PROMPTS_METRIC = 'asks_raw_mac_prompts'
 REPORT_DAYS = 14
 REPEAT_WINDOW = timedelta(days=7)
 LOG_TIME = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ')
-KEVINS_WORDS = re.compile(r'<cited [^>]*author="user"|<message [^>]*trust="principal"')
+KEVINS_WORDS = re.compile(r'<cited [^<>]*author="user"|<message [^<>]*trust="principal"')
+HANDED_TO_KEVIN = re.compile(
+    r"\bI('ll| will|'ve| have|'m| want to)\b[^.\n]{0,30}\b(ask|bring|tak|put|pass|rais|rela)[a-z]*\b"
+    r"[^.\n]{0,60}\bkevin\b|"
+    r"\b(hold|holding|wait|waits|waiting)\b[^.\n]{0,25}\b(for|on) kevin's (yes|answer|decision|go)\b", re.IGNORECASE)
+ANSWERED_WITHIN = timedelta(minutes=30)
 PROMPT_SHOWN = re.compile(r'Emitted tool permission request ([0-9a-f-]{36}) for (\S+)')
 PROMPT_ANSWERED = re.compile(r'(?:permission response for |respondToToolPermission: requestId=)([0-9a-f-]{36})')
 PROMPT_WITHDRAWN = re.compile(r'Permission request ([0-9a-f-]{36}) for \S+ aborted')
@@ -40,16 +45,23 @@ def calls_in_line(line: str) -> list[tuple[datetime, dict]]:
     return [(parse_time(entry['timestamp']), block) for block in blocks]
 
 
-def is_coordinator_alone(line: str) -> bool | None:
+def message_for_thread(line: str) -> dict | None:
     if '"enqueue"' not in line or ('<relay from=' not in line and '<wake' not in line):
         return None
     entry = json.loads(line)
-    content = entry.get('content')
-    if entry.get('operation') != 'enqueue' or not isinstance(content, str):
-        return None
-    if KEVINS_WORDS.search(content):
-        return False
-    return True if '<relay from="coordinator"' in content else None
+    is_message = entry.get('operation') == 'enqueue' and isinstance(entry.get('content'), str)
+    return entry if is_message else None
+
+
+def coordinator_answer_time(message: dict) -> datetime | None:
+    content = message['content']
+    is_from_coordinator = '<relay from="coordinator"' in content and not KEVINS_WORDS.search(content)
+    return parse_time(message['timestamp']) if is_from_coordinator and not HANDED_TO_KEVIN.search(content) else None
+
+
+def was_settled(call: tuple[datetime, dict], answered_at: datetime | None) -> bool:
+    at, block = call
+    return answered_at is not None and block['name'] != QUESTION_TOOL and answered_at - at <= ANSWERED_WITHIN
 
 
 def calls_kevin_saw(path: Path) -> Iterator[tuple[datetime, dict]]:
@@ -58,9 +70,10 @@ def calls_kevin_saw(path: Path) -> Iterator[tuple[datetime, dict]]:
         for line in lines:
             if not line.endswith('\n'):
                 continue
-            answered_by_coordinator = is_coordinator_alone(line)
-            if answered_by_coordinator is not None:
-                yield from (call for call in waiting if not answered_by_coordinator or call[1]['name'] == QUESTION_TOOL)
+            message = message_for_thread(line)
+            if message is not None:
+                answered_at = coordinator_answer_time(message)
+                yield from (call for call in waiting if not was_settled(call, answered_at))
                 waiting = []
             waiting.extend(calls_in_line(line))
     yield from waiting
@@ -75,7 +88,7 @@ def asks_of_call(block: dict) -> list[dict]:
     return []
 
 
-def thread_asks(root: Path, since: datetime) -> list[dict]:
+def thread_history(root: Path, since: datetime) -> tuple[datetime, list[dict]]:
     calls: dict[str, tuple[datetime, dict]] = {}
     for path in root.glob('*/*.jsonl'):
         if path.stat().st_mtime < since.timestamp():
@@ -83,8 +96,10 @@ def thread_asks(root: Path, since: datetime) -> list[dict]:
         for at, block in calls_kevin_saw(path):
             if at >= since and (block['id'] not in calls or at < calls[block['id']][0]):
                 calls[block['id']] = (at, block)
+    if not calls:
+        raise RuntimeError(f'no thread messages found in {root}')
     found = [{'at': at, **ask} for at, block in calls.values() for ask in asks_of_call(block)]
-    return without_repeats(sorted(found, key=lambda ask: ask['at']))
+    return min(at for at, _ in calls.values()), without_repeats(sorted(found, key=lambda ask: ask['at']))
 
 
 def without_repeats(asks: list[dict]) -> list[dict]:
@@ -143,8 +158,8 @@ def day_row(metric: str, day: str, asks: list[dict], extra: dict) -> dict:
 
 def rows_to_post(now: datetime, transcripts: Path = TRANSCRIPTS, app_logs: Path = APP_LOGS) -> list[dict]:
     earliest = now - timedelta(days=REPORT_DAYS)
-    threads = thread_asks(transcripts, earliest - REPEAT_WINDOW)
-    rows = [day_row(THREADS_METRIC, day, threads, {}) for day in days_between(earliest, now)]
+    first_message, threads = thread_history(transcripts, earliest - REPEAT_WINDOW)
+    rows = [day_row(THREADS_METRIC, day, threads, {}) for day in days_between(max(first_message, earliest), now)]
     first_logged, prompts = prompt_history(app_logs)
     asks = [{**prompt, 'category': 'permission', 'tickets': []} for prompt in prompts if reached_kevin(prompt)]
     for day in days_between(max(first_logged, earliest), now):
@@ -153,11 +168,24 @@ def rows_to_post(now: datetime, transcripts: Path = TRANSCRIPTS, app_logs: Path 
     return rows
 
 
+def days_stored(metric: str) -> set[str]:
+    return {row['day'] for row in request('GET', f'/api/okr/history?metric={metric}') if row['value'] is not None}
+
+
+def rows_not_stored(rows: list[dict], stored: dict[str, set[str]]) -> list[dict]:
+    return [row for row in rows if row['day'] not in stored[row['metric']]]
+
+
 def main() -> None:
     rows = rows_to_post(datetime.now(timezone.utc))
     if '--dry-run' in sys.argv:
         for row in rows:
             print(row['day'], row['metric'], row['value'])
+        return
+    if '--rewrite' not in sys.argv:
+        rows = rows_not_stored(rows, {metric: days_stored(metric) for metric in (THREADS_METRIC, PROMPTS_METRIC)})
+    if not rows:
+        print('every finished day is already stored')
         return
     print(json.dumps(request('POST', '/api/okr/history', {'rows': rows})))
 

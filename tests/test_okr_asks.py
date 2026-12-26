@@ -5,7 +5,7 @@ from pathlib import Path
 import asks_fixture as made
 import test_http
 
-from scripts.mac_asks import rows_to_post
+from scripts.mac_asks import rows_not_stored, rows_to_post
 
 
 class AsksOfKevinBench339(unittest.TestCase):
@@ -78,10 +78,11 @@ class AsksOfKevinBench339(unittest.TestCase):
             rows = rows_to_post(made.NOW, *made.write_mac_files(Path(folder)))
         found = {(row['metric'], row['day'][-2:]): row for row in rows if row['value']}
         self.assertEqual({key: row['value'] for key, row in found.items()}, {
-            ('asks_raw_threads', '20'): 1, ('asks_raw_threads', '21'): 2, ('asks_raw_mac_prompts', '21'): 2})
+            ('asks_raw_threads', '20'): 1, ('asks_raw_threads', '21'): 2, ('asks_raw_threads', '22'): 1,
+            ('asks_raw_mac_prompts', '21'): 2})
         self.assertEqual(found['asks_raw_threads', '20']['detail']['asks'], [made.ask('approval', 'APP-7')])
         self.assertEqual({ask['category'] for ask in found['asks_raw_threads', '21']['detail']['asks']},
                          {'manual_step', 'decision'})
         self.assertEqual(found['asks_raw_mac_prompts', '21']['detail']['not_clicked_on_the_mac'], 1)
-        logged = [row['day'] for row in rows if row['metric'] == 'asks_raw_mac_prompts']
-        self.assertEqual(logged[0], '2026-12-20', 'days before the app log starts are not posted as zero')
+        self.assertEqual(min(row['day'] for row in rows), '2026-12-20', 'days before the first record are not zero')
+        self.assertEqual(rows_not_stored(rows[:2], {'asks_raw_threads': {rows[0]['day']}}), rows[1:2])
