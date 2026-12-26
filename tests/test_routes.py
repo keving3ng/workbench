@@ -4,10 +4,7 @@ from urllib.parse import unquote, urlsplit
 
 from workbench import mcp, routes
 
-NOT_ROUTED_TOOLS = {
-    'agent_loop',
-    'process_intake',
-}
+NOT_ROUTED_TOOLS = {'agent_loop', 'process_intake'}
 SAMPLE_VALUES = {'string': 'X-1', 'integer': 1, 'number': 1, 'boolean': True, 'array': ['X-1'], 'object': {}}
 
 

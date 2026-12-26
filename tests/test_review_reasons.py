@@ -210,6 +210,8 @@ class ReviewReasonsBench145(unittest.TestCase):
             self.store.add_decision(answer, 'bullpen', False, '1')
             if label == 'decision':
                 self.assertEqual(self.update(key, token=token, **change)['status'], 'done', 'BENCH-338')
+                self.update(key, actor='human', status='ready')
+                self.assert_kept(key, self.store.claim({}, 'agent', key)['claim_token'], change)
             else:
                 self.assert_kept(key, token, change)
         changes = {'withdraw': ('review', {'status': 'ready', 'reason': 'Later'}),
@@ -321,8 +323,7 @@ class ReviewReasonsBench145(unittest.TestCase):
         self.submit(key, token, review_reason='decision', reason='Ship?')
         doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
                                        'agent-b')
-        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
-                                   'agent-b')
+        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'agent-b')
         with self.store.connect() as db:
             self.assertEqual(self.store.review_submitter(db, key), 'agent')
         self.assertEqual(self.store.detail(key)['review_reason'], 'decision')

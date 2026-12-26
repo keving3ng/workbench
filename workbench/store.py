@@ -750,6 +750,14 @@ def require_no_security_label(task: dict, actor: str) -> None:
     )
 
 
+def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
+    return db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done') "
+        "OR (kind='updated' AND json_valid(body) AND json_extract(body,'$.status') IN ('done','cancelled')))",
+        (decision['task_id'], decision['created_at']),
+    ).fetchone() is not None
+
+
 class Store(Documents, Artifacts, Planning, Schedules):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -2741,7 +2749,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         held=human_hold_labels(task)
         decisions=task_decisions(db, task['id']) if held else []
         require(
-            not held or bool(decisions and decisions[-1]['closes']),
+            not held or bool(decisions and decisions[-1]['closes'] and not decision_spent(db, decisions[-1])),
             f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer to close it "
             'is recorded',
             403,
