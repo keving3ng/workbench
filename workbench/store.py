@@ -18,7 +18,13 @@ from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
 from workbench.artifacts import Artifacts, artifact_value
-from workbench.blockers import COMMIT_PATTERN, validate_blocker, wait_warnings, with_wait_author
+from workbench.blockers import (
+    COMMIT_PATTERN,
+    only_time_would_retry,
+    validate_blocker,
+    wait_warnings,
+    with_wait_author,
+)
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -4257,7 +4263,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         elif blocker.get('resolution', {}).get('condition'):
             result, stays, check_after = 'waiting_condition', True, now + BLOCK_BACKOFF_SECONDS
-        elif changed:
+        elif changed and not only_time_would_retry(blocker):
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         elif expiry >= BLOCK_EXPIRY_LIMIT:
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS

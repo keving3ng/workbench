@@ -113,6 +113,12 @@ class BlockExpiryBench157(unittest.TestCase):
             ('retry_first', 'ready'), ('backed_off', 'blocked'), ('stale', 'blocked'), ('stale', 'blocked'),
             ('stale', 'blocked'), ('retry_changed_evidence', 'ready')])
 
+    def test_bench_328_wait_only_time_would_retry_stays_blocked(self) -> None:
+        review = self.blocked(resolution={'owner': 'agent', 'action': 'Leon reviews'})['id']
+        unnamed, named = self.blocked(cause='dependency')['id'], self.blocked(cause='dependency', check_after=1.0)['id']
+        results = {item['id']: item['result'] for item in self.store.expire_blocks(time.time() + 2 * DAY)}
+        self.assertEqual([results[key] for key in (review, unnamed, named)], ['backed_off'] * 2 + ['retry_first'])
+
     def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
         task = self.blocked()
         self.store.expire_blocks(time.time() + 2 * DAY)

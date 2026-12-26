@@ -15,6 +15,8 @@ QUESTION_OPTIONS_LIMIT = 4
 QUESTION_OPTION_CHARS = 200
 CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
+DEFAULTED = 'check_after_default'
+LEON_REVIEW_ACTION = 'Leon reviews'
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
     '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
@@ -70,7 +72,7 @@ def validate_blocker(value: object) -> dict | None:
     if value is None:
         return None
     require(isinstance(value, dict), 'blocker must be an object or null. ' + BLOCKER_SHAPE)
-    require(not set(value) - {'cause', 'reason', 'resolution', 'check_after'}, 'Unknown blocker field')
+    require(not set(value) - {'cause', 'reason', 'resolution', 'check_after', DEFAULTED}, 'Unknown blocker field')
     cause = string(value, 'cause', required=True)
     require_choice(cause, CAUSES, 'blocker cause')
     reason = string(value, 'reason', required=True)
@@ -105,12 +107,24 @@ def validate_blocker(value: object) -> dict | None:
     condition = validate_condition(resolution.get('condition'))
     require(condition is None or owner == 'agent', 'blocker resolution condition applies only to agent-owned waits')
     check_after = check_after_time(value.get('check_after'))
+    defaulted = value.get(DEFAULTED) is True
     if owner == 'agent' and (not task_id or condition is not None) and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS
+        defaulted = True
     shaped = {'owner': owner, 'action': action, 'user_action': user_action, 'task_id': task_id, 'url': url}
     if condition is not None:
         shaped['condition'] = condition
-    return {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': {**shaped, **question}}
+    stored = {'cause': cause, 'reason': reason, 'check_after': check_after, 'resolution': {**shaped, **question}}
+    return {**stored, DEFAULTED: True} if defaulted else stored
+
+
+def only_time_would_retry(blocker: dict) -> bool:
+    resolution = blocker.get('resolution') or {}
+    if resolution.get('task_id'):
+        return False
+    if resolution.get('action') == LEON_REVIEW_ACTION:
+        return True
+    return blocker.get('cause') == 'dependency' and blocker.get(DEFAULTED) is True
 
 
 COMMIT_PATTERN = re.compile(r'[0-9a-f]{7,40}\Z')
