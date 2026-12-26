@@ -212,6 +212,10 @@ class ReviewReasonsBench145(unittest.TestCase):
                 self.assertEqual(self.update(key, token=token, **change)['status'], 'done', 'BENCH-338')
                 self.update(key, actor='human', status='ready')
                 self.assert_kept(key, self.store.claim({}, 'agent', key)['claim_token'], change)
+                self.store.add_decision(answer, 'bullpen', False, '1')
+                for status, blocker in (('blocked', USER_BLOCKER), ('ready', None)):
+                    self.update(key, actor='human', status=status, blocker=blocker)
+                self.assert_kept(key, self.store.claim({}, 'agent', key)['claim_token'], change)
             else:
                 self.assert_kept(key, token, change)
         changes = {'withdraw': ('review', {'status': 'ready', 'reason': 'Later'}),

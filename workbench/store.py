@@ -752,9 +752,11 @@ def require_no_security_label(task: dict, actor: str) -> None:
 
 def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
     return db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done') "
-        "OR (kind='updated' AND json_valid(body) AND json_extract(body,'$.status') IN ('done','cancelled')))",
-        (decision['task_id'], decision['created_at']),
+        "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done',"
+        "'review_withdrawn','document_reject','document_request_changes') OR (kind='updated' AND json_valid(body) "
+        "AND (json_extract(body,'$.status') IN ('done','cancelled') "
+        "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))))",
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
     ).fetchone() is not None
 
 
