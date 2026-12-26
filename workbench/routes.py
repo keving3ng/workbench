@@ -97,6 +97,7 @@ API_INDEX = {
         'GET /api/okr/claude-usage (weekly mean estimated Claude usage in USD per shipped change, 4 weeks)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
+        'GET /api/roadmap?tz=<minutes east of UTC> (open milestones by due date, with forecasts)',
         (
             'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
             '(homepage chart aggregates)'
@@ -434,6 +435,10 @@ def auth_coverage(c: RouteContext) -> Response:
 
 def dashboard(c: RouteContext) -> Response:
     return ok(c.store.dashboard(c.query))
+
+
+def roadmap(c: RouteContext) -> Response:
+    return ok(c.store.roadmap(c.query))
 
 
 def search(c: RouteContext) -> Response:
@@ -804,6 +809,7 @@ ROUTES = (
     route('GET', '/api/okr/claude-usage', claude_usage, server_only=True),
     route('POST', '/api/okr/restarts', record_restart, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
+    route('GET', '/api/roadmap', roadmap, server_only=True),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),
     route('POST', '/api/tasks', create_task),

@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from workbench import burndown, dashboard, finished, restrictions, wait_graph, work_categories
+from workbench import burndown, dashboard, finished, restrictions, roadmap, wait_graph, work_categories
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.blockers import (
     COMMIT_PATTERN,
@@ -4843,6 +4843,20 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 return cached
             value = dashboard.build(db, project_id, now, offset)
             value['burndown'] = burndown.build(db, project_id, now, offset, burndown.BY_UNIT.get(unit))
+        self.dashboard_cache.put(key, marker, now, value)
+        return value
+
+    def roadmap(self, filters: dict) -> dict:
+        offset = dashboard.offset_minutes(filters.get('tz'))
+        now = time.time()
+        with self.connect() as db:
+            marker = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
+            key = ('roadmap', offset)
+            cached = self.dashboard_cache.get(key, marker, now)
+            if cached is not None:
+                return cached
+            ids = [row[0] for row in db.execute('SELECT id FROM milestones')]
+            value = roadmap.build(db, self.milestone_members(db, ids), now, offset)
         self.dashboard_cache.put(key, marker, now, value)
         return value
 

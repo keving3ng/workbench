@@ -13,6 +13,7 @@ from workbench.waiting import wait_for_work
 class UnknownProjectBench92(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'unknown.db'
         self.store = Store(self.path)
         self.store.save_project(
@@ -20,9 +21,6 @@ class UnknownProjectBench92(unittest.TestCase):
         )
         self.store.save_project({'id': 'map', 'name': 'Mapper'}, 'human')
         self.store.create_task({'project_id': 'bench', 'title': 'Replace backlog'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def assert_unknown(
             self, call: Callable[[], object], suggestion: str | None = 'bench', name: str = 'Workbench',
@@ -39,7 +37,7 @@ class UnknownProjectBench92(unittest.TestCase):
             self.assertEqual(error.message, f'Project "{key}" not found; did you mean "{suggestion}" ({name})?')
         return error
 
-    def test_every_project_filtered_read_rejects_unknown_id(self) -> None:
+    def test_every_project_filtered_call_rejects_unknown_id(self) -> None:
         bad = {'project_id': 'workbench', 'q': 'backlog'}
         calls = {
             'tasks': lambda: self.store.listing(bad),
@@ -56,22 +54,18 @@ class UnknownProjectBench92(unittest.TestCase):
             'audit': lambda: self.store.audit(bad),
             'events': lambda: self.store.events(0, 'workbench'),
             'project_context': lambda: self.store.project_context('workbnch'),
+            'create_task': lambda: self.store.create_task({'project_id': 'workbnch', 'title': 'Dup'}, 'agent'),
             'wait_for_work': lambda: wait_for_work(self.store, {'project_id': 'workbench', 'timeout_s': 0}),
             'claim_next': lambda: self.store.next_task({'project_id': 'workbench'}, 'agent'),
         }
         for name, call in calls.items():
             with self.subTest(name):
-                self.assert_unknown(call, key='workbnch' if name == 'project_context' else 'workbench')
+                self.assert_unknown(call, key='workbnch' if name in ('project_context', 'create_task') else 'workbench')
 
     def test_known_project_still_filters(self) -> None:
         self.assertEqual(len(self.store.listing({'project_id': 'bench', 'q': 'backlog'})), 1)
         self.assertEqual(self.store.listing({'project_id': 'map'}), [])
         self.assertEqual(self.store.list_documents({'project_id': 'map'}), [])
-
-    def test_create_task_404_names_closest_match(self) -> None:
-        self.assert_unknown(
-            lambda: self.store.create_task({'project_id': 'workbnch', 'title': 'Dup'}, 'agent'), key='workbnch'
-        )
 
     def test_bench_194_context_and_create_task_resolve_name_or_repository(self) -> None:
         kit = {'id': 'kit', 'name': 'Toolkit', 'repo_url': 'git@github.com:acme/slop-kit.git'}
@@ -120,7 +114,3 @@ class UnknownProjectBench92(unittest.TestCase):
             request.assert_called_with('GET', '/api/projects?compact=true')
             mcp.call('projects', {'detail': True})
             request.assert_called_with('GET', '/api/projects')
-
-
-if __name__ == '__main__':
-    unittest.main()

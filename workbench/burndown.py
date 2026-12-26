@@ -631,6 +631,13 @@ def most_accurate(errors: dict[str, float | None]) -> Method:
     return BY_UNIT[min(scored, key=lambda unit: errors[unit])] if scored else SHIPPED
 
 
+def recent_pace(facts: Facts, clock: Clock, included: set[str]) -> Pace:
+    method = most_accurate(unit_errors(facts, clock))
+    size_tickets(facts.tickets, method)
+    selected = Facts([ticket for ticket in facts.tickets if ticket.id in included])
+    return class_pace(selected, clock, method, WANTED)
+
+
 def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
           method: Method | None = None) -> dict:
     clock = Clock(now, offset_minutes * 60)

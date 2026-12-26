@@ -12,6 +12,7 @@ The web UI's views and where they live. Use these names in tickets and in `scrip
 | Documents and reviews | `/?view=documents` | Every document and its revisions |
 | Memories | `/?view=memories` | Project memory documents |
 | Milestones | `/?view=milestones` | Milestones and initiatives with progress |
+| Roadmap | `/roadmap` | Open milestones due this week, this month and later, with done when, open tickets and forecast (`roadmap.js`, `/api/roadmap`) |
 | Schedules | `/?view=schedules` | Recurring task schedules |
 | Tool-use audit | `scripts/tool_use_audit.py` | Weekly count of Workbench MCP errors, retries and workarounds; see [tool-use-audit.md](tool-use-audit.md) |
 | Artifacts | `/?view=artifacts` | Saved files |

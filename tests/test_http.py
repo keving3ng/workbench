@@ -669,7 +669,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(sum(self.call('GET','/api/dashboard?tz=60')[2]['flow']['created']),3)
         self.assertEqual(self.call('GET','/api/dashboard?project_id=ops')[2]['wip']['counts']['blocked'],1)
         self.assertEqual(self.call('GET','/api/dashboard?project_id=nope')[0],404)
-        self.assertEqual(self.call('GET','/api/dashboard?tz=9999')[0],400)
+        self.assertEqual([self.call('GET',path+'?tz=9999')[0] for path in ('/api/dashboard','/api/roadmap')],[400,400])
 
     def _assert_search_hits(self, items: list[dict], t1: dict, c1: dict, d1: dict) -> None:
         comment_hit=next(item for item in items if item['kind']=='comments')

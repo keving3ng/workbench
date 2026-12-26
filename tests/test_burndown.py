@@ -20,12 +20,10 @@ LOCAL_MIDNIGHT = calendar.timegm((2026, 12, 15, 5, 0, 0))
 class BurndownBench153(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'burndown.db')
         for key, status in (('app', 'active'), ('ops', 'active'), ('old', 'archived')):
             self.store.save_project({'id': key, 'name': key.title(), 'status': status}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def add(self, *rows: dict) -> list[str]:
         ids = []
@@ -36,12 +34,12 @@ class BurndownBench153(unittest.TestCase):
                 created = row.get('created', LOCAL_MIDNIGHT - 20 * DAY + 3600)
                 db.execute(
                     """INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,
-                    created_by,created_at,updated_at,completed_at,complexity,parent_id,blocker)
-                    VALUES(?,?,?,?,'','',?,?,'[]','human',?,?,?,?,?,?)""",
+                    created_by,created_at,updated_at,completed_at,complexity,parent_id,blocker,milestone_id)
+                    VALUES(?,?,?,?,'','',?,?,'[]','human',?,?,?,?,?,?,?)""",
                     (key, row.get('project', 'app'), number, row.get('title', key), row.get('status', 'done'),
                      row.get('priority', 2),
                      created, created, row.get('done'), row.get('complexity'), row.get('parent'),
-                     json.dumps(row['blocker']) if row.get('blocker') else None),
+                     json.dumps(row['blocker']) if row.get('blocker') else None, row.get('milestone')),
                 )
                 if row.get('claim'):
                     db.execute(
@@ -150,11 +148,8 @@ class BurndownBench153(unittest.TestCase):
         mean = next(m for m in burndown.METHODS if m.key == 'mean')
         kept = dataclasses.replace(mean, keep_outliers=True)
         self.assertEqual([self.build(method=m)['queues']['ready']['days'] for m in (mean, kept)], [5, 1])
-        db = self.store.connect()
-        try:
+        with closing(self.store.connect()) as db:
             row = next(r for r in burndown.compare(db, None, NOW, TZ) if r['key'] == 'mean')
-        finally:
-            db.close()
         last = [[r['forecast'] for r in row[name]['records'][-4:]] for name in ('wanted', 'wanted_unfiltered')]
         self.assertEqual(last, [[9, 8, 7, 6], [2, 2, 2, 2]])
         self.assertEqual((row['wanted']['scored'], row['wanted_unfiltered']['typical_error']), (0, 2.0))
@@ -219,6 +214,33 @@ class BurndownBench153(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.dashboard({'unit': 'tokens'})
 
+    def test_bench_331_roadmap_groups_open_milestones_by_due_date_with_a_running_forecast(self) -> None:
+        due = {'overdue': '2026-12-01', 'week': '2026-12-20', 'month': '2026-12-31', 'next_month': '2027-01-01',
+               'undated': None, 'empty': None, 'finished': None, 'paused': None, 'closed': '2026-12-16'}
+        ids = {name: self.store.save_milestone({'title': name, 'target_date': day}, 'human')['id']
+               for name, day in due.items()}
+        self.add(*[{'done': LOCAL_MIDNIGHT - day * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - day * DAY, 'milestone': key}
+                   for day in range(1, 21) for key in (ids['finished'], ids['finished'], None, None)])
+        self.add(*[{'status': 'ready', 'milestone': ids[name]} for name in list(due)[:5] for _ in range(4)],
+                 {'status': 'ready', 'milestone': ids['paused'], 'project': 'old'})
+        self.store.save_milestone({'version': 1, 'status': 'done'}, 'human', ids['closed'])
+        with patch('workbench.store.time.time', return_value=NOW):
+            roadmap = self.store.roadmap({'tz': str(TZ)})
+        shown = {group: [(m['title'], m['overdue'], m['open_tickets'], m['forecast']['state'], m['forecast']['date'])
+                         for m in items] for group, items in roadmap['groups'].items()}
+        self.assertEqual(shown, {
+            'week': [('overdue', True, 4, 'ok', '2026-12-16'), ('week', False, 4, 'ok', '2026-12-18')],
+            'month': [('month', False, 4, 'ok', '2026-12-20')],
+            'later': [('next_month', False, 4, 'ok', '2026-12-22'), ('undated', False, 4, 'ok', '2026-12-24'),
+                      ('empty', False, 0, 'no_tickets', None), ('finished', False, 0, 'nothing_left', None),
+                      ('paused', False, 1, 'paused', None)]})
+        for days_ahead, expected in ((9, ('2026-12-24', '2026-12-27', '2026-12-31')),
+                                     (10, ('2026-12-25', '2027-01-03', '2027-01-31')),
+                                     (19, ('2027-01-03', '2027-01-10', '2027-01-31'))):
+            with self.subTest(expected), patch('workbench.store.time.time', return_value=NOW + days_ahead * DAY):
+                later = self.store.roadmap({'tz': str(TZ)})
+                self.assertEqual((later['today'], later['week_end'], later['month_end']), expected)
+
     def test_fun_stats_come_from_real_history(self) -> None:
         self.history(days=3, complexity=2)
         self.add({'done': LOCAL_MIDNIGHT - DAY + 3600, 'claim': LOCAL_MIDNIGHT - DAY + 3000, 'title': 'Night fix',
@@ -237,14 +259,7 @@ class BurndownBench153(unittest.TestCase):
         agents = ['bullpen-coord-bullpen-BULLPEN-122', 'bullpen-coord-workbench-BENCH-9', 'claude-mac-lane',
                   'Codex-mac', 'claude-worker-7', 'nightly-APP-12', 'helper']
         self.add(*({'claim': NOW - 3600, 'agent': agent, 'done': NOW - 60} for agent in agents))
-        db = self.store.connect()
-        try:
+        with closing(self.store.connect()) as db:
             series = dashboard.build(db, None, NOW, TZ)['agents']['series']
-        finally:
-            db.close()
         totals = {item['key']: item['total'] for item in series}
         self.assertEqual(totals, {'bullpen': 2, 'claude-mac': 1, 'codex': 1, 'claude': 1, 'nightly': 1, 'helper': 1})
-
-
-if __name__ == '__main__':
-    unittest.main()
