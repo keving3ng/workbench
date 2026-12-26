@@ -578,6 +578,7 @@ class Coordination(unittest.TestCase):
         self.task(title='Open child', parent_id=parent['id'])
         dropped = self.task(title='Dropped', milestone_id=milestone['id'])
         elsewhere = self.task(title='Other milestone', milestone_id=other['id'])
+        self.task(title='Own project, no milestone')
         self.store.create_task({'project_id': 'api', 'title': 'Linked, no milestone', 'status': 'ready'}, 'human')
         for ticket, status in [(finished, 'done'), (dropped, 'cancelled'), (elsewhere, 'done')]:
             self.store.update_task(
