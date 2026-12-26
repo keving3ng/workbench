@@ -1,4 +1,5 @@
 import bisect
+import http.client
 import json
 import os
 import statistics
@@ -33,6 +34,8 @@ RUNNER_FAILURE_RULE = (
 
 GITHUB_API = "https://api.github.com/"
 TOKEN_ENV = "GITHUB_ACTIONS_READ_TOKEN"
+PAGE_RETRIES = 2
+FIRST_SERVER_ERROR = 500
 
 
 def next_link(header: str | None) -> str | None:
@@ -41,6 +44,23 @@ def next_link(header: str | None) -> str | None:
         if 'rel="next"' in params:
             return target.strip().strip("<>")
     return None
+
+
+def read_page(request: urllib.request.Request) -> tuple[object, str | None]:
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read()), response.headers.get("Link")
+
+
+def read_page_with_retries(request: urllib.request.Request) -> tuple[object, str | None]:
+    for _ in range(PAGE_RETRIES):
+        try:
+            return read_page(request)
+        except urllib.error.HTTPError as error:
+            if error.code < FIRST_SERVER_ERROR:
+                raise
+        except (OSError, http.client.HTTPException):
+            continue
+    return read_page(request)
 
 
 def http_json(path: str) -> list[dict]:
@@ -53,9 +73,9 @@ def http_json(path: str) -> list[dict]:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         })
-        with urllib.request.urlopen(request, timeout=30) as response:
-            pages.append(json.loads(response.read()))
-            url = next_link(response.headers.get("Link"))
+        page, link = read_page_with_retries(request)
+        pages.append(page)
+        url = next_link(link)
     return pages
 
 

@@ -21,6 +21,7 @@ from workbench.list_views import (
     events_page,
 )
 from workbench.mcp_tools import catalog as mcp_catalog
+from workbench.okr_collector import health as okr_collector_health
 from workbench.okr_live import LIVE_METRICS, all_live_rows, live_rows
 from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.restarts import days_of
@@ -389,7 +390,7 @@ def read_okr_history(c: RouteContext) -> Response:
 
 def okr_summary(c: RouteContext) -> Response:
     rows = c.store.read_okr_history(None) + all_live_rows(c.store)
-    return ok({'okrs': build_summary(OKR_SPECS, rows, time.time())})
+    return ok({'okrs': build_summary(OKR_SPECS, rows, time.time()), 'collector': okr_collector_health()})
 
 
 def agent_completion(c: RouteContext) -> Response:
