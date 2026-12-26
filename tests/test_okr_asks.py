@@ -35,6 +35,12 @@ class AsksOfKevinBench339(unittest.TestCase):
         waiting = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'pick'})[2]['id']
         question = {'status': 'review', 'result': 'Two ways', 'review_reason': 'decision', 'reason': 'Which one?'}
         self.patch(waiting, 21, question)
+        closed = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'closed by itself'})[2]['id']
+        self.patch(closed, 21, question)
+        with store.transaction() as db:
+            db.execute("INSERT INTO events(task_id,kind,actor,body,created_at) VALUES(?,'auto_done','x','',?)",
+                       (closed, made.stamp(21)))
+        self.patch(closed, 22, {'labels': ['later']})
         quiet = {source: [] for source in ('bullpen', 'keg_stamper', 'mac_prompts')}
         by_day = {20: {**quiet, 'leon': [made.ask('approval', keys[1])], 'threads': [made.ask('decision', keys[1])]},
                   21: {**quiet, 'leon': [], 'threads': [made.ask('decision'), made.ask('decision')]},

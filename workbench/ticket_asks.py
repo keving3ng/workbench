@@ -87,6 +87,7 @@ class TicketReplay:
         return None if repeated else category
 
     def close_at(self, closed_at: float) -> None:
+        self.state = ('done', None)
         self.waiting = None
         self.last_asked = {category: at for category, at in self.last_asked.items()
                            if closed_at - at >= CLOSED_AT_ONCE_SECONDS}
