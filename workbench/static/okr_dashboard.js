@@ -1,6 +1,9 @@
 const DAILY_INTERVAL_HOURS = 24;
 const OVERDUE_INTERVALS = 2;
 const SECONDS_PER_HOUR = 3600;
+const MS_PER_SECOND = 1000;
+const STALLED_AFTER_HOURS = 3;
+const LAST_DATA_FORMAT = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 const NEAR_TARGET_SHARE = 0.2;
 const STATUS_WORDS = { green: 'On target', yellow: 'Just off target', red: 'Off target' };
 const UNIT_FORMAT = {
@@ -60,6 +63,20 @@ function ageText(entry) {
   const overdue = entry.age_hours > OVERDUE_INTERVALS * DAILY_INTERVAL_HOURS;
   const text = entry.age_hours < 1 ? 'recorded under 1 h ago' : `recorded ${Math.round(entry.age_hours)} h ago`;
   return overdue ? `${text} · overdue` : text;
+}
+
+function lastDataText(freshestAgeHours) {
+  if (freshestAgeHours === Infinity) return 'No data yet.';
+  const recordedAt = new Date(Date.now() - freshestAgeHours * SECONDS_PER_HOUR * MS_PER_SECOND);
+  return `Last data ${recordedAt.toLocaleString(undefined, LAST_DATA_FORMAT)}.`;
+}
+
+function collectorWarning(collector, entries) {
+  const recorded = entries.filter((entry) => !entry.live && entry.age_hours !== null);
+  const freshest = Math.min(...recorded.map((entry) => entry.age_hours));
+  if (collector?.last_error) return `Collection is failing (${collector.last_error}). ${lastDataText(freshest)}`;
+  if (freshest <= STALLED_AFTER_HOURS) return '';
+  return `Nothing collected for over ${STALLED_AFTER_HOURS} hours. ${lastDataText(freshest)}`;
 }
 
 function groupByCategory(entries) {
@@ -438,6 +455,9 @@ async function load() {
   }
   retry.hidden = true;
   renderDashboard(report.result.okrs);
+  const warning = document.getElementById('dash-collector');
+  warning.textContent = collectorWarning(report.result.collector, report.result.okrs);
+  warning.hidden = !warning.textContent;
 }
 
 document.getElementById('dash-retry').addEventListener('click', () => {

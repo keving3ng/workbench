@@ -6,7 +6,7 @@ const { Node, flushPromises } = require('./dom_stub.js');
 const { loadOkrPage } = require('./okr_page_stub.js');
 
 function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }) } = {}) {
-  const ids = ['dash-categories', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
+  const ids = ['dash-categories', 'dash-collector', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
   const byId = Object.fromEntries(ids.map((id) => [id, new Node('div')]));
   const document = {
     getElementById: (id) => byId[id],

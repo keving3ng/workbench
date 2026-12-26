@@ -1,6 +1,7 @@
 .dash-page { padding: 16px; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .dash-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
 .dash-head h1 { margin: 0; font-size: 24px; }
+.dash-warning { flex-basis: 100%; margin: 0; font-weight: 600; color: #b42318; }
 .dash-category { border: 1px solid var(--border, #ddd); border-radius: 10px; padding: 12px; background: var(--surface-1, #fff); }
 .dash-category summary { cursor: pointer; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .dash-category[open] summary { margin-bottom: 10px; }
