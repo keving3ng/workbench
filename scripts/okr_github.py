@@ -350,7 +350,8 @@ PICKUP_TARGET_SECONDS = {"warm": 60, "cold": 180}
 WAITING_STATUSES = ("queued", "waiting", "pending", "requested")
 PICKUP_RULE = (
     "Pickup = started_at minus created_at for every jonas-label job created that UTC day in the 12 runner repos. "
-    "Jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
+    "Skipped jobs are left out. "
+    "Other jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
     "a runner (cancelled while queued) counts created to completed, so dropping jobs cannot improve the number. "
     "Busy = at least one other jonas job was running when the job was queued; idle = none was. Busy does not "
     "mean a spare runner was waiting, and idle does not mean one had to be started. p95 and average per day "
@@ -369,6 +370,8 @@ def pickup_wait(created: str, started: str | None, completed: str | None, now: d
 def add_pickup(job: dict, pickups: list[tuple]) -> None:
     if JONAS_LABEL not in job.get("labels", []) or not job.get("created_at"):
         return
+    if job.get("conclusion") == "skipped":
+        return
     ran = job.get("status") not in WAITING_STATUSES and bool(job.get("runner_name"))
     pickups.append((job["created_at"], job.get("started_at") if ran else None, job.get("completed_at")))
 
@@ -377,9 +380,9 @@ def p95(values: list[float]) -> float:
     return statistics.quantiles(values, n=20, method="inclusive")[18] if len(values) > 1 else values[0]
 
 
-def pickup_by_day(pickups: list[tuple], intervals: list[tuple], now: datetime) -> list[dict]:
+def pickup_by_day(pickups: list[tuple], now: datetime) -> list[dict]:
     running = [(parse(started), parse(completed) if completed else now)
-               for _, started, completed in intervals if started]
+               for _, started, completed in pickups if started]
     days: dict[tuple[str, str], list[tuple[float, bool]]] = {}
     for created, started, completed in pickups:
         moment = parse(created)
@@ -437,7 +440,7 @@ def compute_snapshot() -> dict:
             statistics.quantiles(started_pickups, n=DECILES)[8] if len(started_pickups) >= DECILES else None
         ),
         "pickup_sample": len(started_pickups),
-        "pickup_by_day": pickup_by_day(pickups, jonas_intervals, now),
+        "pickup_by_day": pickup_by_day(pickups, now),
         "pickup_rule": PICKUP_RULE,
         "jonas_minutes_share_pct": (
             round(100 * jonas_minutes / all_minutes, 1) if all_minutes and not unreadable else None),

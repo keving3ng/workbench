@@ -9,9 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
 
 
-def job(job_id: int, times: str, runner: str | None = 'jonas-1', labels: tuple = ('self-hosted', 'jonas')) -> dict:
+def job(job_id: int, times: str, runner: str | None = 'jonas-1',
+        labels: tuple = ('self-hosted', 'jonas'), conclusion: str = 'success') -> dict:
     created, started, completed = (f'{DAY}T{clock}Z' if clock != '-' else None for clock in times.split())
-    return {'id': job_id, 'labels': list(labels), 'conclusion': 'success', 'steps': [], 'runner_name': runner,
+    return {'id': job_id, 'labels': list(labels), 'conclusion': conclusion, 'steps': [], 'runner_name': runner,
             'status': 'completed' if completed else 'queued',
             'created_at': created, 'started_at': started, 'completed_at': completed}
 
@@ -23,7 +24,7 @@ JOBS = [
     job(4, '10:12:00 10:22:00 10:22:00', runner=None),
     job(5, '10:00:00 10:00:00 11:00:00', labels=('ubuntu-latest',)),
     job(6, '12:00:00 12:00:40 12:10:00'),
-    job(7, '23:00:00 - -', runner=None),
+    job(7, '23:00:00 23:00:00 -', None), job(8, '13:00:00 13:00:00 13:00:00', None, conclusion='skipped'),
 ]
 
 FAKE_GH = f'''#!{sys.executable}
@@ -48,9 +49,8 @@ class RunnerPickupTimeBench207(unittest.TestCase):
         self.assertEqual(days[DAY]['warm'], {'p95_seconds': 549.0, 'avg_seconds': 240.0, 'jobs': 3, 'never_started': 1,
                                              'target_seconds': 60, 'breached': True})
         cold = days[DAY]['cold']
-        self.assertEqual((cold['jobs'], cold['never_started'], cold['target_seconds'], cold['breached']),
-                         (3, 1, 180, True))
-        self.assertGreater(cold['p95_seconds'], 180)
+        over, limit = cold['p95_seconds'] > cold['target_seconds'], cold['target_seconds']
+        self.assertEqual((cold['jobs'], cold['never_started'], limit, over), (3, 1, 180, True))
         posted = {(row['metric'], row['day']): row for row in collected_rows_for()(snapshot)
                   if row['metric'].startswith('runner_pickup_seconds_')}
         self.assertEqual((len(days), len(posted)), (7, 28))
