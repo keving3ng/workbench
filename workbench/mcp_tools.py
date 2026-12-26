@@ -542,7 +542,8 @@ TOOLS = [
     tool(
         'ready_queue',
         'List only truly actionable tasks: status ready, unclaimed, all dependencies done and no open subtickets. '
-        'Ordered P0 first, then oldest first. claim without an id draws from this same dependency-safe queue. '
+        'Ordered P0 first; within a level by score (highest first, unscored last), then oldest. '
+        'claim without an id draws from this same dependency-safe queue. '
         'Paused and archived projects are left out unless include_paused=true (their tickets cannot be claimed). '
         'claimable=true returns only tasks claim accepts right now: it ignores include_paused and empties '
         'dependencies_resolved, whose blocked tickets are not claimable. Tickets under an initiative on dispatch hold '

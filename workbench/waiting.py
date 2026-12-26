@@ -6,7 +6,9 @@ MAX_WAIT_SECONDS = 300
 DEFAULT_WAIT_SECONDS = 60
 POLL_INTERVAL_SECONDS = 2.0
 RECOVERABLE_REASONS = ('lease_expired', 'priority_stalled')
-SUMMARY_FIELDS = ('id', 'project_id', 'title', 'status', 'priority', 'complexity', 'work_type')
+SUMMARY_FIELDS = (
+    'id', 'project_id', 'title', 'status', 'priority', 'complexity', 'impact', 'confidence', 'score', 'work_type',
+)
 
 
 class WorkSource(Protocol):
