@@ -25,9 +25,7 @@ class OkrSummaryTests(unittest.TestCase):
     def test_row_without_history_reports_null_not_zero(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
         entry = build_summary((spec,), [], NOW)[0]
-        self.assertIsNone(entry['value'])
-        self.assertIsNone(entry['day'])
-        self.assertIsNone(entry['age_hours'])
+        self.assertEqual((entry['value'], entry['day'], entry['age_hours']), (None, None, None))
 
     def test_null_latest_value_falls_back_to_the_newest_real_value(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')

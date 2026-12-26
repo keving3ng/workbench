@@ -1,3 +1,4 @@
+import math
 import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
@@ -44,14 +45,14 @@ def count_field(data: dict, field: str) -> int:
 
 def duration_field(data: dict) -> float:
     value = data.get('duration_seconds')
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         raise Problem(400, 'duration_seconds must be a number of zero or more')
     return float(value)
 
 
 def started_field(data: dict) -> float:
     value = data.get('started_at')
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise Problem(400, 'started_at must be an epoch time')
     return float(value)
 

@@ -80,12 +80,8 @@ class RunMetricsTests(unittest.TestCase):
 
     def test_bad_reports_are_refused(self) -> None:
         bad_reports = [
-            run(outcome='unknown'),
-            run(turns=-1),
-            run(tool_calls=True),
-            run(duration_seconds=-0.5),
-            run(started_at=0),
-            run(run_key=''),
+            run(outcome='unknown'), run(turns=-1), run(tool_calls=True),
+            run(duration_seconds=-0.5), run(duration_seconds=float('nan')), run(started_at=0), run(run_key=''),
         ]
         for report in bad_reports:
             with self.subTest(report=report), self.assertRaises(Problem) as refused:
