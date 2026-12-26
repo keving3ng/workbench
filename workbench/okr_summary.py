@@ -42,7 +42,7 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
         ticket='BENCH-229'),
     OkrSpec('Agent run time, median per day', 'Agents', 'min', 'agent_run_minutes_median', 10, LOWER_IS_BETTER,
         ticket='BENCH-329'),
-    OkrSpec('Longest agent run per day', 'Agents', 'min', 'agent_run_minutes_longest', 30, LOWER_IS_BETTER,
+    OkrSpec('Agent run time, longest per day', 'Agents', 'min', 'agent_run_minutes_longest', 30, LOWER_IS_BETTER,
         ticket='BENCH-329'),
     OkrSpec('MCP call success', 'Agents', '%', 'mcp_call_success_pct', ticket='BENCH-197',
         fills_in='Fills in the day after agents first report their tool calls'),

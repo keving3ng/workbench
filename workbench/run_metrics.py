@@ -116,9 +116,10 @@ def summary(db: sqlite3.Connection) -> list[dict]:
 
 
 def minutes_report(db: sqlite3.Connection, now: float) -> dict:
-    first = (datetime.fromtimestamp(now, tz=UTC) - timedelta(days=REPORT_DAYS - 1)).strftime('%Y-%m-%d')
+    today = datetime.fromtimestamp(now, tz=UTC)
+    span = tuple(day.strftime('%Y-%m-%d') for day in (today - timedelta(days=REPORT_DAYS - 1), today))
     minutes: dict[str, list[float]] = {}
-    for row in db.execute(f'SELECT day, duration_seconds FROM {TABLE} WHERE turns > 0 AND day >= ?', (first,)):
+    for row in db.execute(f'SELECT day, duration_seconds FROM {TABLE} WHERE turns > 0 AND day BETWEEN ? AND ?', span):
         minutes.setdefault(row['day'], []).append(row['duration_seconds'] / MINUTE_SECONDS)
     daily = [{'day': day, 'median_minutes': round(median(values), 1), 'longest_minutes': round(max(values), 1)}
              for day, values in sorted(minutes.items())]
