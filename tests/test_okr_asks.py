@@ -32,23 +32,33 @@ class AsksOfKevinBench339(unittest.TestCase):
         keys = [self.blocked_ticket(resolution) for resolution in made.STEPS]
         self.patch(keys[0], 21, {'status': 'ready'})
         self.patch(keys[0], 22, made.blocked(made.STEPS[0]))
+        waiting = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'pick'})[2]['id']
+        question = {'status': 'review', 'result': 'Two ways', 'review_reason': 'decision', 'reason': 'Which one?'}
+        self.patch(waiting, 21, question)
         quiet = {source: [] for source in ('bullpen', 'keg_stamper', 'mac_prompts')}
         by_day = {20: {**quiet, 'leon': [made.ask('approval', keys[1])], 'threads': [made.ask('decision', keys[1])]},
                   21: {**quiet, 'leon': [], 'threads': [made.ask('decision'), made.ask('decision')]},
                   22: {**quiet, 'leon': [made.ask('closing')], 'threads': None}}
         rows = [made.raw_row(source, day, asks) for day, posted in by_day.items() for source, asks in posted.items()]
         store.write_okr_history({'rows': rows})
+        for asks in made.BROKEN_ASKS:
+            row = {**made.raw_row('leon', 19, []), 'value': 1, 'detail': {'asks': asks}}
+            self.assertEqual(self.call('POST', '/api/okr/history', {'rows': [row]})[0], 400, asks)
+        store.write_okr_history({'rows': [made.raw_row('leon', 19, [made.ask('decision')])]}, made.stamp(19))
+        with store.transaction() as db:
+            made.store_broken_row(db, 'asks_raw_bullpen', '2026-12-19')
         daily = {row['day']: row for row in store.asks_of_kevin(made.NOW.timestamp())['daily']}
         full, twice, partial, unposted = (daily[f'2026-12-{day}'] for day in (20, 21, 22, 19))
         self.assertEqual(full['sources'], {'leon': 1, 'bullpen': 0, 'keg_stamper': 0, 'threads': 0, 'mac_prompts': 0,
                                            'tickets': 4})
         self.assertEqual(full['categories'], {'decision': 1, 'approval': 1, 'manual_step': 2, 'permission': 0,
                                               'closing': 1})
-        self.assertEqual((full['total'], twice['total'], twice['sources']['threads']), (5, 2, 2))
+        self.assertEqual((full['total'], twice['total'], twice['sources']['threads']), (5, 3, 2))
         self.assertEqual((partial['total'], partial['missing'], partial['categories']['closing']),
                          (None, ['threads'], None))
         self.assertEqual((partial['sources']['leon'], partial['sources']['tickets']), (1, 0))
-        self.assertEqual((unposted['total'], unposted['sources']['leon']), (None, None))
+        self.assertEqual({unposted['sources'][source] for source in ('leon', 'bullpen', 'threads')}, {None},
+                         'a day still running, a broken row and no row are all not measured')
         status, _, report = self.call('GET', '/api/okr/asks-of-kevin')
         self.assertEqual((status, list(report['not_measured'])), (200, ['project_chat']))
         live = self.call('GET', '/api/okr/history?metric=asks_from_tickets')[2]

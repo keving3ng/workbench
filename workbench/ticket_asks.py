@@ -2,17 +2,14 @@ import json
 import re
 import sqlite3
 
+from workbench.ask_rows import APPROVAL, CLOSING, DECISION, MANUAL_STEP
 from workbench.idea_to_live import DAY_SECONDS
 from workbench.review_reasons import HUMAN_ACTOR, REVIEW_REASONS, SECURITY_CLOSE, USER_OWNERS
 from workbench.waiting_on_kevin import LEON, STATUS_KINDS, next_state, parsed
 
-DECISION = 'decision'
-APPROVAL = 'approval'
-MANUAL_STEP = 'manual_step'
-PERMISSION = 'permission'
-CLOSING = 'closing'
-CATEGORIES = (DECISION, APPROVAL, MANUAL_STEP, PERMISSION, CLOSING)
 REPEAT_SECONDS = 7 * DAY_SECONDS
+CLOSED_BY_ITSELF = 'auto_done'
+CLOSED_AT_ONCE_SECONDS = 60
 CLOSING_WORDS = re.compile(
     r'\b(mark\b.*\bdone|(may|can|to|should)\b.{0,40}\bclosed?|^\W*(\d\.\s*)?close\b|confirms? closing)', re.IGNORECASE)
 APPROVAL_WORDS = re.compile(r'\b(approv\w*|say yes|ok to|sign.?off|permission)\b', re.IGNORECASE)
@@ -62,8 +59,10 @@ def is_for_kevin(blocker: object) -> bool:
 def category_asked(status: str, blocker: object, review_reason: object) -> str | None:
     if status == 'blocked' and is_for_kevin(blocker):
         return blocker_category(blocker)
-    if status == 'review' and review_reason in REVIEW_REASONS:
-        return CLOSING if review_reason == SECURITY_CLOSE else DECISION
+    if status == 'review' and review_reason == SECURITY_CLOSE:
+        return CLOSING
+    if status == 'review':
+        return DECISION if review_reason in REVIEW_REASONS else APPROVAL
     return None
 
 
@@ -88,10 +87,17 @@ class TicketReplay:
         return None if repeated else category
 
 
+def was_closed_at_once(ask: dict, closed: sqlite3.Row) -> bool:
+    return ask['tickets'] == [closed['task_id']] and closed['created_at'] - ask['at'] < CLOSED_AT_ONCE_SECONDS
+
+
 def ticket_asks(db: sqlite3.Connection, start: float) -> list[dict]:
     replays: dict[str, TicketReplay] = {}
-    asks = []
-    for event in db.execute(ASK_EVENTS, {'start': start, 'kinds': json.dumps(STATUS_KINDS)}):
+    asks: list[dict] = []
+    for event in db.execute(ASK_EVENTS, {'start': start, 'kinds': json.dumps((*STATUS_KINDS, CLOSED_BY_ITSELF))}):
+        if event['kind'] == CLOSED_BY_ITSELF:
+            asks = [ask for ask in asks if not was_closed_at_once(ask, event)]
+            continue
         category = replays.setdefault(event['task_id'], TicketReplay()).ask_from(event)
         if category and event['created_at'] >= start:
             asks.append({'at': event['created_at'], 'category': category, 'tickets': [event['task_id']]})

@@ -58,7 +58,7 @@
     },
     {
       "actor": "agent-one",
-      "body": "{\"status\": \"review\", \"result\": \"Done in abc1234.\"}",
+      "body": "{\"status\": \"review\", \"result\": \"Done in abc1234.\", \"review_reason\": \"decision\"}",
       "created_at": 1800000000.014,
       "id": 4,
       "kind": "updated",

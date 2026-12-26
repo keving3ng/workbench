@@ -3,6 +3,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from workbench.ask_rows import is_storable
 from workbench.errors import Problem, require
 
 DAY_PATTERN = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -55,6 +56,8 @@ def validate_row(row: dict) -> tuple[str, str, str, float | None, str]:
     require(value is None or (isinstance(value, (int, float)) and not isinstance(value, bool)),
             'value must be a number or null', 400)
     require(isinstance(detail, dict), 'detail must be an object', 400)
+    require(is_storable(metric, value, detail),
+            'an asks_raw_ row needs detail.asks with one {category, tickets} per ask and a value that matches', 400)
     return metric, sampled_at, day, None if value is None else float(value), json.dumps(detail, sort_keys=True)
 
 

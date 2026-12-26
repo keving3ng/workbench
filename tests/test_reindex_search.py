@@ -58,7 +58,3 @@ class ReindexSearchBenchSuspect(unittest.TestCase):
         self.assertEqual(records(self.copy), before)
         self.assertEqual(self.found('zebrafinding'), [self.closed['id']])
         self.assertEqual(self.found('Still open'), ['APP-2'])
-
-
-if __name__ == '__main__':
-    unittest.main()

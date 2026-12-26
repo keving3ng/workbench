@@ -51,7 +51,3 @@ class RestrictionReportTests(unittest.TestCase):
         later = datetime(2027, 1, 30, tzinfo=UTC)
         self.assertEqual(restrictions.restriction_report(db, NOW)['observed'], 1)
         self.assertEqual(restrictions.restriction_report(db, later)['observed'], 0)
-
-
-if __name__ == '__main__':
-    unittest.main()

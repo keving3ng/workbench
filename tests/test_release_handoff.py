@@ -63,7 +63,3 @@ class ReleaseHandoffBench78(unittest.TestCase):
             self.ticket['id'], {'version': current['version'], 'status': 'ready'}, 'coordinator', ''
         )
         self.assertEqual(requeued['status'], 'ready')
-
-
-if __name__ == '__main__':
-    unittest.main()

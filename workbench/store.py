@@ -1280,6 +1280,7 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def asks_of_kevin(self, now: float | None = None) -> dict:
         with self.connect() as db:
+            ensure_okr_history_table(db)
             return asks_of_kevin_report(db, time.time() if now is None else now)
 
     def rework_rate(self, now: float | None = None) -> dict:
@@ -3060,6 +3061,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         changes = {k:values[k] for k in UPDATE_FIELDS if values[k] != old[k]}
         if 'depends_on' in data:
             changes['depends_on'] = data['depends_on']
+        if changes.get('status') == 'review' and data.get('review_reason'):
+            changes['review_reason'] = data['review_reason']
         body_text = '\n'.join(
             part
             for part in (values['description'], values['acceptance'], values['result'])

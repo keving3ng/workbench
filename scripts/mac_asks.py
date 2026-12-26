@@ -42,7 +42,8 @@ def calls_in_line(line: str) -> list[tuple[datetime, dict]]:
 def tool_calls(path: Path) -> Iterator[tuple[datetime, dict]]:
     with path.open(errors='ignore') as lines:
         for line in lines:
-            yield from calls_in_line(line)
+            if line.endswith('\n'):
+                yield from calls_in_line(line)
 
 
 def asks_of_call(block: dict) -> list[dict]:
@@ -67,12 +68,9 @@ def thread_asks(root: Path, since: datetime) -> list[dict]:
 
 
 def without_repeats(asks: list[dict]) -> list[dict]:
-    kept: list[dict] = []
-    for ask in asks:
-        recent = [other for other in kept if ask['at'] - other['at'] < REPEAT_WINDOW]
-        if not any(is_same_ask(ask['words'], other['words']) for other in recent):
-            kept.append(ask)
-    return kept
+    return [ask for index, ask in enumerate(asks) if not any(
+        ask['at'] - other['at'] < REPEAT_WINDOW and is_same_ask(ask['words'], other['words'])
+        for other in asks[:index])]
 
 
 def log_lines(folder: Path) -> Iterator[tuple[datetime, str]]:
@@ -115,7 +113,7 @@ def day_of(at: datetime) -> str:
 
 def days_between(first: datetime, now: datetime) -> list[str]:
     count = (now.date() - first.date()).days
-    return [day_of(first + timedelta(days=offset)) for offset in range(1, count + 1)]
+    return [day_of(first + timedelta(days=offset)) for offset in range(1, count)]
 
 
 def day_row(metric: str, day: str, asks: list[dict], extra: dict) -> dict:

@@ -1,5 +1,5 @@
 const RETRY_MS = 15000;
-const ASK_DAYS_SHOWN = 14;
+const ASK_DAYS_SHOWN = 7;
 const NOT_LOADED = 'could not load, trying again every 15 seconds';
 const ASK_SOURCES = {
   leon: 'Leon',
@@ -28,7 +28,7 @@ const ROWS = [
       + 'up in two places within three days counts in one. The sources add up to the total, and so do the categories. '
       + 'A source that has not reported is not measured, never zero, and that day has no total. Project threads are '
       + 'found by wording, so they are an estimate. Keg Stamper covers Bullpen releases, and ticket starts from the '
-      + 'day Bullpen began to record who approved them. Last 14 days, today left out.',
+      + 'day Bullpen began to record who approved them. Last 7 days, today left out.',
   },
   {
     title: 'Redispatches against unchanged blockers',

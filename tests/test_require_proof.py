@@ -119,7 +119,3 @@ class RequireProofBench110(unittest.TestCase):
         self.assertEqual(properties['require_proof']['type'], 'boolean')
         self.assertFalse(self.store.save_project({'require_proof': False}, 'human', 'strict')['require_proof'])
         self.assertEqual(self.submit(self.start('strict'), 'Done, see PR.')['status'], 'review')
-
-
-if __name__ == '__main__':
-    unittest.main()

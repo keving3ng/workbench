@@ -631,11 +631,12 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             'claim_token=NULL,claim_until=NULL,completed_at=NULL WHERE id=?',
             (status, now, actor, task['id']),
         )
+        reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
         if status!=task['status']:
-            self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':status}))
+            change={'status':status,'review_reason':reason} if status=='review' else {'status':status}
+            self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps(change))
         if action in SUBMIT_ACTIONS:
             if action=='submit' or is_security_ticket(task):
-                reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
                 db.execute('UPDATE tasks SET review_reason=?,review_question=NULL WHERE id=?',(reason,task['id']))
             claimed=task['status']=='in_progress'
             self.close_investigation_on_submit(db,task['id'],doc,actor,claimed)

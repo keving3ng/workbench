@@ -5,10 +5,10 @@ from datetime import datetime, timezone
 from statistics import mean
 
 from workbench import redispatches
+from workbench.ask_rows import CATEGORIES
 from workbench.asks_of_kevin import SOURCES
 from workbench.auth import AuthStore
 from workbench.store import Store
-from workbench.ticket_asks import CATEGORIES
 
 REPORT_DAYS = 30
 
@@ -79,7 +79,8 @@ def live_rows(store: Store, metric: str) -> list[dict]:
 
 
 def all_live_rows(store: Store) -> list[dict]:
-    periods = {source.read_periods: source.read_periods(store) for source in LIVE_METRICS.values()}
+    readers = {source.read_periods for source in LIVE_METRICS.values()}
+    periods = {read: read(store) for read in readers}
     return [
         row
         for metric, source in LIVE_METRICS.items()
