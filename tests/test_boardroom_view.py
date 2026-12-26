@@ -49,10 +49,7 @@ class BoardroomViewTests(unittest.TestCase):
         self.assertEqual(summary['initiatives'][0]['linked'], 1)
 
     def test_initiative_links_must_be_ticket_id_strings(self) -> None:
-        cases = [
-            ('not a list', 'APP-1'),
-            ('list with a number', [3]),
-        ]
+        cases = [('not a list', 'APP-1'), ('list with a number', [3])]
         for name, ticket_ids in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.store.create_boardroom_record('initiative', None, {'ticket_ids': ticket_ids}, 'pm')

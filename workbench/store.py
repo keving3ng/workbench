@@ -29,6 +29,8 @@ from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
     Confirmer,
+    build_approval_stands,
+    build_text_key,
     check_decision_slot,
     confirm_question,
     confirmed_questions,
@@ -150,6 +152,7 @@ from workbench.throughput import shipped_per_day_report
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
+    BUILD_UNLOCKS,
     CHANGE_LINE,
     PROOF_COMMAND_HINT,
     PROOF_EXEMPT_WORK_TYPES,
@@ -1415,7 +1418,9 @@ e.kind='completed_at_unknown')""").fetchall():
     def add_decision(self, body: dict, actor: str, human: bool, telegram_user_id: str | None) -> dict:
         decision = validate_decision(body)
         with self.transaction() as db:
-            self.task(db, decision['task_id'])
+            task = self.task(db, decision['task_id'])
+            if decision['approves_build']:
+                decision['approved_text'] = build_text_key(task)
             record_id = record_decision(db, decision, actor, None)
             self.event(db, decision['task_id'], self.project_of(db, decision['task_id']), 'comment', actor,
                        f'Kevin decided: {decision["what"]} -> {decision["outcome"]}')
@@ -4259,7 +4264,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         named = ((json.loads(row['blocker'] or '{}').get('resolution') or {}).get('task_id') or '').strip().upper()
         if named and not db.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (named,)).fetchone():
             problems.append(f'the named task {named} is not done')
-        problems += verification_problems(db, {**task, 'result': condition['proof']})
+        unlocked = BUILD_UNLOCKS if build_approval_stands(db, task) else frozenset()
+        problems += verification_problems(db, {**task, 'result': condition['proof']}, unlocked)
         return problems + self._proof_commit_problems(condition)
 
     @staticmethod

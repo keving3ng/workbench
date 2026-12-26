@@ -8,6 +8,7 @@ HUMAN_ONLY_LABELS = frozenset(
     {'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'}
 )
 SECURITY_LABELS = frozenset({'security', 'security-core'})
+BUILD_UNLOCKS = frozenset({'needs-kevin', 'design-choice', 'decision'})
 FIX_LABELS = frozenset({'bug', 'fix'})
 INVISIBLE_CATEGORY = 'Cf'
 
@@ -191,11 +192,11 @@ def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list
     return []
 
 
-def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
+def guard_problems(db: sqlite3.Connection, task: dict, unlocked: frozenset[str] = frozenset()) -> list[str]:
     problems = []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
         problems.append(f"work_type {task['work_type']} always goes to human review")
-    held = human_hold_labels(task)
+    held = [label for label in human_hold_labels(task) if label not in unlocked]
     if held:
         problems.append(f"label {', '.join(held)} keeps this ticket with a human")
     states = ','.join('?' * len(UNFINISHED_DOCUMENT_STATES))
@@ -211,8 +212,10 @@ def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
     return problems
 
 
-def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    problems = guard_problems(db, task)
+def verification_problems(
+    db: sqlite3.Connection, task: dict, unlocked: frozenset[str] = frozenset()
+) -> list[str]:
+    problems = guard_problems(db, task, unlocked)
     values = proof_lines(task['result'])
     if values is None:
         return [

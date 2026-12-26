@@ -439,7 +439,17 @@ def validate_decision(body: dict) -> dict:
     require(isinstance(outcome, str) and 0 < len(outcome.strip()) <= DECISION_OUTCOME_CHARS,
             f'outcome is required (up to {DECISION_OUTCOME_CHARS} characters)', 400)
     closes = body.get('closes') is True
-    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip(), 'closes': closes}
+    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip(), 'closes': closes,
+            'approves_build': body.get('approves_build') is True}
+
+
+def build_text_key(task: dict) -> str:
+    return normalised_text('\n'.join((task['title'], task['description'], task['acceptance'])))
+
+
+def build_approval_stands(db: sqlite3.Connection, task: dict) -> bool:
+    decisions = task_decisions(db, task['id'])
+    return bool(decisions) and decisions[-1]['approved_text'] == build_text_key(task)
 
 
 def record_decision(db: sqlite3.Connection, decision: dict, actor: str, source_ask: str | None) -> str:
@@ -479,6 +489,7 @@ def decision_view(row: sqlite3.Row) -> dict:
     return {'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
             'what': body['what'], 'outcome': body['outcome'], 'task_id': body['task_id'],
             'closes': body.get('closes') is True,
+            'approved_text': body.get('approved_text'),
             'source_ask': body.get('source_ask')}
 
 

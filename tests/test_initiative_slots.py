@@ -107,8 +107,7 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
                                              ('third', 'bullpen', 'I-M1'), ('fourth', 'infra', 'I-M1'))
         }
         source = self.store.create_task({'project_id': 'jem', 'title': 'Decision'}, 'human')
-        doc = self.store.save_document({'task_id': source['id'], 'title': 'Rotation', 'content': 'Two slots'},
-                                       'human')
+        doc = self.store.save_document({'task_id': source['id'], 'title': 'Rotation', 'content': 'Two slots'}, 'human')
         doc = self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1,
                                                      'action': 'submit'}, 'human', human=True)
         self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'approve'},

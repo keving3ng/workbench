@@ -113,8 +113,7 @@ class CompactResponsesBench76(unittest.TestCase):
             second = mcp.call('events', {'after': first['next_cursor'], 'limit': 50})
             full = mcp.call('tasks', {'project_id': 'app', 'compact': False})
         self.assertEqual((len(first['items']), first['more'], second['more']), (MCP_LIST_LIMIT, True, False))
-        self.assertEqual([e['id'] for e in first['items'] + second['items']],
-                         [e['id'] for e in self.store.events(0)])
+        self.assertEqual([e['id'] for e in first['items'] + second['items']], [e['id'] for e in self.store.events(0)])
         comment = next(e for e in first['items'] if e['kind'] == 'comment')
         self.assertEqual((len(comment['summary']), 'body' in comment), (200, False))
         self.assertEqual(full['items'][0]['description'], 'x' * 5000)

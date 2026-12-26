@@ -321,8 +321,7 @@ class ReviewReasonsBench145(unittest.TestCase):
         self.submit(key, token, review_reason='decision', reason='Ship?')
         doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'research'},
                                        'agent-b')
-        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
-                                   'agent-b')
+        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'agent-b')
         with self.store.connect() as db:
             self.assertEqual(self.store.review_submitter(db, key), 'agent')
         self.assertEqual(self.store.detail(key)['review_reason'], 'decision')

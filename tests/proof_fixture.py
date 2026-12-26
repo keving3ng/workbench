@@ -37,8 +37,17 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
                                'cancellation': {'resolution': 'wont_do', 'reason': 'Dropped'}}, 'human', '')
         test.store.update_task(task['id'], {'version': task['version'], 'depends_on': [prerequisite['id']]},
                                'agent', '')
+    label, *decisions = flags.get('build', (None,))
+    if label:
+        flags['labels'] = [label]
     if flags.get('labels'):
         test.store.update_task(task['id'], {'version': task['version'], 'labels': flags['labels']}, 'agent', '')
+    for approves in decisions:
+        said = {'task_id': task['id'], 'what': f'Build? {approves}', 'outcome': 'ok', 'approves_build': approves}
+        test.store.add_decision(said, 'agent', True, None)
+    if flags.get('retitled'):
+        current = test.store.detail(task['id'])['version']
+        test.store.update_task(task['id'], {'version': current, 'title': 'Other work'}, 'human', '')
     return test.store.detail(task['id'])
 
 
