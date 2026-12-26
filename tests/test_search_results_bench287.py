@@ -44,7 +44,3 @@ class SearchResultsBench287(unittest.TestCase):
                 "INSERT INTO search_index(kind,entity_id,created_at,title,body) VALUES('documents',?,?,'',?)", rows)
         newest_last, newest_first = (min(self.search_cost(word) for _ in range(5)) for word in ('newest', 'oldest'))
         self.assertLess(newest_last, newest_first * 2)
-
-
-if __name__ == '__main__':
-    unittest.main()
