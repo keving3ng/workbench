@@ -56,14 +56,21 @@ def message(day: int, key: str, text: str) -> str:
     return json.dumps({'timestamp': f'2026-12-{day}T10:00:00Z', 'message': {'content': [block]}})
 
 
+def arrived(text: str) -> str:
+    return json.dumps({'type': 'queue-operation', 'operation': 'enqueue', 'content': text})
+
+
 def write_mac_files(folder: Path) -> tuple[Path, Path]:
     transcripts, logs = folder / 'projects', folder / 'logs'
     (transcripts / 'one').mkdir(parents=True)
     logs.mkdir()
     (transcripts / 'one' / 'a.jsonl').write_text('\n'.join((
         message(20, 'a', 'The graph is live. See https://x.test/?a=should-i'),
+        message(20, 'h', 'Want me to file these two tickets?'),
+        arrived('<relay from="coordinator"><note>Yes, file them.</note></relay>'),
         message(20, 'b', 'It passed. Can I release APP-7 tonight, with the new colours and layout?'),
         message(20, 'b', 'It passed. Can I release APP-7 tonight, with the new colours and layout?'),
+        arrived('<relay from="coordinator"><cited id="1" author="user">yes</cited><note>Go.</note></relay>'),
         message(21, 'c', 'Can I release APP-7 tonight, with the new colours and layout?'),
         message(21, 'd', 'Please run this:\n```bash\nmake it\n```'),
         message(21, 'e', 'Which one do you want, the red or the blue?'),

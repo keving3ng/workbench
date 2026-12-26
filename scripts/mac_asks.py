@@ -18,6 +18,7 @@ PROMPTS_METRIC = 'asks_raw_mac_prompts'
 REPORT_DAYS = 14
 REPEAT_WINDOW = timedelta(days=7)
 LOG_TIME = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ')
+KEVINS_WORDS = re.compile(r'<cited [^>]*author="user"|<message [^>]*trust="principal"')
 PROMPT_SHOWN = re.compile(r'Emitted tool permission request ([0-9a-f-]{36}) for (\S+)')
 PROMPT_ANSWERED = re.compile(r'(?:permission response for |respondToToolPermission: requestId=)([0-9a-f-]{36})')
 PROMPT_WITHDRAWN = re.compile(r'Permission request ([0-9a-f-]{36}) for \S+ aborted')
@@ -39,11 +40,30 @@ def calls_in_line(line: str) -> list[tuple[datetime, dict]]:
     return [(parse_time(entry['timestamp']), block) for block in blocks]
 
 
-def tool_calls(path: Path) -> Iterator[tuple[datetime, dict]]:
+def is_coordinator_alone(line: str) -> bool | None:
+    if '"enqueue"' not in line or ('<relay from=' not in line and '<wake' not in line):
+        return None
+    entry = json.loads(line)
+    content = entry.get('content')
+    if entry.get('operation') != 'enqueue' or not isinstance(content, str):
+        return None
+    if KEVINS_WORDS.search(content):
+        return False
+    return True if '<relay from="coordinator"' in content else None
+
+
+def calls_kevin_saw(path: Path) -> Iterator[tuple[datetime, dict]]:
+    waiting: list[tuple[datetime, dict]] = []
     with path.open(errors='ignore') as lines:
         for line in lines:
-            if line.endswith('\n'):
-                yield from calls_in_line(line)
+            if not line.endswith('\n'):
+                continue
+            answered_by_coordinator = is_coordinator_alone(line)
+            if answered_by_coordinator is not None:
+                yield from (call for call in waiting if not answered_by_coordinator or call[1]['name'] == QUESTION_TOOL)
+                waiting = []
+            waiting.extend(calls_in_line(line))
+    yield from waiting
 
 
 def asks_of_call(block: dict) -> list[dict]:
@@ -60,7 +80,7 @@ def thread_asks(root: Path, since: datetime) -> list[dict]:
     for path in root.glob('*/*.jsonl'):
         if path.stat().st_mtime < since.timestamp():
             continue
-        for at, block in tool_calls(path):
+        for at, block in calls_kevin_saw(path):
             if at >= since and (block['id'] not in calls or at < calls[block['id']][0]):
                 calls[block['id']] = (at, block)
     found = [{'at': at, **ask} for at, block in calls.values() for ask in asks_of_call(block)]

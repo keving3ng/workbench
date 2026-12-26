@@ -10,10 +10,14 @@ ASKING_WORDS = re.compile(
     r'which (one|of|do|would|should)\b|yes or no\b|what (do|would|should)\b|decision \d)|^\W*(may|want)\b',
     re.IGNORECASE)
 TELLING_WORDS = re.compile(
-    r'\b(please (run|reply|answer|say|tell|confirm|approve|open|sign|paste|check|close|install|choose|pick)|'
-    r'(reply|say|answer) (yes|no(?! longer)|with)|(needs?|waiting (on|for)) your (yes|ok|approval|answer|decision))\b',
+    r'\b(please (allow|fix|look|pick|try|run|reply|answer|say|tell|confirm|approve|open|sign|paste|check|close|'
+    r'install|choose)|(reply|say|answer) (yes|no(?! longer)|with|[a-e]\b)|options?: a\b|'
+    r'(send|paste) me (the|what|its|your|a)\b|'
+    r'i need (from )?(you|your|kevin)\b|(needs?|waiting (on|for)|until) (you|your|kevin|kevin\'s) '
+    r'(to|say|says|yes|ok|okay|approval|approve|answer|decision|decide|merge|go|go-ahead|pick|choose)\b|'
+    r'(waiting|blocked) on you\b|(step|thing) (for|is) you(rs)?\b|mark \d+ to \d+)',
     re.IGNORECASE)
-NOT_TO_KEVIN = re.compile(r'\b(kevin|coordinator)\b', re.IGNORECASE)
+NOT_AN_ASK = re.compile(r'\b(coordinator|nothing|no release)\b', re.IGNORECASE)
 CLOSING_WORDS = re.compile(r'\b(close|closing|mark\b.{0,60}\bdone)\b', re.IGNORECASE)
 APPROVAL_WORDS = re.compile(
     r'\b(approv\w*|release|deploy\w*|push|publish|merge|install|delete|remove|ship|go ahead|ok(ay)? to|'
@@ -30,7 +34,7 @@ def asking_text(message: str) -> str:
     prose = NOT_PROSE.sub(' ', CODE_BLOCK.sub(' ', message))
     sentences = [sentence.strip() for sentence in SENTENCE.findall(prose)]
     return ' '.join(
-        sentence for sentence in sentences if not NOT_TO_KEVIN.search(sentence)
+        sentence for sentence in sentences if not NOT_AN_ASK.search(sentence)
         and ((sentence.endswith('?') and ASKING_WORDS.search(sentence)) or TELLING_WORDS.search(sentence)))
 
 

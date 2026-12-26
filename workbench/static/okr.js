@@ -27,8 +27,9 @@ const ROWS = [
       + 'once, on the UTC day it first reached Kevin; the same ask within seven days is one ask, and an ask that shows '
       + 'up in two places within three days counts in one. The sources add up to the total, and so do the categories. '
       + 'A source that has not reported is not measured, never zero, and that day has no total. Project threads are '
-      + 'found by wording, so they are an estimate. Keg Stamper covers Bullpen releases, and ticket starts from the '
-      + 'day Bullpen began to record who approved them. Last 7 days, today left out.',
+      + 'found by wording, so they are an estimate; one the coordinator answered itself does not count. Keg Stamper '
+      + 'covers Bullpen releases, and ticket starts from the day Bullpen began to record who approved them. '
+      + 'Last 7 days, today left out.',
   },
   {
     title: 'Redispatches against unchanged blockers',
