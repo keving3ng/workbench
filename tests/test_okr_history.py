@@ -14,7 +14,7 @@ class OkrHistoryBench212(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_same_sample_time_is_replaced_and_other_times_are_kept_separately(self) -> None:
+    def test_same_sample_time_is_replaced_and_reads_filter_by_metric_oldest_first(self) -> None:
         sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}
         self.store.write_okr_history({'rows': [{**sample, 'value': 41}]})
         self.store.write_okr_history({'rows': [{**sample, 'value': 46.5}]})
@@ -24,6 +24,16 @@ class OkrHistoryBench212(unittest.TestCase):
         rows = self.store.read_okr_history('pickup_seconds_p50')
         self.assertEqual([(row['sampled_at'], row['value']) for row in rows],
                          [('2026-12-18T07:00:00Z', 46.5), ('2026-12-18T08:00:00Z', 44.0)])
+        self.store.write_okr_history({'rows': [
+            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-19T07:00:00Z', 'value': 19.0},
+            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 12.6},
+            {'metric': 'ci_minutes_per_pr_median', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 1.6,
+             'detail': {'n': 9}},
+        ]})
+        share = self.store.read_okr_history('jonas_minutes_share_pct')
+        self.assertEqual([row['sampled_at'] for row in share], ['2026-12-18T07:00:00Z', '2026-12-19T07:00:00Z'])
+        ci = self.store.read_okr_history('ci_minutes_per_pr_median')
+        self.assertEqual(ci[0]['detail'], {'n': 9})
 
     def test_single_samples_read_back_as_stored(self) -> None:
         cases = (({'day': '2026-12-18', 'value': 12.6}, ('2026-12-18T00:00:00Z', '2026-12-18', 12.6)),
@@ -41,18 +51,6 @@ class OkrHistoryBench212(unittest.TestCase):
         row, = self.store.read_okr_history('mcp_call_success_pct')
         self.assertEqual((row['value'], row['detail']), (60.0, {'ok': 3, 'error': 1, 'refused': 1, 'calls': 5}))
         self.assertEqual([r['value'] for r in self.store.read_okr_history()], [60.0])
-
-    def test_history_filters_by_metric_and_reads_oldest_first(self) -> None:
-        self.store.write_okr_history({'rows': [
-            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-19T07:00:00Z', 'value': 19.0},
-            {'metric': 'jonas_minutes_share_pct', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 12.6},
-            {'metric': 'ci_minutes_per_pr_median', 'sampled_at': '2026-12-18T07:00:00Z', 'value': 1.6,
-             'detail': {'n': 9}},
-        ]})
-        share = self.store.read_okr_history('jonas_minutes_share_pct')
-        self.assertEqual([row['sampled_at'] for row in share], ['2026-12-18T07:00:00Z', '2026-12-19T07:00:00Z'])
-        ci = self.store.read_okr_history('ci_minutes_per_pr_median')
-        self.assertEqual(ci[0]['detail'], {'n': 9})
 
     def test_bad_rows_are_refused_with_a_400(self) -> None:
         bad_rows = [
