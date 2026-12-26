@@ -4261,17 +4261,23 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         expiry = 1 + self._unchanged_expiries(db, row['id'], blocker)
         prior = self._last_block_expiry(db, row['id'])
         changed = prior is None or 'blocker' not in prior or evidence_of(prior['blocker']) != evidence_of(blocker)
+        only_timed = only_time_would_retry(blocker) and not db.execute(
+            'SELECT 1 FROM dependencies WHERE task_id=?', (row['id'],)).fetchone()
+        held = not changed and prior.get('result') == 'held'
         if self._condition_met(db, row['id'], blocker):
             result, stays, check_after = 'retry_condition_met', False, None
         elif blocker.get('resolution', {}).get('condition') and expiry >= BLOCK_EXPIRY_LIMIT:
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         elif blocker.get('resolution', {}).get('condition'):
             result, stays, check_after = 'waiting_condition', True, now + BLOCK_BACKOFF_SECONDS
-        elif changed and (not only_time_would_retry(blocker)
-                          or db.execute('SELECT 1 FROM dependencies WHERE task_id=?', (row['id'],)).fetchone()):
-            result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
-        elif expiry >= BLOCK_EXPIRY_LIMIT:
+        elif expiry >= BLOCK_EXPIRY_LIMIT and (only_timed or not changed):
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
+        elif only_timed and not held:
+            result, stays, check_after = 'held', True, now + BLOCK_STALE_CHECK_SECONDS
+        elif only_timed:
+            result, stays, check_after = 'retry_after_hold', False, None
+        elif changed:
+            result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         else:
             result, stays = 'backed_off', True
             check_after = now + BLOCK_BACKOFF_SECONDS * 2 ** (expiry - 1)

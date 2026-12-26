@@ -28,8 +28,7 @@ class AuditAccuracyBench119(unittest.TestCase):
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (1.0, task_id))
 
     def finish(self, claim: dict) -> None:
-        self.store.update_task(
-            claim['id'],
+        self.store.update_task(claim['id'],
             {'version': claim['version'], 'status': 'done', 'result': 'ok'},
             claim['claim_owner'],
             claim['claim_token'],

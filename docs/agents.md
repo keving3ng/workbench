@@ -412,9 +412,10 @@ whose `check_after` has passed to `ready`, clears its blocker and records a
 `block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.
 Tickets still waiting on an unfinished dependency are left alone, and blocks owned
 by anyone other than `agent` (including `user` and `shared`) are never reopened.
-A block that only time would retry also stays blocked and backs off (BENCH-328):
-its action is `Leon reviews`, or its cause is `dependency` and the server chose the
-date (stored as `check_after_default`), with no `task_id` or condition. The
+A block that only time would retry (its action is `Leon reviews`, or its cause is
+`dependency` and the server chose the date, stored as `check_after_default`, with no
+`task_id`, linked ticket or condition) stays blocked for a week (BENCH-328, BENCH-333),
+is retried once, and goes stale if it blocks the same way again. For any block, the
 third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
 coming back". A wait may name `resolution.condition`, agent-owned only: `{"kind": "commit_live", "project",

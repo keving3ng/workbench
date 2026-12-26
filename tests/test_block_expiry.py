@@ -123,6 +123,10 @@ class BlockExpiryBench157(unittest.TestCase):
         self.store.update_task(prior, dropped, 'a', '')
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.assertEqual([self.store.detail(key)['status'] for key in keys], ['blocked', 'blocked', 'ready', 'ready'])
+        swept = self.store.expire_blocks(time.time() + 10 * DAY)
+        self.assertEqual([item['result'] for item in swept], ['retry_after_hold'] * 2)
+        self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
+        self.assertEqual(self.store.expire_blocks(time.time() + 20 * DAY)[0]['result'], 'stale')
 
     def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
         task = self.blocked()
@@ -251,8 +255,7 @@ class BlockExpiryBench157(unittest.TestCase):
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         held, closed = ('review', [], False, 'agent'), ('done', [('agent', 'release')], True, '')
         by_human = ('done', [('human', 'release')], True, '')
-        cases = [
-            ('closes with its proof', 'aaa1111', {}, 'aaa1111', closed),
+        cases = [('closes with its proof', 'aaa1111', {}, 'aaa1111', closed),
             ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', held),
             ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', held),
             ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', held),

@@ -83,8 +83,7 @@ class Audit(unittest.TestCase):
         self.store.save_project({'id':'other','name':'Other'},'human')
         other=self.store.create_task({'project_id':'other','title':'Other'},'human')
         with self.store.transaction() as db:
-            for kind, body in [
-                ('dispatch', {}),
+            for kind, body in [('dispatch', {}),
                 ('claim', {}),
                 ('updated', {'title': 'not lifecycle'}),
                 ('updated', {'status': 'review'}),
@@ -120,8 +119,7 @@ class Audit(unittest.TestCase):
 
     def test_record_slate_and_audit_filtering(self) -> None:
         t2 = self.store.create_task({'project_id':'app','title':'Second feature','complexity':4},'human')
-        metadata = {
-            'task_ids': [self.task['id'], t2['id']],
+        metadata = {'task_ids': [self.task['id'], t2['id']],
             'total_complexity': 7,
             'time_budget_hours': 3.0,
             'rationale': 'Planned primary and secondary features for 3-hour period'
@@ -138,8 +136,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(res['kind'], 'slate')
 
         with patch('workbench.mcp.request', return_value={}) as request:
-            mcp.call('record_slate', {
-                'task_ids': [self.task['id']],
+            mcp.call('record_slate', {'task_ids': [self.task['id']],
                 'total_complexity': 3,
                 'time_budget_hours': 3.0,
                 'rationale': 'Test slate'

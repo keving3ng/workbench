@@ -58,8 +58,7 @@ class ErrorTextsBench77(unittest.TestCase):
         version_required = '"code": "version_required", "field": "version", "current_version": 1'
         revision_required = '"code": "revision_required", "field": "revision", "current_revision": 1'
         stale = '"code": "stale_version", "field": "version", "sent_version": 9, "current_version": 1'
-        cases = (
-            ('update_task', task, version_required),
+        cases = (('update_task', task, version_required),
             ('update_task', {**task, 'version': 9}, stale),
             ('update_task', {**task, 'version': 1, 'status': 'blocked', 'blocker': 'waiting'},
              '"resolution": {"owner"'),

@@ -44,8 +44,7 @@ class ActorAttributionBench71(unittest.TestCase):
     def test_review_decision_requires_same_origin_browser(self) -> None:
         self.create_project()
         _, _, task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 'needs review', 'status': 'ready'})
-        _, _, task = self.call(
-            'PATCH',
+        _, _, task = self.call('PATCH',
             '/api/tasks/' + task['id'],
             {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'},
         )
