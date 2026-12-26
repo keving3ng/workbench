@@ -120,12 +120,6 @@ class VerifiedDoneBench115(unittest.TestCase):
                 self.assertIn(work_type, self.refused_submit(proof(), work_type=work_type))
                 self.assertIn(work_type, self.refused(self.in_review(proof(), work_type=work_type), proof()))
 
-    def test_human_only_and_security_labels_stay_with_a_human(self) -> None:
-        for label in ('human-step', 'human-only', 'security-core'):
-            with self.subTest(label):
-                self.assertIn(label, self.refused_submit(proof(), labels=[label]))
-                self.assertIn(label, self.refused(self.in_review(proof(), labels=[label]), proof()))
-
     def test_a_pending_document_keeps_the_task_in_review(self) -> None:
         key, token = self.start()
         doc = self.store.save_document(

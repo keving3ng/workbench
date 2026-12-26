@@ -262,8 +262,7 @@ class BoardroomQuestions(unittest.TestCase):
         ask = self.file()
         self.confirm(ask['id'])
         with self.store.transaction() as db:
-            db.execute("UPDATE boardroom_records SET created_at = created_at - ? WHERE id = ?",
-                       (8 * 86400, ask['id']))
+            db.execute("UPDATE boardroom_records SET created_at = created_at - ? WHERE id = ?", (8 * 86400, ask['id']))
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
         with self.assertRaises(Problem) as repeated:

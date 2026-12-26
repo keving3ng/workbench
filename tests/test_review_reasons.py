@@ -203,11 +203,20 @@ class ReviewReasonsBench145(unittest.TestCase):
 
     def test_bench_320_a_held_ticket_leaves_review_or_completes_only_by_a_human(self) -> None:
         done = {'status': 'done', 'result': 'Shipped.'}
+        cancel = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
+        for label, change in (('decision', done), ('security', done), ('security', cancel)):
+            key, token = self.start(labels=[label])
+            self.store.add_decision({'task_id': key, 'what': 'Close?', 'outcome': 'Yes'}, 'bullpen', False, '1')
+            if label == 'decision':
+                self.assertEqual(self.update(key, token=token, **change)['status'], 'done', 'BENCH-338')
+            else:
+                self.assert_kept(key, token, change)
         changes = {'withdraw': ('review', {'status': 'ready', 'reason': 'Later'}),
                    'strip in review': ('review', {'labels': []}), 'strip in progress': ('in_progress', {'labels': []}),
                    'submit': ('in_progress', {'status': 'review', 'result': good_proof('abc1234')}),
-                   'complete': ('in_progress', done), 'retroactive': ('ready', {**done, 'retroactive_reason': 'Old'})}
-        for label in ('needs-kevin-deploy', 'Hold', 'human-step'):
+                   'complete': ('in_progress', done), 'review done': ('review', done),
+                   'retroactive': ('ready', {**done, 'retroactive_reason': 'Old'})}
+        for label in ('needs-kevin-deploy', 'Hold', 'human-step', 'human-only', 'security-core'):
             for name, (status, change) in changes.items():
                 key, token = self.held(label, status)
                 with self.subTest(f'{label}: {name}'):
@@ -237,10 +246,9 @@ class ReviewReasonsBench145(unittest.TestCase):
                 self.update(key, token=token, **change)
             self.assertEqual(raised.exception.status, 403)
         key, token = self.start(work_type='research')
-        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x', 'kind': 'document'},
-                                       'agent', token=token)
-        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'},
-                                   'agent', token)
+        doc = self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, 'agent', token=token)
+        self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'agent', token)
         self.assertEqual(self.store.detail(key)['status'], 'review')
 
     def test_a_security_close_ticket_stays_with_the_human_when_its_submitter_is_gone(self) -> None:

@@ -123,8 +123,7 @@ class MilestoneSummaryBench241(unittest.TestCase):
         self.assertEqual([b['id'] for b in summary['external_blockers']], [outside['id']])
         self.assertEqual(summary['states']['waiting_on_dependencies'], 3)
         step = summary['next_action']
-        self.assertEqual((step['id'], step['action'], step['member'], step['impact']),
-                         (lone['id'], 'start', True, 0))
+        self.assertEqual((step['id'], step['action'], step['member'], step['impact']), (lone['id'], 'start', True, 0))
         self.assertEqual(summary['next_actions'][1]['id'], outside['id'])
         self.assertEqual(summary['next_actions'][1]['unlocks'], sorted(t['id'] for t in gated))
         self.update(lone, priority=2)
@@ -154,8 +153,7 @@ class MilestoneSummaryBench241(unittest.TestCase):
         looped = self.make('Elsewhere looped', milestone_id='I-M2', depends_on=[shared['id']])
         partner = self.make('Elsewhere partner', milestone_id='I-M2', depends_on=[looped['id']])
         sibling = self.make('Held only by the outside blocker', milestone_id='I-M3', depends_on=[outside['id']])
-        self.make('Finished elsewhere', milestone_id='I-M2', status='done', result='shipped',
-                  depends_on=[member['id']])
+        self.make('Finished elsewhere', milestone_id='I-M2', status='done', result='shipped', depends_on=[member['id']])
         with sqlite3.connect(self.path) as db:
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('INSERT INTO dependencies(task_id,depends_on) VALUES(?,?)', (looped['id'], partner['id']))

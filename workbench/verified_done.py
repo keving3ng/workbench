@@ -7,6 +7,7 @@ AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
 HUMAN_ONLY_LABELS = frozenset(
     {'human-step', 'human-only', 'human', 'security', 'security-core', 'design-choice', 'decision'}
 )
+SECURITY_LABELS = frozenset({'security', 'security-core'})
 FIX_LABELS = frozenset({'bug', 'fix'})
 INVISIBLE_CATEGORY = 'Cf'
 
@@ -23,6 +24,10 @@ def label_keys(labels: list[str]) -> set[str]:
 def human_hold_labels(task: dict) -> list[str]:
     return sorted(key for key in label_keys(task['labels'])
                   if key in HUMAN_ONLY_LABELS or key == 'hold' or key.startswith('needs-kevin'))
+
+
+def security_labels(task: dict) -> list[str]:
+    return sorted(label_keys(task['labels']) & SECURITY_LABELS)
 
 
 PROOF_HEADER = '## Proof'

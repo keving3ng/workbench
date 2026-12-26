@@ -158,6 +158,7 @@ from workbench.verified_done import (
     label_keys,
     proof_block_problems,
     proof_lines,
+    security_labels,
     verification_problems,
 )
 from workbench.waiting_on_kevin import waiting_on_kevin_report
@@ -737,6 +738,16 @@ def decoded_task(row: sqlite3.Row) -> dict:
     item['waiting'] = json.loads(item['waiting']) if item.get('waiting') else None
     item['checkpoint'] = json.loads(item['recovery_checkpoint']) if item.get('recovery_checkpoint') else None
     return item
+
+
+def require_no_security_label(task: dict, actor: str) -> None:
+    security=security_labels(task)
+    require(
+        actor==HUMAN_ACTOR or not security,
+        f"Label {', '.join(security)} keeps this ticket with a human: only Kevin closes a security ticket",
+        403,
+        'submit_for_review with review_reason security_close, or release it as blocked with resolution owner user',
+    )
 
 
 class Store(Documents, Artifacts, Planning, Schedules):
@@ -2723,20 +2734,23 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             )
 
     @staticmethod
-    def require_no_human_hold(task: dict, actor: str) -> None:
+    def require_no_human_hold(db: sqlite3.Connection, task: dict, actor: str) -> None:
+        if actor==HUMAN_ACTOR:
+            return
+        require_no_security_label(task, actor)
         held=human_hold_labels(task)
         require(
-            actor==HUMAN_ACTOR or not held,
-            f"Label {', '.join(held)} keeps this ticket with a human: only Kevin completes it",
+            not held or bool(task_decisions(db, task['id'])),
+            f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer is recorded",
             403,
-            'submit_for_review with review_reason decision (security_close for a security ticket), or release it '
-            'as blocked with resolution owner user',
+            'ask Kevin (his answer in Telegram records the decision), or release it as blocked with resolution owner '
+            'user',
         )
 
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
-        self.require_no_human_hold(self.task(db,key),actor)
+        self.require_no_human_hold(db,self.task(db,key),actor)
         if actor==HUMAN_ACTOR or retroactive_reason:
             return
         try:
@@ -2904,6 +2918,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             require(not self.gating_children(db,values),
                     'Finish or cancel all subtickets before closing the parent',409,
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
+        if values['status'] == 'cancelled' and old['status'] != 'cancelled':
+            require_no_security_label(old, authority[0])
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
@@ -3848,7 +3864,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
         require_current_version(version, old['version'])
         self.guard_claim(db, key, actor, token, required=True)
         require(old['status'] == 'in_progress', 'Only in_progress tasks can be completed', 409)
-        self.require_no_human_hold(old, actor)
+        self.require_no_human_hold(db, old, actor)
         self.require_proof_block(db, old, {**old, 'status': 'done', 'result': result})
         require(not self.gating_children(db, old),
                 'Finish or cancel all subtickets before closing the parent', 409)
