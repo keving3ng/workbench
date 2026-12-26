@@ -12,6 +12,7 @@
   "claim_until": null,
   "completed_at": null,
   "complexity": null,
+  "confidence": null,
   "created_at": 1800000000.003,
   "created_by": "human",
   "created_by_authenticated": false,
@@ -37,7 +38,7 @@
   "events": [
     {
       "actor": "human",
-      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
+      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"impact\": null, \"confidence\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
       "created_at": 1800000000.004,
       "id": 2,
       "kind": "created",
@@ -67,6 +68,7 @@
     }
   ],
   "id": "APP-1",
+  "impact": null,
   "labels": [],
   "milestone": null,
   "milestone_id": null,
@@ -99,6 +101,7 @@
   "result": "Done in abc1234.",
   "review_question": "Merge it?",
   "review_reason": "decision",
+  "score": null,
   "source": {},
   "status": "review",
   "subtask_progress": {

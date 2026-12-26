@@ -378,29 +378,25 @@ class Coordination(unittest.TestCase):
         import sqlite3
         task1 = self.task(title='Unrated task')
         self.assertIsNone(task1['complexity'])
-
         task2 = self.task(title='Rated task', complexity=7)
         self.assertEqual(task2['complexity'], 7)
-
         t_min = self.task(title='Min complexity', complexity=1)
         self.assertEqual(t_min['complexity'], 1)
         t_max = self.task(title='Max complexity', complexity=10)
         self.assertEqual(t_max['complexity'], 10)
-
         for bad in (0, 11, -1, 100, '5', True, False, 3.5):
             with self.assertRaises(Problem):
                 self.store.create_task({'project_id':'app','title':'Bad complexity','complexity':bad},'human')
-
         updated = self.store.update_task(task1['id'], {'version': task1['version'], 'complexity': 4}, 'human', '')
         self.assertEqual(updated['complexity'], 4)
-
         cleared = self.store.update_task(task1['id'], {'version': updated['version'], 'complexity': None}, 'human', '')
         self.assertIsNone(cleared['complexity'])
-
+        for field, bad in (('impact', 4), ('impact', True), ('confidence', 0.8), ('confidence', 60)):
+            with self.subTest(field=field, bad=bad), self.assertRaises(Problem):
+                self.task(title='Bad score input', **{field: bad})
         results = [t['id'] for t in self.store.listing({'complexity': 7})]
         self.assertIn(task2['id'], results)
         self.assertNotIn(task1['id'], results)
-
         with sqlite3.connect(self.store.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute(
@@ -410,15 +406,19 @@ class Coordination(unittest.TestCase):
                 )
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE tasks SET complexity=0 WHERE id=?", (task2['id'],))
-
         with sqlite3.connect(self.store.path) as db:
             db.execute('DROP TRIGGER IF EXISTS task_complexity_insert')
             db.execute('DROP TRIGGER IF EXISTS task_complexity_update')
             db.execute('ALTER TABLE tasks DROP COLUMN complexity')
+            db.execute('ALTER TABLE tasks DROP COLUMN impact')
+            db.execute('ALTER TABLE tasks DROP COLUMN confidence')
             db.execute('PRAGMA user_version=8')
         migrated = Store(self.store.path)
         self.assertEqual(migrated.schema_version, 13)
         self.assertIsNone(migrated.detail(task1['id'])['complexity'])
+        rated = migrated.update_task(task2['id'], {
+            'version': task2['version'], 'complexity': 7, 'impact': 3, 'confidence': 50}, 'h', '')
+        self.assertEqual((rated['score'], migrated.listing({'complexity': 7})[0]['score']), (0.2143, 0.2143))
 
     def test_bench95_every_change_records_updated_by(self) -> None:
         ticket=self.task(title='Attributed work')

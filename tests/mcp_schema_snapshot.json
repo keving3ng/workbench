@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 44,
+  "mcp_schema_version": 45,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -250,6 +250,18 @@
                   "null"
                 ]
               },
+              "confidence": {
+                "enum": [
+                  50,
+                  80,
+                  100,
+                  null
+                ],
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "depends_on": {
                 "items": {
                   "type": [
@@ -264,6 +276,18 @@
               },
               "idempotency_key": {
                 "type": "string"
+              },
+              "impact": {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  null
+                ],
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "labels": {
                 "items": {
@@ -744,6 +768,18 @@
             "null"
           ]
         },
+        "confidence": {
+          "enum": [
+            50,
+            80,
+            100,
+            null
+          ],
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "depends_on": {
           "items": {
             "type": "string"
@@ -755,6 +791,18 @@
         },
         "idempotency_key": {
           "type": "string"
+        },
+        "impact": {
+          "enum": [
+            1,
+            2,
+            3,
+            null
+          ],
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "labels": {
           "items": {
@@ -2366,6 +2414,18 @@
             "null"
           ]
         },
+        "confidence": {
+          "enum": [
+            50,
+            80,
+            100,
+            null
+          ],
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "depends_on": {
           "items": {
             "type": "string"
@@ -2377,6 +2437,18 @@
         },
         "id": {
           "type": "string"
+        },
+        "impact": {
+          "enum": [
+            1,
+            2,
+            3,
+            null
+          ],
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "labels": {
           "items": {

@@ -957,14 +957,20 @@ class HTTP(unittest.TestCase):
         )
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app&work_type=bogus')[0],400)
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=nope')[0],404)
+        for ticket in (p1_new, child):
+            self.call('PATCH', f"/api/tasks/{ticket['id']}", {
+                'version': ticket['version'], 'impact': 3, 'confidence': 100, 'complexity': 1})
+        scored = [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app')[2]['items']]
+        self.assertEqual(scored, [p1_new['id'], p1_old['id'], prereq['id'], child['id'], low['id']])
         first=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
-        self.assertEqual(first['id'],p1_old['id'])
+        self.assertEqual(first['id'],p1_new['id'])
         self.assertNotIn(
             first['id'], [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app')[2]['items']]
         )
         second=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
-        self.assertEqual(second['id'],p1_new['id'])
+        self.assertEqual(second['id'],p1_old['id'])
         third=self.call('POST','/api/claim-next',{'project_id':'app'})[2]
         self.assertEqual(third['id'],prereq['id'])
+        self.assertEqual(self.server.store.next_task({'project_id': 'app'}, 'peek')['next_task']['id'], child['id'])
         self.call('PATCH','/api/tasks/'+prereq['id'],{'version':third['version'],'status':'done','result':'ok'},extra={'X-Claim-Token':third['claim_token']})
         self.assertEqual(self.call('GET','/api/tasks/ready-queue?project_id=app')[2]['items'][0]['id'],blocked['id'])

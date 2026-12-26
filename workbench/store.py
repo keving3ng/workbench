@@ -167,6 +167,8 @@ COMPLETED_AT_SCHEMA_VERSION = 6
 FUZZY_MATCH_THRESHOLD = 0.6
 MAX_BATCH_TASKS = 100
 MAX_COMPLEXITY = 10
+SCORE_INPUT_CHOICES = {'impact': (1, 2, 3), 'confidence': (50, 80, 100)}
+SCORE_ORDER_SQL = 'impact*confidence*1.0/complexity DESC'
 MAX_LABELS = 30
 MAX_LABEL_LENGTH = 100
 MAX_LEASE_SECONDS = 86400
@@ -350,6 +352,9 @@ TASK_SUMMARY_FIELDS = (
     'status',
     'priority',
     'complexity',
+    'impact',
+    'confidence',
+    'score',
     'work_type',
     'labels',
     'parent_id',
@@ -374,6 +379,9 @@ TASK_LIST_FIELDS = (
     'status',
     'priority',
     'complexity',
+    'impact',
+    'confidence',
+    'score',
     'work_type',
     'labels',
     'parent_id',
@@ -596,6 +604,8 @@ UPDATE_FIELDS = (
     'model_selection',
     'cancellation',
     'complexity',
+    'impact',
+    'confidence',
     'waiting',
 )
 
@@ -698,6 +708,14 @@ def transaction_operation() -> str:
     return frame.f_code.co_qualname if frame else 'unknown'
 
 
+def ticket_score(item: dict) -> float | None:
+    inputs = [item.get(field) for field in ('impact', 'confidence', 'complexity')]
+    if None in inputs:
+        return None
+    impact, confidence, complexity = inputs
+    return round(impact * confidence / 100 / complexity, 4)
+
+
 def decoded_task(row: sqlite3.Row) -> dict:
     item = dict(row)
     item.pop('idempotency_key')
@@ -708,6 +726,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
     item.setdefault('completed_at',None)
     item.setdefault('updated_by',None)
     item.setdefault('complexity',None)
+    item['score'] = ticket_score(item)
     item.setdefault('review_reason',None)
     item.setdefault('review_question',None)
     item['labels'] = json.loads(item['labels'])
@@ -1037,6 +1056,9 @@ idempotency_key FROM milestones''')
                 WHEN NEW.complexity IS NOT NULL AND (typeof(NEW.complexity) != 'integer' OR NEW.complexity NOT \
 BETWEEN 1 AND 10)
                 BEGIN SELECT RAISE(ABORT, 'complexity must be an integer from 1 to 10 or null'); END''')
+        for column in SCORE_INPUT_CHOICES:
+            if column not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+                db.execute(f'ALTER TABLE tasks ADD COLUMN {column} INTEGER')
         if 'recovery_checkpoint' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN recovery_checkpoint TEXT')
         for column in ('review_reason','review_question'):
@@ -2084,6 +2106,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         for key in ids:
             task = rows[key]
             task['labels'] = json.loads(task['labels'])
+            task['score'] = ticket_score(task)
             task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
             flag = task.get('text_edited_by_authenticated')
             task['text_edited_by_authenticated'] = None if flag is None else bool(flag)
@@ -2157,6 +2180,13 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             'complexity must be an integer from 1 to 10 or null',
         )
         data['complexity'] = complexity
+        for field, choices in SCORE_INPUT_CHOICES.items():
+            value = data.get(field)
+            require(
+                value is None or (type(value) is int and value in choices),
+                f'{field} must be one of {", ".join(map(str, choices))} or null',
+            )
+            data[field] = value
         require_choice(data['status'], STATES, 'status')
         require(
             data['status'] == 'cancelled' or data['cancellation'] is None,
@@ -2259,6 +2289,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                     model_selection=None,
                     cancellation=None,
                     complexity=None,
+                    impact=None,
+                    confidence=None,
                 ),
                 **data,
             }
@@ -2322,8 +2354,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
             )
             db.execute(
-                'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
-                (values['complexity'], values['work_category'], key),
+                'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
+                (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
             )
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if values['status']=='done' else None,key))
             if values['blocker'] and values['blocker']['resolution']['task_id']:
@@ -2360,6 +2392,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                                 'work_type',
                                 'work_category',
                                 'complexity',
+                                'impact',
+                                'confidence',
                             )
                         },
                         'depends_on': data.get('depends_on', []),
@@ -2515,6 +2549,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 model_selection=None,
                 cancellation=None,
                 complexity=None,
+                impact=None,
+                confidence=None,
             ),
             **item,
             'blocker': raw_blocker,
@@ -2586,8 +2622,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
         )
         db.execute(
-            'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
-            (values['complexity'], values['work_category'], key),
+            'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
+            (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
         )
         db.execute(
             'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
@@ -2608,7 +2644,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         index_search_item(db, 'tasks', key, project, key, '', '', actor, now, values['title'].strip(), body_text)
         created_fields = (
             'title', 'description', 'acceptance', 'status', 'priority', 'labels', 'result', 'work_type', 'complexity',
-            'work_category',
+            'work_category', 'impact', 'confidence',
         )
         self.event(
             db,
@@ -2957,8 +2993,8 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
         )
         db.execute(
-            'UPDATE tasks SET complexity=?,work_category=? WHERE id=?',
-            (values['complexity'], values['work_category'], key),
+            'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
+            (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
         )
         db.execute(
             'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
@@ -3576,7 +3612,8 @@ e.kind IN \
 ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
 d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
-            + DISPATCHABLE_SQL + f' AND {not_open_question_sql("t.id")} ORDER BY priority,created_at,id LIMIT 1',
+            + DISPATCHABLE_SQL + f' AND {not_open_question_sql("t.id")}'
+            f' ORDER BY priority,{SCORE_ORDER_SQL},created_at,id LIMIT 1',
             (project, work_type, work_type, req.now, recovery, req.actor, req.now, stale_after),
         ).fetchone()
 
@@ -3883,7 +3920,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             sql += ' AND t.work_type=?'
             args.append(work_type)
 
-        sql += ' ORDER BY priority, created_at, id LIMIT 1'
+        sql += f' ORDER BY priority, {SCORE_ORDER_SQL}, created_at, id LIMIT 1'
         return sql, args
 
     def _next_start(self, db: sqlite3.Connection, next_id: str, actor: str, now: float, ttl: int) -> dict:
@@ -3958,7 +3995,8 @@ AND dep.status NOT IN ('done','cancelled'))
             require_known_reference(db, filters, 'milestone_id')
             sql+=dispatchable_sql(db)
             total=db.execute('SELECT count(*) FROM ('+sql+')',args).fetchone()[0]
-            page = db.execute(sql + ' ORDER BY t.priority,t.created_at,t.id LIMIT ? OFFSET ?', [*args, limit, offset])
+            order = f' ORDER BY t.priority,{SCORE_ORDER_SQL},t.created_at,t.id LIMIT ? OFFSET ?'
+            page = db.execute(sql + order, [*args, limit, offset])
             items = self.tasks_by_id(db, [r['id'] for r in page])
             resolved = [] if claimable_only else [
                 r['id'] for r in db.execute(resolved_sql, [project, project, work_type, work_type])

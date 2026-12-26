@@ -144,6 +144,17 @@ FIELDS = {
         'maximum': 10,
         'description': 'Estimated ticket complexity score from 1 to 10 points.',
     },
+    'impact': {
+        'type': ['integer', 'null'],
+        'enum': [1, 2, 3, None],
+        'description': 'How much the ticket matters within its priority level: 1 small, 2 medium, 3 large.',
+    },
+    'confidence': {
+        'type': ['integer', 'null'],
+        'enum': [50, 80, 100, None],
+        'description': 'Percent confidence in the impact. Score is impact x confidence / complexity and orders '
+        'tickets only within a priority level.',
+    },
     'work_type': {'type': 'string', 'enum': ['planned', 'experimental', 'research', 'proposal']},
     'work_category': {
         'type': ['string', 'null'],
