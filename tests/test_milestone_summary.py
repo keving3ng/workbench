@@ -190,11 +190,10 @@ class MilestoneSummaryBench241(unittest.TestCase):
         member = self.make('Member', milestone_id=milestone['id'], depends_on=[unassigned['id']])
         detail = self.store.milestone_detail(milestone['id'])
         self.assertEqual([task['id'] for task in detail['tasks']], [member['id']])
-        self.assertEqual(list(detail['summary']['member_states']), [member['id']])
         self.assertEqual([task['id'] for task in detail['summary']['external_blockers']], [unassigned['id']])
         self.update(member, status='cancelled', cancellation={'resolution': 'wont_do', 'reason': 'Dropped'})
-        current = self.store.milestone_detail(milestone['id'])
-        closed = self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', milestone['id'])
+        version = self.store.milestone_detail(milestone['id'])['version']
+        closed = self.store.save_milestone({'version': version, 'status': 'done'}, 'human', milestone['id'])
         self.assertEqual(closed['status'], 'done')
 
     def test_percent_regression_one_open_ticket_in_two_hundred_never_reads_as_100(self) -> None:

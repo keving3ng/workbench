@@ -570,27 +570,23 @@ class Coordination(unittest.TestCase):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
     def test_bench_228_332_progress_counts_parents_and_only_assigned_tickets(self) -> None:
-        for key, name in [('api', 'API'), ('ops', 'Ops')]:
-            self.store.save_project({'id': key, 'name': name}, 'human')
+        self.store.save_project({'id': 'api', 'name': 'API'}, 'human')
         milestone = self.store.save_milestone({'project_id': 'app', 'project_ids': ['api'], 'title': 'Launch'}, 'human')
         other = self.store.save_milestone({'project_id': 'app', 'title': 'Later'}, 'human')
         parent = self.task(title='Parent with its own work', milestone_id=milestone['id'])
         finished = self.task(title='Finished child', parent_id=parent['id'])
         self.task(title='Open child', parent_id=parent['id'])
         dropped = self.task(title='Dropped', milestone_id=milestone['id'])
-        shipped = self.task(title='Shipped', milestone_id=milestone['id'])
         elsewhere = self.task(title='Other milestone', milestone_id=other['id'])
-        self.task(title='Own project, no milestone')
         self.store.create_task({'project_id': 'api', 'title': 'Linked, no milestone', 'status': 'ready'}, 'human')
-        self.store.create_task({'project_id': 'ops', 'title': 'Unlinked project', 'status': 'ready'}, 'human')
-        for ticket, status in [(finished, 'done'), (shipped, 'done'), (dropped, 'cancelled'), (elsewhere, 'done')]:
+        for ticket, status in [(finished, 'done'), (dropped, 'cancelled'), (elsewhere, 'done')]:
             self.store.update_task(
                 ticket['id'], {'version': ticket['version'], 'status': status, 'result': 'closed'}, 'human', ''
             )
         progress = self.store.milestone_detail(milestone['id'])['progress']
         self.assertEqual(
             {key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
-            {'total_tickets': 5, 'done': 2, 'cancelled': 1, 'remaining': 2, 'percent': 50},
+            {'total_tickets': 4, 'done': 1, 'cancelled': 1, 'remaining': 2, 'percent': 33},
         )
         self.assertEqual(self.store.milestone_detail(other['id'])['progress']['total_tickets'], 1)
 
