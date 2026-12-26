@@ -21,7 +21,7 @@ APPROVAL_WORDS = re.compile(
 HANDS_WORDS = re.compile(
     r'\b((can|could|will|would) you (please )?(run|open|sign|paste|plug|install|check|send|restart|log)|'
     r'please (run|open|sign|paste|plug|install))\b', re.IGNORECASE)
-TICKET_ID = re.compile(r'\b[A-Z][A-Z0-9]+-\d+\b')
+TICKET_ID = re.compile(r'\b[A-Z][A-Z0-9_]+-\d+\b')
 WORD = re.compile(r'[a-z0-9]{3,}')
 SAME_ASK_SHARE = 0.7
 

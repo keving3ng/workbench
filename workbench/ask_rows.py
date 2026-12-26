@@ -1,4 +1,4 @@
-import re
+from workbench.review_reasons import TASK_ID
 
 DECISION = 'decision'
 APPROVAL = 'approval'
@@ -7,7 +7,6 @@ PERMISSION = 'permission'
 CLOSING = 'closing'
 CATEGORIES = (DECISION, APPROVAL, MANUAL_STEP, PERMISSION, CLOSING)
 RAW_PREFIX = 'asks_raw_'
-TICKET_ID = re.compile(r'[A-Z][A-Z0-9]*(-[A-Z][A-Z0-9]*)*-\d+')
 
 
 def is_ask(ask: object) -> bool:
@@ -16,7 +15,7 @@ def is_ask(ask: object) -> bool:
         and set(ask) == {'category', 'tickets'}
         and ask['category'] in CATEGORIES
         and isinstance(ask['tickets'], list)
-        and all(isinstance(ticket, str) and TICKET_ID.fullmatch(ticket) for ticket in ask['tickets'])
+        and all(isinstance(ticket, str) and TASK_ID.fullmatch(ticket) for ticket in ask['tickets'])
     )
 
 

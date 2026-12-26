@@ -86,6 +86,11 @@ class TicketReplay:
         self.last_asked[category] = event['created_at']
         return None if repeated else category
 
+    def close_at(self, closed_at: float) -> None:
+        self.waiting = None
+        self.last_asked = {category: at for category, at in self.last_asked.items()
+                           if closed_at - at >= CLOSED_AT_ONCE_SECONDS}
+
 
 def was_closed_at_once(ask: dict, closed: sqlite3.Row) -> bool:
     return ask['tickets'] == [closed['task_id']] and closed['created_at'] - ask['at'] < CLOSED_AT_ONCE_SECONDS
@@ -95,10 +100,12 @@ def ticket_asks(db: sqlite3.Connection, start: float) -> list[dict]:
     replays: dict[str, TicketReplay] = {}
     asks: list[dict] = []
     for event in db.execute(ASK_EVENTS, {'start': start, 'kinds': json.dumps((*STATUS_KINDS, CLOSED_BY_ITSELF))}):
+        replay = replays.setdefault(event['task_id'], TicketReplay())
         if event['kind'] == CLOSED_BY_ITSELF:
+            replay.close_at(event['created_at'])
             asks = [ask for ask in asks if not was_closed_at_once(ask, event)]
             continue
-        category = replays.setdefault(event['task_id'], TicketReplay()).ask_from(event)
+        category = replay.ask_from(event)
         if category and event['created_at'] >= start:
             asks.append({'at': event['created_at'], 'category': category, 'tickets': [event['task_id']]})
     return asks
