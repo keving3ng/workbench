@@ -69,7 +69,3 @@ class RunnerSuccessRateBench210(unittest.TestCase):
              'code_failures_excluded': 1, 'code_failures_unchecked': 1},
         ])
         self.assertIn('GitHub loses the runner', snapshot['runner_failure_rule'])
-
-
-if __name__ == '__main__':
-    unittest.main()

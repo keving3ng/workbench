@@ -20,9 +20,41 @@ class OkrSpec:
     direction: str | None = None
     ticket: str = ''
     fills_in: str = ''
+    graph: str = ''
 
+
+ASKS = 'Asks of Kevin'
+ASKS_TICKET = 'BENCH-339'
+ASKS_TARGET = 40
+ASKS_FROM = (
+    ('leon', 'Leon'),
+    ('bullpen', 'Bullpen'),
+    ('keg_stamper', 'Keg Stamper'),
+    ('threads', 'project threads (estimate)'),
+    ('mac_prompts', 'Mac permission prompts'),
+    ('tickets', 'tickets'),
+)
+ASKS_FOR = (
+    ('decision', 'a decision'),
+    ('approval', 'an approval'),
+    ('manual_step', 'a step by hand'),
+    ('permission', 'a permission click'),
+    ('closing', 'closing or tidying up'),
+)
+ASKS_SPECS = (
+    OkrSpec('Asks of Kevin per day', ASKS, 'count', 'asks_total', ASKS_TARGET, LOWER_IS_BETTER, ticket=ASKS_TICKET,
+        fills_in='Fills in on days when every counted source has reported', graph='asks_total'),
+    *(OkrSpec(f'Asks from {name}', ASKS, 'count', f'asks_from_{source}', None, LOWER_IS_BETTER, ticket=ASKS_TICKET,
+        fills_in='Not measured yet', graph='asks_from') for source, name in ASKS_FROM),
+    OkrSpec('Asks from the project chat', ASKS, 'count', None, ticket=ASKS_TICKET,
+        fills_in='Not measured: Workbench cannot read that chat yet, and the total leaves it out'),
+    *(OkrSpec(f'Asks for {name}', ASKS, 'count', f'asks_for_{category}', None, LOWER_IS_BETTER, ticket=ASKS_TICKET,
+        fills_in='Fills in on days when every counted source has reported', graph='asks_for')
+      for category, name in ASKS_FOR),
+)
 
 OKR_SPECS: tuple[OkrSpec, ...] = (
+    *ASKS_SPECS,
     OkrSpec('Runner pickup, p95 busy', 'Runners', 's', 'runner_pickup_seconds_p95_warm', 60, LOWER_IS_BETTER,
         ticket='BENCH-207'),
     OkrSpec('Runner pickup, p95 idle', 'Runners', 's', 'runner_pickup_seconds_p95_cold', 180, LOWER_IS_BETTER,
@@ -107,6 +139,7 @@ def summary_entry(spec: OkrSpec, rows: list[dict], now: float) -> dict:
         'fills_in': spec.fills_in,
         'trend': recent_trend(samples),
         'ticket': spec.ticket,
+        'graph': spec.graph or spec.ticket,
     }
 
 

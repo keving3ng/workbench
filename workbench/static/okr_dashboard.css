@@ -38,6 +38,9 @@
 .part-0 { --series: #1f6fd0; }
 .part-1 { --series: #d9541a; }
 .part-2 { --series: #00875f; }
+.part-3 { --series: #8a3ffc; }
+.part-4 { --series: #b5820a; }
+.part-5 { --series: #c2185b; }
 .graph-key { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .graph-key:empty { display: none; }
 .graph-key button { display: inline-flex; gap: 6px; align-items: center; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border, #ddd); border-radius: 18px; background: #fff; }

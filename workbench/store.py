@@ -18,6 +18,7 @@ from pathlib import Path
 
 from workbench import burndown, dashboard, finished, restrictions, roadmap, wait_graph, work_categories
 from workbench.artifacts import Artifacts, artifact_value
+from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
     COMMIT_PATTERN,
     only_time_would_retry,
@@ -1276,6 +1277,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def waiting_on_kevin(self, now: float | None = None) -> dict:
         with self.connect() as db:
             return waiting_on_kevin_report(db, time.time() if now is None else now)
+
+    def asks_of_kevin(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return asks_of_kevin_report(db, time.time() if now is None else now)
 
     def rework_rate(self, now: float | None = None) -> dict:
         with self.connect() as db:

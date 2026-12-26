@@ -186,9 +186,13 @@ function changeGraphs(change) {
   drawGraph();
 }
 
+function graphOf(entry) {
+  return entry.graph || entry.ticket;
+}
+
 function partEntriesFor(entry) {
   const siblings = summaryEntries.filter((other) => (
-    other.metric && other.ticket && other.ticket === entry.ticket && other.unit === entry.unit
+    other.metric && graphOf(other) && graphOf(other) === graphOf(entry) && other.unit === entry.unit
   ));
   return siblings.length ? siblings : [entry];
 }

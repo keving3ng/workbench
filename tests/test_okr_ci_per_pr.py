@@ -53,7 +53,3 @@ class CiTimePerPrBench214(unittest.TestCase):
                   if row['metric'].startswith('ci_minutes_per_pr')}
         self.assertEqual(posted[(TODAY.isoformat(), 'ci_minutes_per_pr_p90')], 37.0)
         self.assertEqual(len(posted), 14)
-
-
-if __name__ == '__main__':
-    unittest.main()

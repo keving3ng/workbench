@@ -69,7 +69,3 @@ class OkrHistoryBench212(unittest.TestCase):
                 self.store.write_okr_history({'rows': [row]})
             self.assertEqual(raised.exception.status, 400)
         self.assertEqual(self.store.read_okr_history(), [])
-
-
-if __name__ == '__main__':
-    unittest.main()

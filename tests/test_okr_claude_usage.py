@@ -49,7 +49,3 @@ class ClaudeUsageBench250(unittest.TestCase):
         self.assertEqual(tickets, expected)
         self.assertEqual((two_ago['tickets'][0]['id'], two_ago['mean_usd']), (older, 3.5))
         self.assertEqual((oldest['shipped'], oldest['mean_usd']), (0, None))
-
-
-if __name__ == '__main__':
-    unittest.main()

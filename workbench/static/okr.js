@@ -1,6 +1,35 @@
 const RETRY_MS = 15000;
+const ASK_DAYS_SHOWN = 14;
 const NOT_LOADED = 'could not load, trying again every 15 seconds';
+const ASK_SOURCES = {
+  leon: 'Leon',
+  bullpen: 'Bullpen',
+  keg_stamper: 'Keg Stamper',
+  threads: 'project threads',
+  mac_prompts: 'Mac permission prompts',
+  tickets: 'tickets',
+  project_chat: 'project chat',
+};
+const ASK_CATEGORIES = {
+  decision: 'decisions',
+  approval: 'approvals',
+  manual_step: 'steps by hand',
+  permission: 'permission clicks',
+  closing: 'closing or tidying up',
+};
 const ROWS = [
+  {
+    title: 'What the system asks of Kevin, per day',
+    ticket: 'BENCH-339',
+    live: '/api/okr/asks-of-kevin',
+    value: (report) => (report ? askDays(report) : 'sign in to Workbench to see it'),
+    note: 'Target: 40 a day or fewer. Each question, approval, step by hand, permission prompt or ticket to close counts '
+      + 'once, on the UTC day it first reached Kevin; the same ask within seven days is one ask, and an ask that shows '
+      + 'up in two places within three days counts in one. The sources add up to the total, and so do the categories. '
+      + 'A source that has not reported is not measured, never zero, and that day has no total. Project threads are '
+      + 'found by wording, so they are an estimate. Keg Stamper covers Bullpen releases, and ticket starts from the '
+      + 'day Bullpen began to record who approved them. Last 14 days, today left out.',
+  },
   {
     title: 'Redispatches against unchanged blockers',
     ticket: 'BENCH-253',
@@ -166,6 +195,23 @@ const ROWS = [
       + 'Claude usage number on the retired Bullpen scoreboard and the cancelled cost per merged PR',
   },
 ];
+
+function namedCounts(counts, names) {
+  return Object.entries(counts).filter(([, count]) => count).map(([key, count]) => `${names[key]} ${count}`).join(', ');
+}
+
+function askDay(day) {
+  const sources = namedCounts(day.sources, ASK_SOURCES);
+  if (day.total !== null) return `${day.day}: ${day.total} (${sources}; ${namedCounts(day.categories, ASK_CATEGORIES)})`;
+  const missing = day.missing.map((source) => ASK_SOURCES[source]).join(', ');
+  return `${day.day}: no total, ${missing} not measured (${sources || 'nothing else counted'})`;
+}
+
+function askDays(report) {
+  const days = report.daily.filter((day) => day.day !== todayUtc()).slice(-ASK_DAYS_SHOWN).reverse().map(askDay);
+  const missing = Object.entries(report.not_measured).map(([source, why]) => `${ASK_SOURCES[source]} (${why})`);
+  return [...days, `Not measured: ${missing.join(', ')}`].join('\n');
+}
 
 function supervisorShare(rows) {
   const sample = rows?.at(-1);

@@ -53,7 +53,3 @@ class AgentCompletionBench216(unittest.TestCase):
         settled = (two_days_ago['done'], two_days_ago['rate_pct'], two_days_ago['provisional'])
         self.assertEqual(settled, (1, 100.0, False))
         self.assertEqual((report['done'], report['clean'], report['rate_pct']), (4, 2, 50.0))
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -86,7 +86,3 @@ class JonasMinutesShareBench211(unittest.TestCase):
         self.assertEqual(tally['all_minutes'], 0.0)
         self.assertEqual(tally['jonas_minutes'], 0.0)
         self.assertEqual(tally['jobs'], 1)
-
-
-if __name__ == '__main__':
-    unittest.main()

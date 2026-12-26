@@ -66,7 +66,3 @@ class CollectOnce(unittest.TestCase):
         self.assertEqual((waited, failed, okr_collector.health([], 0.0)['last_error']), (300.0, 'HTTPError 502', None))
         rows = [{'metric': 'pickup_seconds_p50', 'recorded_at': 0.0}, {'metric': 'other', 'recorded_at': 2e4}]
         self.assertEqual([okr_collector.health(rows, now)['stalled'] for now in (60.0, 2e4)], [False, True])
-
-
-if __name__ == '__main__':
-    unittest.main()

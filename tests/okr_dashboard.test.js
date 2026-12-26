@@ -1,44 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const { Node, flushPromises } = require('./dom_stub.js');
-const { loadOkrPage } = require('./okr_page_stub.js');
-
-function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }), collector } = {}) {
-  const ids = ['dash-categories', 'dash-collector', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
-  const byId = Object.fromEntries(ids.map((id) => [id, new Node('div')]));
-  const document = {
-    getElementById: (id) => byId[id],
-    querySelectorAll: () => [],
-    createElement: (tag) => new Node(tag),
-    createElementNS: (namespace, tag) => new Node(tag),
-  };
-  const addresses = [];
-  const context = {
-    document,
-    AbortSignal: { timeout: () => undefined },
-    fetch: async () => ({}),
-    location: { search },
-    addEventListener: () => undefined,
-    matchMedia: () => ({ matches: false }),
-    history: { replaceState: (state, title, address) => addresses.push(address) },
-    URLSearchParams,
-    console,
-    WorkbenchConnection: {
-      timeoutFor: () => 1000,
-      readWorkbench: async (path) => (path === '/okr/summary' ? { loaded: true, result: { okrs: entries, collector } } : readHistory(path)),
-    },
-  };
-  vm.createContext(context);
-  vm.runInContext(fs.readFileSync('workbench/static/okr_graph.js', 'utf8'), context);
-  vm.runInContext(fs.readFileSync('workbench/static/okr_dashboard.js', 'utf8'), context);
-  const host = byId['dash-categories'];
-  const cards = () => host.children.flatMap((category) => category.children[1].children);
-  const card = (title) => cards().find((tile) => tile.children[0].textContent === title);
-  const selected = () => cards().map((tile) => tile.children[0]).filter((name) => name.attrs['aria-pressed'] === 'true').map((name) => name.textContent);
-  return { host, byId, card, selected, addresses };
-}
+const { flushPromises } = require('./dom_stub.js');
+const { loadDashboard, loadOkrPage } = require('./okr_page_stub.js');
 
 function madeUpEntries(count, categories) {
   return Array.from({ length: count }, (_, n) => ({
@@ -122,6 +85,10 @@ test('test_bench_327 a graph with two series can show either one, in its own col
   const unlike = loadDashboard(['Warm start', 'Cold start'].map((name) => okr(name, { ticket: 'X' })), { search: '?okr=cold%20start' });
   await flushPromises();
   assert.equal(unlike.byId['graph-title'].textContent, 'Cold start');
+  const split = [['Asks total', 'total'], ['Asks from Leon', 'source'], ['Asks from threads', 'source'], ['Asks to close', 'category']];
+  const asks = loadDashboard(split.map(([name, graph]) => okr(name, { ticket: 'BENCH-339', graph, unit: 'count' })), { search: '?okr=asks%20from%20leon' });
+  await flushPromises();
+  assert.deepEqual(asks.byId['graph-key'].children.map((button) => button.textContent), ['Show all', 'Leon', 'threads'], 'BENCH-339');
 });
 
 test('test_bench_319 a slow earlier graph never replaces the card clicked last', async () => {
@@ -168,4 +135,10 @@ test('test_bench_336 the pickup row shows p95 and average per day, named busy an
   const row = await loadOkrPage({ runner_pickup_seconds_p95_warm: sample(549), runner_pickup_seconds_avg_warm: sample(240), runner_pickup_seconds_p95_cold: sample(700) });
   const lines = row('bench-207').children[1].textContent.split('\n');
   assert.deepEqual([lines[0].split(' ')[0], lines[1], lines[3].split(' ')[0], lines[4]], ['Busy', `${day}: p95 549 s, average 240 s (3 jobs, 1 never started)`, 'Idle', `${day}: p95 700 s, average — (3 jobs, 1 never started)`]);
+  const asks = { day, total: null, sources: { leon: 2, threads: null }, categories: { decision: null }, missing: ['threads'] };
+  const full = { ...asks, day: '2026-12-20', total: 5, sources: { leon: 2, threads: 3 }, categories: { decision: 5 }, missing: [] };
+  const page = await loadOkrPage({}, { '/api/okr/asks-of-kevin': { daily: [full, asks], not_measured: { project_chat: 'no way to read it' } } });
+  assert.deepEqual(page('bench-339').children[1].textContent.split('\n'), [
+    `${day}: no total, project threads not measured (Leon 2)`, '2026-12-20: 5 (Leon 2, project threads 3; decisions 5)',
+    'Not measured: project chat (no way to read it)'], 'BENCH-339');
 });

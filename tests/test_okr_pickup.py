@@ -58,7 +58,3 @@ class RunnerPickupTimeBench207(unittest.TestCase):
         self.assertEqual((warm['value'], warm['detail']['never_started'], warm['detail']['breached']), (549.0, 1, True))
         average = posted[('runner_pickup_seconds_avg_warm', DAY)]
         self.assertEqual((average['value'], average['detail'].get('breached')), (240.0, None))
-
-
-if __name__ == '__main__':
-    unittest.main()

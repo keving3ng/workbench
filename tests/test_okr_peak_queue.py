@@ -51,7 +51,3 @@ class PeakQueueTimeBench215(unittest.TestCase):
         posted = [row for row in rows_for(snapshot) if row['metric'] == 'runner_queue_seconds_at_peak_p90']
         self.assertEqual(len(posted), 7)
         self.assertIn((DAY, 840.0, 25.0), [(row['day'], row['value'], row['detail']['peak_minutes']) for row in posted])
-
-
-if __name__ == '__main__':
-    unittest.main()

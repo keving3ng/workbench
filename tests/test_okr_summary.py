@@ -20,7 +20,8 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(entry, {'title': 'Pickup', 'metric': 'pickup', 'category': 'Runners', 'unit': 's',
                                  'target': 60,
                                  'direction': 'lower', 'value': 396.0, 'day': '2026-12-23', 'age_hours': 3.0,
-                                 'live': False, 'weekly': False, 'fills_in': '', 'trend': None, 'ticket': ''})
+                                 'live': False, 'weekly': False, 'fills_in': '', 'trend': None, 'ticket': '',
+                                 'graph': ''})
 
     def test_latest_value_is_null_not_zero_without_history_and_skips_null_rows(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
@@ -65,12 +66,6 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual(len(summary), 60)
         self.assertEqual(len({entry['category'] for entry in summary}), 8)
         self.assertEqual([entry['value'] for entry in summary], [float(number) for number in range(60)])
-
-    def test_the_real_list_has_one_entry_per_spec_with_nineteen_distinct_tickets(self) -> None:
         self.assertEqual(len(build_summary(OKR_SPECS, [], NOW)), len(OKR_SPECS))
         tickets = {spec.ticket for spec in OKR_SPECS}
-        self.assertEqual(('' in tickets, len(tickets)), (False, 19))
-
-
-if __name__ == '__main__':
-    unittest.main()
+        self.assertEqual(('' in tickets, len(tickets)), (False, 20))

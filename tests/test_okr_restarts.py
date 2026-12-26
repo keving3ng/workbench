@@ -83,7 +83,3 @@ class RestartRecoveryBench213(unittest.TestCase):
         self.assertEqual([(item['service'], item['recovery_seconds']) for item in report['restarts']],
                          [('controller', None), ('runner', 30.0), ('controller', 90.0)])
         self.assertEqual(report['by_service']['runner'], {'mean_recovery_seconds': 30.0, 'restarts': 1})
-
-
-if __name__ == '__main__':
-    unittest.main()

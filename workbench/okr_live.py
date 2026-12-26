@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 from statistics import mean
 
 from workbench import redispatches
+from workbench.asks_of_kevin import SOURCES
 from workbench.auth import AuthStore
 from workbench.store import Store
+from workbench.ticket_asks import CATEGORIES
 
 REPORT_DAYS = 30
 
@@ -33,6 +35,13 @@ def restart_days(store: Store) -> list[dict]:
     return [{'day': day, 'mean_seconds': round(mean(seconds), 1)} for day, seconds in seconds_by_day.items()]
 
 
+def asks_days(store: Store) -> list[dict]:
+    return [{'day': day['day'], 'total': day['total'],
+             **{f'from_{source}': count for source, count in day['sources'].items()},
+             **{f'for_{category}': count for category, count in day['categories'].items()}}
+            for day in store.asks_of_kevin()['daily']]
+
+
 LIVE_METRICS: dict[str, LiveMetric] = {
     'repeat_blocked_dispatches': LiveMetric(redispatch_days, 'day', 'repeats'),
     'runs_blocked_by_test_rules': LiveMetric(
@@ -48,19 +57,31 @@ LIVE_METRICS: dict[str, LiveMetric] = {
     'claude_usage_usd_mean': LiveMetric(lambda store: store.claude_usage()['weekly'], 'week', 'mean_usd'),
     'auth_coverage_pct': LiveMetric(lambda store: AuthStore(store).auth_coverage_daily(), 'day', 'coverage_pct'),
     'restart_recovery_seconds_mean': LiveMetric(restart_days, 'day', 'mean_seconds'),
+    'asks_total': LiveMetric(asks_days, 'day', 'total'),
+    **{f'asks_from_{source}': LiveMetric(asks_days, 'day', f'from_{source}') for source in SOURCES},
+    **{f'asks_for_{category}': LiveMetric(asks_days, 'day', f'for_{category}') for category in CATEGORIES},
 }
 
 
-def live_rows(store: Store, metric: str) -> list[dict]:
-    source = LIVE_METRICS[metric]
+def rows_of(metric: str, source: LiveMetric, periods: list[dict]) -> list[dict]:
     now = time.time()
     rows = [{
         'metric': metric, 'sampled_at': f'{period[source.period_field]}T00:00:00Z', 'day': period[source.period_field],
         'value': period[source.value_field], 'detail': {}, 'recorded_at': now, 'live': True,
         'weekly': source.period_field == 'week',
-    } for period in source.read_periods(store)]
+    } for period in periods]
     return sorted(rows, key=lambda row: row['day'])
 
 
+def live_rows(store: Store, metric: str) -> list[dict]:
+    source = LIVE_METRICS[metric]
+    return rows_of(metric, source, source.read_periods(store))
+
+
 def all_live_rows(store: Store) -> list[dict]:
-    return [row for metric in LIVE_METRICS for row in live_rows(store, metric)]
+    periods = {source.read_periods: source.read_periods(store) for source in LIVE_METRICS.values()}
+    return [
+        row
+        for metric, source in LIVE_METRICS.items()
+        for row in rows_of(metric, source, periods[source.read_periods])
+    ]
