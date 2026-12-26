@@ -60,13 +60,11 @@ class CollectOnce(unittest.TestCase):
 
     def test_bench_340_github_errors_are_retried_then_reported_and_the_run_retried_soon(self) -> None:
         bad, denied = (urllib.error.HTTPError('u', code, 'm', {}, None) for code in (502, 403))
-        page = ({'a': 1}, None)
         with mock.patch.dict(os.environ, {'GITHUB_ACTIONS_READ_TOKEN': 'token'}), \
-                mock.patch.object(okr_github, 'read_page', side_effect=[bad, TimeoutError(), page, denied, page]):
+                mock.patch.object(okr_github, 'read_page', side_effect=[bad, TimeoutError(), ({'a': 1}, None), denied]):
             self.assertEqual(okr_github.gh_json('x'), [{'a': 1}])
             self.assertRaises(urllib.error.HTTPError, okr_github.gh_json, 'x')
-        with mock.patch.object(okr_collector, 'collect_once', side_effect=[bad, 3]), \
-                self.assertLogs('workbench.okr_collector'):
+        with mock.patch.object(okr_collector, 'collect_once', side_effect=[bad, 3]), self.assertLogs(okr_collector.LOG):
             waited = okr_collector.collect_and_record(self.store, 3600.0)
             failed = okr_collector.health()['last_error']
             okr_collector.collect_and_record(self.store, 3600.0)
