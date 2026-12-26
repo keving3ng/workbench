@@ -31,10 +31,10 @@
     return { switched: tickets.length - failed.length, failed };
   }
 
-  function row(doc, ticket, onChange) {
+  function row(doc, ticket, ticked, onChange) {
     const box = doc.createElement('input');
     box.type = 'checkbox';
-    box.checked = !KEPT.has(ticket.id);
+    box.checked = ticked;
     box.addEventListener('change', onChange);
     const text = doc.createElement('span');
     text.textContent = `${ticket.id} ${ticket.title}`;
@@ -55,7 +55,8 @@
       button.disabled = ticked().length === 0;
     };
     async function list(message) {
-      rows = (await openTickets(api)).map(ticket => row(doc, ticket, count));
+      const unticked = new Set([...KEPT, ...rows.filter(each => !each.box.checked).map(each => each.ticket.id)]);
+      rows = (await openTickets(api)).map(ticket => row(doc, ticket, !unticked.has(ticket.id), count));
       doc.getElementById('tickets').replaceChildren(...rows.map(each => each.item));
       status.textContent = message;
       button.hidden = rows.length === 0;
