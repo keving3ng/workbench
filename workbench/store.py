@@ -4253,6 +4253,17 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         self.event(db, row['id'], row['project_id'], BLOCK_EXPIRED, SWEEP_ACTOR, json.dumps(body))
         return {'id': row['id'], **body}
 
+    def _reassess_held_block(
+        self, db: sqlite3.Connection, key: str, held: bool, changed: bool, now: float,
+    ) -> tuple[str, bool, float | None]:
+        if held:
+            return 'retry_after_hold', False, None
+        retried = db.execute(
+            "SELECT 1 FROM events WHERE task_id=? AND kind=? AND body LIKE '%retry_after_hold%'", (key, BLOCK_EXPIRED)
+        ).fetchone()
+        outcome = 'stale' if retried and not changed else 'held'
+        return outcome, True, now + BLOCK_STALE_CHECK_SECONDS
+
     def _reassess_expired_block(self, db: sqlite3.Connection, row: sqlite3.Row, now: float) -> dict:
         blocker = json.loads(row['blocker'])
         condition = (blocker.get('resolution') or {}).get('condition') or {}
@@ -4270,12 +4281,10 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         elif blocker.get('resolution', {}).get('condition'):
             result, stays, check_after = 'waiting_condition', True, now + BLOCK_BACKOFF_SECONDS
-        elif expiry >= BLOCK_EXPIRY_LIMIT and (only_timed or not changed):
-            result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
-        elif only_timed and not held:
-            result, stays, check_after = 'held', True, now + BLOCK_STALE_CHECK_SECONDS
         elif only_timed:
-            result, stays, check_after = 'retry_after_hold', False, None
+            result, stays, check_after = self._reassess_held_block(db, row['id'], held, changed, now)
+        elif expiry >= BLOCK_EXPIRY_LIMIT and not changed:
+            result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         elif changed:
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         else:

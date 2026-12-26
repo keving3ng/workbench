@@ -164,8 +164,7 @@ class CredentialsBench85(unittest.TestCase):
         milestone = store.save_milestone({'project_id': 'tst', 'title': 'm', 'dispatch_hold': True}, 'a')['id']
         major = {'project_id': 'tst', 'title': 'big', 'work_category': 'factory', 'major_initiative': True}
         receipt = {'commit_sha': 'abc1234', 'branch': 'main', 'health_status': 'healthy'}
-        requests = [
-            ('POST', f'/api/tasks/{blocked}/user-action-done', {'version': 1}, 403),
+        requests = [('POST', f'/api/tasks/{blocked}/user-action-done', {'version': 1}, 403),
             ('POST', f'/api/tasks/{reviewed}/review', {'version': 2, 'action': 'approve'}, 403),
             ('POST', f'/api/tasks/{shipped}/delivery', receipt, 409),
             ('POST', f"/api/documents/{doc['id']}/reviews", {'version': 2, 'revision': 1, 'action': 'approve'}, 403),
@@ -309,8 +308,7 @@ class CredentialsBench85(unittest.TestCase):
         self.call(
             'POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'}
         )
-        rows = {
-            (r['actor'], r['method'], r['route']): r['count']
+        rows = {(r['actor'], r['method'], r['route']): r['count']
             for r in AuthStore(self.server.store).unauthenticated_writes()
         }
         self.assertEqual(

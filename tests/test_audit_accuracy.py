@@ -75,8 +75,7 @@ class AuditAccuracyBench119(unittest.TestCase):
         self.assertEqual(
             [i['kind'] for i in self.store.audit({'project_id': 'app', 'event_type': 'slate'})['items']], ['slate']
         )
-        cases = [
-            {'task_ids': [self.task['id'], elsewhere['id']], 'total_complexity': 2},
+        cases = [{'task_ids': [self.task['id'], elsewhere['id']], 'total_complexity': 2},
             {'task_ids': [self.task['id']], 'total_complexity': 2, 'project_id': 'other'},
             {'task_ids': [self.task['id']], 'total_complexity': True},
         ]
