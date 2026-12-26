@@ -29,8 +29,9 @@ RULE = (
     'this order counts it: Leon, Bullpen, Keg Stamper, threads, tickets. The total is the sum of the sources and '
     'has a value only on days when every measured source has one. Thread asks are found by wording, so they are an '
     'estimate. Ticket starts tapped in Keg Stamper count from the day Bullpen began to record who approved them, '
-    'and its other approvals are not counted yet. A ticket sent to review is an approval unless its reason was '
-    'recorded, which began on 26 December 2026. A permission prompt counts when Kevin clicked it in the Mac app or '
+    'and its other approvals are not counted yet. A finished, live ticket sent to review is one to close. Any other '
+    'ticket sent to review is an approval unless its reason was recorded, which began on 26 December 2026. '
+    'A permission prompt counts when Kevin clicked it in the Mac app or '
     'when it stayed open for ten seconds or more.'
 )
 

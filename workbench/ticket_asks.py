@@ -9,6 +9,7 @@ from workbench.waiting_on_kevin import LEON, STATUS_KINDS, next_state, parsed
 
 REPEAT_SECONDS = 7 * DAY_SECONDS
 CLOSED_BY_ITSELF = 'auto_done'
+AFTER_RELEASE = 'release'
 CLOSED_AT_ONCE_SECONDS = 60
 CLOSING_WORDS = re.compile(
     r'\b(mark\b.*\bdone|(may|can|to|should)\b.{0,40}\bclosed?|^\W*(\d\.\s*)?close\b|confirms? closing)', re.IGNORECASE)
@@ -78,6 +79,8 @@ class TicketReplay:
         self.state = next_state(event['kind'], body, self.state)
         self.review_reason = body.get('review_reason', self.review_reason) if self.state[0] == 'review' else None
         category = category_asked(self.state[0], self.state[1], self.review_reason)
+        if category is not None and self.state[0] == 'review' and body.get('via') == AFTER_RELEASE:
+            category = CLOSING
         is_new = category is not None and self.waiting is None and event['actor'] != HUMAN_ACTOR
         self.waiting = category
         if category is None or not is_new:

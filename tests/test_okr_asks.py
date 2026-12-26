@@ -37,9 +37,11 @@ class AsksOfKevinBench339(unittest.TestCase):
         self.patch(waiting, 21, question)
         closed = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'closed by itself'})[2]['id']
         self.patch(closed, 21, question)
+        released = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'live, needs closing'})[2]['id']
         with store.transaction() as db:
-            db.execute("INSERT INTO events(task_id,kind,actor,body,created_at) VALUES(?,'auto_done','x','',?)",
-                       (closed, made.stamp(21)))
+            db.executemany('INSERT INTO events(task_id,kind,actor,body,created_at) VALUES(?,?,?,?,?)', [
+                (closed, 'auto_done', 'x', '', made.stamp(21)),
+                (released, 'updated', 'x', '{"status": "review", "via": "release"}', made.stamp(21))])
         self.patch(closed, 22, {'labels': ['later']})
         quiet = {source: [] for source in ('bullpen', 'keg_stamper', 'mac_prompts')}
         by_day = {20: {**quiet, 'leon': [made.ask('approval', keys[1])], 'threads': [made.ask('decision', keys[1])]},
@@ -59,7 +61,8 @@ class AsksOfKevinBench339(unittest.TestCase):
                                            'tickets': 4})
         self.assertEqual(full['categories'], {'decision': 1, 'approval': 1, 'manual_step': 2, 'permission': 0,
                                               'closing': 1})
-        self.assertEqual((full['total'], twice['total'], twice['sources']['threads']), (5, 3, 2))
+        self.assertEqual((full['total'], twice['total'], twice['categories']['closing']), (5, 4, 1))
+        self.assertEqual(twice['sources']['threads'], 2)
         self.assertEqual((partial['total'], partial['missing'], partial['categories']['closing']),
                          (None, ['threads'], None))
         self.assertEqual((partial['sources']['leon'], partial['sources']['tickets']), (1, 0))
