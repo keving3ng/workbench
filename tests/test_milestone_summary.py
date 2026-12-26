@@ -184,14 +184,14 @@ class MilestoneSummaryBench241(unittest.TestCase):
         self.assertEqual([item['id'] for item in summary['external_blockers']], [outside['id']])
         self.assertEqual(summary['downstream_outside'], [])
 
-    def test_open_project_milestone_lists_unassigned_project_tickets_it_counts(self) -> None:
+    def test_bench_332_open_project_milestone_leaves_unassigned_tickets_out(self) -> None:
         milestone = self.store.save_milestone({'title': 'Project milestone', 'project_id': 'app'}, 'human')
         unassigned = self.make('Unassigned prerequisite')
         member = self.make('Member', milestone_id=milestone['id'], depends_on=[unassigned['id']])
         detail = self.store.milestone_detail(milestone['id'])
-        self.assertEqual(sorted(task['id'] for task in detail['tasks']), sorted([unassigned['id'], member['id']]))
-        self.assertEqual(sorted(detail['summary']['member_states']), sorted(task['id'] for task in detail['tasks']))
-        self.assertEqual(detail['summary']['external_blockers'], [])
+        self.assertEqual([task['id'] for task in detail['tasks']], [member['id']])
+        self.assertEqual(list(detail['summary']['member_states']), [member['id']])
+        self.assertEqual([task['id'] for task in detail['summary']['external_blockers']], [unassigned['id']])
         self.update(member, status='cancelled', cancellation={'resolution': 'wont_do', 'reason': 'Dropped'})
         current = self.store.milestone_detail(milestone['id'])
         closed = self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', milestone['id'])

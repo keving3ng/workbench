@@ -299,12 +299,11 @@ JOIN tree ON tree.id=t.id''',
             *([item['project_id']] if item['project_id'] else []),
             *(r['project_id'] for r in snap.tasks.values() if r['milestone_id'] == item['id']),
         }
-        all_tasks = [r for r in snap.tasks.values() if r['project_id'] in project_ids]
-        scoped=[r for r in all_tasks if snap.effective(r['id'])==item['id']]
-        unassigned_projects=project_ids if item['project_id'] and item['status'] not in TERMINAL else set()
-        unassigned=[r for r in all_tasks if snap.effective(r['id']) is None and r['project_id'] in unassigned_projects]
-        member_ids=[r['id'] for r in scoped+unassigned]
-        item['progress']=progress(scoped+unassigned)
+        scoped = [
+            r for r in snap.tasks.values() if r['project_id'] in project_ids and snap.effective(r['id']) == item['id']
+        ]
+        member_ids=[r['id'] for r in scoped]
+        item['progress']=progress(scoped)
         item['summary']=milestone_summary.summarize(snap,member_ids,show_paused)
         return item, member_ids
 
