@@ -2739,9 +2739,11 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             return
         require_no_security_label(task, actor)
         held=human_hold_labels(task)
+        decisions=task_decisions(db, task['id']) if held else []
         require(
-            not held or bool(task_decisions(db, task['id'])),
-            f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer is recorded",
+            not held or bool(decisions and decisions[-1]['closes']),
+            f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer to close it "
+            'is recorded',
             403,
             'ask Kevin (his answer in Telegram records the decision), or release it as blocked with resolution owner '
             'user',

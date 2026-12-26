@@ -204,9 +204,10 @@ class ReviewReasonsBench145(unittest.TestCase):
     def test_bench_320_a_held_ticket_leaves_review_or_completes_only_by_a_human(self) -> None:
         done = {'status': 'done', 'result': 'Shipped.'}
         cancel = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
-        for label, change in (('decision', done), ('security', done), ('security', cancel)):
+        for label, change in (('decision', done), ('human-step', done), ('security', done), ('security', cancel)):
             key, token = self.start(labels=[label])
-            self.store.add_decision({'task_id': key, 'what': 'Close?', 'outcome': 'Yes'}, 'bullpen', False, '1')
+            answer = {'task_id': key, 'what': 'Close?', 'outcome': 'Yes', 'closes': label != 'human-step'}
+            self.store.add_decision(answer, 'bullpen', False, '1')
             if label == 'decision':
                 self.assertEqual(self.update(key, token=token, **change)['status'], 'done', 'BENCH-338')
             else:

@@ -438,7 +438,8 @@ def validate_decision(body: dict) -> dict:
             f'what is required (up to {DECISION_TEXT_CHARS} characters)', 400)
     require(isinstance(outcome, str) and 0 < len(outcome.strip()) <= DECISION_OUTCOME_CHARS,
             f'outcome is required (up to {DECISION_OUTCOME_CHARS} characters)', 400)
-    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip()}
+    closes = body.get('closes') is True
+    return {'task_id': task_id.strip().upper(), 'what': what.strip(), 'outcome': outcome.strip(), 'closes': closes}
 
 
 def record_decision(db: sqlite3.Connection, decision: dict, actor: str, source_ask: str | None) -> str:
@@ -477,6 +478,7 @@ def decision_view(row: sqlite3.Row) -> dict:
     body = json.loads(row['body'])
     return {'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
             'what': body['what'], 'outcome': body['outcome'], 'task_id': body['task_id'],
+            'closes': body.get('closes') is True,
             'source_ask': body.get('source_ask')}
 
 
