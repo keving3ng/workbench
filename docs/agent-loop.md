@@ -31,6 +31,11 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
      or deploys them.
   2. **GitHub inbox:** ideas filed as issues in `keving3ng/workbench-intake`,
      drained by the coordinator with `process_intake` (see "Inbox drain").
+- To keep Bullpen from starting a ticket (a chat session or another agent is
+  working it), label it `no-bullpen`. Agents may add and remove it, and it does
+  not change who can complete the ticket. Use `human-only` only for work that
+  needs Kevin's approval or hands: only Kevin can complete such a ticket or
+  remove that label.
 - Agree on non-overlapping project or ticket lanes when coordinators coexist.
   Claims fence individual tickets, not coordinators, repositories, files, or
   accepted deployment jobs. Serialize overlapping source and release scopes.
