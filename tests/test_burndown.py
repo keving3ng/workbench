@@ -216,13 +216,14 @@ class BurndownBench153(unittest.TestCase):
 
     def test_bench_331_roadmap_groups_open_milestones_by_due_date_with_a_running_forecast(self) -> None:
         due = {'overdue': '2026-12-01', 'week': '2026-12-20', 'month': '2026-12-31', 'next_month': '2027-01-01',
-               'undated': None, 'empty': None, 'finished': None, 'paused': None, 'closed': '2026-12-16'}
+               'undated': None, 'empty': None, 'finished': None, 'paused': None, 'mixed': None, 'closed': '2026-12-16'}
         ids = {name: self.store.save_milestone({'title': name, 'target_date': day}, 'human')['id']
                for name, day in due.items()}
         self.add(*[{'done': LOCAL_MIDNIGHT - day * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - day * DAY, 'milestone': key}
                    for day in range(1, 21) for key in (ids['finished'], ids['finished'], None, None)])
         self.add(*[{'status': 'ready', 'milestone': ids[name]} for name in list(due)[:5] for _ in range(4)],
-                 {'status': 'ready', 'milestone': ids['paused'], 'project': 'old'})
+                 *[{'status': 'ready', 'milestone': ids[name], 'project': project}
+                   for name, project in (('paused', 'old'), ('mixed', 'old'), ('mixed', 'app'))])
         self.store.save_milestone({'version': 1, 'status': 'done'}, 'human', ids['closed'])
         with patch('workbench.store.time.time', return_value=NOW):
             roadmap = self.store.roadmap({'tz': str(TZ)})
@@ -233,7 +234,9 @@ class BurndownBench153(unittest.TestCase):
             'month': [('month', False, 4, 'ok', '2026-12-20')],
             'later': [('next_month', False, 4, 'ok', '2026-12-22'), ('undated', False, 4, 'ok', '2026-12-24'),
                       ('empty', False, 0, 'no_tickets', None), ('finished', False, 0, 'nothing_left', None),
-                      ('paused', False, 1, 'paused', None)]})
+                      ('paused', False, 1, 'paused', None),
+                      ('mixed', False, 2, 'partly_paused', None)]})
+        self.assertEqual([m['forecast']['late'] for m in roadmap['groups']['week']], [True, False])
         for days_ahead, expected in ((9, ('2026-12-24', '2026-12-27', '2026-12-31')),
                                      (10, ('2026-12-25', '2027-01-03', '2027-01-31')),
                                      (19, ('2027-01-03', '2027-01-10', '2027-01-31'))):

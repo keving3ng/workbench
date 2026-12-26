@@ -40,7 +40,14 @@ def forecast_state(milestone: dict, open_tickets: list[burndown.Ticket], speed: 
         return 'nothing_left' if milestone['progress']['total_tickets'] else 'no_tickets'
     if milestone['dispatch_hold_active'] or not any(ticket.active for ticket in open_tickets):
         return 'paused'
-    return 'ok' if speed.done > 0 else 'no_history'
+    if speed.done <= 0:
+        return 'no_history'
+    return 'ok' if all(ticket.active for ticket in open_tickets) else 'partly_paused'
+
+
+def misses(target: str | None, finish: str | None, clock: burndown.Clock) -> bool:
+    earliest_finish = finish or burndown.day_label(clock.today + burndown.CAP_DAYS)
+    return target is not None and earliest_finish > target
 
 
 def forecasts(planned: list[tuple[dict, list[str]]], facts: burndown.Facts, clock: burndown.Clock,
@@ -52,14 +59,18 @@ def forecasts(planned: list[tuple[dict, list[str]]], facts: burndown.Facts, cloc
     for milestone, member_ids in planned:
         open_tickets = [tickets[key] for key in member_ids if tickets[key].status in burndown.OPEN_STATES]
         state = forecast_state(milestone, open_tickets, speed)
-        found[milestone['id']] = {'state': state, 'date': None}
-        if state != 'ok':
+        found[milestone['id']] = {'state': state, 'date': None, 'late': False}
+        if state not in ('ok', 'partly_paused'):
             continue
         work_so_far += sum(ticket.size for ticket in open_tickets if ticket.active and ticket.counted)
-        targets[milestone['id']] = work_so_far
-    if targets:
-        for key, result in burndown.simulate(speed.days, targets, arrivals=False).items():
-            found[key]['date'] = burndown.date_of(clock, result['alone'][0])
+        if state == 'ok':
+            targets[milestone['id']] = work_so_far
+    if not targets:
+        return found
+    due = {milestone['id']: milestone['target_date'] for milestone, _ in planned}
+    for key, result in burndown.simulate(speed.days, targets, arrivals=False).items():
+        finish = burndown.date_of(clock, result['alone'][0])
+        found[key].update(date=finish, late=misses(due[key], finish, clock))
     return found
 
 

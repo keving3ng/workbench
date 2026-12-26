@@ -14,13 +14,13 @@ test('standalone pages have no inline script or style, which the CSP blocks, and
 });
 
 test('BENCH-331: the roadmap flags overdue and late milestones and never shows a date it cannot forecast', () => {
-  for (const [target_date, overdue, state, date, expected] of [
-    ['2027-01-03', false, 'ok', '2027-01-02', ['3 Jan', '2 open, 1 blocked', '2 Jan']],
-    ['2027-01-03', false, 'ok', '2027-01-09', ['3 Jan', '2 open, 1 blocked', '9 Jan, after the due date (late)']],
-    ['2027-01-03', true, 'ok', null, ['3 Jan, overdue (late)', '2 open, 1 blocked', 'More than a year out (late)']],
-    [null, false, 'paused', null, ['2 open, 1 blocked', 'Paused']]
+  for (const [target_date, overdue, state, date, late, expected] of [
+    ['2027-01-03', false, 'ok', '2027-01-02', false, ['3 Jan', '2 open, 1 blocked', '2 Jan']],
+    ['2027-01-03', false, 'ok', '2027-01-09', true, ['3 Jan', '2 open, 1 blocked', '9 Jan, after the due date (late)']],
+    ['2035-01-01', false, 'ok', null, false, ['1 Jan 2035', '2 open, 1 blocked', 'More than a year out']],
+    ['2026-12-20', true, 'paused', null, false, ['20 Dec, overdue (late)', '2 open, 1 blocked', 'Paused']]
   ]) {
-    const facts = roadmap.factsOf({ target_date, overdue, open_tickets: 2, blocked_tickets: 1, forecast: { state, date } });
+    const facts = roadmap.factsOf({ target_date, overdue, open_tickets: 2, blocked_tickets: 1, forecast: { state, date, late } }, '2026-12-25');
     assert.deepEqual(facts.map(fact => fact.text + (fact.late ? ' (late)' : '')), expected);
   }
 });
