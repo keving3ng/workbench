@@ -46,7 +46,9 @@ class RestartRecoveryBench213(unittest.TestCase):
         refused = self.call('POST', '/api/okr/restarts', {
             'service': 'runner', 'started_at': milliseconds, 'start_event': 'systemd start'})
         self.assertEqual(refused[0], 400)
-        entries = {entry['metric']: entry for entry in self.call('GET', '/api/okr/summary')[2]['okrs']}
+        summary = self.call('GET', '/api/okr/summary')[2]
+        self.assertTrue(summary['collector']['stalled'])
+        entries = {entry['metric']: entry for entry in summary['okrs']}
         recovery = entries['restart_recovery_seconds_mean']
         self.assertEqual((recovery['value'], recovery['live']), (60.0, True))
         for metric in LIVE_METRICS:

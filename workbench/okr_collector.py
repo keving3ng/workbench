@@ -13,9 +13,11 @@ TOKEN_ENV = 'GITHUB_ACTIONS_READ_TOKEN'
 TICK_SECONDS_ENV = 'OKR_COLLECT_SECONDS'
 DEFAULT_TICK_SECONDS = 3600.0
 RETRY_AFTER_FAILURE_SECONDS = 300.0
+STALLED_AFTER_SECONDS = 10800.0
+EVERY_RUN_METRIC = 'pickup_seconds_p50'
 LOG = logging.getLogger('workbench.okr_collector')
 STOP = threading.Event()
-HEALTH: dict[str, str | None] = {'last_written_at': None, 'last_failed_at': None, 'last_error': None}
+HEALTH: dict[str, str | None] = {'last_error': None}
 
 
 def load_script(name: str) -> ModuleType:
@@ -36,8 +38,10 @@ def collect_once(store: Store, now: datetime | None = None) -> int:
     return store.write_okr_history({'rows': rows}) if rows else 0
 
 
-def health() -> dict[str, str | None]:
-    return dict(HEALTH)
+def health(rows: list[dict], now: float) -> dict[str, str | float | bool | None]:
+    last = max((row['recorded_at'] for row in rows if row['metric'] == EVERY_RUN_METRIC), default=None)
+    stalled = last is None or now - last > STALLED_AFTER_SECONDS
+    return {**HEALTH, 'last_data_at': last, 'stalled': stalled}
 
 
 def collect_and_record(store: Store, tick_seconds: float) -> float:
@@ -46,11 +50,10 @@ def collect_and_record(store: Store, tick_seconds: float) -> float:
     except Exception as error:
         LOG.exception('OKR collection failed; retrying soon')
         described = f"{type(error).__name__} {getattr(error, 'code', '')}".strip()
-        HEALTH.update(last_failed_at=datetime.now(timezone.utc).isoformat(), last_error=described)
+        HEALTH.update(last_error=described)
         return min(tick_seconds, RETRY_AFTER_FAILURE_SECONDS)
     LOG.info('OKR collection wrote %d sample rows', written)
-    if written:
-        HEALTH.update(last_written_at=datetime.now(timezone.utc).isoformat(), last_failed_at=None, last_error=None)
+    HEALTH.update(last_error=None)
     return tick_seconds
 
 

@@ -15,8 +15,7 @@ okr_github = okr_collector.load_script('okr_github.py')
 class NextLink(unittest.TestCase):
     def test_returns_the_next_page_url_or_none_on_the_last_page(self) -> None:
         url = 'https://api.github.com/x?page='
-        cases = [(f'<{url}2>; rel="next"', f'{url}2'), (f'<{url}1>; rel="prev"', None), (None, None)]
-        for header, expected in cases:
+        for header, expected in [(f'<{url}2>; rel="next"', f'{url}2'), (f'<{url}1>; rel="prev"', None), (None, None)]:
             with self.subTest(header=header):
                 self.assertEqual(okr_github.next_link(header), expected)
 
@@ -30,6 +29,7 @@ class Start(unittest.TestCase):
 class CollectOnce(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db.sqlite')
         self.collect = okr_collector.load_script('okr_collect.py')
         self.collect.compute_snapshot = lambda: {
@@ -42,10 +42,6 @@ class CollectOnce(unittest.TestCase):
                                              'github_hosted_minutes': 7.0, 'other_self_hosted_minutes': 0.0}],
             'max_runners': 16,
         }
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
-
     def test_writes_every_row_of_the_snapshot_when_any_metric_is_due(self) -> None:
         now = datetime(2026, 12, 18, 8, 0, tzinfo=timezone.utc)
         self.store.write_okr_history({'rows': [
@@ -65,10 +61,11 @@ class CollectOnce(unittest.TestCase):
             self.assertEqual(okr_github.gh_json('x'), [{'a': 1}])
             self.assertRaises(urllib.error.HTTPError, okr_github.gh_json, 'x')
         with mock.patch.object(okr_collector, 'collect_once', side_effect=[bad, 3]), self.assertLogs(okr_collector.LOG):
-            waited = okr_collector.collect_and_record(self.store, 3600.0)
-            failed = okr_collector.health()['last_error']
+            waited, failed = okr_collector.collect_and_record(self.store, 3600.0), okr_collector.HEALTH['last_error']
             okr_collector.collect_and_record(self.store, 3600.0)
-        self.assertEqual((waited, failed, okr_collector.health()['last_error']), (300.0, 'HTTPError 502', None))
+        self.assertEqual((waited, failed, okr_collector.health([], 0.0)['last_error']), (300.0, 'HTTPError 502', None))
+        rows = [{'metric': 'pickup_seconds_p50', 'recorded_at': 0.0}, {'metric': 'other', 'recorded_at': 2e4}]
+        self.assertEqual([okr_collector.health(rows, now)['stalled'] for now in (60.0, 2e4)], [False, True])
 
 
 if __name__ == '__main__':

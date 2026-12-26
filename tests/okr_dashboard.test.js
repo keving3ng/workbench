@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { Node, flushPromises } = require('./dom_stub.js');
 const { loadOkrPage } = require('./okr_page_stub.js');
 
-function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }) } = {}) {
+function loadDashboard(entries, { search = '', readHistory = async () => ({ loaded: true, result: [] }), collector } = {}) {
   const ids = ['dash-categories', 'dash-collector', 'dash-status', 'dash-retry', 'graph-bar', 'graph-compare', 'graph-grouping', 'graph-from', 'graph-to', 'graph-range', 'graph-note', 'graph-title', 'graph-key', 'graph-chart'];
   const byId = Object.fromEntries(ids.map((id) => [id, new Node('div')]));
   const document = {
@@ -27,7 +27,7 @@ function loadDashboard(entries, { search = '', readHistory = async () => ({ load
     console,
     WorkbenchConnection: {
       timeoutFor: () => 1000,
-      readWorkbench: async (path) => (path === '/okr/summary' ? { loaded: true, result: { okrs: entries } } : readHistory(path)),
+      readWorkbench: async (path) => (path === '/okr/summary' ? { loaded: true, result: { okrs: entries, collector } } : readHistory(path)),
     },
   };
   vm.createContext(context);
@@ -57,8 +57,9 @@ test('dashboard renders every OKR, folds categories, opens only off-target ones 
     { title: 'Bad', category: 'Busy', unit: '%', target: 50, direction: 'higher', value: 10, day: 'd', age_hours: 1 },
     { title: 'Empty', category: 'X', unit: 's', target: null, direction: null, value: null, day: null, age_hours: null },
   ];
-  const { host } = loadDashboard(entries);
+  const { host, byId } = loadDashboard(entries, { collector: { last_error: 'HTTPError 502', stalled: false } });
   await flushPromises();
+  assert.equal(byId['dash-collector'].textContent, 'Collection is failing (HTTPError 502). No data yet.');
   const byName = Object.fromEntries(host.children.map((node) => [node.children[0].textContent, node]));
   assert.equal(byName['Calm · 1 OKRs · nothing off target'].open, false);
   assert.equal(byName['Busy · 1 OKRs · 1 off target'].open, true);

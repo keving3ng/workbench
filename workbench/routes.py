@@ -390,7 +390,8 @@ def read_okr_history(c: RouteContext) -> Response:
 
 def okr_summary(c: RouteContext) -> Response:
     rows = c.store.read_okr_history(None) + all_live_rows(c.store)
-    return ok({'okrs': build_summary(OKR_SPECS, rows, time.time()), 'collector': okr_collector_health()})
+    now = time.time()
+    return ok({'okrs': build_summary(OKR_SPECS, rows, now), 'collector': okr_collector_health(rows, now)})
 
 
 def agent_completion(c: RouteContext) -> Response:
