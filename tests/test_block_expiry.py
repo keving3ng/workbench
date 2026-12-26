@@ -114,10 +114,15 @@ class BlockExpiryBench157(unittest.TestCase):
             ('stale', 'blocked'), ('retry_changed_evidence', 'ready')])
 
     def test_bench_328_wait_only_time_would_retry_stays_blocked(self) -> None:
-        review = self.blocked(resolution={'owner': 'agent', 'action': 'Leon reviews'})['id']
-        unnamed, named = self.blocked(cause='dependency')['id'], self.blocked(cause='dependency', check_after=1.0)['id']
-        results = {item['id']: item['result'] for item in self.store.expire_blocks(time.time() + 2 * DAY)}
-        self.assertEqual([results[key] for key in (review, unnamed, named)], ['backed_off'] * 2 + ['retry_first'])
+        cases = [{'resolution': {'owner': 'agent', 'action': 'Leon reviews'}}, {'cause': 'dependency'}]
+        cases += [{'cause': 'dependency', 'check_after': 1.0}, {'cause': 'dependency'}]
+        *_, linked = keys = [self.blocked(**fields)['id'] for fields in cases]
+        prior = self.blocked(owner='user')['id']
+        self.store.update_task(linked, {'version': 1, 'depends_on': [prior]}, 'agent', '')
+        dropped = {'version': 1, 'status': 'cancelled', 'cancellation': {'resolution': 'wont_do'}}
+        self.store.update_task(prior, dropped, 'a', '')
+        self.store.expire_blocks(time.time() + 2 * DAY)
+        self.assertEqual([self.store.detail(key)['status'] for key in keys], ['blocked', 'blocked', 'ready', 'ready'])
 
     def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
         task = self.blocked()
@@ -348,8 +353,7 @@ class BlockExpiryBench157(unittest.TestCase):
         for key in (user, waits):
             self.assertIsNone(self.store.detail(key)['blocker'].get('check_after'))
         Store(self.path)
-        self.assertEqual(
-            sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys), dates)
+        self.assertEqual(sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys), dates)
 
 
 if __name__ == '__main__':

@@ -32,8 +32,7 @@ class EncodedPathsMatchPlain(unittest.TestCase):
         self.server.auth_settings = AuthSettings(mode='enforce', password_hash=hash_password(PASSWORD, iterations=1))
         store = AuthStore(self.server.store)
         self.read_only = store.mint_token({'agent': 'reader', 'label': 'r', 'capabilities': []}, 'test')
-        self.writer = store.mint_token(
-            {'agent': 'writer', 'label': 'w', 'capabilities': ['workbench_write']}, 'test')
+        self.writer = store.mint_token({'agent': 'writer', 'label': 'w', 'capabilities': ['workbench_write']}, 'test')
 
     def headers_for(self, identity: str) -> dict:
         if identity == 'none':

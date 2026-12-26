@@ -4263,7 +4263,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS
         elif blocker.get('resolution', {}).get('condition'):
             result, stays, check_after = 'waiting_condition', True, now + BLOCK_BACKOFF_SECONDS
-        elif changed and not only_time_would_retry(blocker):
+        elif changed and (not only_time_would_retry(blocker)
+                          or db.execute('SELECT 1 FROM dependencies WHERE task_id=?', (row['id'],)).fetchone()):
             result, stays, check_after = ('retry_changed_evidence' if prior else 'retry_first'), False, None
         elif expiry >= BLOCK_EXPIRY_LIMIT:
             result, stays, check_after = 'stale', True, now + BLOCK_STALE_CHECK_SECONDS

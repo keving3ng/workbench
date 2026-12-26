@@ -77,10 +77,7 @@ class ErrorTextsBench77(unittest.TestCase):
             return dispatch(database, method, path, data or {}, 'agent')
 
         for tool, arguments, expected in cases:
-            with (
-                self.subTest(tool=tool, arguments=arguments),
-                patch('workbench.mcp.request', side_effect=relay),
-            ):
+            with (self.subTest(tool=tool, arguments=arguments), patch('workbench.mcp.request', side_effect=relay)):
                 result = mcp.call_tool({'name': tool, 'arguments': arguments}, CURRENT)
                 self.assertTrue(result['isError'])
                 self.assertIn(expected, result['content'][0]['text'])

@@ -107,7 +107,7 @@ def validate_blocker(value: object) -> dict | None:
     condition = validate_condition(resolution.get('condition'))
     require(condition is None or owner == 'agent', 'blocker resolution condition applies only to agent-owned waits')
     check_after = check_after_time(value.get('check_after'))
-    defaulted = value.get(DEFAULTED) is True
+    defaulted = False
     if owner == 'agent' and (not task_id or condition is not None) and check_after is None:
         check_after = time.time() + DEFAULT_CHECK_AFTER_SECONDS
         defaulted = True
