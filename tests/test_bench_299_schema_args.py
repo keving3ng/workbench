@@ -91,7 +91,3 @@ class SchemaInvalidArgumentsBench299(unittest.TestCase):
             current = {'id': self.task, 'version': mcp.call('claim', {'id': self.task})['version'], 'result': 'r'}
             finished = mcp.call('next_task', {'complete_current': current})
         self.assertEqual(finished['completed_task']['status'], 'done')
-
-
-if __name__ == '__main__':
-    unittest.main()

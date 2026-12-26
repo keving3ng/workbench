@@ -50,7 +50,3 @@ class AuditActivityBench114(unittest.TestCase):
     def test_comments_appear_in_the_unfiltered_log_between_claim_and_status(self) -> None:
         self.store.comment(self.task, {'body': 'halfway'}, 'agent')
         self.assertIn('comment', [item['kind'] for item in self.audit('')])
-
-
-if __name__ == '__main__':
-    unittest.main()

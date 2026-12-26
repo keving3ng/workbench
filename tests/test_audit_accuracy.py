@@ -82,7 +82,3 @@ class AuditAccuracyBench119(unittest.TestCase):
         for payload in cases:
             with self.subTest(payload=payload), self.assertRaises(Problem):
                 self.store.record_slate(payload, 'worker')
-
-
-if __name__ == '__main__':
-    unittest.main()

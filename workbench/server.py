@@ -42,6 +42,9 @@ STATIC = Path(__file__).parent / 'static'
 STATIC_FILES = {
     '/': 'index.html',
     '/boardroom/asks': 'asks.html',
+    '/switch-labels': 'switch-labels.html',
+    '/switch-labels.css': 'switch-labels.css',
+    '/switch-labels.js': 'switch-labels.js',
     '/okr': 'okr.html',
     '/okr.json': 'okr.json',
     '/okr.css': 'okr.css',

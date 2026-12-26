@@ -4,7 +4,7 @@ const roadmap = require('../workbench/static/roadmap.js');
 
 test('standalone pages have no inline script or style, which the CSP blocks, and the server serves their assets', () => {
   const server = fs.readFileSync('workbench/server.py', 'utf8');
-  for (const page of ['asks', 'roadmap']) {
+  for (const page of ['asks', 'roadmap', 'switch-labels']) {
     const html = fs.readFileSync(`workbench/static/${page}.html`, 'utf8');
     for (const inline of [/<script(?![^>]*\bsrc=)/, /<style[\s>]/, /\sstyle="/]) assert.doesNotMatch(html, inline);
     const assets = [...html.matchAll(/(?:href|src)="\/([\w.-]+\.(?:css|js))"/g)].map(match => match[1]);

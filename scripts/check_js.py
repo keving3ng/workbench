@@ -23,7 +23,13 @@ GUIDANCE = {
     ),
 }
 
-FETCH_OWNERS = {'app.js': {'api'}, 'asks.js': {'api'}, 'okr.js': {'api'}, 'connection.js': {'readWorkbench'}}
+FETCH_OWNERS = {
+    'app.js': {'api'},
+    'asks.js': {'api'},
+    'okr.js': {'api'},
+    'switch-labels.js': {'api'},
+    'connection.js': {'readWorkbench'},
+}
 TIMER_OWNERS = {
     'app.js': {
         'toast': 'toast expiry',

@@ -30,7 +30,3 @@ class SaveProjectBench296(unittest.TestCase):
                 self.assertTrue(result['isError'])
                 self.assertIn(status, result['content'][0]['text'])
         self.assertEqual([(p['id'], p['name']) for p in self.store.projects()], [('app', 'App')])
-
-
-if __name__ == '__main__':
-    unittest.main()

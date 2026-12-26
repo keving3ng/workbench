@@ -133,7 +133,3 @@ class RefusalsNameTheBadValueBench298(unittest.TestCase):
                              ('milestones', {'status': 'planned'}), ('schedules', {'status': 'all'})):
             with self.subTest(valid=values):
                 self.assertIn('items', self.send('GET', path, values))
-
-
-if __name__ == '__main__':
-    unittest.main()

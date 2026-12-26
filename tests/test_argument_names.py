@@ -95,7 +95,3 @@ class ErrorTextsBench77(unittest.TestCase):
             )
         self.assertIn('use one of', raised.exception.message)
         self.assertIn('done', raised.exception.message)
-
-
-if __name__ == '__main__':
-    unittest.main()

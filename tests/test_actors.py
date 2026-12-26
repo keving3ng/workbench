@@ -73,7 +73,3 @@ class LocalDispatchAttributionBench71(unittest.TestCase):
             Store(database)
             with self.assertRaises(Problem):
                 dispatch(database, 'GET', '/api/projects', None, 'human')
-
-
-if __name__ == '__main__':
-    unittest.main()

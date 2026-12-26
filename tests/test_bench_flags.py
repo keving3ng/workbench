@@ -13,7 +13,3 @@ class StringFalseIsNotATrigger(unittest.TestCase):
             with self.subTest(key), mock.patch.object(mcp, 'request', return_value={}) as sent:
                 tool(ToolCall(args=args, key=key, token=None, data={}))
                 self.assertEqual(sent.call_args.args[:2], expected)
-
-
-if __name__ == '__main__':
-    unittest.main()
