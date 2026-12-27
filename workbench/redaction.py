@@ -10,7 +10,7 @@ PRIVATE_KEY_BLOCK = re.compile(
 )
 TOKEN_SHAPES = (
     PRIVATE_KEY_BLOCK,
-    re.compile(r'(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,16384}\.[A-Za-z0-9_-]*'),
+    re.compile(r'(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*eyJ[A-Za-z0-9_.-]*'),
     re.compile(r'(?<=authorization: )(?:basic|bearer|token)\s+[^\s"\',}]+', re.I),
     re.compile(r'\bbearer\s+[A-Za-z0-9._~+/=-]{8,}', re.I),
     re.compile(r'\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}'),

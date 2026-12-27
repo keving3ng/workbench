@@ -88,7 +88,7 @@ class TicketSchema(unittest.TestCase):
         secret = 'Zq9' * 14 + 'a'
         data = {'type': 'other', 'claim_token': secret, 'meta': [{'claim_token': 'plain', 'note': f'used {secret}'}],
                 'body': f'wbt_abcdefgh12345678 password: hunter2hunter2 https://u:pw@host/x commit {"a1" * 20}',
-                'auth': f'Basic dXNlcjpodW50 Bearer abc.def12345 AIza{"k9" * 18}', 'jwt': 'eyJhbGci.eyJzdWIi.dozjg'}
+                'auth': f'Basic dXNlcjpodW50 Bearer abc.def12345 AIza{"k9" * 18}', 'jwt': f'id-eyJ{"h" * 5000}.dozjg'}
         with patch.dict(os.environ, {STRICT_ENV: '1'}), self.assertRaises(Problem) as refused:
             self.write('comment', data)
         with sqlite3.connect(self.path) as db:
