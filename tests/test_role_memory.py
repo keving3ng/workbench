@@ -33,17 +33,12 @@ class RoleMemoryTests(unittest.TestCase):
         written = self.store.write_role_memory('chief-of-staff', 'Pricing is on hold.', 'chief-of-staff')
         self.assertEqual(written['revision'], 2)
 
-    def test_another_actor_cannot_write_a_role_memory(self) -> None:
+    def test_no_one_but_the_role_can_write_its_memory(self) -> None:
         self.store.role_documents('chief-of-staff', 'kevin')
-        with self.assertRaises(Problem) as refused:
-            self.store.write_role_memory('chief-of-staff', 'Edited by Leon.', 'leon')
-        self.assertEqual(refused.exception.status, 403)
-
-    def test_kevin_cannot_write_a_role_memory_either(self) -> None:
-        self.store.role_documents('chief-of-staff', 'kevin')
-        with self.assertRaises(Problem) as refused:
-            self.store.write_role_memory('chief-of-staff', 'Edited by hand.', 'kevin')
-        self.assertEqual(refused.exception.status, 403)
+        for actor in ('leon', 'kevin'):
+            with self.subTest(actor=actor), self.assertRaises(Problem) as refused:
+                self.store.write_role_memory('chief-of-staff', 'Edited by hand.', actor)
+            self.assertEqual(refused.exception.status, 403)
 
     def test_the_generic_path_cannot_create_plant_or_edit_a_role_memory(self) -> None:
         ids = self.store.role_documents('chief-of-staff', 'kevin')

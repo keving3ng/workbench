@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from workbench import backlinks
 from workbench.digest import update_digest
+from workbench.document_templates import template_hint
 from workbench.errors import (
     Problem,
     ReopenRefused,
@@ -610,7 +611,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 actor,
                 json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
             )
-            return self.document(db,key,True)
+            hint = {} if old else template_hint(kind, content)
+            return {**self.document(db,key,True), **hint}
 
     def imported_duplicate(self, db: sqlite3.Connection, data: dict, source_key: str | None) -> dict | None:
         if not source_key:

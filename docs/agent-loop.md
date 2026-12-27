@@ -78,6 +78,9 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
 - `links` are `{target, when, summary}`: a ticket id, DOC id, URL or path.
   `summary` is required for a URL or path. Longer material goes in a linked
   document; its first paragraph is what links show.
+- A new `proposal`, `research` or `decision` document that misses its sections
+  is saved and answered with `template`; revise it to match. Kevin's words go
+  only as quote lines under `Reported from Kevin`, never mixed with yours.
 - `linked_from` lists tickets that link here and documents whose text names it;
   `cited_for` is when the link's writer said the link matters.
 - A write that does not fit returns `schema_warnings`. With

@@ -110,12 +110,16 @@ class DocumentWorkflow(unittest.TestCase):
             self.decision(approved, 'approve')
 
     def test_bench_260_saving_a_published_document_resets_it_to_draft_except_memory(self) -> None:
-        for kind, expected in (('document', 'draft'), ('decision', 'draft'), ('memory', 'published')):
-            with self.subTest(kind=kind):
+        shaped = '## Question\nq\n## Reported from Kevin\n> yes\n## Source\nDOC-1\n## What it means\nm'
+        rows = (('document', 'v1', 'draft', False), ('memory', 'v1', 'published', False),
+                ('decision', 'v1', 'draft', True), ('decision', shaped, 'draft', False),
+                ('decision', shaped.replace('> ', ''), 'draft', True))
+        for number, (kind, content, expected, templated) in enumerate(rows):
+            with self.subTest(kind=kind, content=content):
                 doc = self.store.save_document(
-                    {'project_id': 'app', 'title': f'General {kind}', 'content': 'v1', 'kind': kind}, 'writer',
+                    {'project_id': 'app', 'title': f'General {number}', 'content': content, 'kind': kind}, 'writer',
                 )
-                self.assertEqual(doc['status'], 'published')
+                self.assertEqual((doc['status'], 'template' in doc), ('published', templated))
                 revised = self.store.save_document({'version': doc['version'], 'content': 'v2'}, 'writer', doc['id'])
                 self.assertEqual((revised['revision'], revised['status']), (2, expected))
 
