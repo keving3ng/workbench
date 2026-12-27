@@ -364,7 +364,8 @@ class Documents:
         require_optional_choice(filters.get('status') or None, DOCUMENT_STATES, 'document status')
         require_optional_choice(filters.get('work_type') or None, WORK_TYPES, 'work_type')
         sql = '''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
-            d.created_by,json_extract(d.source,'$.path') AS source_path,json_extract(d.source,'$.incident') AS incident,
+            d.created_by,json_extract(d.source,'$.path') AS source_path,
+            CASE WHEN d.kind='incident' THEN json_extract(d.source,'$.incident') END AS incident,
             t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
         args=[]
         for key, column in [
@@ -516,6 +517,9 @@ class Documents:
         with self.connect() as db:
             old_kind = self.document(db, key)['kind'] if key else None
         require(incidents.KIND not in (data.get('kind'), old_kind), 'Incidents are written with save_incident')
+        source = data.get('source')
+        require(not isinstance(source, dict) or incidents.KIND not in source,
+                'source.incident is reserved for save_incident')
         return self.write_document(data, actor, key, token, reserved_ok)
 
     def write_document(self, data: dict, actor: str, key: str | None, token: str, reserved_ok: bool) -> dict:

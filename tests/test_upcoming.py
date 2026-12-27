@@ -128,6 +128,12 @@ class UpcomingBench346(unittest.TestCase):
         listed = mcp.call('documents', {'kind': 'incident'})['items']
         self.assertEqual([row['incident'] for row in listed], [{
             'happened_at': self.day(-1), 'broke': 'Login page', 'cause': 'Expired zebracert', 'prevention': [fix]}])
+        with self.assertRaisesRegex(RuntimeError, 'reserved'):
+            mcp.call('save_document', {'project_id': 'app', 'title': 'x', 'content': 'y', 'source': {'incident': 'z'}})
+        old = mcp.call('save_document', {'project_id': 'app', 'title': 'Old', 'content': 'y'})
+        with self.store.connect() as db:
+            db.execute('UPDATE documents SET source=? WHERE id=?', ('{"incident": "z"}', old['id']))
+        self.assertEqual(sum('incident' in row for row in mcp.call('documents', {})['items']), 1)
         found = mcp.call('search_content', {'q': 'zebracert'})['items']
         self.assertEqual([row['id'] for row in found], [filed['id']])
         for tool, sent, refusal in (
