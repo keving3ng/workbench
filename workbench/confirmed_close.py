@@ -96,39 +96,10 @@ def kevin_spoke_or_was_asked(db: sqlite3.Connection, task_id: str) -> bool:
     )
 
 
-def overtakes_a_human_wait(event: sqlite3.Row) -> bool:
-    if event['kind'] in SPOKEN_KINDS or closed_before(event):
-        return True
-    if event['actor'] == HUMAN_ACTOR:
-        return event['kind'] == 'comment'
-    if event['kind'] != 'updated':
-        return False
-    try:
-        return not {*ASKED_TEXT, 'labels', 'depends_on', 'parent_id'}.isdisjoint(json.loads(event['body']))
-    except (TypeError, ValueError, RecursionError):
-        return True
-
-
-def human_wait_is_current(db: sqlite3.Connection, task_id: str, set_at: object) -> bool:
-    if not isinstance(set_at, float):
-        return False
-    record = db.execute(
-        "SELECT 1 FROM boardroom_records WHERE (kind='ticket_decision' OR (kind='ask' AND status='live')) "
-        "AND json_extract(body,'$.task_id')=? AND created_at>=?", (task_id, set_at),
-    ).fetchone()
-    events = db.execute(
-        'SELECT kind, actor, body FROM events WHERE task_id=? AND created_at>=?', (task_id, set_at),
-    ).fetchall()
-    return record is None and not any(overtakes_a_human_wait(event) for event in events)
-
-
-def agent_wait_problems(db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
-    if condition.get('set_by') == HUMAN_ACTOR:
-        current = human_wait_is_current(db, row['id'], condition.get('set_at'))
-        return [] if current else ['Kevin decided or the ticket changed after the wait was set']
+def finished_wait_problems(db: sqlite3.Connection, row: sqlite3.Row) -> list[str]:
     problems = []
     if row['project_id'] == SELF_PROJECT:
-        problems.append('only a confirmed live release or Kevin closes a Bullpen ticket, not an agent-set wait')
+        problems.append('only a confirmed live release or Kevin closes a Bullpen ticket, not a wait')
     if kevin_spoke_or_was_asked(db, row['id']):
         problems.append('Kevin has spoken on this ticket or been asked about it')
     return problems

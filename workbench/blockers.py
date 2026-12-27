@@ -171,13 +171,13 @@ def validate_finished_live(value: dict) -> dict:
             'open_check': value['open_check']}
 
 
-WAIT_AUTHOR_FIELDS = ('set_by', 'set_with_authority', 'set_at')
+WAIT_AUTHOR_FIELDS = ('set_by', 'set_with_authority')
 
 
 def with_wait_author(blocker: dict | None, actor: str, authority: bool) -> dict | None:
     condition = ((blocker or {}).get('resolution') or {}).get('condition') or {}
     if condition.get('kind') == 'finished_live':
-        condition.update(set_by=actor, set_with_authority=authority, set_at=time.time())
+        condition.update(set_by=actor, set_with_authority=authority)
     return blocker
 
 

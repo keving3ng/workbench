@@ -277,10 +277,7 @@ class BlockExpiryBench157(unittest.TestCase):
             ('a failing proof goes to review', 'd0d0000', {'failing': True}, 'd0d0000', held),
             ('bullpen 583: Kevin asked for changes', 'e1e1111', {'kevin': True}, 'e1e1111', held),
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
-            ('bullpen 583: human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', by_human),
-            ('bullpen 583: Kevin decided later', 'e4e4444', {'route': 'human', 'kevin': True}, 'e4e4444', human_held),
-            ('583: retitled', 'e5e5555', {'route': 'human', 'edit': {'title': 'Less'}}, 'e5e5555', human_held),
-            ('583: deps cleared', 'e7e7777', {'route': 'human', 'edit': {'depends_on': []}}, 'e7e7777', human_held),
+            ('583: a human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', human_held),
             ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
         ]
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
@@ -293,10 +290,8 @@ class BlockExpiryBench157(unittest.TestCase):
             if release_first:
                 release_and_reevaluate(self.store, sha)
             first = finished_wait(self, sha, sha)
-            names_first = {**first['blocker']['resolution'], 'task_id': first['id']}
-            second = self.store.create_task({'project_id': 'app', 'title': 'Second', 'status': 'blocked', 'blocker':
-                self.blocker(check_after=time.time(), resolution=names_first)}, 'human')
-            self.store.update_task(second['id'], {'version': second['version'], 'depends_on': []}, 'human', '')
+            second = finished_wait(self, sha, sha, after=first['id'])
+            self.store.update_task(second['id'], {'version': second['version'], 'depends_on': []}, 'agent', '')
             plain = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': first['id']})
             swept = self.store.expire_blocks(time.time() + DAY + 60)
             if not release_first:

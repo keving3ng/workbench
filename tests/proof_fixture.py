@@ -18,6 +18,8 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
     resolution = {'owner': 'agent', 'action': 'Ships', 'condition': condition}
     if flags.get('named_open'):
         resolution['task_id'] = test.store.create_task({'project_id': 'app', 'title': 'Named'}, 'agent')['id']
+    if flags.get('after'):
+        resolution['task_id'] = flags['after']
     route = flags.get('route', 'release')
     blocker = test.blocker(resolution=resolution)
     if route in ('unclaimed', 'human'):
@@ -45,8 +47,6 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
     if flags.get('kevin'):
         with test.store.transaction() as db:
             test.store.event(db, task['id'], home, 'review_decided', 'human', '{}')
-    if flags.get('edit'):
-        test.store.update_task(task['id'], {'version': task['version'], **flags['edit']}, 'agent', '')
     return test.store.detail(task['id'])
 
 

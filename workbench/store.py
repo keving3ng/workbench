@@ -91,9 +91,9 @@ from workbench.boardroom import (
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
 from workbench.confirmed_close import (
-    agent_wait_problems,
     asked_fingerprint,
     confirmed_close_allowed,
+    finished_wait_problems,
     readable_asked,
     wait_problems,
 )
@@ -4450,7 +4450,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def _close_problems(self, db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
         resolution = json.loads(row['blocker'] or '{}').get('resolution') or {}
         problems = wait_problems(db, {**resolution, 'condition': condition}, row['project_id'])
-        problems += agent_wait_problems(db, row, condition)
+        problems += finished_wait_problems(db, row)
         task = self.task(db, row['id'])
         unfinished = db.execute(
             "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
