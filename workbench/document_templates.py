@@ -1,3 +1,5 @@
+from workbench.ticket_schema import problem
+
 SUMMARY = 'One-paragraph summary.'
 DECISION_QUOTE = 'Reported from Kevin'
 DECISION_SOURCE = 'Source'
@@ -24,12 +26,13 @@ def sections(content: str) -> dict[str, list[str]]:
     return found
 
 
-def problems(kind: str, content: str) -> list[str]:
+def problems(kind: str, content: str) -> list[dict]:
     found = sections(content)
-    wrong = [name for name in TEMPLATES[kind] if not found.get(name)]
+    wrong = [problem(f'## {name}', 'a section with text', EXAMPLES.get(name, '...'))
+             for name in TEMPLATES[kind] if not found.get(name)]
     quoted = found.get(DECISION_QUOTE, [])
     if kind == 'decision' and not all(line.startswith('>') for line in quoted):
-        wrong.append(f'{DECISION_QUOTE} (quote lines only)')
+        wrong.append(problem(f'## {DECISION_QUOTE}', 'quote lines only', EXAMPLES[DECISION_QUOTE]))
     return wrong
 
 
@@ -40,4 +43,4 @@ def template_hint(kind: str, content: str) -> dict:
     if not wrong:
         return {}
     shape = '\n\n'.join([SUMMARY, *(f"## {name}\n{EXAMPLES.get(name, '...')}" for name in TEMPLATES[kind])])
-    return {'schema_warnings': [f'missing section: {name}' for name in wrong], 'template': shape}
+    return {'schema_warnings': wrong, 'template': shape}

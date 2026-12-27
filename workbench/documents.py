@@ -611,8 +611,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 actor,
                 json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
             )
-            hint = {} if old else template_hint(kind, content)
-            return {**self.document(db,key,True), **hint}
+            return {**self.document(db,key,True), **template_hint(kind, content)}
 
     def imported_duplicate(self, db: sqlite3.Connection, data: dict, source_key: str | None) -> dict | None:
         if not source_key:
