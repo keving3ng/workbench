@@ -24,13 +24,14 @@ def label_keys(labels: list[str]) -> set[str]:
     return {label_key(label) for label in labels}
 
 
-def human_hold_labels(task: dict) -> list[str]:
-    return sorted(key for key in label_keys(task['labels'])
-                  if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith('needs-kevin'))
-
-
 def security_marked(labels: list[str]) -> set[str]:
     return {key for key in label_keys(labels) if 'security' in key}
+
+
+def human_hold_labels(task: dict) -> list[str]:
+    held = {key for key in label_keys(task['labels'])
+            if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith('needs-kevin')}
+    return sorted(held | security_marked(task['labels']))
 
 
 def security_labels(task: dict) -> list[str]:

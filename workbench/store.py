@@ -181,7 +181,6 @@ from workbench.verified_done import (
     proof_block_problems,
     proof_lines,
     security_labels,
-    security_marked,
     verification_problems,
 )
 from workbench.waiting_on_kevin import waiting_on_kevin_report
@@ -3481,7 +3480,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if actor==HUMAN_ACTOR:
             return
         kept=label_keys(values['labels'])
-        removed=sorted((set(human_hold_labels(old))|security_marked(old['labels']))-kept)
+        removed=sorted(set(human_hold_labels(old))-kept)
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],

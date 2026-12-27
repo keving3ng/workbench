@@ -116,8 +116,8 @@ class BlockExpiryBench157(unittest.TestCase):
         *_, linked = keys = [self.blocked(**fields)['id'] for fields in cases]
         prior = self.blocked(owner='user')['id']
         self.store.update_task(linked, {'version': 1, 'depends_on': [prior]}, 'agent', '')
-        dropped = {'version': 1, 'status': 'cancelled', 'cancellation': {'resolution': 'wont_do'}}
-        self.store.update_task(prior, dropped, 'a', '')
+        self.store.update_task(prior, {'version': 1, 'status': 'cancelled',
+                                       'cancellation': {'resolution': 'wont_do'}}, 'a', '')
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
         self.store.expire_blocks(time.time() + 2 * DAY)
@@ -129,14 +129,13 @@ class BlockExpiryBench157(unittest.TestCase):
             self.assertEqual(self.store.expire_blocks(time.time() + days * DAY)[0]['result'], 'stale')
 
     def test_bench_252_legacy_expiry_events_without_result_or_blocker_do_not_break_the_sweep(self) -> None:
-        task = self.blocked()
+        task, legacy = self.blocked(), json.dumps({'reason': 'Waiting for the release', 'expiry': 1, 'to': 'ready'})
         self.store.expire_blocks(time.time() + 2 * DAY)
-        legacy = json.dumps({'reason': 'Waiting for the release', 'expiry': 1, 'to': 'ready'})
         with self.store.transaction() as db:
             self.store.event(db, task['id'], 'app', 'block_expired', 'sweep', legacy)
         self.reblock(task['id'], self.blocker())
-        swept = self.store.expire_blocks(time.time() + 4 * DAY)
-        self.assertEqual([item['result'] for item in swept], ['retry_changed_evidence'])
+        results = [item['result'] for item in self.store.expire_blocks(time.time() + 4 * DAY)]
+        self.assertEqual(results, ['retry_changed_evidence'])
 
     def test_bench_252_wait_on_a_commit_waits_for_its_check_then_goes_ready_when_the_commit_is_live(self) -> None:
         task = self.blocked(resolution=LIVE_WAIT)
@@ -232,8 +231,7 @@ class BlockExpiryBench157(unittest.TestCase):
         with mock.patch('workbench.store.LIVE_RELEASE_WRITERS', frozenset({'release'})):
             self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-6',
                                                    'covers': ['abc1234']}, 'release', verified_agent='release')
-            voided = self.store.void_live_release(1, 'wrong ticket', 'release', verified_agent='release')
-            self.assertTrue(voided['voided'])
+            self.assertTrue(self.store.void_live_release(1, 'wrong', 'release', verified_agent='release')['voided'])
             with self.assertRaises(Problem):
                 self.store.void_live_release(1, 'again', 'release', verified_agent='release')
         self.blocked(resolution=LIVE_WAIT)
@@ -246,7 +244,7 @@ class BlockExpiryBench157(unittest.TestCase):
         task = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         results = [self.store.expire_blocks(time.time() + day * 2 * DAY)[0]['result'] for day in range(1, 4)]
         self.assertEqual(results, ['waiting_condition', 'waiting_condition', 'stale'])
-        self.assertEqual(self.store.expire_blocks(time.time() + 3 * DAY)[0:1], [])
+        self.assertEqual(self.store.expire_blocks(time.time() + 3 * DAY), [])
         self.assertEqual([item['id'] for item in self.store.report_stale_waits(time.time() + DAY)], [task['id']])
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET blocker=json_set(blocker,'$.resolution.condition',json(?)) WHERE id=?",
@@ -266,7 +264,7 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         held, closed = ('review', [], False, 'agent'), ('done', [('agent', 'release')], True, '')
-        by_human = ('done', [('human', 'release')], True, '')
+        by_human, human_held = ('done', [('human', 'release')], True, ''), ('review', [], False, 'human')
         cases = [('closes with its proof', 'aaa1111', {}, 'aaa1111', closed),
             ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', held),
             ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', held),
@@ -281,9 +279,11 @@ class BlockExpiryBench157(unittest.TestCase):
             ('bullpen 583: Kevin asked for changes', 'e1e1111', {'kevin': True}, 'e1e1111', held),
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
             ('bullpen 583: human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', by_human),
+            ('bullpen 583: Kevin decided later', 'e4e4444', {'route': 'human', 'kevin': True}, 'e4e4444', human_held),
+            ('bullpen 583: text changed later', 'e5e5555', {'route': 'human', 'edited': True}, 'e5e5555', human_held),
+            ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
         ]
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
-        self.store.save_project({'id': 'bullpen', 'name': 'Bullpen'}, 'human')
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)
             self.assertEqual(close_record(self.store, task['id'], options.get('home', 'app')), expected, name)

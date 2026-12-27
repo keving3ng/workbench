@@ -11,6 +11,8 @@ def good_proof(sha: str) -> str:
 def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: object) -> dict:
     proof = good_proof(proof_sha).replace('exit 0', 'exit 1' if flags.get('failing') else 'exit 0')
     home = flags.get('home', 'app')
+    if home != 'app':
+        test.store.save_project({'id': home, 'name': home}, 'human')
     condition = dict(kind='finished_live', project=flags.get('project', home), commit=sha, proof=proof,
                      open_check=flags.get('open_check', False))
     resolution = {'owner': 'agent', 'action': 'Ships', 'condition': condition}
@@ -43,6 +45,8 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
     if flags.get('kevin'):
         with test.store.transaction() as db:
             test.store.event(db, task['id'], home, 'review_decided', 'human', '{}')
+    if flags.get('edited'):
+        test.store.update_task(task['id'], {'version': task['version'], 'title': 'Less'}, 'agent', '')
     return test.store.detail(task['id'])
 
 
