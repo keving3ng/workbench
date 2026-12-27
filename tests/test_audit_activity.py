@@ -10,12 +10,10 @@ DISPATCH = {'machine': 'jonas', 'coordinator': 'bullpen', 'model': 'opus', 'effo
 class AuditActivityBench114(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'audit.db')
         self.store.save_project({'id': 'proj', 'name': 'P'}, 'human')
         self.task = self.store.create_task({'project_id': 'proj', 'title': 'T', 'status': 'ready'}, 'human')['id']
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def audit(self, event_type: str) -> list[dict]:
         return self.store.audit({'event_type': event_type})['items']

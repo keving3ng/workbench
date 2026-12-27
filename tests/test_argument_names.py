@@ -36,12 +36,10 @@ class ArgumentAliasesBench77(unittest.TestCase):
 class ErrorTextsBench77(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'names.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_stale_version_names_both_versions(self) -> None:
         with self.assertRaises(Problem) as raised:

@@ -11,13 +11,11 @@ SHORT_SECONDS = 60
 class AuditAccuracyBench119(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'accuracy.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         self.task = self.store.create_task({'project_id': 'app', 'title': 'Feature', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def age_events(self, task_id: str) -> None:
         with self.store.transaction() as db:

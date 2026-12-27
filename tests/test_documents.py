@@ -127,10 +127,9 @@ class DocumentWorkflow(unittest.TestCase):
     def test_feedback_required_and_claim_fences_document_writes(self) -> None:
         doc=self.create()
         submitted=self.decision(doc,'submit')
-        with self.assertRaises(Problem):
-            self.decision(submitted, 'request_changes')
-        with self.assertRaises(Problem):
-            self.decision(submitted, 'reject')
+        for action in ('request_changes', 'reject'):
+            with self.subTest(action=action), self.assertRaises(Problem):
+                self.decision(submitted, action)
         changed=self.decision(submitted,'request_changes',feedback='Needs evidence')
         claim=self.store.claim({'project_id':'app'},'writer')
         with self.assertRaises(Problem):

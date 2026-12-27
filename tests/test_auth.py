@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
 
@@ -616,47 +617,36 @@ class SettingsBench85(unittest.TestCase):
             hash_password('short')
 
 
+@contextlib.contextmanager
+def token_home(*hidden: str) -> Iterator[Path]:
+    with tempfile.TemporaryDirectory() as home:
+        tokens = Path(home) / 'tokens'
+        tokens.mkdir()
+        env = {k: v for k, v in os.environ.items() if k not in hidden}
+        with mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens), mock.patch.dict(os.environ, env, clear=True):
+            yield tokens
+
+
 class ClientAgentNameBench85(unittest.TestCase):
     def test_bench_206_unnamed_run_uses_claude_mac_when_its_stored_token_exists(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            tokens = Path(home) / 'tokens'
-            tokens.mkdir()
-            env = {k: v for k, v in os.environ.items() if k not in ('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE')}
-            with (
-                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
-                mock.patch.dict(os.environ, env, clear=True),
-            ):
-                self.assertNotEqual(client.agent_name(), 'claude-mac')
-                (tokens / 'claude-mac').write_text('wbt_mac\n')
-                self.assertEqual(client.agent_name(), 'claude-mac')
-                with mock.patch.dict(os.environ, {'WORKBENCH_AGENT': 'claude-mac-tdarr161'}):
-                    self.assertEqual(client.agent_name(), 'claude-mac-tdarr161')
+        with token_home('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE') as tokens:
+            self.assertNotEqual(client.agent_name(), 'claude-mac')
+            (tokens / 'claude-mac').write_text('wbt_mac\n')
+            self.assertEqual(client.agent_name(), 'claude-mac')
+            with mock.patch.dict(os.environ, {'WORKBENCH_AGENT': 'claude-mac-tdarr161'}):
+                self.assertEqual(client.agent_name(), 'claude-mac-tdarr161')
 
     def test_bench_206_claude_mac_worker_falls_back_to_the_shared_workers_token(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            tokens = Path(home) / 'tokens'
-            tokens.mkdir()
+        with token_home('WORKBENCH_TOKEN_FILE') as tokens:
             (tokens / 'claude-mac-workers').write_text('wbt_shared\n')
-            env = {k: v for k, v in os.environ.items() if k != 'WORKBENCH_TOKEN_FILE'}
-            with (
-                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
-                mock.patch.dict(os.environ, env, clear=True),
-            ):
-                self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_shared')
-                (tokens / 'claude-mac-tdarr161').write_text('wbt_own\n')
-                self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_own')
-                self.assertEqual(client.read_agent_token('codex-mac'), '')
+            self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_shared')
+            (tokens / 'claude-mac-tdarr161').write_text('wbt_own\n')
+            self.assertEqual(client.read_agent_token('claude-mac-tdarr161'), 'wbt_own')
+            self.assertEqual(client.read_agent_token('codex-mac'), '')
 
     def test_bench_206_unnamed_run_without_a_stored_token_keeps_the_host_name(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            tokens = Path(home) / 'tokens'
-            tokens.mkdir()
-            env = {k: v for k, v in os.environ.items() if k not in ('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE')}
-            with (
-                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
-                mock.patch.dict(os.environ, env, clear=True),
-            ):
-                self.assertTrue(client.agent_name().startswith('agent-'))
+        with token_home('WORKBENCH_AGENT', 'WORKBENCH_TOKEN_FILE'):
+            self.assertTrue(client.agent_name().startswith('agent-'))
 
 
 class ClientTokenBench85(unittest.TestCase):
@@ -733,13 +723,7 @@ class WriteGrantBench240(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
 
-    def setUp(self) -> None:
-        test_http.HTTP.setUp(self)
-        LOGIN_GATE.failure_delay = 0
-        self.server.auth_settings = AuthSettings(mode='off', password_hash='')
-        status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
-        self.assertEqual(status, 201)
-        self.server.auth_settings = AuthSettings(mode='enforce', password_hash='')
+    setUp = LiveReleaseWiringBench252.setUp
 
     def mint(self, agent: str) -> dict:
         return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': 'exact', 'label': 'test'}, 'test')

@@ -156,10 +156,9 @@ class Coordination(unittest.TestCase):
     def test_priority_claim_recovery_requires_stall_reason_and_fences_old_agent(self) -> None:
         ticket=self.task(priority=1)
         first=self.store.claim({},'first',ticket['id'])
-        with self.assertRaises(Problem):
-            self.store.claim({}, 'second', ticket['id'])
-        with self.assertRaises(Problem):
-            self.store.claim({'reason': 'resume'}, 'second', ticket['id'])
+        for body in ({}, {'reason': 'resume'}):
+            with self.subTest(body=body), self.assertRaises(Problem):
+                self.store.claim(body, 'second', ticket['id'])
         self.stall(ticket)
         second=self.store.claim({'reason':'Successor picked up the stale P1 claim.'},'second',ticket['id'])
         self.assertEqual(second['claim_owner'],'second')
@@ -291,14 +290,12 @@ class Coordination(unittest.TestCase):
         self.assertEqual([t['id'] for t in by_priority_desc],[first['id'],second['id'],unknown['id']])
 
     def test_schema_7_model_selection_validation_and_preservation(self) -> None:
-        ticket=self.task(model_selection={
+        selection={
             'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
             'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
-        })
-        self.assertEqual(ticket['model_selection'],{
-            'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
-            'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
-        })
+        }
+        ticket=self.task(model_selection=dict(selection))
+        self.assertEqual(ticket['model_selection'],selection)
         renamed=self.store.update_task(ticket['id'],{'version':1,'title':'Ship model selection'},'human','')
         self.assertEqual(renamed['model_selection']['planning_model'],'gpt-5.4')
         with self.assertRaises(Problem):
@@ -470,22 +467,12 @@ class Coordination(unittest.TestCase):
         t1 = self.task(title='Fenced task')
         claim1 = self.store.claim({'project_id': 'app'}, 'agent-fence')
 
-        with self.assertRaises(Problem) as ctx:
-            self.store.next_task({
-                'complete_current': {
-                    'id': t1['id'], 'version': claim1['version'] + 99, 'claim_token': claim1['claim_token'],
-                    'result': 'Finished'
-                }
-            }, 'agent-fence')
-        self.assertEqual(ctx.exception.status, 409)
-
-        with self.assertRaises(Problem) as ctx:
-            self.store.next_task({
-                'complete_current': {
-                    'id': t1['id'], 'version': claim1['version'], 'claim_token': 'wrong-token', 'result': 'Finished'
-                }
-            }, 'agent-fence')
-        self.assertEqual(ctx.exception.status, 409)
+        stale = ((claim1['version'] + 99, claim1['claim_token']), (claim1['version'], 'wrong-token'))
+        for version, token in stale:
+            finishing = {'id': t1['id'], 'version': version, 'claim_token': token, 'result': 'Finished'}
+            with self.subTest(version=version, token=token), self.assertRaises(Problem) as ctx:
+                self.store.next_task({'complete_current': finishing}, 'agent-fence')
+            self.assertEqual(ctx.exception.status, 409)
 
         self.store.save_document(
             {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
@@ -619,10 +606,9 @@ class Coordination(unittest.TestCase):
         self.assertEqual(set(detail['project_ids']), {'app', 'api'})
         self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
         self._assert_milestone_listing(project_milestone['id'])
-        with self.assertRaises(Problem):
-            self.store.save_milestone({'version': detail['version'], 'project_id': 'app'}, 'human', initiative['id'])
-        with self.assertRaises(Problem):
-            self.store.save_milestone({'version': detail['version'], 'project_ids': ['app']}, 'human', initiative['id'])
+        for change in ({'project_id': 'app'}, {'project_ids': ['app']}):
+            with self.subTest(change=change), self.assertRaises(Problem):
+                self.store.save_milestone({'version': detail['version'], **change}, 'human', initiative['id'])
         updated = self.store.save_milestone(
             {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']},
             'human',
