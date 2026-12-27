@@ -4,9 +4,9 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
+from scripts.mac_counters import daily_counters, is_wait, prompt_band
 from workbench.client import request
 from workbench.spend import TOKEN_COLUMNS, ZONE
-from workbench.spend_prices import PROMPT_BAND_FLOORS
 
 CLAUDE_TRANSCRIPTS = Path('~/.claude/projects').expanduser()
 CODEX_HOME = Path('~/.codex').expanduser()
@@ -49,7 +49,7 @@ def claude_call(model: str, usage: dict, at: datetime) -> dict:
     }
 
 
-def calls_of_entry(entry: dict) -> Iterator[tuple[tuple, dict]]:
+def calls_of_entry(entry: dict, sub: bool) -> Iterator[tuple[tuple, dict]]:
     message = entry.get('message')
     if entry.get('type') != 'assistant' or not isinstance(message, dict) or not entry.get('timestamp'):
         return
@@ -58,10 +58,13 @@ def calls_of_entry(entry: dict) -> Iterator[tuple[tuple, dict]]:
         return
     at = parse_time(entry['timestamp'])
     key = (message.get('id'), entry.get('requestId'))
-    yield key, claude_call(model, usage, at)
+    content = message.get('content')
+    waits = any(is_wait(block) for block in content) if isinstance(content, list) else False
+    yield key, {**claude_call(model, usage, at), 'sub': sub, 'kind': 'message', 'waits': waits}
     for index, step in enumerate(usage.get('iterations') or []):
         if step.get('type') != 'message' and step.get('model'):
-            yield (*key, index), claude_call(step['model'], step, at)
+            kind = 'advisor' if step.get('type') == 'advisor_message' else 'other'
+            yield (*key, index), {**claude_call(step['model'], step, at), 'sub': sub, 'kind': kind, 'waits': False}
 
 
 def merge_call(seen: dict[tuple, dict], key: tuple, call: dict) -> None:
@@ -70,14 +73,16 @@ def merge_call(seen: dict[tuple, dict], key: tuple, call: dict) -> None:
         seen[key] = call
         return
     latest = call if call['output_tokens'] > old['output_tokens'] else old
-    seen[key] = {**latest, 'at': min(old['at'], call['at'])}
+    seen[key] = {**latest, 'at': min(old['at'], call['at']), 'sub': old['sub'] and call['sub'],
+                 'waits': old['waits'] or call['waits']}
 
 
 def claude_calls(root: Path) -> list[dict]:
     seen: dict[tuple, dict] = {}
     for path in root.glob('**/*.jsonl'):
+        sub = 'subagents' in path.relative_to(root).parts
         for entry in entries(path, '"usage"'):
-            for key, call in calls_of_entry(entry):
+            for key, call in calls_of_entry(entry, sub):
                 merge_call(seen, key, call)
     return list(seen.values())
 
@@ -129,11 +134,6 @@ def openrouter_calls(root: Path) -> Iterator[dict]:
                    'source': 'openrouter', 'paid_usd': usage.get('cost') or 0.0}
 
 
-def prompt_band(call: dict) -> int:
-    prompt = sum(call[column] for column in TOKEN_COLUMNS if column != 'output_tokens')
-    return sum(prompt > floor for floor in PROMPT_BAND_FLOORS)
-
-
 def daily_rows(calls: list[dict]) -> list[dict]:
     rows: dict[tuple, dict] = {}
     for call in calls:
@@ -150,21 +150,26 @@ def daily_rows(calls: list[dict]) -> list[dict]:
     return [rows[key] for key in sorted(rows)]
 
 
-def spend_rows(claude: Path = CLAUDE_TRANSCRIPTS, codex: Path = CODEX_HOME,
-               openrouter: Path = OPENROUTER_RUNS) -> list[dict]:
+def spend_body(claude: Path = CLAUDE_TRANSCRIPTS, codex: Path = CODEX_HOME,
+               openrouter: Path = OPENROUTER_RUNS, today: str | None = None) -> dict:
     claude_found = claude_calls(claude)
     if not claude_found:
         raise RuntimeError(f'no Claude usage found in {claude}')
-    return daily_rows([*claude_found, *codex_calls(codex), *openrouter_calls(openrouter)])
+    return {
+        'rows': daily_rows([*claude_found, *codex_calls(codex), *openrouter_calls(openrouter)]),
+        'counters': daily_counters(claude_found, claude, today or toronto(datetime.now(ZONE))),
+    }
 
 
 def main() -> None:
-    rows = spend_rows()
+    body = spend_body()
     if '--dry-run' in sys.argv:
-        print(json.dumps(rows))
+        print(json.dumps(body))
         return
-    for start in range(0, len(rows), BATCH):
-        print(json.dumps(request('POST', '/api/okr/spend-usage', {'rows': rows[start:start + BATCH]})))
+    for start in range(0, len(body['rows']), BATCH):
+        counters = {'counters': body['counters']} if start == 0 else {}
+        print(json.dumps(request('POST', '/api/okr/spend-usage',
+                                 {'rows': body['rows'][start:start + BATCH], **counters})))
 
 
 if __name__ == '__main__':

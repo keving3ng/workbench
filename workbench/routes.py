@@ -100,7 +100,7 @@ API_INDEX = {
         'GET /api/okr/rework (weekly share of shipped changes reopened for rework after their first done, 4 weeks)',
         'GET /api/okr/claude-usage (weekly mean estimated Claude usage in USD per shipped change, 4 weeks)',
         'GET /api/okr/spend (equivalent list-price AI spend per Toronto day, week and month, and what was paid)',
-        'POST /api/okr/spend-usage {rows:[{day,source,model,tokens...}]} (daily token totals from the Mac)',
+        'POST /api/okr/spend-usage {rows:[{day,source,model,tokens...}], counters?} (daily totals from the Mac)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         'GET /api/roadmap?tz=<minutes east of UTC> (open milestones by due date, with forecasts)',

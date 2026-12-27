@@ -10,6 +10,20 @@ EVERY_KIND = {
 }
 IN_AND_OUT = {'input_tokens': MILLION, 'output_tokens': MILLION}
 LATE_EVENING = '2026-12-28T03:00:00Z'
+NEXT_NOON = datetime(2026, 12, 28, 17, tzinfo=UTC).timestamp()
+SONNET_WAIT = {'input_tokens': MILLION, 'iterations': [
+    {'type': 'advisor_message', 'model': 'claude-opus-5-6', 'input_tokens': MILLION}]}
+COUNTED = {
+    'day': '2026-12-27', 'claude_calls': 3, 'wait_calls': 1, 'unpriced_calls': 0,
+    'advisor': {'main': {'calls': 1, 'usd': 4.0}},
+    'subagent_models': {'claude-haiku-5-5': {'calls': 2, 'usd': 0.002}},
+    'context_bands': {'400k+': {'calls': 1, 'usd': 2.0}, '<50k': {'calls': 2, 'usd': 0.002}},
+    'reviews': {'passed': 1, 'failed': 1, 'unclear': 0}, 'tickets_reviewed_7d': 2, 'tickets_rereviewed_7d': 1,
+}
+
+
+def at(moment: str) -> float:
+    return datetime.fromisoformat(moment).timestamp()
 
 
 def row(day: str, model: str, source: str = 'mac_claude', **counts: object) -> dict:
@@ -54,3 +68,19 @@ def write_transcripts(folder: Path) -> tuple[Path, Path, Path]:
          'usage': {'input_tokens': 50, 'output_tokens': 3, 'cost': 0.25}},
     ])
     return claude, codex, openrouter
+
+
+def write_agents(folder: Path) -> tuple[Path, Path, Path]:
+    claude = folder / 'claude'
+    waiting = reply('m', 'claude-sonnet-5-6', SONNET_WAIT)
+    waiting['message']['content'] = [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'sleep 30'}}]
+    write_lines(claude / 'one' / 'main.jsonl', [waiting])
+    reviews = (('a', 'Review ABC-1 and BENCH-2', 'Changes required: it fails.'),
+               ('b', 'Verify ABC-1', 'No blocking issues. Approved.'))
+    for name, description, said in reviews:
+        answer = reply(name, 'claude-haiku-5-5', {'input_tokens': 10_000})
+        answer['message'] |= {'role': 'assistant', 'content': [{'type': 'text', 'text': said}]}
+        transcript = claude / 'one' / 'main' / 'subagents' / f'agent-{name}.jsonl'
+        write_lines(transcript, [answer])
+        transcript.with_name(f'agent-{name}.meta.json').write_text(json.dumps({'description': description}))
+    return claude, folder / 'codex', folder / 'openrouter'

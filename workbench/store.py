@@ -149,6 +149,7 @@ from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
 from workbench.search_index import ensure_search_keys, index_search_item, rebuild_search_index, retitle_task_comments
 from workbench.spend import ensure_spend_table, record_spend_rows, spend_report
+from workbench.spend_counters import counter_report, ensure_counter_table, record_counters
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
     NEEDS_SPEC,
@@ -817,7 +818,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             ticket_format.ensure_format_schema(db)
             for ensure_table in (ensure_role_table, ensure_boardroom_table, ensure_run_metrics_table,
                                  ensure_usage_rows_table, ensure_mcp_calls_table,
-                                 ensure_spend_table):
+                                 ensure_spend_table, ensure_counter_table):
                 ensure_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
@@ -1612,11 +1613,14 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def record_spend_rows(self, body: dict, now: float | None = None) -> int:
         with self.transaction() as db:
-            return record_spend_rows(db, body.get('rows'), time.time() if now is None else now)
+            moment = time.time() if now is None else now
+            record_counters(db, body.get('counters', []), moment)
+            return record_spend_rows(db, body.get('rows'), moment)
 
     def spend(self, now: float | None = None) -> dict:
         with self.connect() as db:
-            return spend_report(db, time.time() if now is None else now)
+            moment = time.time() if now is None else now
+            return {**spend_report(db, moment), 'counters': counter_report(db, moment)}
 
     def usage_report(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
         with self.connect() as db:
