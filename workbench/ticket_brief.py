@@ -36,6 +36,7 @@ class View:
     task: dict
     options: ReadOptions
     scale: float
+    linked_from: list
     omitted: dict = field(default_factory=dict)
 
     def omit(self, what: str, size: tuple[str, int], argument: str) -> None:
@@ -67,11 +68,12 @@ class View:
             return {key: self.nested(item, limit, what) for key, item in value.items()}
         return value
 
-    def rows(self, name: str, items: list) -> list:
+    def rows(self, name: str, items: list, limit: int = 0) -> list:
+        limit = limit or ROW_LIMITS[name]
         if self.options.full:
             return items
-        self.omit(name, ('count', max(0, len(items) - ROW_LIMITS[name])), 'full')
-        return items[-ROW_LIMITS[name]:]
+        self.omit(name, ('count', max(0, len(items) - limit)), 'full')
+        return items[-limit:]
 
 
 def filled(values: dict) -> dict:
@@ -155,10 +157,14 @@ def link_rows(view: View, attached: list[dict]) -> list[dict]:
     return [ticket_format.resolved_link(view.db, link) for link in kept]
 
 
-def backlink_rows(view: View, attached: list[dict]) -> list[dict]:
-    forward = {link['target'] for link in view.task.get('links') or []} | {doc['id'] for doc in attached}
-    found = backlinks.sources(view.db, view.task['id'], forward)
-    return [backlinks.backlink(view.db, source) for source in view.rows('linked_from', found)]
+def backlink_sources(db: sqlite3.Connection, task: dict) -> list:
+    forward = {link['target'] for link in task.get('links') or []} | {doc['id'] for doc in task['documents']}
+    return backlinks.sources(db, task['id'], forward)
+
+
+def backlink_rows(view: View) -> list[dict]:
+    limit = max(1, int(ROW_LIMITS['linked_from'] * view.scale))
+    return [backlinks.backlink(view.db, source) for source in view.rows('linked_from', view.linked_from, limit)]
 
 
 def comment_entry(view: View, row: dict, detail: dict | None, limit: int) -> dict:
@@ -274,7 +280,7 @@ def build(view: View) -> dict:
         'done_when': view.text(task['acceptance'], SECTION_CHARS['done_when'], 'done_when'),
         'context': view.text(task.get('context') or '', SECTION_CHARS['context'], 'context'),
         'links': link_rows(view, task['documents']),
-        'linked_from': backlink_rows(view, task['documents']),
+        'linked_from': backlink_rows(view),
         'result': view.text(task['result'], SECTION_CHARS['result'], 'result'),
         'open_question': unrepeated(open_question(view), now),
         'decisions': kevin_decisions(view),
@@ -287,8 +293,9 @@ def build(view: View) -> dict:
 
 
 def render(db: sqlite3.Connection, task: dict, options: ReadOptions) -> dict:
+    linked_from = backlink_sources(db, task)
     for scale in SCALES:
-        result = build(View(db, task, options, scale))
+        result = build(View(db, task, options, scale, linked_from))
         if options.full or len(json.dumps(result)) <= BUDGET_CHARS:
             break
     return result

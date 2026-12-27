@@ -202,9 +202,12 @@ class TicketSchema(unittest.TestCase):
                         for text in ('APP-20 only', 'See APP-2.')]
         self.assertEqual([(row['target'], row.get('cited_for')) for row in self.store.brief('APP-2')['linked_from']],
                          [(named, None), ('APP-1', 'you touch the queue')])
+        self.store.comment('APP-2', {'body': 'see', 'links': [{'target': other, 'when': 'you parse'}]}, 'agent')
+        page = self.store.save_document({'project_id': 'app', 'title': 'Page', 'content': 'APP-2'}, 'agent')['id']
+        self.store.save_project({'id': 'app', 'name': 'App', 'page_id': page}, 'human')
         for number in range(11):
             self.store.save_document({'project_id': 'app', 'title': f'N{number}', 'content': other}, 'agent')
-        self.assertEqual(self.store.document_detail(other)['linked_from_total'], 11)
+        self.assertEqual(self.store.document_detail(other)['linked_from_total'], 12)
         self.assertEqual(len(self.store.brief('APP-2', ReadOptions(full=True))['linked_from']), 2)
         self.write('update', {'depends_on': []})
         self.assertEqual(self.store.detail('APP-1')['inferred_depends_on'], [])
