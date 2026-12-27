@@ -1,0 +1,56 @@
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+NOW = datetime(2026, 12, 27, 17, tzinfo=UTC).timestamp()
+MILLION = 1_000_000
+EVERY_KIND = {
+    'input_tokens': MILLION, 'output_tokens': MILLION, 'cache_write_5m_tokens': MILLION,
+    'cache_write_1h_tokens': MILLION, 'cache_read_tokens': MILLION,
+}
+IN_AND_OUT = {'input_tokens': MILLION, 'output_tokens': MILLION}
+LATE_EVENING = '2026-12-28T03:00:00Z'
+
+
+def row(day: str, model: str, source: str = 'mac_claude', **counts: object) -> dict:
+    return {'day': day, 'source': source, 'model': model, **counts}
+
+
+def reply(key: str, model: str, usage: dict) -> dict:
+    return {'type': 'assistant', 'timestamp': LATE_EVENING, 'requestId': key,
+            'message': {'id': key, 'model': model, 'usage': usage}}
+
+
+def token_count(total: int, last: dict) -> dict:
+    info = {'total_token_usage': {'total_tokens': total}, 'last_token_usage': last}
+    return {'type': 'event_msg', 'timestamp': f'2026-12-20T10:00:{total:02}Z',
+            'payload': {'type': 'token_count', 'info': info}}
+
+
+def write_lines(path: Path, entries: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(''.join(json.dumps(entry) + '\n' for entry in entries))
+
+
+def write_transcripts(folder: Path) -> tuple[Path, Path, Path]:
+    claude, codex, openrouter = folder / 'claude', folder / 'codex', folder / 'openrouter'
+    advisor = {'type': 'advisor_message', 'model': 'claude-opus-5-6', 'input_tokens': 70, 'output_tokens': 7}
+    written = {'input_tokens': 10, 'cache_creation_input_tokens': 30,
+               'cache_creation': {'ephemeral_1h_input_tokens': 20},
+               'iterations': [{'type': 'message', 'model': 'claude-sonnet-5-6', 'input_tokens': 10}, advisor]}
+    first = reply('a', 'claude-sonnet-5-6', {**written, 'output_tokens': 1})
+    last = reply('a', 'claude-sonnet-5-6', {**written, 'output_tokens': 5})
+    long_prompt = reply('b', 'claude-haiku-5-5', {'input_tokens': 1, 'cache_read_input_tokens': 100_000})
+    write_lines(claude / 'one' / 'a.jsonl', [first, last])
+    write_lines(claude / 'two' / 'b.jsonl', [last, long_prompt])
+    turn = {'type': 'turn_context', 'payload': {'model': 'gpt-6-luna'}}
+    once = token_count(1, {'input_tokens': 100, 'cached_input_tokens': 40, 'output_tokens': 9})
+    again = {**once, 'timestamp': '2026-12-20T10:00:30Z'}
+    events = [turn, once, again, token_count(2, {'input_tokens': 5, 'output_tokens': 1})]
+    write_lines(codex / 'sessions' / 'x.jsonl', events)
+    write_lines(codex / 'archived_sessions' / 'x.jsonl', events)
+    write_lines(openrouter / 'run' / 'cost.jsonl', [
+        {'t': datetime(2026, 12, 20, 12, tzinfo=UTC).timestamp(), 'model': 'moonshot/kimi',
+         'usage': {'input_tokens': 50, 'output_tokens': 3, 'cost': 0.25}},
+    ])
+    return claude, codex, openrouter

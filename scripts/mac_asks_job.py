@@ -20,7 +20,7 @@ USAGE = 'usage: python3 -m scripts.mac_asks_job print|install|remove'
 def job_definition() -> dict:
     return {
         'Label': LABEL,
-        'ProgramArguments': [sys.executable, '-m', 'scripts.mac_asks'],
+        'ProgramArguments': [sys.executable, '-m', 'scripts.mac_daily'],
         'WorkingDirectory': str(CODE_COPY),
         'EnvironmentVariables': {'WORKBENCH_URL': WORKBENCH_URL, 'WORKBENCH_AGENT': AGENT},
         'StartCalendarInterval': RUN_AT,

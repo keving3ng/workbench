@@ -7,6 +7,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/okr_dashboard.css">
+<link rel="stylesheet" href="/okr_spend.css">
 </head>
 <body>
 <main class="dash-page">
@@ -15,6 +16,7 @@
     <p class="muted" id="dash-status">Loading…</p>
     <button id="dash-retry" type="button" hidden>Retry</button>
     <a href="/okr">Raw data page →</a>
+    <a href="#spend">AI spend ↓</a>
     <p class="dash-warning" id="dash-collector" role="status" hidden></p>
   </header>
   <div class="dash-layout">
@@ -26,9 +28,53 @@
     </section>
     <div id="dash-categories"></div>
   </div>
+  <section class="spend" id="spend" aria-labelledby="spend-title">
+    <div class="spend-head">
+      <h2 id="spend-title">AI spend</h2>
+      <p class="spend-sub">What your AI use would cost at API list price, next to what you really paid.</p>
+      <div class="spend-switch" id="spend-kind" role="group" aria-label="Period length">
+        <button type="button" data-kind="day">Day</button>
+        <button type="button" data-kind="week">Week</button>
+        <button type="button" data-kind="month">Month</button>
+      </div>
+      <div class="spend-switch" id="spend-split" role="group" aria-label="Split by">
+        <span>Split by</span>
+        <button type="button" data-split="source">Source</button>
+        <button type="button" data-split="model">Model</button>
+      </div>
+    </div>
+    <p class="spend-status" id="spend-status" role="status">Loading…</p>
+    <button id="spend-retry" type="button" hidden>Retry</button>
+    <div id="spend-body" hidden>
+      <div class="spend-period">
+        <button id="spend-earlier" type="button">‹ Earlier</button>
+        <h3 id="spend-period-title" aria-live="polite"></h3>
+        <button id="spend-later" type="button">Later ›</button>
+      </div>
+      <div class="spend-headline" id="spend-headline"></div>
+      <p class="spend-compare" id="spend-compare"></p>
+      <div class="spend-gaps" id="spend-gaps"></div>
+      <div class="spend-chart-wrap">
+        <div class="spend-chart" id="spend-chart"></div>
+        <div class="spend-tip" id="spend-tip" hidden></div>
+      </div>
+      <ul class="spend-legend" id="spend-legend"></ul>
+      <div class="spend-tables">
+        <div id="spend-breakdown"></div>
+        <div id="spend-tokens"></div>
+      </div>
+      <div class="spend-missing">
+        <h3>Not counted anywhere on this page</h3>
+        <p>No total here includes these.</p>
+        <ul id="spend-not-measured"></ul>
+      </div>
+      <div class="spend-rules" id="spend-rules"></div>
+    </div>
+  </section>
 </main>
 <script src="/connection.js"></script>
 <script src="/okr_graph.js"></script>
 <script src="/okr_dashboard.js"></script>
+<script src="/okr_spend.js"></script>
 </body>
 </html>

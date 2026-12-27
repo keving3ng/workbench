@@ -26,6 +26,7 @@ from workbench.okr_live import LIVE_METRICS, all_live_rows, live_rows
 from workbench.okr_summary import OKR_SPECS, build_summary
 from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
+from workbench.spend import SPEND_REPORTER
 from workbench.statuses import STATES
 from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION, is_truthy
 from workbench.ticket_brief import ReadOptions
@@ -98,6 +99,8 @@ API_INDEX = {
         'GET /api/okr/asks-of-kevin (daily count of what the system asked Kevin, by source and by category, 30 days)',
         'GET /api/okr/rework (weekly share of shipped changes reopened for rework after their first done, 4 weeks)',
         'GET /api/okr/claude-usage (weekly mean estimated Claude usage in USD per shipped change, 4 weeks)',
+        'GET /api/okr/spend (equivalent list-price AI spend per Toronto day, week and month, and what was paid)',
+        'POST /api/okr/spend-usage {rows:[{day,source,model,tokens...}]} (daily token totals from the Mac)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         'GET /api/roadmap?tz=<minutes east of UTC> (open milestones by due date, with forecasts)',
@@ -418,6 +421,18 @@ def rework_rate(c: RouteContext) -> Response:
 
 def claude_usage(c: RouteContext) -> Response:
     return ok(c.store.claude_usage())
+
+
+def read_spend(c: RouteContext) -> Response:
+    require(c.authenticated, 'Send an agent token or sign in to read spend', 401)
+    return ok(c.store.spend())
+
+
+def write_spend_usage(c: RouteContext) -> Response:
+    require(c.authenticated, 'Spend usage needs an agent token', 401)
+    reporter = not c.human_session and c.verified_agent == c.actor == SPEND_REPORTER
+    require(reporter, f'Only {SPEND_REPORTER} reports spend usage', 403)
+    return created({'rows': c.store.record_spend_rows(c.body())})
 
 
 def read_restarts(c: RouteContext) -> Response:
@@ -816,6 +831,8 @@ ROUTES = (
     route('GET', '/api/okr/summary', okr_summary, server_only=True),
     route('POST', '/api/okr/history', write_okr_history, server_only=True),
     route('GET', '/api/okr/restarts', read_restarts, server_only=True),
+    route('GET', '/api/okr/spend', read_spend, server_only=True),
+    route('POST', '/api/okr/spend-usage', write_spend_usage, server_only=True),
     route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
     route('GET', '/api/okr/idea-to-live', idea_to_live, server_only=True),
     route('GET', '/api/okr/waiting-on-kevin', waiting_on_kevin, server_only=True),
