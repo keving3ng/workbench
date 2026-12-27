@@ -403,7 +403,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/tasks/'+task['id']+'?events=some')[0],400)
         with patch('workbench.mcp.request',return_value={}) as request:
             mcp.call('task',{'id':task['id'],'events':'full'})
-            request.assert_called_with('GET','/api/tasks/'+task['id']+'?events=full')
+            request.assert_called_with('GET','/api/tasks/'+task['id']+'?view=brief&events=full')
 
     def test_wont_do_and_priority_patch_over_http(self) -> None:
         self.call('POST','/api/projects',{'id':'app','name':'App'})

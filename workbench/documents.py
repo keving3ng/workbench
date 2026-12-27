@@ -4,6 +4,7 @@ import re
 import secrets
 import sqlite3
 import time
+from dataclasses import dataclass
 
 from workbench.digest import update_digest
 from workbench.errors import (
@@ -202,6 +203,28 @@ def refuse_reserved_title(title: str, old: dict | None, reserved_ok: bool) -> No
 def require_current_revision(data: dict, doc: dict) -> None:
     require_current_version(data.get('version'), doc['version'], 'document')
     require_current_version(data.get('revision'), doc['revision'], 'document', 'revision')
+
+
+@dataclass(frozen=True)
+class DocumentWrite:
+    task: dict | None
+    old: dict | None
+    data: dict
+    actor: str
+    token: str
+
+
+def is_beside_claim(task: dict | None, old: dict | None, data: dict, actor: str) -> bool:
+    if not task or task['status'] != 'in_progress' or task['claim_owner'] == actor:
+        return False
+    if old and (old['created_by'] != actor or old['kind'] != 'document' or old['status'] != 'published'):
+        return False
+    return {**(old or {}), **data}.get('kind', 'document') == 'document'
+
+
+def without_revision_text(document: dict) -> dict:
+    summaries = [{name: item[name] for name in ('revision', 'actor', 'created_at')} for item in document['revisions']]
+    return {**document, 'revisions': summaries, 'revision_count': len(summaries)}
 
 
 class Documents:
@@ -471,6 +494,16 @@ t ON t.id=d.task_id WHERE 1=1'''
         require_own_document_for_bullpen(actor,doc['created_by'])
         return doc
 
+    def _guard_document_write(self, db: sqlite3.Connection, write: DocumentWrite) -> bool:
+        task = write.task
+        if not task:
+            return False
+        if not write.token and is_beside_claim(task, write.old, write.data, write.actor):
+            return True
+        required = task['status'] == 'in_progress' or bool(write.token)
+        self.guard_claim(db, task['id'], write.actor, write.token, required=required)
+        return False
+
     def save_document(
             self, data: dict, actor: str, key: str | None = None, token: str = '', reserved_ok: bool = False,
     ) -> dict:
@@ -491,8 +524,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             )
             self.project(db,project)
             require(not data.get('project_id') or data['project_id']==project,'Document scope cannot change')
-            if task:
-                self.guard_claim(db,task['id'],actor,token,required=task['status']=='in_progress' or bool(token))
+            beside_claim = self._guard_document_write(db, DocumentWrite(task, old, data, actor, token))
             if old:
                 require_current_version(data.get('version'), old['version'], 'document')
                 require(
@@ -516,7 +548,7 @@ t ON t.id=d.task_id WHERE 1=1'''
             now=time.time()
             key=old['id'] if old else 'DOC-'+secrets.token_hex(6).upper()
             revision=old['revision']+1 if old else 1
-            status = (
+            status = 'published' if beside_claim else (
                 'draft'
                 if task
                 or kind in ('proposal', 'research')
@@ -718,7 +750,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             f"Change request on document {key.upper()} (revision {data['revision']}) was refused: {refused.message}\n\n"
             f"Feedback:\n{string(data, 'feedback')[:KEPT_FEEDBACK_CHARS]}"
         )
-        self.comment(refused.task_id, {'body': body}, actor)
+        self.comment(refused.task_id, {'body': body}, actor, system=True)
 
     def decide_document(self, key: str, data: dict, actor: str, token: str, human: bool) -> dict:
         action,feedback=self.check_review_request(data,human)

@@ -52,6 +52,32 @@ nothing is pending, do not re-list until the next coordinator session. Import
 only when the user has enabled the inbox for this coordinator; filing is
 capture, not approval to implement.
 
+## Ticket format (BENCH-344)
+
+Read the short ticket first (`task`), and fetch the rest only when needed:
+`omitted` says what was left out and which argument returns it (`full`,
+`comments="all"`, `events="full"`). Open a link only when its `when` applies.
+
+- A ticket holds `description` (goal), `acceptance` (done when), `context`,
+  `links` and `result`. `now` is derived; set `next` and `waiting_for` on a
+  comment, release, submit, complete, checkpoint or update. A later status
+  change hides them.
+- Comments are typed, one fact per field, 600 characters each:
+  `decision` (what, by, proof), `finding` (learned, evidence, changes,
+  replaces?), `handoff` (done, left, saved_at), `review` (verdict pass|fail,
+  fix), `note` (to, do). Progress and automatic notes are
+  `type="activity"` (kind, text); default reads skip them.
+- A decision by Kevin counts only from a recorded decision or his own review.
+  A `decision` comment naming him reads as reported by its author. Open
+  questions go in a blocker.
+- `links` are `{target, when, summary}`: a ticket id, DOC id, URL or path.
+  `summary` is required for a URL or path. Longer material goes in a linked
+  document; its first paragraph is what links show.
+- A write that does not fit returns `schema_warnings`. With
+  `WORKBENCH_STRICT_SCHEMA=1` it is refused instead and saved as an activity
+  entry. Propose a format change with a ticket in project `bench` labelled
+  `schema-change`.
+
 ## Claim, work, and handoff
 
 1. Read the task and its dependencies, then use `claim` atomically before any

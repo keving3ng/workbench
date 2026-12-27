@@ -9,7 +9,7 @@ from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import AskResolution
-from workbench.documents import DOCUMENT_STATES, KINDS
+from workbench.documents import DOCUMENT_STATES, KINDS, without_revision_text
 from workbench.errors import Problem, page_numbers, require, unencodable_text
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
@@ -28,6 +28,7 @@ from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.statuses import STATES
 from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION, is_truthy
+from workbench.ticket_brief import ReadOptions
 from workbench.usage_rows import BODY_LIMIT as USAGE_BODY_LIMIT
 from workbench.waiting import wait_for_work
 from workbench.work_types import WORK_TYPES
@@ -489,6 +490,11 @@ def interrupted_tasks(c: RouteContext) -> Response:
 
 
 def task_detail(c: RouteContext) -> Response:
+    if c.query.get('view') == 'brief':
+        options = ReadOptions(
+            c.query.get('comments') or 'recent', c.query.get('events') or '', is_truthy(c.query.get('full')),
+        )
+        return ok(c.store.brief(c.params['id'], options))
     return ok(c.store.detail(c.params['id'], c.query.get('events') or 'summary'))
 
 
@@ -735,7 +741,8 @@ def create_document(c: RouteContext) -> Response:
 
 
 def document_detail(c: RouteContext) -> Response:
-    return ok(c.store.document_detail(c.params['id']))
+    document = c.store.document_detail(c.params['id'])
+    return ok(without_revision_text(document) if c.query.get('revisions') == 'summary' else document)
 
 
 def update_document(c: RouteContext) -> Response:

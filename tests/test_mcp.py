@@ -11,6 +11,58 @@ from workbench.client import request as client_request
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.tool_arguments import ServerSchemaProbe
 
+COMPLEX = {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6}
+NIGHTLY = {'project_id': 'app', 'title': 'Nightly', 'priority': 1, 'recurrence': {'kind': 'daily', 'time': '02:00'}}
+FINISH = {'id': 'APP-1', 'version': 2, 'claim_token': 'secret-token', 'result': 'Tested', 'complexity': 3}
+NEXT = {'complete_current': FINISH, 'project_id': 'app', 'lease_seconds': 3600}
+BATCH = {'project_id': 'app', 'idempotency_key': 'batch-1', 'tasks': [
+    {'ref_id': 'root', 'title': 'Root task'}, {'title': 'Child task', 'parent_id': 'root', 'depends_on': ['#0']}]}
+PROPOSAL = {'task_id': 'APP-1', 'title': 'Proposal', 'content': 'Options'}
+REVIEW = {'version': 2, 'revision': 1, 'decision': {'actions': ['approve']}}
+QUEUE = '/api/tasks/ready-queue?'
+CANCEL = {'version': 3, 'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'Out of scope'}}
+DISPATCH = (
+    ('claim', {'project_id': 'app'}, ('POST', '/api/claim-next', {'project_id': 'app', 'view': 'brief'})),
+    ('update_task', {'id': 'APP-1', 'version': 2, 'status': 'review', 'claim_token': 'private'},
+     ('PATCH', '/api/tasks/APP-1', {'version': 2, 'status': 'review'}, 'private')),
+    ('update_task', {'id': 'APP-1', **CANCEL}, ('PATCH', '/api/tasks/APP-1', CANCEL, None)),
+    ('interrupted_tasks', {'project_id': 'app', 'limit': 25},
+     ('GET', '/api/tasks/interrupted?project_id=app&limit=25&compact=true')),
+    ('checkpoint', {'id': 'APP-1', 'claim_token': 'private', 'step': 'Resume here'},
+     ('POST', '/api/tasks/APP-1/checkpoint', {'step': 'Resume here'}, 'private')),
+    ('create_task', COMPLEX, ('POST', '/api/tasks', COMPLEX)),
+    ('update_task', {'id': 'APP-1', 'version': 2, 'complexity': 8, 'claim_token': 'private'},
+     ('PATCH', '/api/tasks/APP-1', {'version': 2, 'complexity': 8}, 'private')),
+    ('project_context', {'id': 'app', 'sections': ['project', 'memories']},
+     ('GET', '/api/projects/app/context?sections=project%2Cmemories')),
+    ('save_document', {**PROPOSAL, 'claim_token': 'private'}, ('POST', '/api/documents', PROPOSAL, 'private')),
+    ('submit_document', {'id': 'DOC-ABC', **REVIEW, 'claim_token': 'private'},
+     ('POST', '/api/documents/DOC-ABC/reviews', {**REVIEW, 'action': 'submit'}, 'private')),
+    ('save_milestone', {'title': 'Model factory'}, ('POST', '/api/milestones', {'title': 'Model factory'})),
+    ('milestones', {'scope': 'workspace'}, ('GET', '/api/milestones?scope=workspace&limit=10&compact=true')),
+    ('next_task', {'project_id': 'app'}, ('POST', '/api/tasks/next', {'project_id': 'app', 'view': 'brief'})),
+    ('next_task', NEXT, ('POST', '/api/tasks/next', {**NEXT, 'view': 'brief'})),
+    ('schedules', {'project_id': 'app', 'enabled': True},
+     ('GET', '/api/schedules?project_id=app&enabled=true&limit=10&compact=true')),
+    ('schedules', {'id': 'APP-S1'}, ('GET', '/api/schedules/APP-S1')),
+    ('create_schedule', NIGHTLY, ('POST', '/api/schedules', NIGHTLY)),
+    ('update_schedule', {'id': 'APP-S1', 'version': 1, 'enabled': False},
+     ('PATCH', '/api/schedules/APP-S1', {'version': 1, 'enabled': False})),
+    ('update_schedule', {'id': 'APP-S1', 'trigger': True}, ('POST', '/api/schedules/APP-S1/trigger', {})),
+    ('search_content', {'q': 'starvation', 'project_id': 'app', 'kind': 'comments'},
+     ('GET', '/api/search?q=starvation&project_id=app&kind=comments&limit=10&compact=true')),
+    ('search_content', {'q': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10},
+     ('GET', '/api/search?q=busy_timeout&kind=documents%2Ccomments&limit=10&compact=true')),
+    ('batch_create_tasks', BATCH, ('POST', '/api/tasks/batch', BATCH)),
+    ('batch_create_tasks', {**BATCH, 'claim_token': 'secret'}, ('POST', '/api/tasks/batch', BATCH, 'secret')),
+    ('diff_document', {'id': 'DOC-1'}, ('GET', '/api/documents/DOC-1/diff')),
+    ('diff_document', {'id': 'DOC-1', 'from_revision': 1, 'to_revision': 3},
+     ('GET', '/api/documents/DOC-1/diff?from_revision=1&to_revision=3')),
+    ('ready_queue', {'project_id': 'app', 'work_type': 'planned', 'limit': 5},
+     ('GET', QUEUE + 'project_id=app&work_type=planned&limit=5&compact=true')),
+    ('ready_queue', {}, ('GET', QUEUE + 'limit=10&compact=true')),
+)
+
 
 class MCP(unittest.TestCase):
     def messages(self, requests: list[dict]) -> list[dict]:
@@ -45,62 +97,20 @@ class MCP(unittest.TestCase):
         self.assertEqual([(o['tool'], o['outcome']) for o in outcomes],
                          [('tasks', 'ok'), ('tasks', 'refused'), ('task', 'error')])
 
-    def test_claim_and_update_map_to_fenced_api(self) -> None:
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('claim',{'project_id':'app'})
-            request.assert_called_with('POST','/api/claim-next',{'project_id':'app'})
-            mcp.call('update_task',{'id':'APP-1','version':2,'status':'review','claim_token':'private'})
-            request.assert_called_with('PATCH','/api/tasks/APP-1',{'version':2,'status':'review'},'private')
-            mcp.call(
-                'update_task',
-                {
-                    'id': 'APP-1',
-                    'version': 3,
-                    'status': 'cancelled',
-                    'cancellation': {'resolution': 'wont_do', 'reason': 'Out of scope'},
-                },
-            )
-            request.assert_called_with(
-                'PATCH',
-                '/api/tasks/APP-1',
-                {
-                    'version': 3,
-                    'status': 'cancelled',
-                    'cancellation': {'resolution': 'wont_do', 'reason': 'Out of scope'},
-                },
-                None,
-            )
-
-    def test_interrupted_and_checkpoint_tools_map_to_api(self) -> None:
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('interrupted_tasks',{'project_id':'app','limit':25})
-            request.assert_called_with('GET','/api/tasks/interrupted?project_id=app&limit=25&compact=true')
-            mcp.call('checkpoint',{'id':'APP-1','claim_token':'private','step':'Resume here'})
-            request.assert_called_with('POST','/api/tasks/APP-1/checkpoint',{'step':'Resume here'},'private')
-        names={t['name']:t for t in mcp.TOOLS}
-        self.assertTrue(names['interrupted_tasks']['annotations']['readOnlyHint'])
-
-    def test_complexity_in_mcp_tools(self) -> None:
-        create_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'create_task')
-        self.assertEqual(create_schema['properties']['complexity']['minimum'], 1)
-        self.assertEqual(create_schema['properties']['complexity']['maximum'], 10)
-        tasks_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'tasks')
-        self.assertEqual(tasks_schema['properties']['complexity']['minimum'], 1)
-        self.assertEqual(tasks_schema['properties']['complexity']['maximum'], 10)
-
+    def test_tools_map_to_api_requests(self) -> None:
         with patch('workbench.mcp.request', return_value={}) as request:
-            mcp.call('create_task', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6})
-            request.assert_called_with(
-                'POST', '/api/tasks', {'project_id': 'app', 'title': 'Task with complexity', 'complexity': 6}
-            )
-
-            mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'complexity': 8, 'claim_token': 'private'})
-            request.assert_called_with('PATCH', '/api/tasks/APP-1', {'version': 2, 'complexity': 8}, 'private')
-
-    def test_project_context_can_request_only_needed_sections(self) -> None:
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('project_context',{'id':'app','sections':['project','memories']})
-            request.assert_called_with('GET','/api/projects/app/context?sections=project%2Cmemories')
+            for tool, arguments, expected in DISPATCH:
+                with self.subTest(tool=tool, arguments=arguments):
+                    mcp.call(tool, arguments)
+                    request.assert_called_with(*expected)
+        tools = {t['name']: t for t in mcp.TOOLS}
+        self.assertFalse({'approve_document', 'reject_document'} & set(tools))
+        reads = ('interrupted_tasks', 'schedules', 'search_content', 'diff_document', 'ready_queue')
+        self.assertTrue(all(tools[name]['annotations']['readOnlyHint'] for name in reads))
+        self.assertFalse(tools['batch_create_tasks']['annotations']['readOnlyHint'])
+        for name in ('create_task', 'tasks'):
+            bounds = tools[name]['inputSchema']['properties']['complexity']
+            self.assertEqual((bounds['minimum'], bounds['maximum']), (1, 10))
 
     def test_agent_loop_is_discoverable_read_only_and_returns_repo_guidance(self) -> None:
         with patch('workbench.mcp.request') as request:
@@ -132,50 +142,6 @@ class MCP(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'size limit'):
                     mcp.call('agent_loop', {})
 
-    def test_document_tools_preserve_review_revision_and_claim_token(self) -> None:
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('save_document',{'task_id':'APP-1','title':'Proposal','content':'Options','claim_token':'private'})
-            request.assert_called_with('POST','/api/documents',{'task_id':'APP-1','title':'Proposal','content':'Options'},'private')
-            mcp.call('submit_document',{'id':'DOC-ABC','version':2,'revision':1,'claim_token':'private','decision':{'actions':['approve']}})
-            request.assert_called_with('POST','/api/documents/DOC-ABC/reviews',{'version':2,'revision':1,'decision':{'actions':['approve']},'action':'submit'},'private')
-        self.assertFalse(any(t['name'] in ('approve_document','reject_document') for t in mcp.TOOLS))
-
-    def test_milestone_tools_allow_workspace_initiatives(self) -> None:
-        save_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'save_milestone')
-        self.assertEqual(save_schema['required'], ['title'])
-        list_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'milestones')
-        self.assertEqual(list_schema['properties']['scope']['enum'], ['project', 'workspace'])
-        with patch('workbench.mcp.request', return_value={}) as request:
-            mcp.call('save_milestone', {'title': 'Model factory'})
-            request.assert_called_with('POST', '/api/milestones', {'title': 'Model factory'})
-            mcp.call('milestones', {'scope': 'workspace'})
-            request.assert_called_with('GET', '/api/milestones?scope=workspace&limit=10&compact=true')
-
-    def test_next_task_tool_definition_and_dispatch(self) -> None:
-        next_schema = next(t['inputSchema'] for t in mcp.TOOLS if t['name'] == 'next_task')
-        self.assertIn('complete_current', next_schema['properties'])
-        self.assertIn('project_id', next_schema['properties'])
-        self.assertIn('milestone_id', next_schema['properties'])
-        self.assertIn('lease_seconds', next_schema['properties'])
-
-        with patch('workbench.mcp.request', return_value={'completed_task': None, 'next_task': None}) as request:
-            mcp.call('next_task', {'project_id': 'app'})
-            request.assert_called_with('POST', '/api/tasks/next', {'project_id': 'app'})
-
-            payload = {
-                'complete_current': {
-                    'id': 'APP-1',
-                    'version': 2,
-                    'claim_token': 'secret-token',
-                    'result': 'Implemented and tested',
-                    'complexity': 3
-                },
-                'project_id': 'app',
-                'lease_seconds': 3600
-            }
-            mcp.call('next_task', payload)
-            request.assert_called_with('POST', '/api/tasks/next', payload)
-
     def test_uninitialized_calls_are_rejected(self) -> None:
         reply=self.messages([{'jsonrpc':'2.0','id':1,'method':'tools/list'}])[0]
         self.assertIn('error',reply)
@@ -190,91 +156,6 @@ class MCP(unittest.TestCase):
         self.assertEqual(headers['x-agent'], 'worker')
         self.assertEqual(headers['x-claim-token'], 'claim-secret')
         self.assertNotIn('authorization', headers)
-
-    def test_schedule_mcp_tools_definitions_and_dispatch(self) -> None:
-        names = {t['name']: t for t in mcp.TOOLS}
-        self.assertIn('schedules', names)
-        self.assertIn('create_schedule', names)
-        self.assertIn('update_schedule', names)
-        self.assertTrue(names['schedules']['annotations']['readOnlyHint'])
-
-        with patch('workbench.mcp.request', return_value={}) as request:
-            mcp.call('schedules', {'project_id': 'app', 'enabled': True})
-            request.assert_called_with('GET', '/api/schedules?project_id=app&enabled=true&limit=10&compact=true')
-
-            mcp.call('schedules', {'id': 'APP-S1'})
-            request.assert_called_with('GET', '/api/schedules/APP-S1')
-
-            mcp.call('create_schedule', {
-                'project_id': 'app',
-                'title': 'Nightly smoke',
-                'priority': 1,
-                'recurrence': {'kind': 'daily', 'time': '02:00'},
-            })
-            request.assert_called_with('POST', '/api/schedules', {
-                'project_id': 'app',
-                'title': 'Nightly smoke',
-                'priority': 1,
-                'recurrence': {'kind': 'daily', 'time': '02:00'},
-            })
-
-            mcp.call('update_schedule', {'id': 'APP-S1', 'version': 1, 'enabled': False})
-            request.assert_called_with('PATCH', '/api/schedules/APP-S1', {'version': 1, 'enabled': False})
-
-            mcp.call('update_schedule', {'id': 'APP-S1', 'trigger': True})
-            request.assert_called_with('POST', '/api/schedules/APP-S1/trigger', {})
-
-    def test_search_content_mcp_tool_definition_and_dispatch(self) -> None:
-        names = {t['name']: t for t in mcp.TOOLS}
-        self.assertIn('search_content', names)
-        self.assertTrue(names['search_content']['annotations']['readOnlyHint'])
-
-        with patch('workbench.mcp.request', return_value={'items': []}) as request:
-            mcp.call('search_content', {'q': 'starvation', 'project_id': 'app', 'kind': 'comments'})
-            request.assert_called_with(
-                'GET', '/api/search?q=starvation&project_id=app&kind=comments&limit=10&compact=true')
-
-            mcp.call('search_content', {'q': 'busy_timeout', 'kind': ['documents', 'comments'], 'limit': 10})
-            request.assert_called_with(
-                'GET', '/api/search?q=busy_timeout&kind=documents%2Ccomments&limit=10&compact=true')
-
-    def test_batch_create_tasks_mcp_tool_definition_and_dispatch(self) -> None:
-        names = {t['name']: t for t in mcp.TOOLS}
-        self.assertIn('batch_create_tasks', names)
-        self.assertFalse(names['batch_create_tasks']['annotations']['readOnlyHint'])
-
-        payload = {
-            'project_id': 'app',
-            'idempotency_key': 'batch-1',
-            'tasks': [
-                {'ref_id': 'root', 'title': 'Root task'},
-                {'title': 'Child task', 'parent_id': 'root', 'depends_on': ['#0']},
-            ],
-        }
-        with patch('workbench.mcp.request', return_value={'items': [], 'count': 2}) as request:
-            mcp.call('batch_create_tasks', payload)
-            request.assert_called_with('POST', '/api/tasks/batch', payload)
-
-            mcp.call('batch_create_tasks', {**payload, 'claim_token': 'secret'})
-            request.assert_called_with('POST', '/api/tasks/batch', payload, 'secret')
-
-    def test_diff_document_mcp_tool_definition_and_dispatch(self) -> None:
-        names={t['name']:t for t in mcp.TOOLS}
-        self.assertTrue(names['diff_document']['annotations']['readOnlyHint'])
-        with patch('workbench.mcp.request',return_value={}) as request:
-            mcp.call('diff_document',{'id':'DOC-1'})
-            request.assert_called_with('GET','/api/documents/DOC-1/diff')
-            mcp.call('diff_document',{'id':'DOC-1','from_revision':1,'to_revision':3})
-            request.assert_called_with('GET','/api/documents/DOC-1/diff?from_revision=1&to_revision=3')
-
-    def test_ready_queue_mcp_tool_definition_and_dispatch(self) -> None:
-        names={t['name']:t for t in mcp.TOOLS}
-        self.assertTrue(names['ready_queue']['annotations']['readOnlyHint'])
-        with patch('workbench.mcp.request',return_value={'items':[]}) as request:
-            mcp.call('ready_queue',{'project_id':'app','work_type':'planned','limit':5})
-            request.assert_called_with('GET','/api/tasks/ready-queue?project_id=app&work_type=planned&limit=5&compact=true')
-            mcp.call('ready_queue',{})
-            request.assert_called_with('GET','/api/tasks/ready-queue?limit=10&compact=true')
 
     def test_bench_101_tool_surface_matches_snapshot_for_schema_version(self) -> None:
         problem=surface_problem(load_snapshot(),live_surface(),MCP_SCHEMA_VERSION)

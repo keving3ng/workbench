@@ -44,6 +44,7 @@ class Blockers(unittest.TestCase):
     def test_legacy_migration_is_repeatable_and_does_not_guess(self) -> None:
         task=self.task()
         with sqlite3.connect(self.path) as db:
+            db.execute('DROP TRIGGER status_mark')
             db.execute('ALTER TABLE tasks DROP COLUMN blocker')
         migrated=Store(self.path)
         self.assertIsNone(migrated.detail(task['id'])['blocker'])

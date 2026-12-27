@@ -32,9 +32,11 @@ AGENT_LOOP_MAX_BYTES = 64 * 1024
 
 LOG = logging.getLogger('workbench.mcp')
 OUTCOME_REPORT_TIMEOUT_SECONDS = 2
+BRIEF = {'view': 'brief'}
+WIDENING_ARGUMENTS = ('comments', 'events', 'full')
 
 def route_request(spec: dict, data: dict) -> object:
-    args = dict(data)
+    args = {**spec.get('query', {}), **data}
     token = args.pop('claim_token',None)
     path = spec['path']
     if '{id}' in path:
@@ -146,11 +148,11 @@ def tool_update_schedule(call: ToolCall) -> object:
 
 def tool_claim(call: ToolCall) -> object:
     key = call.key
-    return request('POST', '/api/tasks/' + key + '/claim' if key else '/api/claim-next', call.args)
+    return request('POST', '/api/tasks/' + key + '/claim' if key else '/api/claim-next', {**call.args, **BRIEF})
 
 
 def tool_next_task(call: ToolCall) -> object:
-    return request('POST', '/api/tasks/next', dict(call.data))
+    return request('POST', '/api/tasks/next', {**call.data, **BRIEF})
 
 
 def whole_seconds(value: object, name: str) -> int:
@@ -368,26 +370,35 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload), flush=True)
 
 
-def report_call_outcome(tool: str, outcome: str) -> None:
+def default_read_size(name: str, params: dict, result: dict) -> tuple[int, ...]:
+    arguments = params.get('arguments') or {}
+    if name != 'task' or result['isError'] or any(arguments.get(key) for key in WIDENING_ARGUMENTS):
+        return ()
+    return (len(result['content'][0]['text']),)
+
+
+def report_call_outcome(tool: str, outcome: str, read_chars: int | None = None) -> None:
+    size = {} if read_chars is None else {'read_chars': read_chars}
     try:
-        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome}, timeout=OUTCOME_REPORT_TIMEOUT_SECONDS)
+        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome, **size},
+                timeout=OUTCOME_REPORT_TIMEOUT_SECONDS)
     except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
         LOG.warning('MCP call outcome not recorded for %s (%s): %s: %s', tool, outcome, type(error).__name__, error)
 
 
 class Session:
-    def __init__(self, report: Callable[[str, str], None] | None = None) -> None:
+    def __init__(self, report: Callable[..., None] | None = None) -> None:
         self.initialized = False
         self.ready = False
         self.listed_version = CATALOG.version
         self.report = report
-        self.outcome: tuple[str, str] | None = None
+        self.outcome: tuple | None = None
 
     def call_tool(self, params: dict) -> dict:
         name = str(params.get('name'))[:TOOL_NAME_LIMIT] or 'unnamed'
         self.outcome = (name, 'refused')
         result = call_tool(params, SCHEMA_PROBE, CATALOG)
-        self.outcome = (name, 'error' if result['isError'] else 'ok')
+        self.outcome = (name, 'error' if result['isError'] else 'ok', *default_read_size(name, params, result))
         return result
 
     def report_outcome(self) -> None:

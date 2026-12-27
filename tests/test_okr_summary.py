@@ -68,4 +68,4 @@ class OkrSummaryTests(unittest.TestCase):
         self.assertEqual([entry['value'] for entry in summary], [float(number) for number in range(60)])
         self.assertEqual(len(build_summary(OKR_SPECS, [], NOW)), len(OKR_SPECS))
         tickets = {spec.ticket for spec in OKR_SPECS}
-        self.assertEqual(('' in tickets, len(tickets)), (False, 20))
+        self.assertEqual(('' in tickets, len(tickets)), (False, 21))

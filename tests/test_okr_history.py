@@ -50,7 +50,10 @@ class OkrHistoryBench212(unittest.TestCase):
         self.assertRaises(Problem, self.store.record_mcp_call, {'tool': 'tasks', 'outcome': 'maybe'}, 'codex')
         row, = self.store.read_okr_history('mcp_call_success_pct')
         self.assertEqual((row['value'], row['detail']), (60.0, {'ok': 3, 'error': 1, 'refused': 1, 'calls': 5}))
-        self.assertEqual([r['value'] for r in self.store.read_okr_history()], [60.0])
+        for chars in (4000, 8000, 40000):
+            self.store.record_mcp_call({'tool': 'task', 'outcome': 'ok', 'read_chars': chars}, 'codex')
+        sizes = [self.store.read_okr_history(f'task_read_tokens_{name}')[0]['value'] for name in ('median', 'p90')]
+        self.assertEqual(sizes, [2000, 10000])
 
     def test_bad_rows_are_refused_with_a_400(self) -> None:
         bad_rows = [

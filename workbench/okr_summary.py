@@ -26,6 +26,8 @@ class OkrSpec:
 ASKS = 'Asks of Kevin'
 ASKS_TICKET = 'BENCH-339'
 ASKS_TARGET = 40
+READ_TARGET = 1500
+READ_FILLS_IN = 'Fills in the day after updated agents read tickets'
 ASKS_FROM = (
     ('leon', 'Leon'),
     ('bullpen', 'Bullpen'),
@@ -82,6 +84,10 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
         ticket='BENCH-329'),
     OkrSpec('MCP call success', 'Agents', '%', 'mcp_call_success_pct', ticket='BENCH-197',
         fills_in='Fills in the day after agents first report their tool calls'),
+    OkrSpec('Default ticket read, median tokens', 'Agents', 'count', 'task_read_tokens_median', READ_TARGET,
+        LOWER_IS_BETTER, ticket='BENCH-344', fills_in=READ_FILLS_IN, graph='task_read_tokens'),
+    OkrSpec('Default ticket read, p90 tokens', 'Agents', 'count', 'task_read_tokens_p90', READ_TARGET,
+        LOWER_IS_BETTER, ticket='BENCH-344', fills_in=READ_FILLS_IN, graph='task_read_tokens'),
     OkrSpec('Changes Bullpen shipped per day', 'Delivery', 'count', 'changes_shipped', 30, HIGHER_IS_BETTER,
         ticket='BENCH-326'),
     OkrSpec('Slot-hours idle with work waiting per day', 'Delivery', 'h', 'bullpen_idle_slot_hours', 4,

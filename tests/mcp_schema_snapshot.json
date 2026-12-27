@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 45,
+  "mcp_schema_version": 46,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -262,6 +262,9 @@
                   "null"
                 ]
               },
+              "context": {
+                "type": "string"
+              },
               "depends_on": {
                 "items": {
                   "type": [
@@ -297,6 +300,28 @@
               },
               "legacy_priority": {
                 "type": "integer"
+              },
+              "links": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "summary": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "when"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               },
               "local_id": {
                 "type": "string"
@@ -441,10 +466,16 @@
         "last_commit_sha": {
           "type": "string"
         },
+        "next": {
+          "type": "string"
+        },
         "progress_summary": {
           "type": "string"
         },
         "step": {
+          "type": "string"
+        },
+        "waiting_for": {
           "type": "string"
         },
         "worktree_path": {
@@ -490,16 +521,110 @@
         "body": {
           "type": "string"
         },
+        "by": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "string"
+        },
+        "do": {
+          "type": "string"
+        },
+        "done": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "fix": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
+        "kind": {
+          "enum": [
+            "progress",
+            "automatic"
+          ],
+          "type": "string"
+        },
+        "learned": {
+          "type": "string"
+        },
+        "left": {
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "when"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "next": {
+          "type": "string"
+        },
+        "proof": {
+          "type": "string"
+        },
+        "replaces": {
+          "type": "integer"
+        },
         "reply_to": {
           "type": "integer"
+        },
+        "saved_at": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "decision",
+            "finding",
+            "handoff",
+            "review",
+            "note",
+            "activity"
+          ],
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "pass",
+            "fail"
+          ],
+          "type": "string"
+        },
+        "waiting_for": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
         }
       },
       "required": [
-        "id",
-        "body"
+        "id"
       ],
       "type": "object"
     },
@@ -507,6 +632,9 @@
       "additionalProperties": false,
       "properties": {
         "id": {
+          "type": "string"
+        },
+        "next": {
           "type": "string"
         },
         "result": {
@@ -517,6 +645,9 @@
         },
         "version": {
           "type": "integer"
+        },
+        "waiting_for": {
+          "type": "string"
         }
       },
       "required": [
@@ -780,6 +911,9 @@
             "null"
           ]
         },
+        "context": {
+          "type": "string"
+        },
         "depends_on": {
           "items": {
             "type": "string"
@@ -812,6 +946,28 @@
         },
         "legacy_priority": {
           "type": "integer"
+        },
+        "links": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "when"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         },
         "milestone_id": {
           "type": [
@@ -950,6 +1106,13 @@
       "additionalProperties": false,
       "properties": {
         "id": {
+          "type": "string"
+        },
+        "revisions": {
+          "enum": [
+            "summary",
+            "all"
+          ],
           "type": "string"
         }
       },
@@ -1639,6 +1802,9 @@
         "id": {
           "type": "string"
         },
+        "next": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -1647,6 +1813,9 @@
             "ready",
             "blocked"
           ],
+          "type": "string"
+        },
+        "waiting_for": {
           "type": "string"
         }
       },
@@ -2045,6 +2214,9 @@
         "id": {
           "type": "string"
         },
+        "next": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -2061,6 +2233,9 @@
         },
         "version": {
           "type": "integer"
+        },
+        "waiting_for": {
+          "type": "string"
         }
       },
       "required": [
@@ -2072,12 +2247,22 @@
     "task": {
       "additionalProperties": false,
       "properties": {
+        "comments": {
+          "enum": [
+            "recent",
+            "all"
+          ],
+          "type": "string"
+        },
         "events": {
           "enum": [
             "summary",
             "full"
           ],
           "type": "string"
+        },
+        "full": {
+          "type": "boolean"
         },
         "id": {
           "type": "string"
@@ -2426,6 +2611,9 @@
             "null"
           ]
         },
+        "context": {
+          "type": "string"
+        },
         "depends_on": {
           "items": {
             "type": "string"
@@ -2450,6 +2638,25 @@
             "null"
           ]
         },
+        "inferred_dependencies": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "labels": {
           "items": {
             "type": "string"
@@ -2458,6 +2665,28 @@
         },
         "legacy_priority": {
           "type": "integer"
+        },
+        "links": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "when"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         },
         "milestone_id": {
           "type": [
@@ -2509,6 +2738,9 @@
             "object",
             "null"
           ]
+        },
+        "next": {
+          "type": "string"
         },
         "parent_id": {
           "type": [
@@ -2582,6 +2814,9 @@
             "object",
             "null"
           ]
+        },
+        "waiting_for": {
+          "type": "string"
         },
         "work_category": {
           "enum": [

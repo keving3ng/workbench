@@ -17,7 +17,7 @@ MAX_ISSUE_NUMBER = 2**31 - 1
 
 Request = Callable[..., object]
 
-_SECRET_PATTERNS = (
+SECRET_PATTERNS = (
     re.compile(r'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----', re.I),
     re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
     re.compile(r'\bxox[baprs]-[A-Za-z0-9-]{10,}\b'),
@@ -46,7 +46,7 @@ class IntakeError(RuntimeError):
 def has_secret(value: object) -> bool:
     if not isinstance(value, str):
         return False
-    if any(pattern.search(value) for pattern in _SECRET_PATTERNS):
+    if any(pattern.search(value) for pattern in SECRET_PATTERNS):
         return True
     for match in _URL_PATTERN.finditer(value):
         raw = match.group(0).rstrip('.,;')

@@ -13,6 +13,7 @@
   "completed_at": null,
   "complexity": null,
   "confidence": null,
+  "context": "",
   "created_at": 1800000000.003,
   "created_by": "human",
   "created_by_authenticated": false,
@@ -38,7 +39,7 @@
   "events": [
     {
       "actor": "human",
-      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"impact\": null, \"confidence\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
+      "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"context\": \"\", \"links\": [], \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"impact\": null, \"confidence\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
       "created_at": 1800000000.004,
       "id": 2,
       "kind": "created",
@@ -59,7 +60,7 @@
     {
       "actor": "agent-one",
       "body": "{\"status\": \"review\", \"result\": \"Done in abc1234.\", \"review_reason\": \"decision\"}",
-      "created_at": 1800000000.014,
+      "created_at": 1800000000.015,
       "id": 4,
       "kind": "updated",
       "project_id": "app",
@@ -69,10 +70,16 @@
   ],
   "id": "APP-1",
   "impact": null,
+  "inferred_depends_on": [],
   "labels": [],
+  "links": [],
   "milestone": null,
   "milestone_id": null,
   "model_selection": null,
+  "now": {
+    "state": "needs_you",
+    "waiting_for": "human review"
+  },
   "number": 1,
   "parent": null,
   "parent_id": null,
@@ -83,7 +90,7 @@
     "description": "",
     "id": "app",
     "instructions": "",
-    "last_activity_at": 1800000000.057,
+    "last_activity_at": 1800000000.059,
     "locations": {
       "mac": "/code/app"
     },
@@ -125,7 +132,7 @@
   "text_edited_by": "human",
   "text_edited_by_authenticated": false,
   "title": "Ship the feature",
-  "updated_at": 1800000000.013,
+  "updated_at": 1800000000.014,
   "updated_by": "agent-one",
   "version": 3,
   "waiting": null,

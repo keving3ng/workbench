@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from workbench import ticket_schema
 from workbench.blockers import BLOCKER_SHAPE, QUESTION_KINDS, QUESTION_OPTIONS_LIMIT
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.result_waits import WAITING_SHAPE, WAITING_STATUS
@@ -134,7 +135,55 @@ DECISION = {
         },
     },
 }
+def field_argument(item: ticket_schema.Field) -> dict:
+    if item.kind == ticket_schema.COMMENT_ID:
+        return {'type': 'integer'}
+    if item.kind == ticket_schema.ENUM:
+        return {'type': 'string', 'enum': list(item.choices)}
+    return {'type': 'string'}
+
+
+def field_arguments(fields: Sequence[ticket_schema.Field]) -> dict:
+    return {item.name: field_argument(item) for item in fields}
+
+
+def object_list(fields: Sequence[ticket_schema.Field], description: str) -> dict:
+    return {
+        'type': 'array',
+        'description': description,
+        'items': {
+            'type': 'object',
+            'properties': field_arguments(fields),
+            'required': [item.name for item in fields if item.required],
+            'additionalProperties': False,
+        },
+    }
+
+
+def comment_arguments() -> dict:
+    found = {}
+    for fields in ticket_schema.COMMENT_SHAPES.values():
+        found.update(field_arguments(fields))
+    activity = field_arguments(ticket_schema.ACTIVITY_FIELDS)
+    return {**found, **activity}
+
+
+def comment_guide() -> str:
+    shapes = [
+        f"{kind} ({', '.join(item.name + ('' if item.required else '?') for item in fields)})"
+        for kind, fields in ticket_schema.COMMENT_SHAPES.items()
+    ]
+    return '; '.join(shapes) + '; activity (kind, text: progress or automatic notes, hidden from default reads)'
+
+
+LINKS = object_list(
+    ticket_schema.LINK_FIELDS,
+    'target is a ticket id, DOC id, URL or path; when says when to read it; summary is required for a URL or path',
+)
+NOW = field_arguments(ticket_schema.NOW_FIELDS)
 FIELDS = {
+    'context': {'type': 'string', 'description': 'What the next agent must know that is not the goal'},
+    'links': LINKS,
     'blocker': BLOCKER,
     'model_selection': MODEL_SELECTION,
     'cancellation': CANCELLATION,
@@ -382,10 +431,16 @@ TOOLS = [
     ),
     tool(
         'task',
-        'Read a task with its project routing context, full conversation, dependencies and current version. '
-        'Other events come as short lines (id, kind, actor, created_at, changed fields); events="full" adds their '
-        'bodies.',
-        {'id': TEXT, 'events': {'type': 'string', 'enum': ['summary', 'full']}},
+        'Read a ticket, short by default: now (state, next, waiting_for), goal, done_when, context, links, result, '
+        'open_question, decisions (recorded human decisions only), findings, handoff, and the version to write with. '
+        'Read this first; open a link only when its "when" applies. omitted lists each left-out part with the '
+        'argument that returns it.',
+        {
+            'id': TEXT,
+            'comments': {'type': 'string', 'enum': ['recent', 'all']},
+            'events': {'type': 'string', 'enum': ['summary', 'full']},
+            'full': {'type': 'boolean'},
+        },
         ['id'],
         True,
     ),
@@ -454,6 +509,11 @@ TOOLS = [
             **{k: v for k, v in FIELDS.items() if k not in ('idempotency_key', 'project_id')},
             'status': {'type': 'string', 'enum': [*FIELDS['status']['enum'], WAITING_STATUS]},
             'waiting': WAITING,
+            **NOW,
+            'inferred_dependencies': object_list(
+                ticket_schema.INFERRED_FIELDS,
+                'Label dependencies this call adds as inferred ordering, not real prerequisites',
+            ),
             'id': TEXT,
             'claim_token': TEXT,
             'retroactive_reason': TEXT,
@@ -475,6 +535,7 @@ TOOLS = [
             'result': TEXT,
             'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
             'reason': TEXT,
+            **NOW,
         },
         ['id', 'result'],
     ),
@@ -490,6 +551,7 @@ TOOLS = [
             'version': FIELDS['version'],
             'result': TEXT,
             'retroactive_reason': TEXT,
+            **NOW,
         },
         ['id'],
     ),
@@ -619,6 +681,7 @@ TOOLS = [
             'last_commit_sha': TEXT,
             'progress_summary': TEXT,
             'step': TEXT,
+            **NOW,
         },
         ['id'],
     ),
@@ -634,13 +697,14 @@ TOOLS = [
         'release',
         'Release your claim. to_status=ready (default) returns it to the queue; to_status=blocked with a structured '
         'blocker parks it. To hand work back to a coordinator without exposing it to the queue, use transfer_claim '
-        'instead. Leave a handoff comment first.',
+        'instead. Leave a handoff comment first and set next.',
         {
             'id': TEXT,
             'claim_token': TEXT,
             'reason': TEXT,
             'to_status': {'type': 'string', 'enum': ['ready', 'blocked']},
             'blocker': BLOCKER,
+            **NOW,
         },
         ['id'],
     ),
@@ -666,10 +730,19 @@ TOOLS = [
     ),
     tool(
         'comment',
-        'Post task context, an agent-to-agent question, evidence, or handoff. reply_to is an optional comment event '
-        'ID on this task.',
-        {'id': TEXT, 'body': TEXT, 'reply_to': {'type': 'integer'}},
-        ['id', 'body'],
+        'Add a typed comment. Required fields by type: ' + comment_guide() + '. Each field is short; long material '
+        'goes in a linked document. Questions for Kevin go in a blocker, not a comment. body is the old untyped '
+        'form and is refused in strict mode.',
+        {
+            'id': TEXT,
+            'type': {'type': 'string', 'enum': list(ticket_schema.COMMENT_TYPES)},
+            **comment_arguments(),
+            'body': TEXT,
+            'reply_to': {'type': 'integer'},
+            'links': LINKS,
+            **NOW,
+        },
+        ['id'],
     ),
     tool(
         'documents',
@@ -686,7 +759,14 @@ TOOLS = [
         },
         read=True,
     ),
-    tool('document', 'Read a document, immutable revisions and review feedback.', {'id': TEXT}, ['id'], True),
+    tool(
+        'document',
+        'Read a document: current content, review feedback and revision numbers. revisions="all" adds the text of '
+        'every revision; diff_document compares two.',
+        {'id': TEXT, 'revisions': {'type': 'string', 'enum': ['summary', 'all']}},
+        ['id'],
+        True,
+    ),
     tool(
         'diff_document',
         'Unified diff between two revisions of a document with added/removed/modified line counts plus title and '
@@ -702,8 +782,9 @@ TOOLS = [
     tool(
         'save_document',
         'Save project knowledge (project_id, optional task_id) or a new revision using id and version. kind=memory '
-        'stores durable project context. Provide title and Markdown content. Include claim_token when the task is '
-        'claimed. New revisions reset approval to draft.',
+        'stores durable project context. Provide title and Markdown content; open with a one-paragraph summary, which '
+        'links show. Include claim_token when the task is claimed; without the claim a kind=document can still be '
+        'attached and is saved as published. New revisions reset approval to draft.',
         {
             'id': TEXT,
             'project_id': TEXT,
@@ -951,8 +1032,10 @@ for listed in TOOLS:
         listed['inputSchema']['properties'].update(LIST_PAGE)
 
 
-def route(method: str, path: str, claim_token: str | None = None) -> dict:
+def route(method: str, path: str, claim_token: str | None = None, query: dict | None = None) -> dict:
     spec = {'method': method, 'path': path}
+    if query:
+        spec['query'] = query
     if claim_token:
         spec['claim_token'] = claim_token
     return spec
@@ -967,7 +1050,7 @@ ROUTES = {
     'comment': route('POST', '/api/tasks/{id}/comments'),
     'create_schedule': route('POST', '/api/schedules'),
     'create_task': route('POST', '/api/tasks'),
-    'document': route('GET', '/api/documents/{id}'),
+    'document': route('GET', '/api/documents/{id}', query={'revisions': 'summary'}),
     'documents': route('GET', '/api/documents'),
     'events': route('GET', '/api/events'),
     'heartbeat': route('POST', '/api/tasks/{id}/heartbeat', 'id'),
@@ -982,7 +1065,7 @@ ROUTES = {
     'release': route('POST', '/api/tasks/{id}/release', 'id'),
     'save_artifact': route('POST', '/api/artifacts', 'task_id'),
     'submit_for_review': route('POST', '/api/tasks/{id}/submit', 'id'),
-    'task': route('GET', '/api/tasks/{id}'),
+    'task': route('GET', '/api/tasks/{id}', query={'view': 'brief'}),
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),

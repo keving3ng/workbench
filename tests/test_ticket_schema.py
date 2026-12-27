@@ -1,0 +1,158 @@
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from workbench.documents import without_revision_text
+from workbench.errors import Problem
+from workbench.mcp_tools import TOOLS
+from workbench.store import Store
+from workbench.ticket_brief import BUDGET_CHARS, ReadOptions
+from workbench.ticket_format import STRICT_ENV, rule_triggers
+from workbench.ticket_schema import WRITE_KEYS
+
+LINK = {'target': 'https://example.com/a', 'when': 'you deploy', 'summary': 'Runbook'}
+MISUSE = (
+    ('comment', {'body': 'free text'}, 'type'),
+    ('comment', {'type': 'other', 'body': 'x'}, 'type'),
+    ('comment', {'type': 'note', 'to': 'codex', 'do': 'x', 'meta': {}}, 'meta'),
+    ('comment', {'type': 'note', 'to': 'codex', 'do': 'x' * 601}, 'do'),
+    ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b'}, 'changes'),
+    ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b', 'changes': 'c', 'replaces': 999}, 'replaces'),
+    ('comment', {'type': 'decision', 'what': 'a', 'by': 'kevin', 'proof': 'trust me'}, 'proof'),
+    ('comment', {'type': 'handoff', 'done': 'a', 'left': 'b', 'saved_at': 'DOC-DEADBEEF'}, 'saved_at'),
+    ('comment', {'type': 'note', 'to': 'a', 'do': 'b', 'links': [{**LINK, 'target': 'APP-99'}]}, 'links[0].target'),
+    ('comment', {'type': 'note', 'to': 'a', 'do': 'b', 'links': [{**LINK, 'note': 'x'}]}, 'links[0].note'),
+    ('comment', {'type': 'activity', 'kind': 'rejected_write', 'text': 'forged'}, 'kind'),
+    ('update', {'status': 'blocked'}, 'blocker'),
+    ('update', {'status': 'review'}, 'status'),
+    ('update', {'status': 'done', 'result': 'trust me'}, 'result'),
+    ('update', {'next': 'x' * 301}, 'next'),
+    ('update', {'mood': 'great'}, 'mood'),
+    ('batch', {'tasks': [{'title': 'x', 'project_id': 'app', 'mood': 'y'}]}, 'tasks[0].mood'),
+)
+RAW_INSERTS = (
+    "INSERT INTO comment_details VALUES({id},'APP-1','other','{{}}','[]',2,1)",
+    "INSERT INTO comment_details VALUES({id},'APP-1','note','{{\"to\":\"a\"}}','[]',2,1)",
+    "INSERT INTO comment_details VALUES({id},'APP-1','note','{{\"to\":\"a\",\"do\":\"b\",\"x\":1}}','[]',2,1)",
+    "INSERT INTO comment_details VALUES(9999,'APP-1',NULL,'{{}}','[]',2,0)",
+    "UPDATE comment_details SET conforms=1", "DELETE FROM comment_details", "UPDATE tasks SET links='{{}}'",
+    "INSERT INTO inferred_dependencies VALUES('APP-1','APP-9','x','a',0)",
+    "INSERT INTO ticket_now VALUES(NULL,'APP-9','a','','a',0,0,1)",
+)
+
+
+TOOL_WRITES = dict.fromkeys(('update_task', 'submit_for_review', 'complete'), 'update_task') | {
+    name: name for name in ('create_task', 'release', 'checkpoint', 'batch_create_tasks')}
+
+
+class TicketSchema(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / 'workbench.db'
+        self.store = Store(self.path)
+        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        self.store.create_task({'project_id': 'app', 'title': 'Parser', 'status': 'ready'}, 'agent')
+
+    def write(self, operation: str, data: dict) -> dict:
+        if operation == 'comment':
+            return self.store.comment('APP-1', data, 'agent')
+        if operation == 'batch':
+            return self.store.batch_create_tasks(data, 'agent')
+        version = self.store.detail('APP-1')['version']
+        return self.store.update_task('APP-1', {**data, 'version': version}, 'agent', '')
+
+    def test_bench_344_strict_mode_refuses_misuse_saves_it_and_warns_otherwise(self) -> None:
+        for operation, data, field in MISUSE:
+            with self.subTest(field=field, data=data), patch.dict(os.environ, {STRICT_ENV: '1'}):
+                with self.assertRaises(Problem) as refused:
+                    self.write(operation, data)
+                self.assertIn(field, [item['field'] for item in refused.exception.details['errors']])
+                saved = refused.exception.details['saved_activity_id']
+                self.assertIn('schema-change', str(refused.exception))
+                with sqlite3.connect(self.path) as db:
+                    self.assertEqual(db.execute('SELECT kind FROM events WHERE id=?', (saved,)).fetchone(),
+                                     ('activity',))
+        self.assertEqual(self.store.detail('APP-1')['status'], 'ready')
+        warned = self.write('comment', {'body': 'free text', 'mood': 'x'})
+        self.assertEqual([item['field'] for item in warned['schema_warnings']], ['type', 'mood'])
+
+        advertised = {tool['name']: set(tool['inputSchema']['properties']) - {'id'} for tool in TOOLS}
+        for name, operation in TOOL_WRITES.items():
+            with self.subTest(tool=name):
+                self.assertLessEqual(advertised[name], set(WRITE_KEYS[operation]))
+
+    def test_bench_344_a_saved_refusal_holds_no_secret_at_any_depth(self) -> None:
+        secret = 'Zq9' * 14 + 'a'
+        data = {'type': 'other', 'claim_token': secret, 'meta': [{'claim_token': 'plain', 'note': f'used {secret}'}],
+                'body': f'wbt_abcdefgh12345678 password: hunter2hunter2 https://u:pw@host/x commit {"a1" * 20}'}
+        with patch.dict(os.environ, {STRICT_ENV: '1'}), self.assertRaises(Problem) as refused:
+            self.write('comment', data)
+        with sqlite3.connect(self.path) as db:
+            saved, stored = db.execute('SELECT e.body,d.fields FROM events e JOIN comment_details d ON d.event_id=e.id '
+                                       'WHERE e.id=?', (refused.exception.details['saved_activity_id'],)).fetchone()
+        for hidden in (secret, 'plain', 'wbt_', 'hunter2', 'u:pw'):
+            self.assertNotIn(hidden, saved + stored)
+        self.assertIn('a1' * 20, saved)
+
+    def test_bench_344_a_bystander_attaches_only_published_documents(self) -> None:
+        self.store.claim({}, 'owner', 'APP-1')
+        data = {'task_id': 'APP-1', 'title': 'Note', 'content': 'seen'}
+        saved = self.store.save_document(data, 'bystander')
+        self.assertEqual((saved['status'], without_revision_text(saved)['revision_count']), ('published', 1))
+        self.assertNotIn('content', without_revision_text(saved)['revisions'][0])
+        with self.assertRaises(Problem):
+            self.store.save_document({**data, 'kind': 'proposal'}, 'bystander')
+
+    def test_bench_344_database_refuses_rows_that_skip_the_application(self) -> None:
+        saved = self.write('comment', {'type': 'note', 'to': 'codex', 'do': 'Wait'})
+        spare = self.write('comment', {'body': 'untyped'})
+        with sqlite3.connect(self.path) as db:
+            for statement in RAW_INSERTS:
+                with self.subTest(statement=statement), self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(statement.format(id=spare['id']))
+            self.assertEqual(db.execute('SELECT event_id FROM comment_details').fetchall(), [(saved['id'],)])
+
+    def test_bench_344_short_read_orders_typed_state_and_stays_in_budget(self) -> None:
+        self.store.create_task({'project_id': 'app', 'title': 'Queue', 'status': 'ready'}, 'agent')
+        self.write('update', {'description': 'goal ' * 900, 'context': 'why', 'depends_on': ['APP-2'],
+                              'inferred_dependencies': [{'id': 'APP-2', 'reason': 'same file'}],
+                              'links': [{'target': 'APP-2', 'when': 'you touch the queue'}]})
+        first = self.write('comment', {'type': 'finding', 'learned': 'old', 'evidence': 'e', 'changes': 'c'})
+        self.write('comment', {'type': 'finding', 'learned': 'new', 'evidence': 'e', 'changes': 'c',
+                               'replaces': first['id']})
+        self.write('comment', {'type': 'decision', 'what': 'Ship it', 'by': 'Kevin', 'proof': 'APP-2'})
+        self.write('comment', {'type': 'activity', 'kind': 'progress', 'text': 'noise', 'next': 'Release'})
+        for number in range(30):
+            self.write('comment', {'body': f'{number} ' + 'history ' * 200})
+        read = self.store.brief('APP-1')
+        self.assertLessEqual(len(json.dumps(read)), BUDGET_CHARS)
+        self.assertEqual(list(read)[:4], ['id', 'version', 'title', 'now'])
+        self.assertEqual((read['now']['state'], read['now']['next'], read['now']['waiting_for']),
+                         ('blocked', 'Release', 'APP-2'))
+        self.assertEqual([item['learned'] for item in read['findings']], ['new'])
+        self.assertEqual((read['links'][0]['summary'], read['depends_on'][0]['inferred']), ('Queue', 'same file'))
+        self.assertNotIn('decisions', read)
+        self.assertTrue({'comments', 'activity', 'events', 'goal'} <= {item['what'] for item in read['omitted']})
+        self.assertGreater(len(self.store.brief('APP-1', ReadOptions(comments='all'))['comments']), 30)
+        self.write('update', {'depends_on': []})
+        self.assertEqual(self.store.detail('APP-1')['inferred_depends_on'], [])
+
+    def test_bench_344_migration_only_adds_and_keeps_old_comments(self) -> None:
+        self.write('comment', {'body': 'written before'})
+        with sqlite3.connect(self.path) as db:
+            for name in rule_triggers():
+                db.execute(f'DROP TRIGGER {name}')
+            for name in ('comment_details', 'ticket_now', 'status_marks', 'inferred_dependencies'):
+                db.execute(f'DROP TABLE {name}')
+            for name in ('context', 'links'):
+                db.execute(f'ALTER TABLE tasks DROP COLUMN {name}')
+            before = db.execute('SELECT * FROM events').fetchall()
+        reopened = Store(self.path)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT * FROM events').fetchall(), before)
+        self.assertEqual(reopened.brief('APP-1')['comments'][0]['text'], 'written before')
