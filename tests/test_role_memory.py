@@ -45,31 +45,17 @@ class RoleMemoryTests(unittest.TestCase):
             self.store.write_role_memory('chief-of-staff', 'Edited by hand.', 'kevin')
         self.assertEqual(refused.exception.status, 403)
 
-    def test_the_generic_path_cannot_create_a_role_document(self) -> None:
-        with self.assertRaises(Problem) as refused:
-            self.store.save_document(
-                {'project_id': 'bench', 'title': 'Role memory: leon', 'kind': 'memory', 'content': 'Planted.'},
-                'leon',
-            )
-        self.assertEqual(refused.exception.status, 403)
-
-    def test_the_generic_path_cannot_plant_a_role_title_with_different_case_or_spacing(self) -> None:
-        with self.assertRaises(Problem) as refused:
-            self.store.save_document(
-                {'project_id': 'bench', 'title': '  role MEMORY: leon ', 'kind': 'memory', 'content': 'Planted.'},
-                'leon',
-            )
-        self.assertEqual(refused.exception.status, 403)
-
-    def test_the_generic_path_cannot_edit_a_role_memory(self) -> None:
+    def test_the_generic_path_cannot_create_plant_or_edit_a_role_memory(self) -> None:
         ids = self.store.role_documents('chief-of-staff', 'kevin')
         memory = self.store.document(self.store.connect(), ids['memory'])
-        with self.assertRaises(Problem) as refused:
-            self.store.save_document(
-                {'version': memory['version'], 'title': memory['title'], 'kind': 'memory', 'content': 'Edited.'},
-                'kevin', key=ids['memory'],
-            )
-        self.assertEqual(refused.exception.status, 403)
+        new = {'project_id': 'bench', 'kind': 'memory', 'content': 'Planted.'}
+        edit = {'version': memory['version'], 'title': memory['title'], 'kind': 'memory', 'content': 'Edited.'}
+        for data, actor, key in (({**new, 'title': 'Role memory: leon'}, 'leon', None),
+                                 ({**new, 'title': '  role MEMORY: leon '}, 'leon', None),
+                                 (edit, 'kevin', ids['memory'])):
+            with self.subTest(title=data['title']), self.assertRaises(Problem) as refused:
+                self.store.save_document(data, actor, key=key)
+            self.assertEqual(refused.exception.status, 403)
 
     def test_a_memory_cannot_be_written_before_the_role_exists(self) -> None:
         with self.assertRaises(Problem) as refused:

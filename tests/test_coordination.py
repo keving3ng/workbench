@@ -164,10 +164,7 @@ class Coordination(unittest.TestCase):
             self.store.claim({}, 'second', ticket['id'])
         with self.assertRaises(Problem):
             self.store.claim({'reason': 'resume'}, 'second', ticket['id'])
-        with self.store.transaction() as db:
-            old=time.time()-301
-            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
-            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+        self.stall(ticket)
         second=self.store.claim({'reason':'Successor picked up the stale P1 claim.'},'second',ticket['id'])
         self.assertEqual(second['claim_owner'],'second')
         self.assertNotEqual(first['claim_token'],second['claim_token'])
@@ -197,23 +194,23 @@ class Coordination(unittest.TestCase):
         self.assertEqual(second['checkpoint']['git_branch'],'fix/one')
         self.assertEqual(second['checkpoint']['last_commit_sha'],'abc123')
 
-    def test_only_p0_p1_can_be_recovered_before_expiry(self) -> None:
-        ticket=self.task(priority=2)
-        self.store.claim({},'first',ticket['id'])
+    def stall(self, ticket: dict) -> None:
         with self.store.transaction() as db:
             old=time.time()-301
             db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
             db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+
+    def test_only_p0_p1_can_be_recovered_before_expiry(self) -> None:
+        ticket=self.task(priority=2)
+        self.store.claim({},'first',ticket['id'])
+        self.stall(ticket)
         with self.assertRaises(Problem):
             self.store.claim({'reason': 'attempt early recovery'}, 'second', ticket['id'])
 
     def test_claim_next_can_recover_stalled_priority_work_with_reason(self) -> None:
         ticket=self.task(priority=0)
         self.store.claim({},'first',ticket['id'])
-        with self.store.transaction() as db:
-            old=time.time()-301
-            db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
-            db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
+        self.stall(ticket)
         recovered=self.store.claim({'project_id':'app','reason':'Taking over the stalled critical task.'},'second')
         self.assertEqual(recovered['id'],ticket['id'])
         self.assertEqual(recovered['claim_owner'],'second')
