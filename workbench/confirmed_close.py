@@ -10,6 +10,14 @@ SPOKEN_KINDS = frozenset({
 })
 
 
+RELEASE_WAIT_ACTION = 'ships with next self-deploy'
+MERGED_WAIT_PROOF = (
+    '## Proof\nchange: {commit} on main, pushed to origin/main\n'
+    "not verified: the live release; Bullpen's release job had not closed the ticket when the commit went live"
+)
+OPEN_CHECK_PROBLEM = 'a check is still open'
+
+
 def asked_fingerprint(asked: dict) -> str:
     bound = [*(asked[name] for name in ASKED_TEXT), sorted(asked['labels'])]
     return hashlib.sha256(json.dumps(bound).encode()).hexdigest()
@@ -36,12 +44,18 @@ def wait_problems(db: sqlite3.Connection, resolution: dict, project_id: str) -> 
         problems.append('the commit is named for another project')
     if condition and condition['kind'] == 'finished_live':
         if condition['open_check']:
-            problems.append('a check is still open')
+            problems.append(OPEN_CHECK_PROBLEM)
         if not condition.get('set_with_authority'):
             problems.append('the wait was not set by a human or by the agent holding the claim')
     if named and not db.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (named,)).fetchone():
         problems.append(f'the named task {named} is not done')
     return problems
+
+
+def waits_only_for_the_release(resolution: dict) -> bool:
+    condition = resolution.get('condition') or {}
+    return (resolution.get('action') == RELEASE_WAIT_ACTION and condition.get('kind') == 'finished_live'
+            and condition.get('proof') == MERGED_WAIT_PROOF.format(commit=condition.get('commit')))
 
 
 def waits_for_these(db: sqlite3.Connection, task: dict, commits: list[str]) -> bool:
@@ -51,7 +65,10 @@ def waits_for_these(db: sqlite3.Connection, task: dict, commits: list[str]) -> b
         wanted and (sha.startswith(wanted) or wanted.startswith(sha)) for sha in commits
     ):
         return False
-    return not wait_problems(db, resolution, task['project_id'])
+    problems = wait_problems(db, resolution, task['project_id'])
+    if waits_only_for_the_release(resolution):
+        problems = [problem for problem in problems if problem != OPEN_CHECK_PROBLEM]
+    return not problems
 
 
 def closed_before(event: sqlite3.Row) -> bool:

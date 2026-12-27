@@ -9,13 +9,13 @@ from unittest import mock
 from proof_fixture import close_record, finished_wait, finished_wait_then_released, release_and_reevaluate
 
 from workbench.auth import exact_token_agent
+from workbench.confirmed_close import MERGED_WAIT_PROOF
 from workbench.errors import Problem
 from workbench.store import BLOCK_EXPIRY_LIMIT, LIVE_RELEASE_WRITERS, Store
 
 DAY = 86400
 LIVE_WAIT = {'owner': 'agent', 'action': 'Wait for the release',
              'condition': {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}}
-
 OTHER_WAIT = {**LIVE_WAIT, 'condition': {**LIVE_WAIT['condition'], 'commit': 'fff9999'}}
 
 
@@ -149,21 +149,29 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bullpen_583_only_the_release_job_closes_a_confirmed_ticket_while_kevin_has_said_nothing(self) -> None:
         asked = dict(title='Work', description='', acceptance='', work_type='planned', labels=[])
-        ids = [self.blocked(cause='dependency')['id'] for _ in range(6)]
+        ids = [self.blocked(cause='dependency')['id'] for _ in range(9)]
+        proof = MERGED_WAIT_PROOF.format(commit='abc1234')
+        merged = {**LIVE_WAIT['condition'], 'kind': 'finished_live', 'proof': proof,
+                  'open_check': True, 'set_with_authority': True}
+        shipping = {'action': 'ships with next self-deploy', 'condition': merged}
+        extras = [{'task_id': ids[1]}, {'condition': OTHER_WAIT['condition']}, shipping,
+                  {**shipping, 'condition': {**merged, 'proof': proof + ' or checked'}}]
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET description='edited' WHERE id=?", (ids[1],))
             db.execute("UPDATE tasks SET labels=? WHERE id=?", (json.dumps(['on\u2011hold']), ids[2]))
             self.store.event(db, ids[3], 'app', 'review_decided', 'human', '{}')
-            for key, extra in zip(ids[4:], [{'task_id': ids[1]}, {'condition': OTHER_WAIT['condition']}], strict=True):
-                wait = self.blocker(cause='dependency', resolution={'owner': 'agent', 'action': 'Wait', **extra})
-                db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(wait), key))
-        asked_of = [asked, asked, {**asked, 'labels': ['on\u2011hold']}, *[asked] * 3]
-        confirmed = {key: {'commits': ['abc1234'], 'asked': text} for key, text in zip(ids, asked_of, strict=True)}
+            for key, extra in zip(ids[4:8], extras, strict=True):
+                wait = json.dumps({'owner': 'agent', 'action': 'Wait', **extra})
+                db.execute("UPDATE tasks SET blocker=json_set(blocker,'$.resolution',json(?)) WHERE id=?", (wait, key))
+        self.store.add_decision({'task_id': ids[8], 'what': 'Ship it?', 'outcome': 'No'}, 'bullpen-leon', False, '7')
+        confirmed = {key: {'commits': ['abc1234'], 'asked': asked} for key in ids}
+        confirmed[ids[2]] = {'commits': ['abc1234'], 'asked': {**asked, 'labels': ['on\u2011hold']}}
         release = dict(commit_sha='abc1234', release_id='rel-9', covers=['abc1234'], confirmed=confirmed)
         self.assertRaises(Problem, self.store.record_live_release, 'app', release, 'claude-mac', False, 'claude-mac')
         written = self.store.record_live_release('app', release, 'bullpen-release', False, 'bullpen-release')
-        statuses = [self.store.detail(key)['status'] for key in ids]
-        self.assertEqual((written['closed'], statuses), (ids[:1], ['done', *['blocked'] * 5]))
+        self.assertEqual((written['closed'], [self.store.detail(key)['status'] for key in ids]),
+                         ([ids[0], ids[6]], ['done', *['blocked'] * 5, 'done', 'review', 'blocked']))
+        self.assertEqual(self.store.record_live_release('app', release, 'x', True, 'bullpen-release')['closed'], [])
 
     def test_bench_252_finishing_the_task_does_not_release_a_commit_wait_whose_commit_is_not_live(self) -> None:
         finishing = self.store.create_task({'project_id': 'app', 'title': 'Finishing', 'status': 'ready'}, 'human')
@@ -195,8 +203,7 @@ class BlockExpiryBench157(unittest.TestCase):
             second = {'commit_sha': 'def5678', 'release_id': 'rel-5', 'covers': ['def5678']}
             written = self.store.record_live_release('app', second, 'release', verified_agent='release')
             self.assertEqual(written['commit_sha'], 'def5678')
-            with self.assertRaises(Problem):
-                self.store.void_live_release(1, 'wrong commit', 'bullpen-leon', verified_agent='bullpen-leon')
+            self.assertRaises(Problem, self.store.void_live_release, 1, 'no', 'bullpen-leon', False, 'bullpen-leon')
 
     def test_bench_252_only_the_release_job_and_the_mac_agent_are_listed_writers(self) -> None:
         release = {'commit_sha': 'abc1234', 'release_id': 'rel-7', 'covers': ['abc1234']}
@@ -206,8 +213,7 @@ class BlockExpiryBench157(unittest.TestCase):
             with self.subTest(actor=actor), self.assertRaises(Problem):
                 self.store.record_live_release('app', release, actor, verified_agent=actor)
         self.store.record_live_release('app', release, 'claude-mac', verified_agent='claude-mac')
-        with self.assertRaises(Problem):
-            self.store.record_live_release('app', release, 'bullpen-release', verified_agent='bullpen')
+        self.assertRaises(Problem, self.store.record_live_release, 'app', release, 'bullpen-release', False, 'bullpen')
 
     def test_bench_252_a_prefix_token_speaks_for_no_agent_so_it_cannot_record_or_void(self) -> None:
         release = {'commit_sha': 'abc1234', 'release_id': 'rel-8', 'covers': ['abc1234']}
@@ -233,8 +239,7 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_252_live_release_records_only_from_writers_and_with_the_commit_listed(self) -> None:
         valid = {'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['abc1234']}
-        with self.assertRaises(Problem):
-            self.store.record_live_release('app', valid, 'stranger')
+        self.assertRaises(Problem, self.store.record_live_release, 'app', valid, 'stranger')
         for bad in ({'commit_sha': 'abc1234', 'release_id': 'rel-2', 'covers': ['def5678']},
                     {'commit_sha': 'ABC1234', 'release_id': 'rel-2', 'covers': ['ABC1234']}):
             with self.subTest(bad=bad), self.assertRaises(Problem):
@@ -261,6 +266,7 @@ class BlockExpiryBench157(unittest.TestCase):
                            'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
+        self.assertRaises(Problem, self.blocked, owner='user', resolution={**LIVE_WAIT, 'owner': 'user'})
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         held, closed = ('review', [], False, 'agent'), ('done', [('agent', 'release')], True, '')
@@ -316,16 +322,9 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual([self.kinds(keys[2]).count('block_expired'), self.kinds(keys[2]).count('auto_done'),
                           self.kinds(keys[3]).count('dependencies_released')], [1, 1, 1])
 
-    def test_bench_252_condition_on_a_user_owned_wait_is_refused(self) -> None:
-        with self.assertRaises(Problem):
-            self.blocked(owner='user', resolution={**LIVE_WAIT, 'owner': 'user'})
-
-    def test_bench_252_agent_wait_without_a_structured_condition_is_warned_not_refused(self) -> None:
-        task = self.blocked()
-        self.assertIn('resolution.condition', task['warnings'][-1])
-
     def test_bench_157_third_expiry_of_the_same_reason_stays_blocked_and_is_listed(self) -> None:
         task = self.blocked()
+        self.assertIn('resolution.condition', task['warnings'][-1], 'bench 252: a wait with no condition is warned')
         for expiry in range(1, BLOCK_EXPIRY_LIMIT + 1):
             if expiry > 1:
                 self.reblock(task['id'], self.blocker())
