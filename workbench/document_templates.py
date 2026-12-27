@@ -1,5 +1,3 @@
-import re
-
 SUMMARY = 'One-paragraph summary.'
 DECISION_QUOTE = 'Reported from Kevin'
 DECISION_SOURCE = 'Source'
@@ -12,13 +10,18 @@ EXAMPLES = {
     DECISION_QUOTE: '> his exact words, nothing else',
     DECISION_SOURCE: 'ticket, document or message id that records them',
 }
-HEADING = re.compile(r'^##[ \t]+(.+?)[ \t]*$', re.MULTILINE)
+HEADING = '## '
 
 
 def sections(content: str) -> dict[str, list[str]]:
-    parts = HEADING.split(content)
-    return {name: [line for line in body.splitlines() if line.strip()]
-            for name, body in zip(parts[1::2], parts[2::2], strict=True)}
+    found: dict[str, list[str]] = {}
+    lines: list[str] = []
+    for line in content.splitlines():
+        if line.startswith(HEADING):
+            lines = found.setdefault(line.removeprefix(HEADING).strip(), [])
+        elif line.strip():
+            lines.append(line)
+    return found
 
 
 def problems(kind: str, content: str) -> list[str]:
