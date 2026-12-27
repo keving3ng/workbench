@@ -121,8 +121,8 @@ class DocumentWorkflow(unittest.TestCase):
                     {'project_id': 'app', 'title': f'General {number}', 'content': content, 'kind': kind}, 'writer',
                 )
                 self.assertEqual((doc['status'], 'template' in doc), ('published', templated))
-                revised = self.store.save_document({'version': doc['version'], 'content': 'v2'}, 'writer', doc['id'])
-                self.assertEqual((revised['revision'], revised['status'], 'template' in revised), (2, expected, kind == 'decision'))
+                new = self.store.save_document({'version': doc['version'], 'content': 'v2'}, 'writer', doc['id'])
+                self.assertEqual((new['revision'], new['status'], 'template' in new), (2, expected, kind == 'decision'))
 
     def test_feedback_required_and_claim_fences_document_writes(self) -> None:
         doc=self.create()
