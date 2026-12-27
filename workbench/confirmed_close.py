@@ -104,7 +104,7 @@ def overtakes_a_human_wait(event: sqlite3.Row) -> bool:
     if event['kind'] != 'updated':
         return False
     try:
-        return not {*ASKED_TEXT, 'labels'}.isdisjoint(json.loads(event['body']))
+        return not {*ASKED_TEXT, 'labels', 'depends_on', 'parent_id'}.isdisjoint(json.loads(event['body']))
     except (TypeError, ValueError, RecursionError):
         return True
 

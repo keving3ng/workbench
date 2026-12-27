@@ -45,8 +45,8 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
     if flags.get('kevin'):
         with test.store.transaction() as db:
             test.store.event(db, task['id'], home, 'review_decided', 'human', '{}')
-    if flags.get('edited'):
-        test.store.update_task(task['id'], {'version': task['version'], 'title': 'Less'}, 'agent', '')
+    if flags.get('edit'):
+        test.store.update_task(task['id'], {'version': task['version'], **flags['edit']}, 'agent', '')
     return test.store.detail(task['id'])
 
 

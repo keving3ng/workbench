@@ -183,8 +183,7 @@ class BlockExpiryBench157(unittest.TestCase):
         waiting = self.blocked(resolution={**LIVE_WAIT, 'task_id': finishing['id']})
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET status='done' WHERE id=?", (finishing['id'],))
-            released = self.store.release_dependants(db, finishing['id'], 'agent')
-        self.assertNotIn(waiting['id'], released)
+            self.assertNotIn(waiting['id'], self.store.release_dependants(db, finishing['id'], 'agent'))
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
 
     def test_bench_252_hold_cleared_wait_goes_ready_only_once_the_label_is_removed(self) -> None:
@@ -280,7 +279,8 @@ class BlockExpiryBench157(unittest.TestCase):
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
             ('bullpen 583: human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', by_human),
             ('bullpen 583: Kevin decided later', 'e4e4444', {'route': 'human', 'kevin': True}, 'e4e4444', human_held),
-            ('bullpen 583: text changed later', 'e5e5555', {'route': 'human', 'edited': True}, 'e5e5555', human_held),
+            ('583: retitled', 'e5e5555', {'route': 'human', 'edit': {'title': 'Less'}}, 'e5e5555', human_held),
+            ('583: deps cleared', 'e7e7777', {'route': 'human', 'edit': {'depends_on': []}}, 'e7e7777', human_held),
             ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
         ]
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
@@ -296,7 +296,7 @@ class BlockExpiryBench157(unittest.TestCase):
             names_first = {**first['blocker']['resolution'], 'task_id': first['id']}
             second = self.store.create_task({'project_id': 'app', 'title': 'Second', 'status': 'blocked', 'blocker':
                 self.blocker(check_after=time.time(), resolution=names_first)}, 'human')
-            self.store.update_task(second['id'], {'version': second['version'], 'depends_on': []}, 'agent', '')
+            self.store.update_task(second['id'], {'version': second['version'], 'depends_on': []}, 'human', '')
             plain = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'task_id': first['id']})
             swept = self.store.expire_blocks(time.time() + DAY + 60)
             if not release_first:
