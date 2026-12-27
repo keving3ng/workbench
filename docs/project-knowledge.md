@@ -16,7 +16,7 @@ The website has Documents & reviews, Memories, and Artifacts views, project filt
 
 ## API and MCP
 
-- `GET /api/projects/{id}/context`: routing, published/approved memory summaries, recent docs and tasks. Read selected document IDs for actual content.
+- `GET /api/projects/{id}/context`: routing, published/approved memory summaries, recent docs and tasks. A project with a page (`page_id`, a `kind=document` with no task) returns routing, the page and memories by default; pass `sections` for the rest. Read selected document IDs for actual content.
 - `GET /api/documents?project_id=app&kind=memory`: search/filter project memory.
 - `GET /api/search?q=...&kind=memory` (MCP `search_content`): full-text search over documents whose kind is `memory` only; `kind=documents` searches every document kind.
 - `POST /api/documents`: supply `project_id`, `kind`, `title`, and `content`; `task_id` is optional. PATCH uses the existing `version` and scope is immutable.

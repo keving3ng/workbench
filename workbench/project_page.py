@@ -24,6 +24,8 @@ def save_pointer(db: sqlite3.Connection, project: str, previous: dict | None, va
 
 
 def current_page(db: sqlite3.Connection, project: str) -> dict | None:
+    if 'page_id' not in {row[1] for row in db.execute('PRAGMA table_info(projects)')}:
+        return None
     found = db.execute(
         'SELECT d.id,d.title,d.status,d.version,d.updated_at,d.content,r.actor AS updated_by '
         'FROM projects p JOIN documents d ON d.id=p.page_id AND d.project_id=p.id '

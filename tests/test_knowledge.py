@@ -75,6 +75,14 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.store.list_documents({'project_id':'app','kind':'memory','q':'pinned'})[0]['id'],doc['id'])
         self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
 
+    def test_bench_345_database_without_the_page_column_reads_and_migrates(self) -> None:
+        with self.store.connect() as db:
+            db.execute('ALTER TABLE projects DROP COLUMN page_id')
+        (self.root / 'agent-backend.json').write_text('{"mode": "frozen"}')
+        self.assertIn('tasks', Store(self.path).project_context('app'))
+        (self.root / 'agent-backend.json').unlink()
+        self.assertEqual('', Store(self.path).project_context('app')['project']['page_id'])
+
     def test_standalone_proposal_review_has_no_fake_task(self) -> None:
         plan = {'project_id': 'app', 'kind': 'proposal', 'title': 'Plan', 'content': 'Compare options'}
         doc = self.store.save_document(plan, 'agent')
@@ -158,24 +166,18 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
 
     def assert_check(self, module: ModuleType, options: list[str], code: int, message: str) -> None:
         error=io.StringIO()
-        with (
-            patch('sys.argv', ['configure_codex', '--check', *options]),
-            redirect_stdout(io.StringIO()),
-            redirect_stderr(error),
-        ):
+        argv = ['configure_codex', '--check', *options]
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()), redirect_stderr(error):
             self.assertEqual(module.main(),code)
         self.assertIn(message,error.getvalue())
 
     def test_onboarding_freeze_blocks_divergent_writes_and_preserves_data(self) -> None:
         module = script('prepare_onboarding')
         out = self.root / 'handoff'
-        self.store.save_document(
-            {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Preserve this'}, 'writer'
-        )
-        with (
-            patch('sys.argv', ['prepare', '--database', str(self.path), '--output', str(out)]),
-            redirect_stdout(io.StringIO()),
-        ):
+        kept = {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Preserve this'}
+        self.store.save_document(kept, 'writer')
+        argv = ['prepare', '--database', str(self.path), '--output', str(out)]
+        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
             module.main()
         with self.assertRaises(Problem):
             self.store.create_task({'project_id': 'app', 'title': 'Divergent local work'}, 'agent')
@@ -205,10 +207,8 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         self.assertEqual({t['status'] for t in self.store.listing({})},{'needs_spec','done'})
         cutover = script('cutover_sources')
         (root / 'TODO.md').write_text('New local edit')
-        with (
-            patch('sys.argv', ['cutover', '--apply', '--url', 'https://workbench.example', '--manifest', str(report)]),
-            self.assertRaises(SystemExit),
-        ):
+        cutover_argv = ['cutover', '--apply', '--url', 'https://workbench.example', '--manifest', str(report)]
+        with patch('sys.argv', cutover_argv), self.assertRaises(SystemExit):
             cutover.main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')
 
