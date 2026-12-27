@@ -8,13 +8,15 @@ from workbench.errors import Problem, require
 TABLE = 'usage_rows'
 UNATTRIBUTED = 'unattributed'
 TOKEN_FIELDS = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
-DETAIL_FIELDS = ('machine', 'model', *TOKEN_FIELDS, 'estimated_cost_usd', 'quality_flags')
+ADDED_COLUMNS = {'run_id': 'TEXT', 'attempt': 'INTEGER', 'model_usage': 'TEXT'}
+DETAIL_FIELDS = ('machine', 'model', *TOKEN_FIELDS, 'estimated_cost_usd', 'quality_flags', *ADDED_COLUMNS)
 SLUG = re.compile(r'[a-z][a-z0-9_-]{0,39}')
 KEY_LIMIT = 300
 SESSION_LIMIT = 200
 TASK_LIMIT = 80
 MODEL_LIMIT = 300
 FLAG_LIMIT = 10
+MODEL_USAGE_LIMIT = 20
 INTERRUPTED = 'interrupted'
 FUTURE_SKEW = timedelta(minutes=10)
 BODY_LIMIT = 16 * 1024
@@ -47,6 +49,10 @@ def ensure_usage_rows_table(db: sqlite3.Connection) -> None:
         )
     ''')
     db.execute(f'CREATE INDEX IF NOT EXISTS {TABLE}_recorded ON {TABLE}(recorded_at)')
+    present = {column[1] for column in db.execute(f'PRAGMA table_info({TABLE})')}
+    for name, column_type in ADDED_COLUMNS.items():
+        if name not in present:
+            db.execute(f'ALTER TABLE {TABLE} ADD COLUMN {name} {column_type}')
 
 
 def text_field(data: dict, field: str, limit: int, optional: bool = False) -> str | None:
@@ -94,6 +100,18 @@ def flags_or_unknown(data: dict) -> str | None:
     return json.dumps(sorted(set(value)))
 
 
+def model_usage_or_unknown(data: dict) -> str | None:
+    value = data.get('model_usage')
+    if value is None:
+        return None
+    require(isinstance(value, dict) and 0 < len(value) <= MODEL_USAGE_LIMIT
+            and all(0 < len(model) <= MODEL_LIMIT and isinstance(counts, dict) for model, counts in value.items()),
+            f'model_usage must map 1 to {MODEL_USAGE_LIMIT} model names to token counts')
+    kept = {model: {field: count_or_unknown(counts, field) for field in TOKEN_FIELDS}
+            for model, counts in value.items()}
+    return json.dumps(kept, sort_keys=True)
+
+
 def recorded_field(data: dict, now: float) -> str:
     value = data.get('recorded_at')
     try:
@@ -130,13 +148,17 @@ def validate_usage_row(data: dict, actor: str, now: float) -> dict:
         **{field: count_or_unknown(data, field) for field in TOKEN_FIELDS},
         'estimated_cost_usd': cost_or_unknown(data),
         'quality_flags': flags_or_unknown(data),
+        'run_id': text_field(data, 'run_id', SESSION_LIMIT, optional=True),
+        'attempt': count_or_unknown(data, 'attempt'),
+        'model_usage': model_usage_or_unknown(data),
         'recorded_at': recorded_field(data, now),
     }
 
 
 def public(row: dict) -> dict:
-    flags = row.get('quality_flags')
-    return {**row, 'quality_flags': json.loads(flags) if flags else flags}
+    decoded = {name: json.loads(row[name]) if row.get(name) else row.get(name)
+               for name in ('quality_flags', 'model_usage')}
+    return {**row, **decoded}
 
 
 def interrupted(flags: str | None) -> bool:

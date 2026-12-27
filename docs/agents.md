@@ -469,7 +469,8 @@ Bullpen reports one Claude usage row per attempt (session) and ticket, or per SD
   `coordinator` or `leon_chat`), `recorded_at` (ISO time with a zone, never more than 10 minutes ahead; late rows
   are fine), and optional `machine`, `model`, `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
   `cache_creation_input_tokens`, `estimated_cost_usd`, `quality_flags` (list of lowercase names such as
-  `partial`). The key must be `session_id:task_id` (`:unattributed` when there is no ticket), optionally followed
+  `partial`), and (BULLPEN-219) `run_id` (text up to 200 characters), `attempt` (whole number) and `model_usage`
+  (object of up to 20 model names, each with the four `*_tokens` counts, null when unknown). The key must be `session_id:task_id` (`:unattributed` when there is no ticket), optionally followed
   by `:turn`, so a genuine retry (a new session) is a new row. Body limit 16 KB.
 - Missing or null counts are stored as unknown, never as zero. Other fields (prompts, credentials) are never stored.
 - 201: stored. 409 `usage_row_duplicate`: the key is already held with the same or less detail. 409

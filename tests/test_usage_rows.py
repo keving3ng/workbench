@@ -161,6 +161,8 @@ class UsageRowsBench237(unittest.TestCase):
             (usage(recorded_at='yesterday'), 400),
             (usage(recorded_at=ago(hours=1)[:-6]), 400),
             (usage(recorded_at=ago(days=-1)), 400),
+            (usage(attempt=-1), 400),
+            (usage(model_usage={'claude-haiku-5-5': {'input_tokens': '1'}}), 400),
             (usage(agent='leon'), 403),
         ]
         for row, status in bad:
@@ -174,6 +176,20 @@ class UsageRowsBench237(unittest.TestCase):
             db.execute('DROP TABLE usage_rows')
         self.store = Store(self.path)
         self.assertEqual(self.post(usage())[0], 201)
+
+    def test_bullpen_219_run_and_model_detail_migrate_in_and_fill_a_row_an_old_sender_wrote(self) -> None:
+        with sqlite3.connect(self.path) as db:
+            for column in ('run_id', 'attempt', 'model_usage'):
+                db.execute(f'ALTER TABLE usage_rows DROP COLUMN {column}')
+        self.store = Store(self.path)
+        self.assertEqual(self.post(usage())[0], 201)
+        counts = {'input_tokens': 1200, 'output_tokens': None, 'cache_read_input_tokens': 9000,
+                  'cache_creation_input_tokens': 800}
+        detail = {'run_id': 'run-1', 'attempt': 2, 'model_usage': {'claude-opus-5-5': counts}}
+        status, filled = self.post(usage(**detail))
+        self.assertEqual((status, filled['reconciled']), (200, ['attempt', 'model_usage', 'run_id']))
+        [stored] = self.read()['items']
+        self.assertEqual({name: stored[name] for name in detail}, detail)
 
 
 if __name__ == '__main__':
