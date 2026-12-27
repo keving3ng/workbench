@@ -424,7 +424,7 @@ is retried once, and goes stale if it blocks the same way again. For any block, 
 third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets
 `keeps_coming_back: true` on the blocker; the Blocked page lists it under "Keeps
 coming back". A wait may name `resolution.condition`, agent-owned only: `{"kind": "commit_live", "project",
-"commit"}` returns it to Ready once a live release record covers the commit (POST /api/live-releases, human sessions and authenticated listed writers only), and `{"kind": "hold_cleared", "label"}` returns it once the ticket no longer carries that label. `{"kind": "finished_live", "project", "commit", "proof", "open_check"}` closes the ticket as done once the commit is live, but only when a human or the agent holding the claim set the wait (Workbench records `set_by` and `set_with_authority`; values sent for them are ignored), no check is open, the proof names the commit, the ticket is not in the `bullpen` project (whoever set the wait), Kevin has neither spoken on the ticket nor been asked about it, no needs-kevin*, hold or human-only label is on it and its prerequisites are done. The close records an `auto_done` event with `via: release` under that agent; otherwise the ticket moves to review attributed to that agent. The release job (`bullpen-release` only) may add `confirmed: {"<ticket>": {"commits": [...], "asked": {title, description, acceptance, work_type, labels}}}` to the live release record: a second agent judged that the shipped commits do what that text asks. Such a ticket closes before waits are reassessed, unless its text changed, someone other than the authenticated creator edited its text or labels last, an agent changed its work_type, it carries a security, hold or human label, Kevin has spoken on it or been asked about it, or its wait has any other open check than the release itself. The response lists what closed in `closed`. On upgrade, blocked agent-owned tickets with neither a date nor a
+"commit"}` returns it to Ready once a live release record covers the commit (POST /api/live-releases, human sessions and authenticated listed writers only), and `{"kind": "hold_cleared", "label"}` returns it once the ticket no longer carries that label. `{"kind": "finished_live", "project", "commit", "proof", "open_check"}` closes the ticket as done once the commit is live, but only when a human or the agent holding the claim set the wait (Workbench records `set_by` and `set_with_authority`; values sent for them are ignored), no check is open, the proof names the commit, the ticket is not in the `bullpen` project (whoever set the wait), Kevin has neither spoken on the ticket nor been asked about it, no needs-kevin*, hold or human-only label is on it and its prerequisites are done. The close records an `auto_done` event with `via: release` under that agent; otherwise the ticket moves to review attributed to that agent. The release job (`bullpen-release` only) may add `confirmed: {"<ticket>": {"commits": [...], "asked": {title, description, acceptance, work_type, labels}}}` to the live release record: a second agent judged that the shipped commits do what that text asks. Such a ticket closes before waits are reassessed, unless its text changed, someone other than the authenticated creator edited its text or labels last, an agent changed its work_type, it carries a security, hold or human label, Kevin has spoken on it or been asked about it, or its wait has any other open check than the release itself. The response lists what closed in `closed`. The same record may carry `removed: ["<sha>", ...]`: commits this release reverted or took out. They stop counting as live on the ticket read (see "Progress stage") until a later release covers them again; waits do not read it. On upgrade, blocked agent-owned tickets with neither a date nor a
 `task_id` get a `check_after` spread evenly over the next 48 hours.
 
 Set `blocker` to null to clear the recorded details. Details may be retained after
@@ -433,6 +433,25 @@ Legacy callers may omit the object; those tickets show “Block reason not recor
 instead of guessing a reason or claiming the user has no action. New browser
 forms guide authors to enter cause, resolution owner and action before saving a
 blocked ticket. This additive schema upgrade preserves existing rows and exports.
+
+### Progress stage (BENCH-354)
+
+`now.stage` on every task read (`?view=brief`, MCP `task` and `claim`, and full detail) says how far the work got. Workbench derives it on each read from existing records, for old tickets too; no caller can set it and it is not a status. `now.stage_from` lists the facts behind it: `fact`, `by` (who recorded it), `at`, `source`, `commit` and `trust`.
+
+| Stage | Record behind it |
+| --- | --- |
+| `not recorded` | No delivery receipt, `finished_live` wait or confirmed close |
+| `built` | The newest record is a delivery receipt from a branch other than the default |
+| `merged` | The newest record is a default-branch delivery receipt or a `finished_live` wait |
+| `live, not confirmed` | A live release record covers that commit and it is still in effect |
+| `merged, no longer live` | A release covered the commit, but a later one lists it in `removed` or rolled back to before it (`built, no longer live` for a branch receipt) |
+| `confirmed` | The release job closed the ticket on a second agent's check, nothing newer was recorded, and the commit is still live |
+
+- `built` and `merged` end in `, reported` when an agent wrote the record: that is its own word, not proof. A healthy receipt with a live URL is still only `merged, reported`. `trust` is `recorded` for a human's record, and for a release record written by someone who never held a claim on the ticket.
+- Only `confirmed` means finished. A ticket can be `done` and still read `live, not confirmed`.
+- Only the newest named commit counts, so rework in progress does not read as live because an older commit is.
+- Release records list what each release added, so they are read in order. A new record whose `commit_sha` is the head of an earlier release is a rollback to it: everything released in between stops counting. Voided records are ignored.
+- A `commit_live` wait may name another ticket's commit, so it is not used.
 
 ### Waiting for results (BENCH-198)
 

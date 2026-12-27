@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from workbench import progress
 from workbench import ticket_schema as schema
 from workbench.errors import Problem, require, string
 from workbench.redaction import redact
@@ -331,7 +332,9 @@ def write_now(db: sqlite3.Connection, task_id: str, data: dict, actor: str) -> N
 
 
 def now_block(db: sqlite3.Connection, task: dict) -> dict:
-    block = {'state': state_of(task)}
+    block = {'state': state_of(task), **progress.stage(db, task)}
+    if 'stage_from' in block:
+        block['stage_from'] = [{**fact, 'at': iso_day(fact['at'])} for fact in block['stage_from']]
     row = db.execute('SELECT * FROM ticket_now WHERE task_id=? ORDER BY id DESC LIMIT 1', (task['id'],)).fetchone()
     if row is not None and row['mark'] == current_mark(db, task['id']):
         block.update({name: row[name] for name in schema.NOW_NAMES if row[name]})

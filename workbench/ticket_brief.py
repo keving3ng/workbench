@@ -269,8 +269,7 @@ def event_rows(view: View) -> list[dict]:
 
 def build(view: View) -> dict:
     task = view.task
-    stored = ticket_format.now_block(view.db, task)
-    now = {key: view.now_text(value) if key in schema.NOW_NAMES else value for key, value in stored.items()}
+    now = {key: view.now_text(value) if key in schema.NOW_NAMES else value for key, value in task['now'].items()}
     values = {
         'id': task['id'],
         'version': task['version'],

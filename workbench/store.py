@@ -934,6 +934,8 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
             db.execute('ALTER TABLE live_releases ADD COLUMN voided_at REAL')
             db.execute('ALTER TABLE live_releases ADD COLUMN voided_by TEXT')
             db.execute('ALTER TABLE live_releases ADD COLUMN void_reason TEXT')
+        if 'removed' not in {r[1] for r in db.execute('PRAGMA table_info(live_releases)')}:
+            db.execute("ALTER TABLE live_releases ADD COLUMN removed TEXT NOT NULL DEFAULT '[]'")
         db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
             id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
             task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
@@ -4363,7 +4365,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     ) -> dict:
         self._require_live_release_writer(actor, human, verified_agent)
         require(isinstance(data, dict), 'Live release must be a JSON object')
-        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers', 'confirmed'})
+        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers', 'removed', 'confirmed'})
         require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")
         commit = str(data.get('commit_sha') or '')
         release_id = str(data.get('release_id') or '').strip()
@@ -4378,20 +4380,26 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             and all(isinstance(item, str) and COMMIT_PATTERN.match(item) for item in covers),
             'covers must list commit_sha and other commits, all as lowercase hex',
         )
+        removed = data.get('removed', [])
+        require(
+            isinstance(removed, list) and commit not in removed
+            and all(isinstance(item, str) and COMMIT_PATTERN.match(item) for item in removed),
+            'removed must list commits this release reverted or removed, as lowercase hex, never commit_sha',
+        )
         listed = sorted(set(covers))
         confirmed = self._confirmed_tickets(data.get('confirmed'), listed, verified_agent)
         with self.transaction() as db:
             self.project(db, project_id)
             now = time.time()
             db.execute(
-                'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,reported_by,reported_at) '
-                'VALUES(?,?,?,?,?,?)',
-                (project_id, commit, release_id, json.dumps(listed), actor, now),
+                'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,removed,reported_by,reported_at) '
+                'VALUES(?,?,?,?,?,?,?)',
+                (project_id, commit, release_id, json.dumps(listed), json.dumps(sorted(set(removed))), actor, now),
             )
             closed = [key for key, named in confirmed.items() if self._close_confirmed(db, key, project_id, *named)]
             self._release_waits_on_new_release(db, project_id, now)
         return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed,
-                'closed': closed}
+                'removed': sorted(set(removed)), 'closed': closed}
 
     @staticmethod
     def _confirmed_tickets(
@@ -4427,7 +4435,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         )
         self.release_dependants(db, key, RELEASE_JOB_AGENT)
         self.event(db, key, project_id, 'auto_done', RELEASE_JOB_AGENT,
-                   json.dumps({'note': AUTO_DONE_NOTE, 'via': 'confirmed_release'}))
+                   json.dumps({'note': AUTO_DONE_NOTE, 'via': 'confirmed_release', 'commits': commits}))
         return True
 
     def _release_waits_on_new_release(self, db: sqlite3.Connection, project_id: str, now: float) -> None:
