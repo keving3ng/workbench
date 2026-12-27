@@ -38,7 +38,6 @@ from workbench.blockers import (
     wait_warnings,
     with_wait_author,
 )
-from workbench.confirmed_close import asked_fingerprint, confirmed_close_allowed, readable_asked
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -91,6 +90,7 @@ from workbench.boardroom import (
 )
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
+from workbench.confirmed_close import asked_fingerprint, confirmed_close_allowed, readable_asked, wait_problems
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
@@ -4410,7 +4410,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     ) -> bool:
         if db.execute('SELECT 1 FROM tasks WHERE id=?', (key,)).fetchone() is None:
             return False
-        if not confirmed_close_allowed(db, self.task(db, key), project_id, judged):
+        if not confirmed_close_allowed(db, self.task(db, key), project_id, commits, judged):
             return False
         now = time.time()
         result = (f"Live in {project_id} at {', '.join(commits)}: Bullpen's release job shipped it and a second "
@@ -4442,11 +4442,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 self._reassess_expired_block(db, current, now)
 
     def _close_problems(self, db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
-        problems = [] if condition['project'] == row['project_id'] else ['the commit is named for another project']
-        if condition['open_check']:
-            problems.append('a check is still open')
-        if not condition.get('set_with_authority'):
-            problems.append('the wait was not set by a human or by the agent holding the claim')
+        resolution = json.loads(row['blocker'] or '{}').get('resolution') or {}
+        problems = wait_problems(db, {**resolution, 'condition': condition}, row['project_id'])
         task = self.task(db, row['id'])
         unfinished = db.execute(
             "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
@@ -4455,9 +4452,6 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         ).fetchone()
         if unfinished:
             problems.append('a prerequisite is not done')
-        named = ((json.loads(row['blocker'] or '{}').get('resolution') or {}).get('task_id') or '').strip().upper()
-        if named and not db.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (named,)).fetchone():
-            problems.append(f'the named task {named} is not done')
         problems += verification_problems(db, {**task, 'result': condition['proof']})
         return problems + self._proof_commit_problems(condition)
 

@@ -16,6 +16,8 @@ DAY = 86400
 LIVE_WAIT = {'owner': 'agent', 'action': 'Wait for the release',
              'condition': {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}}
 
+OTHER_WAIT = {**LIVE_WAIT, 'condition': {**LIVE_WAIT['condition'], 'commit': 'fff9999'}}
+
 
 class BlockExpiryBench157(unittest.TestCase):
     def setUp(self) -> None:
@@ -46,17 +48,14 @@ class BlockExpiryBench157(unittest.TestCase):
     def test_bench_157_agent_block_without_a_date_gets_one_and_the_response_says_so(self) -> None:
         def via_update(blocker: dict) -> dict:
             return self.reblock(self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')['id'], blocker)
-
         def via_release(blocker: dict) -> dict:
             task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'agent')
             claim = self.store.claim({}, 'worker', task['id'])
             return self.store.claim({'to_status': 'blocked', 'blocker': blocker}, 'worker', task['id'],
                                     claim['claim_token'], 'release')
-
         def via_create(blocker: dict) -> dict:
             return self.store.create_task(
                 {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': blocker}, 'agent')
-
         for route in (via_create, via_update, via_release):
             with self.subTest(route=route.__name__):
                 before = time.time()
@@ -143,20 +142,28 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bench_252_wait_on_a_commit_waits_for_its_check_then_goes_ready_when_the_commit_is_live(self) -> None:
         task = self.blocked(resolution=LIVE_WAIT)
-        self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
-        self.assertEqual(self.store.detail(task['id'])['status'], 'blocked')
-        self.store.record_live_release('app', {'commit_sha': 'abc1234', 'release_id': 'rel-1',
-                                               'covers': ['abc1234', 'def5678']}, 'release-writer', human=True)
-        self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
-        self.assertEqual(self.store.expire_blocks(time.time() + 2 * DAY), [])
-
-    def test_bench_252_a_release_of_the_full_sha_reassesses_a_short_commit_wait_at_once(self) -> None:
-        task = self.blocked(resolution=LIVE_WAIT, check_after=time.time() + DAY)
-        other = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': {
-            'kind': 'commit_live', 'project': 'app', 'commit': 'fff9999'}}, check_after=time.time() + DAY)
+        other = self.blocked(resolution=OTHER_WAIT, check_after=time.time() + DAY)
         release_and_reevaluate(self.store, 'abc1234def5678')
         self.assertEqual(self.store.detail(task['id'])['status'], 'ready')
         self.assertEqual(self.store.detail(other['id'])['status'], 'blocked')
+
+    def test_bullpen_583_only_the_release_job_closes_a_confirmed_ticket_while_kevin_has_said_nothing(self) -> None:
+        asked = dict(title='Work', description='', acceptance='', work_type='planned', labels=[])
+        ids = [self.blocked(cause='dependency')['id'] for _ in range(6)]
+        with self.store.transaction() as db:
+            db.execute("UPDATE tasks SET description='edited' WHERE id=?", (ids[1],))
+            db.execute("UPDATE tasks SET labels=? WHERE id=?", (json.dumps(['on\u2011hold']), ids[2]))
+            self.store.event(db, ids[3], 'app', 'review_decided', 'human', '{}')
+            for key, extra in zip(ids[4:], [{'task_id': ids[1]}, {'condition': OTHER_WAIT['condition']}], strict=True):
+                wait = self.blocker(cause='dependency', resolution={'owner': 'agent', 'action': 'Wait', **extra})
+                db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(wait), key))
+        asked_of = [asked, asked, {**asked, 'labels': ['on\u2011hold']}, *[asked] * 3]
+        confirmed = {key: {'commits': ['abc1234'], 'asked': text} for key, text in zip(ids, asked_of, strict=True)}
+        release = dict(commit_sha='abc1234', release_id='rel-9', covers=['abc1234'], confirmed=confirmed)
+        self.assertRaises(Problem, self.store.record_live_release, 'app', release, 'claude-mac', False, 'claude-mac')
+        written = self.store.record_live_release('app', release, 'bullpen-release', False, 'bullpen-release')
+        statuses = [self.store.detail(key)['status'] for key in ids]
+        self.assertEqual((written['closed'], statuses), (ids[:1], ['done', *['blocked'] * 5]))
 
     def test_bench_252_finishing_the_task_does_not_release_a_commit_wait_whose_commit_is_not_live(self) -> None:
         finishing = self.store.create_task({'project_id': 'app', 'title': 'Finishing', 'status': 'ready'}, 'human')

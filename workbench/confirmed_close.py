@@ -26,6 +26,34 @@ def awaits_release(task: dict) -> bool:
     return task['status'] == 'blocked' and blocker.get('cause') == 'dependency' and owner == 'agent'
 
 
+def wait_problems(db: sqlite3.Connection, resolution: dict, project_id: str) -> list[str]:
+    condition = resolution.get('condition')
+    named = (resolution.get('task_id') or '').strip().upper()
+    problems = []
+    if condition and condition['kind'] not in ('commit_live', 'finished_live'):
+        problems.append('the wait is not for a live commit')
+    if condition and condition.get('project') != project_id:
+        problems.append('the commit is named for another project')
+    if condition and condition['kind'] == 'finished_live':
+        if condition['open_check']:
+            problems.append('a check is still open')
+        if not condition.get('set_with_authority'):
+            problems.append('the wait was not set by a human or by the agent holding the claim')
+    if named and not db.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (named,)).fetchone():
+        problems.append(f'the named task {named} is not done')
+    return problems
+
+
+def waits_for_these(db: sqlite3.Connection, task: dict, commits: list[str]) -> bool:
+    resolution = task['blocker']['resolution']
+    wanted = (resolution.get('condition') or {}).get('commit')
+    if resolution.get('condition') and not any(
+        wanted and (sha.startswith(wanted) or wanted.startswith(sha)) for sha in commits
+    ):
+        return False
+    return not wait_problems(db, resolution, task['project_id'])
+
+
 def closed_before(event: sqlite3.Row) -> bool:
     if event['kind'] != 'updated':
         return False
@@ -49,10 +77,14 @@ def kevin_spoke_or_was_asked(db: sqlite3.Connection, task_id: str) -> bool:
     )
 
 
-def confirmed_close_allowed(db: sqlite3.Connection, task: dict, project_id: str, judged: str) -> bool:
+def confirmed_close_allowed(
+    db: sqlite3.Connection, task: dict, project_id: str, commits: list[str], judged: str
+) -> bool:
     if task['project_id'] != project_id or not awaits_release(task) or task.get('dispatch_hold'):
         return False
     if judged != asked_fingerprint(task) or any('security' in key for key in label_keys(task['labels'])):
+        return False
+    if not waits_for_these(db, task, commits):
         return False
     unfinished = db.execute(
         'SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on '
