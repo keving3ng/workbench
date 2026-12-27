@@ -130,7 +130,7 @@ Use the token with subsequent writes. `wb.py` and the MCP adapter keep it for yo
 ```sh
 python3 scripts/wb.py POST /api/tasks/MAP-1/heartbeat '{"lease_seconds":1800}'
 python3 scripts/wb.py GET /api/tasks/MAP-1
-python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"body":"Cache implementation is ready; reviewing offline behavior."}'
+python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"type":"activity","kind":"progress","text":"Cache implementation is ready; reviewing offline behavior."}'
 python3 scripts/wb.py PATCH /api/tasks/MAP-1 '{"version":3,"status":"review","result":"Implemented saved-cafe cache. Evidence: describe checks, files, commit or PR here."}'
 ```
 
@@ -227,8 +227,8 @@ ticket with a `reason`; that is recorded as a recovery.
 ## Coordinate and request infrastructure
 
 ```sh
-python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"body":"Can another agent check the cache schema?"}'
-python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"body":"Schema reviewed; the version bump is needed.","reply_to":12}'
+python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"type":"note","to":"any agent","do":"Check the cache schema."}'
+python3 scripts/wb.py POST /api/tasks/MAP-1/comments '{"type":"note","to":"codex","do":"Bump the schema version.","reply_to":12}'
 python3 scripts/wb.py GET '/api/events?after=0&project_id=map'
 ```
 

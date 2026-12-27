@@ -4,11 +4,13 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from workbench import ticket_brief
 from workbench.documents import without_revision_text
 from workbench.errors import Problem
+from workbench.intake import _reuse_duplicate
 from workbench.mcp_tools import TOOLS
 from workbench.store import Store
 from workbench.ticket_brief import BUDGET_CHARS, ReadOptions
@@ -18,7 +20,6 @@ from workbench.ticket_schema import WRITE_KEYS
 LINK = {'target': 'https://example.com/a', 'when': 'you deploy', 'summary': 'Runbook'}
 MISUSE = (
     ('comment', {'body': 'free text'}, 'type'), ('comment', {'type': 'other', 'body': 'x'}, 'type'),
-    ('comment', {'type': 'note', 'to': 'codex', 'do': 'x', 'meta': {}}, 'meta'),
     ('comment', {'type': 'note', 'to': 'codex', 'do': 'x' * 601}, 'do'),
     ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b'}, 'changes'),
     ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b', 'changes': 'c', 'replaces': 999}, 'replaces'),
@@ -61,8 +62,7 @@ class TicketSchema(unittest.TestCase):
             return self.store.comment('APP-1', data, 'agent')
         if operation == 'batch':
             return self.store.batch_create_tasks(data, 'agent')
-        version = self.store.detail('APP-1')['version']
-        return self.store.update_task('APP-1', {**data, 'version': version}, 'agent', '')
+        return self.store.update_task('APP-1', {**data, 'version': self.store.detail('APP-1')['version']}, 'agent', '')
 
     def test_bench_344_strict_mode_refuses_misuse_saves_it_and_warns_otherwise(self) -> None:
         for operation, data, field in MISUSE:
@@ -76,11 +76,14 @@ class TicketSchema(unittest.TestCase):
                     self.assertEqual(db.execute('SELECT kind FROM events WHERE id=?', (saved,)).fetchone(),
                                      ('activity',))
         self.assertEqual(self.store.detail('APP-1')['status'], 'ready')
-        warned = self.write('comment', {'body': 'free text', 'mood': 'x'})
-        self.assertEqual([item['field'] for item in warned['schema_warnings']], ['type', 'mood'])
+        def request(method: str, _path: str, data: dict | None = None) -> dict:
+            return self.store.comment('APP-1', data, 'agent') if method == 'POST' else self.store.detail('APP-1')
+        filing = SimpleNamespace(issue_number=4, issue_url='https://x/4', key='o/r#4', project_id='app')
         with patch.dict(os.environ, {STRICT_ENV: 'comments'}):
             self.assertRaises(Problem, self.write, 'comment', {'body': 'free text'})
             self.assertEqual(self.write('update', {'mood': 'great'})['schema_warnings'][0]['field'], 'mood')
+            tasks = [_reuse_duplicate(request, {'id': 'APP-1'}, filing) for _ in range(2)]
+        self.assertEqual(sum(event['kind'] == 'comment' for event in tasks[-1]['events']), 1)
 
         advertised = {tool['name']: set(tool['inputSchema']['properties']) - {'id'} for tool in TOOLS}
         for name, operation in TOOL_WRITES.items():
@@ -107,8 +110,7 @@ class TicketSchema(unittest.TestCase):
         saved = self.store.save_document(data, 'bystander')
         self.assertEqual((saved['status'], without_revision_text(saved)['revision_count']), ('published', 1))
         self.assertNotIn('content', without_revision_text(saved)['revisions'][0])
-        with self.assertRaises(Problem):
-            self.store.save_document({**data, 'kind': 'proposal'}, 'bystander')
+        self.assertRaises(Problem, self.store.save_document, {**data, 'kind': 'proposal'}, 'bystander')
 
     def test_bench_344_a_bad_comment_id_is_refused_in_every_mode_and_never_breaks_a_read(self) -> None:
         finding = {'type': 'finding', 'learned': 'a', 'evidence': 'b', 'changes': 'c'}

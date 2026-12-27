@@ -503,10 +503,11 @@ def _reuse_duplicate(request: Request, task: dict, filing: _Filing) -> dict:
         f'deduplication key `{filing.key}`.'
     )
     current = request('GET', '/api/tasks/' + quote(task['id'], safe=''))
-    exists = any(event.get('kind') == 'comment' and provenance == (event.get('body') or '')
+    exists = any(event.get('kind') == 'comment' and provenance in (event.get('body') or '')
                  for event in current.get('events', [])) if isinstance(current, dict) else False
     if not exists:
-        request('POST', '/api/tasks/' + quote(task['id'], safe='') + '/comments', {'body': provenance})
+        note = {'type': 'note', 'to': 'the next agent', 'do': provenance}
+        request('POST', '/api/tasks/' + quote(task['id'], safe='') + '/comments', note)
     return _verify_duplicate_provenance(request, task['id'], filing.project_id, filing.key, filing.issue_url)
 
 
