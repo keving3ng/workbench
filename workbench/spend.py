@@ -277,7 +277,7 @@ def spend_report(db: sqlite3.Connection, now: float) -> dict:
             'equivalent': 'What the same tokens would cost at API list price. Not a bill. Bullpen uses the cost '
                           'the Claude Agent SDK reported for each run; Mac usage is priced from the table here.',
             'paid': 'Subscriptions spread evenly over the days of each month, plus OpenRouter charges. Never added '
-                    'to the equivalent figure. Plan tiers and start dates before 27 Dec are assumed, '
-                    'not read from bills.',
+                    'to the equivalent figure. Plan prices and tiers, and start dates before 27 Dec, are '
+                    'assumptions, not read from bills. Tell Claude if one is wrong.',
         },
     }

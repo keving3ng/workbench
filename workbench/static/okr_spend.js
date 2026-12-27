@@ -255,9 +255,10 @@
 
 	function paidNote(period) {
 		if (!period.paid.length) return "Nothing paid in this period.";
-		return period.paid
+		const items = period.paid
 			.map((item) => `${item.name} ${formatUsd(item.usd)}`)
 			.join(" · ");
+		return `${items}. Plan prices are assumed, not read from bills.`;
 	}
 
 	function renderHeadline(period) {
