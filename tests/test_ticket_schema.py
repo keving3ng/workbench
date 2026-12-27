@@ -137,6 +137,7 @@ class TicketSchema(unittest.TestCase):
             self.assertIn(value, shown)
         self.assertIn('now', [item['what'] for item in read['omitted']])
         self.assertEqual(self.store.brief('APP-1', ReadOptions(full=True))['now']['next'], step)
+        self.assertTrue(ticket_brief.iso_time(1e20).startswith('9999-'))
 
     def test_bench_344_a_reviewed_decision_shows_what_kevin_saw_and_answered(self) -> None:
         data = {'task_id': 'APP-1', 'title': 'Pick a host', 'content': 'c', 'kind': 'proposal'}

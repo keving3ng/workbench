@@ -24,6 +24,8 @@ BLOCKER_SHAPE = (
     'optional "check_after"}. Send null to clear it.'
 )
 
+LAST_SHOWN = 253402300799
+
 def check_after_time(value: object) -> float | None:
     if value is None:
         return None
@@ -41,7 +43,7 @@ def check_after_time(value: object) -> float | None:
     return float(value)
 
 def iso_time(seconds: float) -> str:
-    return datetime.fromtimestamp(seconds, UTC).isoformat(timespec='seconds').replace('+00:00', 'Z')
+    return datetime.fromtimestamp(min(seconds, LAST_SHOWN), UTC).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 def check_after_warning(raw: object, blocker: dict | None) -> str:
     if not blocker or blocker.get('check_after') is None or not isinstance(raw, dict) or raw.get('check_after'):
