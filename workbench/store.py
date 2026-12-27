@@ -2008,7 +2008,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                     int(require_proof),
                 ),
             )
-            project_page.save_pointer(db, key, values)
+            project_page.save_pointer(db, key, previous, values)
             category = work_categories.save_default(db, ('projects', key), previous, values, actor == HUMAN_ACTOR)
             self.event(db, None, key, 'project_updated' if previous else 'project_created', actor, key)
             if category != (previous or {}).get('work_category'):

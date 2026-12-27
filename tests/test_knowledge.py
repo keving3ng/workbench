@@ -46,7 +46,12 @@ class Knowledge(unittest.TestCase):
         self.assertEqual({'project', 'page', 'memories', 'usage'}, set(context))
         self.assertEqual(('later', 'other'), (context['page']['content'], context['page']['updated_by']))
         self.assertIn('tasks', self.store.project_context('app', ['tasks']))
+        with self.store.transaction() as db:
+            db.execute("UPDATE documents SET kind='memory' WHERE id=?", (page['id'],))
+        self.store.save_project({'id': 'app', 'name': 'Renamed'}, 'worker')
+        self.assertNotIn('page', self.store.project_context('app'))
 
+    def test_standalone_memory_context_versions_and_export(self) -> None:
         doc = self.store.save_document(
             {'project_id': 'app', 'kind': 'memory', 'title': 'Build convention', 'source': {'path': 'MEMORY.md'},
              'content': 'Use the local toolchain.\n'}, 'agent',
@@ -62,10 +67,8 @@ class Knowledge(unittest.TestCase):
             focused=self.store.project_context('app',['project','memories'])
         self.assertEqual(set(focused),{'project','memories','usage'})
         self.assertEqual(focused['memories'][0]['id'],doc['id'])
-        edited = self.store.save_document(
-            {'version': doc['version'], 'title': doc['title'], 'content': 'Use the pinned toolchain.\n'}, 'agent',
-            doc['id'],
-        )
+        change = {'version': doc['version'], 'title': doc['title'], 'content': 'Use the pinned toolchain.\n'}
+        edited = self.store.save_document(change, 'agent', doc['id'])
         self.assertEqual(edited['revisions'][1]['content'],'Use the local toolchain.\n')
         with self.assertRaises(Problem):
             self.store.save_document({'version': 1, 'content': 'Stale', 'title': 'Build'}, 'other', doc['id'])
@@ -78,7 +81,8 @@ class Knowledge(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.review_document(doc['id'], {'action': 'publish', 'version': 1, 'revision': 1}, 'agent')
         submitted=self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'agent')
-        approved=self.store.review_document(doc['id'],{'action':'approve','version':submitted['version'],'revision':1},'human',human=True)
+        approval = {'action': 'approve', 'version': submitted['version'], 'revision': 1}
+        approved=self.store.review_document(doc['id'], approval, 'human', human=True)
         self.assertEqual(approved['status'], 'approved')
         self.assertEqual(self.store.listing({}), [])
 
@@ -101,11 +105,8 @@ class Knowledge(unittest.TestCase):
 
     def test_local_adapter_provides_same_agent_operations(self) -> None:
         with patch.dict(os.environ,{'WORKBENCH_DB':str(self.path),'WORKBENCH_AGENT':'local-worker'}):
-            doc = request(
-                'POST',
-                '/api/documents',
-                {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Remember this'},
-            )
+            body = {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Remember this'}
+            doc = request('POST', '/api/documents', body)
             self.assertEqual(request('GET','/api/projects/app/context')['memories'][0]['id'],doc['id'])
             self.assertEqual(request('GET','/api/documents/'+doc['id'])['content'],'Remember this')
 

@@ -12,9 +12,9 @@ def add_column(db: sqlite3.Connection, project_columns: set[str]) -> None:
         db.execute("ALTER TABLE projects ADD COLUMN page_id TEXT NOT NULL DEFAULT ''")
 
 
-def save_pointer(db: sqlite3.Connection, project: str, values: dict) -> None:
+def save_pointer(db: sqlite3.Connection, project: str, previous: dict | None, values: dict) -> None:
     page_id = string(values, 'page_id', limit=PAGE_ID_LIMIT)
-    if page_id:
+    if page_id and page_id != (previous or {}).get('page_id'):
         found = db.execute(
             "SELECT 1 FROM documents WHERE id=? AND project_id=? AND kind='document' AND task_id IS NULL",
             (page_id, project),
@@ -25,9 +25,10 @@ def save_pointer(db: sqlite3.Connection, project: str, values: dict) -> None:
 
 def current_page(db: sqlite3.Connection, project: str) -> dict | None:
     found = db.execute(
-        'SELECT d.id,d.title,d.version,d.updated_at,d.content,r.actor AS updated_by '
+        'SELECT d.id,d.title,d.status,d.version,d.updated_at,d.content,r.actor AS updated_by '
         'FROM projects p JOIN documents d ON d.id=p.page_id AND d.project_id=p.id '
-        'JOIN document_revisions r ON r.document_id=d.id AND r.revision=d.revision WHERE p.id=?',
+        'JOIN document_revisions r ON r.document_id=d.id AND r.revision=d.revision WHERE p.id=? '
+        "AND d.kind='document' AND d.task_id IS NULL AND d.status NOT IN ('rejected','changes_requested')",
         (project,),
     ).fetchone()
     return {**dict(found), 'note': PAGE_NOTE} if found else None
