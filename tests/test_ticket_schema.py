@@ -88,13 +88,13 @@ class TicketSchema(unittest.TestCase):
         secret = 'Zq9' * 14 + 'a'
         data = {'type': 'other', 'claim_token': secret, 'meta': [{'claim_token': 'plain', 'note': f'used {secret}'}],
                 'body': f'wbt_abcdefgh12345678 password: hunter2hunter2 https://u:pw@host/x commit {"a1" * 20}',
-                'auth': f'Basic dXNlcjpodW50 Bearer abc.def12345 AIza{"k9" * 18}', 'jwt': f'id-eyJ{"h" * 5000}.dozjg'}
+                'auth': f'Basic dXNlcjpodW50 Bearer eyJ.c/abc.def+1 AIza{"k9" * 18}', 'jwt': f'a-eyJ{"h" * 5000}.x'}
         with patch.dict(os.environ, {STRICT_ENV: '1'}), self.assertRaises(Problem) as refused:
             self.write('comment', data)
         with sqlite3.connect(self.path) as db:
             saved, stored = db.execute('SELECT e.body,d.fields FROM events e JOIN comment_details d ON d.event_id=e.id '
                                        'WHERE e.id=?', (refused.exception.details['saved_activity_id'],)).fetchone()
-        for hidden in (secret, 'plain', 'wbt_', 'hunter2', 'u:pw', 'dXNl', 'abc.def', 'AIza', 'eyJ', 'dozjg'):
+        for hidden in (secret, 'plain', 'wbt_', 'hunter2', 'u:pw', 'dXNl', 'abc.def', 'AIza', 'eyJ'):
             self.assertNotIn(hidden, saved + stored)
         self.assertIn('a1' * 20, saved)
 

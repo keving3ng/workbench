@@ -10,13 +10,13 @@ PRIVATE_KEY_BLOCK = re.compile(
 )
 TOKEN_SHAPES = (
     PRIVATE_KEY_BLOCK,
-    re.compile(r'(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*eyJ[A-Za-z0-9_.-]*'),
     re.compile(r'(?<=authorization: )(?:basic|bearer|token)\s+[^\s"\',}]+', re.I),
     re.compile(r'\bbearer\s+[A-Za-z0-9._~+/=-]{8,}', re.I),
     re.compile(r'\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}'),
     re.compile(r'AIza[0-9A-Za-z_-]{30,}'),
     re.compile(r'wbt_[A-Za-z0-9_-]{8,}'),
     re.compile(r'\bsk-[A-Za-z0-9_-]{20,}'),
+    re.compile(r'(?<![A-Za-z0-9_.~+/=-])[A-Za-z0-9_.~+/=-]*eyJ[A-Za-z0-9_.~+/=-]*'),
     re.compile(r'(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{0,42}[A-Z])(?=[A-Za-z0-9_-]{0,42}[a-z])'
                r'[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])'),
     re.compile(r'(?:token|secret|password|passwd|api[_-]?key)["\']?\s*[:=]\s*["\']?[^\s"\',}]{8,}', re.I),
