@@ -169,6 +169,7 @@ from workbench.statuses import (
     status_input,
 )
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
+from workbench.text_author import TEXT_AUTHOR_FIELDS, backfill_text_authors
 from workbench.throughput import shipped_per_day_report
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
@@ -833,6 +834,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             self.schema_version=13
             self.migrate_reevaluate_reviews(db)
             self.migrate_major_initiatives(db)
+            backfill_text_authors(db)
             require(
                 not db.execute('PRAGMA foreign_key_check').fetchall(), 'Database migration has invalid references', 500
             )
@@ -3086,10 +3088,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def _record_text_author(self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool) -> None:
         old, values = change.old, change.values
         key = old['id']
-        text_fields = ('title', 'description', 'acceptance', 'context', 'links')
-        text_changed = any(values[field] != old[field] for field in text_fields)
-        labels_changed = values['labels'] != old['labels']
-        if text_changed or labels_changed:
+        if any(values[field] != old[field] for field in TEXT_AUTHOR_FIELDS):
             chain_intact = old['text_edited_by_authenticated'] == 1 and old['text_edited_by'] == old['created_by']
             trusted_change = chain_intact and authenticated and actor == old['created_by']
             db.execute(

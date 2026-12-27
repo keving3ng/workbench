@@ -14,7 +14,7 @@
   "complexity": null,
   "confidence": null,
   "context": "",
-  "created_at": 1800000000.003,
+  "created_at": 1800000000.004,
   "created_by": "human",
   "created_by_authenticated": false,
   "decisions": [],
@@ -40,7 +40,7 @@
     {
       "actor": "human",
       "body": "{\"title\": \"Ship the feature\", \"description\": \"Build it.\", \"acceptance\": \"It works.\", \"context\": \"\", \"links\": [], \"status\": \"ready\", \"priority\": 2, \"labels\": [], \"result\": \"\", \"work_type\": \"planned\", \"work_category\": null, \"complexity\": null, \"impact\": null, \"confidence\": null, \"depends_on\": [], \"blocker\": null, \"model_selection\": null, \"cancellation\": null, \"parent_id\": null, \"milestone_id\": null}",
-      "created_at": 1800000000.004,
+      "created_at": 1800000000.005,
       "id": 2,
       "kind": "created",
       "project_id": "app",
@@ -50,7 +50,7 @@
     {
       "actor": "agent-one",
       "body": "claim",
-      "created_at": 1800000000.008,
+      "created_at": 1800000000.009,
       "id": 3,
       "kind": "claim",
       "project_id": "app",
@@ -60,7 +60,7 @@
     {
       "actor": "agent-one",
       "body": "{\"status\": \"review\", \"result\": \"Done in abc1234.\", \"review_reason\": \"decision\"}",
-      "created_at": 1800000000.015,
+      "created_at": 1800000000.016,
       "id": 4,
       "kind": "updated",
       "project_id": "app",
@@ -86,11 +86,11 @@
   "priority": 2,
   "project": {
     "active_tasks": 5,
-    "created_at": 1800000000.001,
+    "created_at": 1800000000.002,
     "description": "",
     "id": "app",
     "instructions": "",
-    "last_activity_at": 1800000000.059,
+    "last_activity_at": 1800000000.06,
     "locations": {
       "mac": "/code/app"
     },
@@ -101,7 +101,7 @@
     "resume_on": "",
     "status": "active",
     "status_reason": "",
-    "updated_at": 1800000000.001,
+    "updated_at": 1800000000.002,
     "work_category": null
   },
   "project_id": "app",
@@ -133,7 +133,7 @@
   "text_edited_by": "human",
   "text_edited_by_authenticated": false,
   "title": "Ship the feature",
-  "updated_at": 1800000000.014,
+  "updated_at": 1800000000.015,
   "updated_by": "agent-one",
   "version": 3,
   "waiting": null,

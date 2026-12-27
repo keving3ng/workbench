@@ -7,12 +7,10 @@ from workbench.store import Store
 
 class LatestTextAuthor(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.directory.name) / 'db')
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Store(Path(directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def create(self, fields: dict) -> dict:
         return self.store.create_task({'project_id': 'app', **fields}, 'human', authenticated=True)
@@ -25,49 +23,51 @@ class LatestTextAuthor(unittest.TestCase):
         detail = self.store.detail(task['id'])
         return (detail['text_edited_by'], detail['text_edited_by_authenticated'])
 
-    def test_a_created_ticket_records_its_creator_and_their_own_authenticated_edit_keeps_it(self) -> None:
+    def test_creator_edits_and_non_text_changes_keep_the_marker(self) -> None:
         task = self.create({'title': 'Tidy copy'})
-        self.assertEqual(self.marker(task), ('human', True))
-        self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
-        self.assertEqual(self.marker(task), ('human', True))
-
-    def test_a_text_change_by_another_actor_is_not_trusted_whether_or_not_they_authenticated(self) -> None:
-        for authenticated in (False, True):
-            task = self.create({'title': 'Tidy copy'})
-            self.edit(task, {'title': 'Tidy the copy'}, 'someone-else', authenticated)
-            self.assertEqual(self.marker(task), ('someone-else', False), f'authenticated={authenticated}')
-
-    def test_a_change_that_leaves_the_text_alone_keeps_the_text_author(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
+        task = self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
         self.edit(task, {'priority': 1}, 'someone-else', False)
-        self.assertEqual(self.marker(task)[0], 'human')
-
-    def test_a_later_edit_by_the_creator_cannot_launder_another_authors_text(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        bumped = self.edit(task, {'description': 'Reworded by someone else'}, 'someone-else', False)
-        self.edit(bumped, {'title': 'Tidy the copy'}, 'human', True)
-        self.assertEqual(self.marker(task), ('human', False))
-
-    def test_a_label_change_by_someone_else_breaks_the_trust_chain(self) -> None:
-        task = self.create({'title': 'Tidy copy', 'labels': ['needs-review']})
-        self.edit(task, {'labels': []}, 'someone-else', False)
-        self.assertEqual(self.marker(task), ('someone-else', False))
-
-    def test_a_compact_list_reports_the_flag_as_a_boolean(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        self.edit(task, {'title': 'Tidy the copy'}, 'human', True)
-        rows = self.store.listing_page({'compact': '1', 'project_id': 'app'})['items']
-        flags = [row.get('text_edited_by_authenticated') for row in rows if row['id'] == task['id']]
-        self.assertEqual(len(flags), 1)
-        self.assertIs(flags[0], True)
-
-    def test_the_server_pausing_a_project_keeps_the_marker(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
+        self.assertEqual(self.marker(task), ('human', True))
+        row = self.store.listing_page({'compact': '1', 'project_id': 'app'})['items'][0]
+        self.assertIs(row['text_edited_by_authenticated'], True)
         self.store.save_project({'id': 'app', 'name': 'App', 'status': 'paused'}, 'human')
-        self.assertEqual(self.store.detail(task['id'])['labels'], ['paused-project'])
         self.assertEqual(self.marker(task), ('human', True))
 
-    def test_adding_the_paused_label_by_hand_clears_the_marker(self) -> None:
-        task = self.create({'title': 'Tidy copy'})
-        self.edit(task, {'labels': ['paused-project']}, 'someone-else', False)
-        self.assertEqual(self.marker(task), ('someone-else', False))
+    def test_a_text_or_label_change_by_another_actor_is_not_trusted_or_laundered(self) -> None:
+        for change, authenticated in (
+            ({'title': 'Tidy the copy'}, False), ({'title': 'Tidy the copy'}, True),
+            ({'labels': []}, False), ({'labels': ['paused-project']}, False),
+        ):
+            task = self.create({'title': 'Tidy copy', 'labels': ['needs-review']})
+            bumped = self.edit(task, change, 'someone-else', authenticated)
+            self.assertEqual(self.marker(task), ('someone-else', False), f'{change} {authenticated}')
+            self.edit(bumped, {'description': 'Reworded'}, 'human', True)
+            self.assertEqual(self.marker(task), ('human', False))
+
+    def forget_authors(self, *statements: tuple) -> None:
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET text_edited_by=NULL,text_edited_by_authenticated=NULL')
+            for statement in statements:
+                db.execute(*statement)
+        self.store = Store(self.store.path)
+
+    def test_the_one_time_backfill_fills_only_text_its_history_proves_untouched(self) -> None:
+        unknown = (None, None)
+        added = "INSERT INTO events(task_id,kind,actor,body,created_at) SELECT ?,'updated','x','nonsense',0"
+        cases = (
+            ({}, '', ('human', True)), ({'priority': 1}, '', ('human', True)), ({}, added, unknown),
+            ({'title': 'Other'}, '', unknown), ({'labels': []}, '', unknown),
+            ({}, "DELETE FROM events WHERE task_id=? AND kind='created'", unknown),
+            ({}, "UPDATE tasks SET description='unlogged' WHERE id=?", unknown),
+            ({}, "UPDATE tasks SET text_edited_by='kept' WHERE id=?", ('kept', None)),
+        )
+        tasks = [self.create({'title': ' Tidy copy ', 'labels': ['ui']}) for _ in cases]
+        for task, (edit, _, _) in zip(tasks, cases, strict=True):
+            self.edit(task, edit, 'someone-else', False)
+        damaged = [(damage, [task['id']]) for task, (_, damage, _) in zip(tasks, cases, strict=True) if damage]
+        self.forget_authors(*damaged, ("DELETE FROM one_off_migrations WHERE name='text-author-backfill'",))
+        for task, case in zip(tasks, cases, strict=True):
+            self.assertEqual(self.marker(task), case[2], case[:2])
+        late = self.create({'title': 'Tidy copy'})
+        self.forget_authors()
+        self.assertEqual(self.marker(late), unknown)
