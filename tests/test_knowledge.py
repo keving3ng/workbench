@@ -33,24 +33,6 @@ class Knowledge(unittest.TestCase):
 
     def tearDown(self) -> None:self.temp.cleanup()
 
-    def test_bench_345_project_page_leads_the_default_context(self) -> None:
-        self.assertIn('tasks', self.store.project_context('app'))
-        page = self.store.save_document({'project_id': 'app', 'title': 'Project page', 'content': 'now'}, 'worker')
-        note = self.store.save_document(
-            {'project_id': 'app', 'title': 'Note', 'content': 'x', 'kind': 'memory'}, 'worker')
-        with self.assertRaises(Problem):
-            self.store.save_project({'id': 'app', 'page_id': note['id']}, 'worker')
-        self.store.save_project({'id': 'app', 'page_id': page['id']}, 'worker')
-        self.store.save_document({**page, 'content': 'later'}, 'other', page['id'])
-        context = self.store.project_context('app')
-        self.assertEqual({'project', 'page', 'memories', 'usage'}, set(context))
-        self.assertEqual(('later', 'other'), (context['page']['content'], context['page']['updated_by']))
-        self.assertIn('tasks', self.store.project_context('app', ['tasks']))
-        with self.store.transaction() as db:
-            db.execute("UPDATE documents SET kind='memory' WHERE id=?", (page['id'],))
-        self.store.save_project({'id': 'app', 'name': 'Renamed'}, 'worker')
-        self.assertNotIn('page', self.store.project_context('app'))
-
     def test_standalone_memory_context_versions_and_export(self) -> None:
         doc = self.store.save_document(
             {'project_id': 'app', 'kind': 'memory', 'title': 'Build convention', 'source': {'path': 'MEMORY.md'},
@@ -74,14 +56,22 @@ class Knowledge(unittest.TestCase):
             self.store.save_document({'version': 1, 'content': 'Stale', 'title': 'Build'}, 'other', doc['id'])
         self.assertEqual(self.store.list_documents({'project_id':'app','kind':'memory','q':'pinned'})[0]['id'],doc['id'])
         self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
-
-    def test_bench_345_database_without_the_page_column_reads_and_migrates(self) -> None:
-        with self.store.connect() as db:
-            db.execute('ALTER TABLE projects DROP COLUMN page_id')
-        (self.root / 'agent-backend.json').write_text('{"mode": "frozen"}')
-        self.assertIn('tasks', Store(self.path).project_context('app'))
-        (self.root / 'agent-backend.json').unlink()
-        self.assertEqual('', Store(self.path).project_context('app')['project']['page_id'])
+        self.assertIn('tasks', self.store.project_context('app'))
+        page = self.store.save_document({'project_id': 'app', 'title': 'Project page', 'content': 'now'}, 'worker')
+        note = self.store.save_document(
+            {'project_id': 'app', 'title': 'Note', 'content': 'x', 'kind': 'memory'}, 'worker')
+        with self.assertRaises(Problem):
+            self.store.save_project({'id': 'app', 'page_id': note['id']}, 'worker')
+        self.store.save_project({'id': 'app', 'page_id': page['id']}, 'worker')
+        self.store.save_document({**page, 'content': 'later'}, 'other', page['id'])
+        context = self.store.project_context('app')
+        self.assertEqual({'project', 'page', 'memories', 'usage'}, set(context))
+        self.assertEqual(('later', 'other'), (context['page']['content'], context['page']['updated_by']))
+        self.assertIn('tasks', self.store.project_context('app', ['tasks']))
+        with self.store.transaction() as db:
+            db.execute("UPDATE documents SET kind='memory' WHERE id=?", (page['id'],))
+        self.store.save_project({'id': 'app', 'name': 'Renamed'}, 'worker')
+        self.assertNotIn('page', self.store.project_context('app'))
 
     def test_standalone_proposal_review_has_no_fake_task(self) -> None:
         plan = {'project_id': 'app', 'kind': 'proposal', 'title': 'Plan', 'content': 'Compare options'}
@@ -138,6 +128,12 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         self.assertEqual(new['content'], 'Old bytes')
         with store.connect() as db:
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+        with self.store.connect() as db:
+            db.execute('ALTER TABLE projects DROP COLUMN page_id')
+        (self.root / 'agent-backend.json').write_text('{"mode": "frozen"}')
+        self.assertIn('tasks', Store(self.path).project_context('app'))
+        (self.root / 'agent-backend.json').unlink()
+        self.assertEqual('', Store(self.path).project_context('app')['project']['page_id'])
 
     def test_installer_preserves_settings_and_is_idempotent(self) -> None:
         module = script('configure_codex')
