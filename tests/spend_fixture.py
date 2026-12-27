@@ -83,4 +83,13 @@ def write_agents(folder: Path) -> tuple[Path, Path, Path]:
         transcript = claude / 'one' / 'main' / 'subagents' / f'agent-{name}.jsonl'
         write_lines(transcript, [answer])
         transcript.with_name(f'agent-{name}.meta.json').write_text(json.dumps({'description': description}))
+        with transcript.open('a') as lines:
+            lines.write('["usage"]\n')
+    broken = claude / 'one' / 'main' / 'subagents'
+    for name, meta in (('half', '{"description": "Review'), ('list', '["Review"]'), ('number', '{"description": 5}')):
+        (broken / f'agent-{name}.jsonl').write_text('')
+        (broken / f'agent-{name}.meta.json').write_text(meta)
+    undated = reply('u', 'claude-haiku-5-5', {'input_tokens': 1}) | {'timestamp': 'soon'}
+    with (claude / 'one' / 'main.jsonl').open('a') as lines:
+        lines.write(f'{json.dumps(undated)}\n{{"usage": \n{{"usage": 1')
     return claude, folder / 'codex', folder / 'openrouter'

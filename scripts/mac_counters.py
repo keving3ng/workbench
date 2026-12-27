@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
@@ -22,6 +23,7 @@ PASSED_MARK = 'VERDICT_OK'
 VERDICT_HEAD = 600
 TICKET_ID = re.compile(r'\b[A-Z]{3,}-\d+\b')
 ROLLING_DAYS = 7
+MALFORMED = (AttributeError, TypeError, ValueError)
 
 
 def is_wait(block: dict) -> bool:
@@ -48,11 +50,32 @@ def verdict_of(text: str) -> str:
     return 'passed' if PASSED_MARK in head else 'unclear'
 
 
+def skip(path: Path, part: str) -> None:
+    print(f'skipped an unreadable {part} in {path}', file=sys.stderr)
+
+
 def description_of(transcript: Path) -> str:
     meta = transcript.with_name(f'{transcript.stem}.meta.json')
     if not meta.exists():
         return ''
-    return json.loads(meta.read_text()).get('description') or ''
+    try:
+        description = json.loads(meta.read_text()).get('description') or ''
+    except (OSError, *MALFORMED):
+        skip(meta, 'file')
+        return ''
+    return description if isinstance(description, str) else ''
+
+
+def said_by_assistant(line: str) -> tuple[str | None, str]:
+    entry = json.loads(line)
+    message = entry.get('message')
+    if not isinstance(message, dict) or message.get('role') != 'assistant':
+        return None, ''
+    stamp = entry.get('timestamp')
+    day = day_of(datetime.fromisoformat(stamp.replace('Z', '+00:00'))) if stamp else None
+    content = message.get('content')
+    said = [said_in(block) for block in content] if isinstance(content, list) else []
+    return day, next((text for text in reversed(said) if text), '')
 
 
 def final_report(transcript: Path) -> tuple[str | None, str]:
@@ -62,16 +85,11 @@ def final_report(transcript: Path) -> tuple[str | None, str]:
             if not line.endswith('\n'):
                 continue
             try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
+                line_day, said = said_by_assistant(line)
+            except MALFORMED:
+                skip(transcript, 'line')
                 continue
-            message = entry.get('message')
-            if not isinstance(message, dict) or message.get('role') != 'assistant':
-                continue
-            if day is None and entry.get('timestamp'):
-                day = day_of(datetime.fromisoformat(entry['timestamp'].replace('Z', '+00:00')))
-            for block in message.get('content') if isinstance(message.get('content'), list) else []:
-                text = said_in(block) or text
+            day, text = day or line_day, said or text
     return day, text
 
 

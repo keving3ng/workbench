@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
-from scripts.mac_counters import daily_counters, is_wait, prompt_band
+from scripts.mac_counters import MALFORMED, daily_counters, is_wait, prompt_band, skip
 from workbench.client import request
 from workbench.spend import TOKEN_COLUMNS, ZONE
 
@@ -82,7 +82,12 @@ def claude_calls(root: Path) -> list[dict]:
     for path in root.glob('**/*.jsonl'):
         sub = 'subagents' in path.relative_to(root).parts
         for entry in entries(path, '"usage"'):
-            for key, call in calls_of_entry(entry, sub):
+            try:
+                found = list(calls_of_entry(entry, sub))
+            except MALFORMED:
+                skip(path, 'line')
+                continue
+            for key, call in found:
                 merge_call(seen, key, call)
     return list(seen.values())
 
