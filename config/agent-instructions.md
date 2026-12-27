@@ -2,7 +2,7 @@
 
 Workbench is the shared project record. Prefer its MCP tools; for claiming, working, recovering and delivering tickets, call `agent_loop` and follow it (`docs/agent-loop.md` is the normative definition). Without the MCP, use `python3 /path/to/workbench/scripts/wb.py METHOD /api/path [JSON]` against `WORKBENCH_URL`. Never create a second database or claim a failed call succeeded.
 
-At session start resolve the project with `projects` and load `project_context`. Workbench knowledge may be historical: check current code, Git status and the repo's own instructions before acting.
+At session start resolve the project with `projects` and load `project_context`. If it returns a `page`, read it first; update a line of it before finishing only if your work made it wrong or added a lasting rule. Workbench knowledge may be historical: check current code, Git status and the repo's own instructions before acting.
 
 Capture explicitly requested coding work as tickets (`work_type` planned, experimental, research or proposal). New tickets start `ready`; `needs_spec` only when an agent would have to guess what to build, `blocked` with a reason when waiting on the user, P3 for wanted-but-not-now. Search before creating. Save durable facts with `save_document` `kind=memory` (update, don't duplicate; no credentials or transient status). Plans, proposals and research are project documents; approval is not permission to implement. Keep task state and memory in Workbench, not TODO/ROADMAP/memory files in repos.
 

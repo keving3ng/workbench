@@ -8,6 +8,7 @@ import time
 from collections.abc import Collection
 from pathlib import PurePath
 
+from workbench import project_page
 from workbench.errors import page_numbers, require, require_choice, string
 
 FIRST_PRINTABLE_ORD = 32
@@ -146,17 +147,20 @@ class Artifacts:
             return self.artifact(db,key,content)
 
     def project_context(self, key: str, sections: Collection[str] | None = None) -> dict:
-        allowed={'project','milestones','memories','documents','tasks'}
+        allowed={'project','page','milestones','memories','documents','tasks'}
         if sections is not None:
             require(isinstance(sections, (list, tuple, set)), 'sections must be a list')
             for section in sections:
                 require_choice(section, sorted(allowed), 'section')
             sections=set(sections)
-        else:
-            sections=allowed
         with self.connect() as db:
             key=self.project_key(db,key)
+            page=project_page.current_page(db,key)
+            if sections is None:
+                sections={'project','page','memories'} if page else allowed-{'page'}
             result={}
+            if 'page' in sections:
+                result['page']=page
             if 'project' in sections:
                 result['project']=self.project(db,key)
             else:

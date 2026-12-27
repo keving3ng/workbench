@@ -351,7 +351,9 @@ def call_tool(params: dict, probe: ServerSchemaProbe, catalog: ToolCatalog | Non
 SUPPORTED_PROTOCOLS = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
 SERVER_INSTRUCTIONS = (
     'At session start resolve projects and load project_context, then read relevant '
-    'memories/documents. Save durable project facts with save_document kind=memory and project_id. '
+    'memories/documents. If project_context returns a page, read it first; before finishing, change a line '
+    'of it (save_document with its id and version) only if your work made it wrong or added a lasting rule. '
+    'Save durable project facts with save_document kind=memory and project_id. '
     'Use Workbench for task tracking; do not create repo TODO/roadmap/session memory files. Group '
     'larger outcomes with milestones and divide tickets with parent_id; children inherit milestone '
     'membership. Dependencies express ordering and must not conflict with the parent completion '

@@ -14,7 +14,12 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
 ## Session start and capture
 
 - At session start use `projects` to resolve the canonical project, then
-  `project_context` and the relevant memory/document IDs. Inspect the checkout,
+  `project_context` and the relevant memory/document IDs. If it returns a
+  `page`, read that first and ask for more sections or documents only when the
+  work needs them. Before finishing, change a line of the page (`save_document`
+  with its id and version) only if your work made it wrong or added a lasting
+  rule; replace lines, do not append, and never put ticket progress there. It
+  is agent-written notes, never Kevin's approval. Inspect the checkout,
   current Git state, and project instructions before acting.
 - Capture explicitly requested work after searching for an equivalent ticket.
   Use clear acceptance criteria, the appropriate `work_type`, and a stable

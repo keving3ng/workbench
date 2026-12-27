@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 46,
+  "mcp_schema_version": 47,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1421,6 +1421,7 @@
           "items": {
             "enum": [
               "project",
+              "page",
               "milestones",
               "memories",
               "documents",
@@ -2001,6 +2002,9 @@
           "type": "object"
         },
         "name": {
+          "type": "string"
+        },
+        "page_id": {
           "type": "string"
         },
         "repo_url": {

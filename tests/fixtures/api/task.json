@@ -95,6 +95,7 @@
       "mac": "/code/app"
     },
     "name": "App",
+    "page_id": "",
     "repo_url": "https://github.com/acme/app",
     "require_proof": false,
     "resume_on": "",

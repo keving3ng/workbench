@@ -33,16 +33,23 @@ class Knowledge(unittest.TestCase):
 
     def tearDown(self) -> None:self.temp.cleanup()
 
-    def test_standalone_memory_context_versions_and_export(self) -> None:
+    def test_bench_345_project_page_leads_the_default_context(self) -> None:
+        self.assertIn('tasks', self.store.project_context('app'))
+        page = self.store.save_document({'project_id': 'app', 'title': 'Project page', 'content': 'now'}, 'worker')
+        note = self.store.save_document(
+            {'project_id': 'app', 'title': 'Note', 'content': 'x', 'kind': 'memory'}, 'worker')
+        with self.assertRaises(Problem):
+            self.store.save_project({'id': 'app', 'page_id': note['id']}, 'worker')
+        self.store.save_project({'id': 'app', 'page_id': page['id']}, 'worker')
+        self.store.save_document({**page, 'content': 'later'}, 'other', page['id'])
+        context = self.store.project_context('app')
+        self.assertEqual({'project', 'page', 'memories', 'usage'}, set(context))
+        self.assertEqual(('later', 'other'), (context['page']['content'], context['page']['updated_by']))
+        self.assertIn('tasks', self.store.project_context('app', ['tasks']))
+
         doc = self.store.save_document(
-            {
-                'project_id': 'app',
-                'kind': 'memory',
-                'title': 'Build convention',
-                'content': 'Use the local toolchain.\n',
-                'source': {'path': 'MEMORY.md'},
-            },
-            'agent',
+            {'project_id': 'app', 'kind': 'memory', 'title': 'Build convention', 'source': {'path': 'MEMORY.md'},
+             'content': 'Use the local toolchain.\n'}, 'agent',
         )
         self.assertIsNone(doc['task_id'])
         self.assertEqual(doc['status'], 'published')
@@ -56,8 +63,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(set(focused),{'project','memories','usage'})
         self.assertEqual(focused['memories'][0]['id'],doc['id'])
         edited = self.store.save_document(
-            {'version': doc['version'], 'title': doc['title'], 'content': 'Use the pinned toolchain.\n'},
-            'agent',
+            {'version': doc['version'], 'title': doc['title'], 'content': 'Use the pinned toolchain.\n'}, 'agent',
             doc['id'],
         )
         self.assertEqual(edited['revisions'][1]['content'],'Use the local toolchain.\n')
@@ -67,9 +73,8 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
 
     def test_standalone_proposal_review_has_no_fake_task(self) -> None:
-        doc = self.store.save_document(
-            {'project_id': 'app', 'kind': 'proposal', 'title': 'Plan', 'content': 'Compare options'}, 'agent'
-        )
+        plan = {'project_id': 'app', 'kind': 'proposal', 'title': 'Plan', 'content': 'Compare options'}
+        doc = self.store.save_document(plan, 'agent')
         with self.assertRaises(Problem):
             self.store.review_document(doc['id'], {'action': 'publish', 'version': 1, 'revision': 1}, 'agent')
         submitted=self.store.review_document(doc['id'],{'action':'submit','version':1,'revision':1},'agent')
@@ -79,22 +84,16 @@ class Knowledge(unittest.TestCase):
 
     def test_artifact_bytes_scope_idempotency_and_backup(self) -> None:
         raw = b'\x00\x01binary report\xff'
-        payload = {
-            'project_id': 'app',
-            'filename': 'report.bin',
-            'content_base64': base64.b64encode(raw).decode(),
-            'source_key': 'report-1',
-        }
+        payload = {'project_id': 'app', 'filename': 'report.bin', 'source_key': 'report-1',
+                   'content_base64': base64.b64encode(raw).decode()}
         artifact=self.store.save_artifact(payload,'agent')
         self.assertEqual(self.store.save_artifact(payload,'agent')['id'],artifact['id'])
         self.assertEqual(self.store.artifact_detail(artifact['id'],True)['content'],raw)
         self.assertNotIn('content',self.store.list_artifacts({})[0])
         self.assertEqual(base64.b64decode(self.store.export()['artifacts'][0]['content_base64']),raw)
         self.store.backup(self.root / 'backup.db')
-        self.assertEqual(
-            Store(self.root / 'backup.db').artifact_detail(artifact['id'], True)['sha256'],
-            hashlib.sha256(raw).hexdigest(),
-        )
+        restored = Store(self.root / 'backup.db').artifact_detail(artifact['id'], True)
+        self.assertEqual(restored['sha256'], hashlib.sha256(raw).hexdigest())
         with self.assertRaises(Problem):
             self.store.save_artifact({**payload, 'filename': '../escape'}, 'agent')
         with self.assertRaises(Problem):

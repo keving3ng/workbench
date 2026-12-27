@@ -135,6 +135,8 @@ DECISION = {
         },
     },
 }
+CONTEXT_SECTIONS = ['project', 'page', 'milestones', 'memories', 'documents', 'tasks']
+
 def field_argument(item: ticket_schema.Field) -> dict:
     if item.kind == ticket_schema.COMMENT_ID:
         return {'type': 'integer'}
@@ -317,14 +319,15 @@ TOOLS = [
     ),
     tool(
         'project_context',
-        'Load selected project context sections. Omit sections for the full backward-compatible context response; use '
-        'only needed sections to avoid loading unrelated documents, tasks or milestones. id takes the project id, '
+        'Load project context. Omit sections: a project with a page returns project, page and memories, else '
+        'everything. Read the page first and ask for other sections only when the work needs them. id takes the '
+        'project id, '
         'name or repository name; the response project.id is the id to use elsewhere.',
         {
             'id': TEXT,
             'sections': {
                 'type': 'array',
-                'items': {'type': 'string', 'enum': ['project', 'milestones', 'memories', 'documents', 'tasks']},
+                'items': {'type': 'string', 'enum': CONTEXT_SECTIONS},
             },
         },
         ['id'],
@@ -338,8 +341,9 @@ TOOLS = [
         'paused-project until it is active again, when they return to ready); give status_reason and an optional '
         'resume_on date (YYYY-MM-DD). '
         'require_proof=true makes planned and experimental tickets need a valid `## Proof` block to move to review or '
-        'done.',
+        'done. page_id names the document (kind document, no task) shown as the project page; empty clears it.',
         {
+            'page_id': TEXT,
             'id': TEXT,
             'name': TEXT,
             'description': TEXT,

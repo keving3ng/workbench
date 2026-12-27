@@ -20,6 +20,7 @@ from workbench import (
     burndown,
     dashboard,
     finished,
+    project_page,
     restrictions,
     roadmap,
     ticket_brief,
@@ -883,6 +884,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
                 db.execute(f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
         if 'require_proof' not in project_columns:
             db.execute('ALTER TABLE projects ADD COLUMN require_proof INTEGER NOT NULL DEFAULT 0')
+        project_page.add_column(db, project_columns)
 
     def _migrate_documents(self, db: sqlite3.Connection) -> None:
         if 'project_id' not in {r[1] for r in db.execute('PRAGMA table_info(documents)')}:
@@ -2006,6 +2008,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                     int(require_proof),
                 ),
             )
+            project_page.save_pointer(db, key, values)
             category = work_categories.save_default(db, ('projects', key), previous, values, actor == HUMAN_ACTOR)
             self.event(db, None, key, 'project_updated' if previous else 'project_created', actor, key)
             if category != (previous or {}).get('work_category'):
