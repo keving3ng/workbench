@@ -71,7 +71,7 @@ def ensure_format_schema(db: sqlite3.Connection) -> None:
         event_id INTEGER PRIMARY KEY, task_id TEXT, type TEXT,
         fields TEXT NOT NULL CHECK (json_valid(fields) AND json_type(fields)='object'),
         links TEXT NOT NULL CHECK (json_valid(links) AND json_type(links)='array'),
-        schema_version INTEGER NOT NULL CHECK (schema_version={schema.SCHEMA_VERSION}),
+        schema_version INTEGER NOT NULL CHECK (schema_version>={schema.SCHEMA_VERSION}),
         conforms INTEGER NOT NULL CHECK (conforms IN (0,1)))''')
     db.execute('CREATE INDEX IF NOT EXISTS comment_details_task ON comment_details(task_id)')
     db.execute('''CREATE TABLE IF NOT EXISTS ticket_now (
@@ -213,9 +213,13 @@ def rejected_text(data: dict) -> str:
 
 def save_details(db: sqlite3.Connection, event: tuple[int, str | None], kind: str | None, parts: tuple) -> None:
     fields, links, conforms = parts
-    db.execute('INSERT INTO comment_details(event_id,task_id,type,fields,links,schema_version,conforms) '
-               'VALUES(?,?,?,?,?,?,?)',
-               (*event, kind, json.dumps(fields), json.dumps(links), schema.SCHEMA_VERSION, int(conforms)))
+    statement = ('INSERT INTO comment_details(event_id,task_id,type,fields,links,schema_version,conforms) '
+                 'VALUES(?,?,?,?,?,?,?)')
+    row = (*event, kind, json.dumps(fields), json.dumps(links), schema.SCHEMA_VERSION)
+    try:
+        db.execute(statement, (*row, int(conforms)))
+    except sqlite3.IntegrityError:
+        db.execute(statement, (*row, 0))
 
 
 def refusal(problems: list[dict], saved: int) -> Problem:
@@ -325,13 +329,13 @@ def write_now(db: sqlite3.Connection, task_id: str, data: dict, actor: str) -> N
                 int(conforms)))
 
 
-def now_block(db: sqlite3.Connection, task: dict, limit: int = schema.NOW_CHARS) -> dict:
+def now_block(db: sqlite3.Connection, task: dict) -> dict:
     block = {'state': state_of(task)}
     row = db.execute('SELECT * FROM ticket_now WHERE task_id=? ORDER BY id DESC LIMIT 1', (task['id'],)).fetchone()
     if row is not None and row['mark'] == current_mark(db, task['id']):
-        block.update({name: clip(row[name], limit) for name in schema.NOW_NAMES if row[name]})
+        block.update({name: row[name] for name in schema.NOW_NAMES if row[name]})
     if 'waiting_for' not in block and derived_wait(task):
-        block['waiting_for'] = clip(derived_wait(task), limit)
+        block['waiting_for'] = derived_wait(task)
     if row is not None and row['mark'] == current_mark(db, task['id']):
         block.update(by=row['author'], at=iso_day(row['at']))
     return block
@@ -363,7 +367,7 @@ def resolved_link(db: sqlite3.Connection, link: dict) -> dict:
     size = 0
     kind = link_kind(target)
     task = linked_task(db, target) if kind == 'ticket' else None
-    row = db.execute('SELECT title,content FROM documents WHERE id=?', (target,)).fetchone() \
+    row = db.execute('SELECT title,content,status FROM documents WHERE id=?', (target,)).fetchone() \
         if kind == 'document' else None
     if task is not None:
         found.update(summary=task['title'], state=state_of(task))
@@ -371,13 +375,14 @@ def resolved_link(db: sqlite3.Connection, link: dict) -> dict:
     if row is not None:
         opening = first_paragraph(row['content'])
         found['summary'] = f"{row['title']}: {opening}" if opening else row['title']
+        found['status'] = row['status']
         size = len(row['content'])
     found['summary'] = clip(found['summary'], schema.LINK_CHARS)
     if link.get('when'):
         found['when'] = clip(link['when'], schema.LINK_CHARS)
     if size:
         found['tokens'] = max(1, size // CHARS_PER_TOKEN)
-    order = ('target', 'state', 'summary', 'when', 'tokens')
+    order = ('target', 'state', 'status', 'summary', 'when', 'tokens')
     return {name: found[name] for name in order if found.get(name)}
 
 

@@ -157,7 +157,7 @@ def value_problem(item: Field, value: object, label: str) -> dict | None:
     elif item.kind == ENUM:
         valid = value in item.choices
     else:
-        valid = isinstance(value, str) and 0 < len(value.strip()) <= item.limit
+        valid = isinstance(value, str) and 0 < len(value.strip()) <= item.limit and '\0' not in value
         valid = valid and (item.kind != REFERENCE or reference_kind(value.strip()) is not None)
     return None if valid else problem(label, item.expected, item.example)
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from workbench import ticket_format
 from workbench import ticket_schema as schema
+from workbench.blockers import iso_time
 from workbench.boardroom import task_decisions
 from workbench.review_reasons import HUMAN_ACTOR
 from workbench.ticket_format import iso_day
@@ -51,6 +52,21 @@ class View:
         self.omit(what, ('chars', len(value) - cap), 'full')
         return value[:cap].rstrip() + '…'
 
+    def now_text(self, value: str) -> str:
+        if self.options.full or len(value) <= schema.NOW_CHARS:
+            return value
+        self.omit('now', ('chars', len(value) - schema.NOW_CHARS), 'full')
+        return value[:schema.NOW_CHARS].rstrip() + '…'
+
+    def nested(self, value: object, limit: int, what: str) -> object:
+        if isinstance(value, str):
+            return self.text(value, limit, what)
+        if isinstance(value, list):
+            return [self.nested(item, limit, what) for item in value]
+        if isinstance(value, dict):
+            return {key: self.nested(item, limit, what) for key, item in value.items()}
+        return value
+
     def rows(self, name: str, items: list) -> list:
         if self.options.full:
             return items
@@ -71,12 +87,31 @@ def web_decisions(db: sqlite3.Connection, task_id: str) -> list[dict]:
         found.append({'source': 'ticket_review', 'ref': row['id'], 'outcome': REVIEW_OUTCOMES[body['action']],
                       'feedback': body.get('feedback'), 'at': row['created_at']})
     reviews = db.execute(
-        'SELECT r.action,r.feedback,r.created_at,d.id,d.title FROM document_reviews r JOIN documents d '
-        "ON d.id=r.document_id WHERE d.task_id=? AND r.actor=? AND r.action IN ('approve','reject',"
-        "'request_changes','answer')", (task_id, HUMAN_ACTOR))
-    found.extend({'source': 'document_review', 'ref': row['id'], 'what': row['title'],
-                  'outcome': REVIEW_OUTCOMES[row['action']], 'feedback': row['feedback'], 'at': row['created_at']}
+        'SELECT r.action,r.feedback,r.created_at,r.answers,r.revision,d.id,v.title,'
+        '(SELECT s.request FROM document_reviews s WHERE s.document_id=r.document_id AND s.revision=r.revision '
+        "AND s.action='submit' AND s.id<r.id ORDER BY s.id DESC LIMIT 1) AS request "
+        'FROM document_reviews r JOIN documents d ON d.id=r.document_id '
+        'JOIN document_revisions v ON v.document_id=r.document_id AND v.revision=r.revision '
+        "WHERE d.task_id=? AND r.actor=? AND r.action IN ('approve','reject','request_changes','answer')",
+        (task_id, HUMAN_ACTOR))
+    found.extend({'source': 'document_review', 'ref': row['id'], 'revision': row['revision'], 'what': row['title'],
+                  'outcome': REVIEW_OUTCOMES[row['action']], 'answers': labelled_answers(row),
+                  'feedback': row['feedback'], 'at': row['created_at']}
                  for row in reviews)
+    return found
+
+
+def labelled_answers(row: sqlite3.Row) -> list[dict]:
+    questions = {item['id']: item for item in json.loads(row['request'] or '{}').get('questions', [])}
+    found = []
+    for answer in json.loads(row['answers'] or '[]'):
+        question = questions.get(answer['question_id'], {})
+        labels = {option['id']: option['label'] for option in question.get('options', [])}
+        found.append(filled({
+            'question': question.get('prompt') or answer['question_id'],
+            'chosen': [labels.get(key, key) for key in answer.get('option_ids', [])],
+            'note': answer.get('note'),
+        }))
     return found
 
 
@@ -85,8 +120,9 @@ def kevin_decisions(view: View) -> list[dict]:
                  'at': item['created_at']} for item in task_decisions(view.db, view.task['id'])]
     ordered = sorted(recorded + web_decisions(view.db, view.task['id']), key=lambda item: item['at'])
     return [filled({
-        'source': item['source'], 'ref': item['ref'],
+        'source': item['source'], 'ref': item['ref'], 'revision': item.get('revision'),
         'what': view.text(item.get('what') or '', ENTRY_CHARS, 'decisions'), 'outcome': item['outcome'],
+        'answers': view.nested(item.get('answers'), ENTRY_CHARS, 'decisions'),
         'feedback': view.text(item.get('feedback') or '', ENTRY_CHARS, 'decisions'), 'at': iso_day(item['at']),
     }) for item in view.rows('decisions', ordered)]
 
@@ -94,16 +130,16 @@ def kevin_decisions(view: View) -> list[dict]:
 def open_question(view: View) -> dict:
     task = view.task
     blocker = task.get('blocker') or {}
-    resolution = blocker.get('resolution') or {}
-    values = {'cause': blocker.get('cause'), 'owner': resolution.get('owner'),
-              'reason': view.text(blocker.get('reason') or '', ENTRY_CHARS, 'open_question')}
-    for name in ('action', 'user_action', 'task_id', 'url', 'kind', 'options', 'recommendation'):
-        value = resolution.get(name)
-        values[name] = view.text(value, ENTRY_CHARS, 'open_question') if isinstance(value, str) else value
+    stored = {**blocker, **(blocker.get('resolution') or {})}
+    stored.pop('resolution', None)
+    if stored.get('check_after'):
+        stored['check_after'] = iso_time(stored['check_after'])
+    leading = ('cause', 'owner', 'reason')
+    values = {name: stored.get(name) for name in (*leading, *stored)}
     values['review_reason'] = task.get('review_reason') if task['status'] == 'review' else None
-    values['question'] = view.text(task.get('review_question') or '', ENTRY_CHARS, 'open_question')
+    values['question'] = task.get('review_question')
     values['waiting'] = task.get('waiting') if task['status'] == 'waiting_for_results' else None
-    return filled(values)
+    return filled(view.nested(values, ENTRY_CHARS, 'open_question'))
 
 
 def unrepeated(question: dict, now: dict) -> dict:
@@ -221,7 +257,8 @@ def event_rows(view: View) -> list[dict]:
 
 def build(view: View) -> dict:
     task = view.task
-    now = ticket_format.now_block(view.db, task, int(schema.NOW_CHARS * view.scale))
+    stored = ticket_format.now_block(view.db, task)
+    now = {key: view.now_text(value) if key in schema.NOW_NAMES else value for key, value in stored.items()}
     values = {
         'id': task['id'],
         'version': task['version'],

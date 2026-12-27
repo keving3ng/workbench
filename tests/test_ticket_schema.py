@@ -87,13 +87,14 @@ class TicketSchema(unittest.TestCase):
     def test_bench_344_a_saved_refusal_holds_no_secret_at_any_depth(self) -> None:
         secret = 'Zq9' * 14 + 'a'
         data = {'type': 'other', 'claim_token': secret, 'meta': [{'claim_token': 'plain', 'note': f'used {secret}'}],
-                'body': f'wbt_abcdefgh12345678 password: hunter2hunter2 https://u:pw@host/x commit {"a1" * 20}'}
+                'body': f'wbt_abcdefgh12345678 password: hunter2hunter2 https://u:pw@host/x commit {"a1" * 20}',
+                'auth': f'Basic dXNlcjpodW50 Bearer abc.def12345 AIza{"k9" * 18}', 'jwt': 'eyJhbGci.eyJzdWIi.dozjg'}
         with patch.dict(os.environ, {STRICT_ENV: '1'}), self.assertRaises(Problem) as refused:
             self.write('comment', data)
         with sqlite3.connect(self.path) as db:
             saved, stored = db.execute('SELECT e.body,d.fields FROM events e JOIN comment_details d ON d.event_id=e.id '
                                        'WHERE e.id=?', (refused.exception.details['saved_activity_id'],)).fetchone()
-        for hidden in (secret, 'plain', 'wbt_', 'hunter2', 'u:pw'):
+        for hidden in (secret, 'plain', 'wbt_', 'hunter2', 'u:pw', 'dXNl', 'abc.def', 'AIza', 'eyJ', 'dozjg'):
             self.assertNotIn(hidden, saved + stored)
         self.assertIn('a1' * 20, saved)
 
@@ -122,6 +123,48 @@ class TicketSchema(unittest.TestCase):
         with patch.object(ticket_brief, 'render', side_effect=TypeError('boom')), self.assertLogs('workbench.store'):
             claim = self.store.claim({'view': 'brief'}, 'owner', 'APP-1')
         self.assertTrue(claim['claim_token'] and claim['brief_error'])
+
+    def test_bench_344_short_read_keeps_every_blocker_field_and_long_next_step(self) -> None:
+        wait = {'kind': 'commit_live', 'project': 'app', 'commit': 'abcdef1'}
+        blocker = {'cause': 'dependency', 'reason': 'waiting', 'check_after': '2027-01-05T00:00:00Z',
+                   'resolution': {'owner': 'agent', 'action': 'recheck', 'condition': wait}}
+        self.write('update', {'status': 'blocked', 'blocker': blocker})
+        step = 'Run the migration by hand. ' * 20 + 'Never before the login is rotated.'
+        self.write('comment', {'body': 'x', 'next': step, **{'type': 'note', 'to': 'a', 'do': 'b'}})
+        read = self.store.brief('APP-1')
+        shown = json.dumps([read['now'], read['open_question']])
+        for value in ('dependency', 'waiting', '2027-01-05T00:00:00Z', 'agent', 'recheck', 'commit_live', 'abcdef1'):
+            self.assertIn(value, shown)
+        self.assertIn('now', [item['what'] for item in read['omitted']])
+        self.assertEqual(self.store.brief('APP-1', ReadOptions(full=True))['now']['next'], step)
+
+    def test_bench_344_a_reviewed_decision_shows_what_kevin_saw_and_answered(self) -> None:
+        data = {'task_id': 'APP-1', 'title': 'Pick a host', 'content': 'c', 'kind': 'proposal'}
+        doc = self.store.save_document(data, 'agent')
+        hosts = [{'id': 'a', 'label': 'Jonas'}, {'id': 'b', 'label': 'Cloudflare'}]
+        ask = {'questions': [{'id': 'pick', 'prompt': 'Which host?', 'options': hosts}]}
+        step = {'action': 'submit', 'version': doc['version'], 'revision': 1, 'decision': ask}
+        doc = self.store.review_document(doc['id'], {**step, 'review_reason': 'proposal_review'}, 'agent')
+        self.assertEqual(self.store.brief('APP-1')['links'][0]['status'], 'in_review')
+        answer = {'action': 'answer', 'version': doc['version'], 'revision': 1,
+                  'answers': [{'question_id': 'pick', 'option_ids': ['b']}]}
+        doc = self.store.review_document(doc['id'], answer, 'human', '', True)
+        self.store.save_document({'title': 'Delete the database', 'version': doc['version']}, 'agent', doc['id'])
+        decision = self.store.brief('APP-1')['decisions'][0]
+        self.assertEqual((decision['what'], decision['revision']), ('Pick a host', 1))
+        self.assertEqual(decision['answers'], [{'question': 'Which host?', 'chosen': ['Cloudflare']}])
+
+    def test_bench_344_odd_typed_comments_are_stored_as_not_conforming(self) -> None:
+        note = {'type': 'note', 'to': 'codex', 'do': 'x'}
+        odd = ({**note, 'do': '\0abc'}, {'type': 'note', 'to': 'x'}, {**note, 'do': 'y' * 700},
+               {'type': 'activity', 'body': 'hi'}, {'type': 'finding', 'body': 'hi'})
+        for actor, data in ((a, d) for a in ('agent', 'human') for d in odd):
+            with self.subTest(actor=actor, data=data):
+                self.assertTrue(self.store.comment('APP-1', data, actor)['id'])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT max(conforms) FROM comment_details').fetchone(), (0,))
+            db.execute("INSERT INTO comment_details SELECT id,task_id,NULL,'{}','[]',3,0 FROM events "
+                       "WHERE kind='comment' AND id NOT IN (SELECT event_id FROM comment_details) LIMIT 1")
 
     def test_bench_344_database_refuses_rows_that_skip_the_application(self) -> None:
         saved = self.write('comment', {'type': 'note', 'to': 'codex', 'do': 'Wait'})

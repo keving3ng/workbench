@@ -4627,6 +4627,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             return task
 
     def comment(self, key: str, data: dict, actor: str, system: bool = False) -> dict:
+        require(isinstance(data, dict), 'Comment payload must be a JSON object')
         warnings = [] if system else self.gate('comment', key, data, actor)
         entry = ticket_format.parse_comment(data, actor)
         reply = data.get('reply_to')
