@@ -20,6 +20,7 @@ from workbench import (
     burndown,
     dashboard,
     finished,
+    follow_ups,
     project_page,
     restrictions,
     roadmap,
@@ -825,7 +826,7 @@ class Store(Documents, Artifacts, Planning, Schedules):
             ticket_format.ensure_format_schema(db)
             for ensure_table in (ensure_role_table, ensure_boardroom_table, ensure_run_metrics_table,
                                  ensure_usage_rows_table, ensure_mcp_calls_table,
-                                 ensure_spend_table, ensure_counter_table):
+                                 ensure_spend_table, ensure_counter_table, follow_ups.ensure_follow_up_table):
                 ensure_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
@@ -5089,6 +5090,18 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         with self.connect() as db:
             return upcoming.report(db, filters, time.time())
 
+    def save_follow_up(self, data: dict, actor: str) -> dict:
+        key = string(data, 'key', required=True, limit=follow_ups.KEY_LIMIT)
+        with self.transaction() as db:
+            old = follow_ups.find(db, key)
+            fields = follow_ups.merged(old, data)
+            self.project(db, fields['project_id'])
+            if old and all(old[name] == value for name, value in fields.items()):
+                return old
+            follow_ups.write(db, key, fields, actor, time.time())
+            self.event(db, None, fields['project_id'], 'follow_up_saved', actor, follow_ups.event_body(key, fields))
+            return follow_ups.find(db, key)
+
     @staticmethod
     def _stats_counts(
         db: sqlite3.Connection, column: str, scope: tuple[str, tuple], keys: Iterable[str], prefix: str = ''
@@ -5234,6 +5247,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'milestones': self.every_milestone(db) if self.schema_version >= MILESTONES_SCHEMA_VERSION else [],
                 'schedules': self.every_schedule(db) if self.schema_version >= SCHEDULES_SCHEMA_VERSION else [],
                 'artifacts': artifacts,
+                'follow_ups': follow_ups.every_follow_up(db),
                 'events': [dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
             }
 

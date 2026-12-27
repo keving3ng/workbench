@@ -78,7 +78,8 @@ class UpcomingBench346(unittest.TestCase):
         self.assertEqual([datetime.fromisoformat(r['due']).timestamp() for r in found['items'][3:6]],
                          [self.at(n) for n in (3, 4, 5)])
         self.assertEqual((found['routine_check_backs_hidden'], found['total'], found['next_offset']), (3, 7, None))
-        self.assertEqual(found['counts'], {'milestone': 2, 'check_back': 3, 'project_resume': 1, 'schedule': 1})
+        self.assertEqual(found['counts'],
+                         {'milestone': 2, 'check_back': 3, 'project_resume': 1, 'schedule': 1, 'follow_up': 0})
         self.assertLess(len(json.dumps(found['items'][0])), 250)
 
     def test_bench_346_filters_by_kind_range_and_page_and_refuses_bad_ones(self) -> None:
@@ -99,6 +100,24 @@ class UpcomingBench346(unittest.TestCase):
         for bad in ({'kind': 'x'}, {'from': 'soon'}, {'to': '20270131'}, {'from': '2027-02-01', 'to': '2027-01-31'}):
             with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, 'HTTP 400'):
                 mcp.call('upcoming', bad)
+
+    def test_bench_347_a_follow_up_is_updated_by_its_key_listed_until_done_and_added_to_an_old_database(self) -> None:
+        with self.store.connect() as db:
+            db.execute('DROP TABLE follow_ups')
+        Store(self.store.path)
+        added = {'key': 'trial', 'project_id': 'app', 'title': 'Check it', 'due': self.day(7), 'source': 'BENCH-1'}
+        for sent in (added, added, {'key': 'trial', 'due': self.day(2)}):
+            mcp.call('save_follow_up', sent)
+        rows = mcp.call('upcoming', {})['items']
+        self.assertEqual([(r['kind'], r['id'], r['due'], r['source']) for r in rows],
+                         [('follow_up', 'trial', self.day(2), 'BENCH-1')])
+        saved = [e for e in mcp.call('events', {'project_id': 'app'})['items'] if e['kind'] == 'follow_up_saved']
+        self.assertEqual(len(saved), 2)
+        self.assertTrue(mcp.call('save_follow_up', {'key': 'trial', 'done': True})['done'])
+        self.assertEqual(mcp.call('upcoming', {})['items'], [])
+        for bad in ({'key': 'new', 'project_id': 'app'}, {'key': 'trial', 'due': 'soon'}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, 'HTTP 400'):
+                mcp.call('save_follow_up', bad)
 
     def test_bench_371_a_check_back_date_at_the_edge_of_the_calendar_still_lists_and_reads(self) -> None:
         for written in ('0001-01-01T00:00:00Z', '0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-12:00'):

@@ -13,7 +13,7 @@ from workbench.result_waits import WAITING_STATUS
 from workbench.roadmap import OPEN_MILESTONES
 from workbench.spend import ZONE, ZONE_NAME
 
-KINDS = ('milestone', 'check_back', 'project_resume', 'schedule')
+KINDS = ('milestone', 'check_back', 'project_resume', 'schedule', 'follow_up')
 MILESTONE_VISIBLE = (
     f'(project_id IN {ACTIVE_PROJECTS} OR project_id IS NULL AND ('
     'id NOT IN (SELECT milestone_id FROM milestone_projects) OR '
@@ -95,7 +95,16 @@ def schedule_dates(db: sqlite3.Connection, now: float, today: str) -> Iterator[d
         yield at_time(row, 'schedule', now)
 
 
-SOURCES = dict(zip(KINDS, (milestone_dates, check_back_dates, project_resume_dates, schedule_dates), strict=True))
+def follow_up_dates(db: sqlite3.Connection, now: float, today: str) -> Iterator[dict]:
+    for row in db.execute(
+        'SELECT key AS id,project_id,title,due,source FROM follow_ups '
+        f'WHERE done=0 AND project_id IN {ACTIVE_PROJECTS}'
+    ):
+        yield {**on_day(row, 'follow_up', today), 'source': row['source']}
+
+
+SOURCES = dict(zip(KINDS, (milestone_dates, check_back_dates, project_resume_dates, schedule_dates, follow_up_dates),
+                   strict=True))
 
 
 def report(db: sqlite3.Connection, filters: dict, now: float) -> dict:

@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 48,
+  "mcp_schema_version": 49,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -1910,6 +1910,33 @@
       ],
       "type": "object"
     },
+    "save_follow_up": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "due": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
     "save_milestone": {
       "additionalProperties": false,
       "properties": {
@@ -2371,7 +2398,8 @@
             "milestone",
             "check_back",
             "project_resume",
-            "schedule"
+            "schedule",
+            "follow_up"
           ],
           "type": "string"
         },

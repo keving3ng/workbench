@@ -1024,10 +1024,10 @@ TOOLS = [
     tool(
         'upcoming',
         'List dates coming up in active projects, overdue first, then earliest: milestone target dates, ticket '
-        'check-backs (blocked or waiting_for_results), paused projects due to resume, and schedule next runs. Each '
-        'row has kind, id and due (a Toronto day, or a time when one is stored). counts covers every page. Routine '
-        'agent check-backs (24-hour default, Leon reviews, repeat or automatic waits) are only counted, in '
-        'routine_check_backs_hidden. 50 rows by default.',
+        'check-backs (blocked or waiting_for_results), paused projects due to resume, schedule next runs and open '
+        'follow-ups. Each row has kind, id and due (a Toronto day, or a time when one is stored). counts covers every '
+        'page. Routine agent check-backs (24-hour default, Leon reviews, repeat or automatic waits) are only counted, '
+        'in routine_check_backs_hidden. 50 rows by default.',
         {
             'kind': {'type': 'string', 'enum': list(KINDS)},
             'from': {'type': 'string', 'description': 'First day, YYYY-MM-DD; drops anything earlier, overdue too'},
@@ -1037,6 +1037,22 @@ TOOLS = [
             'offset': {'type': 'integer', 'minimum': 0},
         },
         read=True,
+    ),
+    tool(
+        'save_follow_up',
+        'Add, change or complete a dated follow-up ("check this on 3 Jan", or a job that runs outside Workbench). '
+        'upcoming lists open ones. key is a stable name you choose: the same key updates the same follow-up. A new '
+        'one needs project_id, title, due and source (link or id of where it came from); later calls send only what '
+        'changes. done=true completes it and takes it off the list.',
+        {
+            'key': TEXT,
+            'project_id': TEXT,
+            'title': TEXT,
+            'due': {'type': 'string', 'description': 'Day, YYYY-MM-DD'},
+            'source': TEXT,
+            'done': {'type': 'boolean'},
+        },
+        ['key'],
     ),
     tool(
         'events',
@@ -1090,6 +1106,7 @@ ROUTES = {
     'task': route('GET', '/api/tasks/{id}', query={'view': 'brief'}),
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
     'upcoming': route('GET', '/api/upcoming'),
+    'save_follow_up': route('POST', '/api/follow-ups'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
     'your_actions': route('GET', '/api/your-actions'),
