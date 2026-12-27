@@ -107,6 +107,7 @@ API_INDEX = {
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         'GET /api/upcoming?kind=...&from=2027-01-01&to=2027-01-31 (dates coming up, overdue first, then earliest)',
         'POST /api/follow-ups {key,project_id,title,due,source,done}',
+        'POST /api/incidents {project_id,happened_at,broke,cause,prevention,id,version}',
         'GET /api/roadmap?tz=<minutes east of UTC> (open milestones by due date, with forecasts)',
         (
             'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
@@ -474,6 +475,10 @@ def upcoming(c: RouteContext) -> Response:
 
 def save_follow_up(c: RouteContext) -> Response:
     return ok(c.store.save_follow_up(c.body(), c.actor))
+
+
+def save_incident(c: RouteContext) -> Response:
+    return ok(c.store.save_incident(c.body(), c.actor))
 
 
 def search(c: RouteContext) -> Response:
@@ -856,6 +861,7 @@ ROUTES = (
     route('GET', '/api/roadmap', roadmap, server_only=True),
     route('GET', '/api/upcoming', upcoming),
     route('POST', '/api/follow-ups', save_follow_up),
+    route('POST', '/api/incidents', save_incident),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),
     route('POST', '/api/tasks', create_task),

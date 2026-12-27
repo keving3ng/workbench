@@ -21,6 +21,7 @@ from workbench import (
     dashboard,
     finished,
     follow_ups,
+    incidents,
     project_page,
     restrictions,
     roadmap,
@@ -5101,6 +5102,16 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             follow_ups.write(db, key, fields, actor, time.time())
             self.event(db, None, fields['project_id'], 'follow_up_saved', actor, follow_ups.event_body(key, fields))
             return follow_ups.find(db, key)
+
+    def save_incident(self, data: dict, actor: str) -> dict:
+        key = string(data, 'id').upper() or None
+        with self.connect() as db:
+            old = self.document(db, key) if key else None
+            require(not old or old['kind'] == incidents.KIND, f'{key} is not an incident')
+            fields = incidents.incident_fields(db, old['source'][incidents.KIND] if old else {}, data)
+        written = incidents.as_document(fields)
+        written.update({name: data[name] for name in ('project_id', 'version') if data.get(name) is not None})
+        return self.write_document(written, actor, key, '', False)
 
     @staticmethod
     def _stats_counts(

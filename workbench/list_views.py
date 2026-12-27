@@ -31,7 +31,9 @@ def compact_view(query: dict, result: dict, kind: str) -> dict:
     if not is_truthy(query.get('compact')):
         return result
     fields = COMPACT_FIELDS[kind]
-    return {**result, 'items': [{f: item.get(f) for f in fields} for item in result['items']]}
+    rows = [{f: item.get(f) for f in fields} | ({'incident': item['incident']} if 'incident' in item else {})
+            for item in result['items']]
+    return {**result, 'items': rows}
 
 
 def compact_ready_queue(query: dict, result: dict) -> dict:

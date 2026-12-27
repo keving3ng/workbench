@@ -270,6 +270,8 @@ claiming fresh work:
   route around it with curl, `wb.py` or the web UI. After deploying a Workbench
   change that adds or alters tools, tell the user to reload MCP in running
   sessions. Argument errors name the offending field and the accepted set.
+- After a rollback or an outage, file it with `save_incident` (when, what broke,
+  cause, prevention tickets), after `search_content` for an earlier one.
 - Documentation-only, research, and proposal work does not need a runtime
   deployment; state that in the result and push completed repository changes.
 - After a ticket completes, inspect blocked dependency tasks and requeue those

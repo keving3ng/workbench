@@ -119,6 +119,26 @@ class UpcomingBench346(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, 'HTTP 400'):
                 mcp.call('save_follow_up', bad)
 
+    def test_bench_350_an_incident_is_filed_updated_listed_and_found_through_mcp(self) -> None:
+        fix = self.store.create_task({'project_id': 'app', 'title': 'Guard'}, 'agent')['id']
+        filed = mcp.call('save_incident', {'project_id': 'app', 'happened_at': self.day(-1),
+                                           'broke': 'Login page', 'cause': 'Expired zebracert'})
+        changed = mcp.call('save_incident', {'id': filed['id'], 'version': filed['version'], 'prevention': [fix]})
+        self.assertEqual(changed['status'], 'published')
+        listed = mcp.call('documents', {'kind': 'incident'})['items']
+        self.assertEqual([row['incident'] for row in listed], [{
+            'happened_at': self.day(-1), 'broke': 'Login page', 'cause': 'Expired zebracert', 'prevention': [fix]}])
+        found = mcp.call('search_content', {'q': 'zebracert'})['items']
+        self.assertEqual([row['id'] for row in found], [filed['id']])
+        for tool, sent, refusal in (
+            ('save_incident', {'id': filed['id'], 'version': filed['version'], 'cause': 'Other'}, 'HTTP 409'),
+            ('save_incident', {'id': filed['id'], 'version': changed['version'], 'prevention': ['APP-99']}, 'HTTP 404'),
+            ('save_document', {'id': filed['id'], 'version': changed['version'], 'title': 'x', 'content': 'y'},
+             'save_incident'),
+        ):
+            with self.subTest(sent=sent), self.assertRaisesRegex(RuntimeError, refusal):
+                mcp.call(tool, sent)
+
     def test_bench_371_a_check_back_date_at_the_edge_of_the_calendar_still_lists_and_reads(self) -> None:
         for written in ('0001-01-01T00:00:00Z', '0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-12:00'):
             with self.subTest(written=written), patch.object(self, 'at', return_value=written):

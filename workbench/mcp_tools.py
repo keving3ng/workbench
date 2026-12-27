@@ -755,7 +755,8 @@ TOOLS = [
         {
             'project_id': TEXT,
             'task_id': TEXT,
-            'kind': {'type': 'string', 'enum': ['document', 'memory', 'proposal', 'research', 'decision']},
+            'kind': {
+                'type': 'string', 'enum': ['document', 'memory', 'proposal', 'research', 'decision', 'incident']},
             'work_type': FIELDS['work_type'],
             'status': TEXT,
             'q': TEXT,
@@ -1055,6 +1056,21 @@ TOOLS = [
         ['key'],
     ),
     tool(
+        'save_incident',
+        'File an incident after a rollback or outage, or update one with id and version. A new one needs '
+        'project_id, happened_at, broke (one line) and cause; prevention lists ticket ids and replaces the old list. '
+        'List with documents kind=incident; find with search_content.',
+        {
+            'id': TEXT,
+            'version': {'type': 'integer'},
+            'project_id': TEXT,
+            'happened_at': {'type': 'string', 'description': 'Date or ISO 8601 time'},
+            'broke': TEXT,
+            'cause': TEXT,
+            'prevention': {'type': 'array', 'items': TEXT},
+        },
+    ),
+    tool(
         'events',
         'Poll the event stream for agent coordination. Use next_cursor as after on the next request; more=true means '
         'another page is waiting. Empty results preserve the cursor. Compact rows name the changed fields and the '
@@ -1107,6 +1123,7 @@ ROUTES = {
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
     'upcoming': route('GET', '/api/upcoming'),
     'save_follow_up': route('POST', '/api/follow-ups'),
+    'save_incident': route('POST', '/api/incidents'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
     'your_actions': route('GET', '/api/your-actions'),

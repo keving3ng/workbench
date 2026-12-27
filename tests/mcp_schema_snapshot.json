@@ -1133,7 +1133,8 @@
             "memory",
             "proposal",
             "research",
-            "decision"
+            "decision",
+            "incident"
           ],
           "type": "string"
         },
@@ -1935,6 +1936,37 @@
       "required": [
         "key"
       ],
+      "type": "object"
+    },
+    "save_incident": {
+      "additionalProperties": false,
+      "properties": {
+        "broke": {
+          "type": "string"
+        },
+        "cause": {
+          "type": "string"
+        },
+        "happened_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "prevention": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "save_milestone": {

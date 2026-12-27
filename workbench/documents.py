@@ -6,7 +6,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
-from workbench import backlinks
+from workbench import backlinks, incidents
 from workbench.digest import update_digest
 from workbench.document_templates import template_hint
 from workbench.errors import (
@@ -41,7 +41,7 @@ KEPT_FEEDBACK_CHARS = 49000
 MAX_SOURCE_JSON_CHARS = 10000
 MIN_OPTIONS = 2
 
-KINDS=('document','memory','proposal','research','decision')
+KINDS=('document','memory','proposal','research','decision',incidents.KIND)
 DOCUMENT_STATES = ('published', 'draft', 'in_review', 'approved', 'answered', 'changes_requested', 'rejected')
 DECISION_ACTIONS=('approve','reject','request_changes')
 MAX_QUESTIONS,MAX_OPTIONS,MAX_PROMPT,MAX_LABEL,MAX_DESCRIPTION,MAX_NOTE=10,12,300,80,200,2000
@@ -224,6 +224,11 @@ def is_beside_claim(task: dict | None, old: dict | None, data: dict, actor: str)
     return {**(old or {}), **data}.get('kind', 'document') == 'document'
 
 
+def with_incident(row: dict) -> dict:
+    recorded = row.pop('incident')
+    return {**row, 'incident': json.loads(recorded)} if recorded else row
+
+
 def without_revision_text(document: dict) -> dict:
     summaries = [{name: item[name] for name in ('revision', 'actor', 'created_at')} for item in document['revisions']]
     return {**document, 'revisions': summaries, 'revision_count': len(summaries)}
@@ -359,8 +364,8 @@ class Documents:
         require_optional_choice(filters.get('status') or None, DOCUMENT_STATES, 'document status')
         require_optional_choice(filters.get('work_type') or None, WORK_TYPES, 'work_type')
         sql = '''SELECT d.id,d.project_id,d.task_id,d.kind,d.title,d.status,d.revision,d.version,d.updated_at,
-            d.created_by,json_extract(d.source,'$.path') AS source_path,t.work_type FROM documents d LEFT JOIN tasks \
-t ON t.id=d.task_id WHERE 1=1'''
+            d.created_by,json_extract(d.source,'$.path') AS source_path,json_extract(d.source,'$.incident') AS incident,
+            t.work_type FROM documents d LEFT JOIN tasks t ON t.id=d.task_id WHERE 1=1'''
         args=[]
         for key, column in [
             ('project_id', 'd.project_id'),
@@ -379,10 +384,8 @@ t ON t.id=d.task_id WHERE 1=1'''
         with self.connect() as db:
             self.require_project(db,filters.get('project_id'))
             require_known_reference(db, filters, 'task_id')
-            return [
-                dict(r)
-                for r in db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', [*args, limit, offset])
-            ]
+            rows = db.execute(sql + ' ORDER BY d.updated_at DESC,d.id LIMIT ? OFFSET ?', [*args, limit, offset])
+            return [with_incident(dict(r)) for r in rows]
 
     def review_queue(self, filters: dict | None = None) -> list[dict]:
         return self.review_page(filters)['items']
@@ -510,6 +513,12 @@ t ON t.id=d.task_id WHERE 1=1'''
     def save_document(
             self, data: dict, actor: str, key: str | None = None, token: str = '', reserved_ok: bool = False,
     ) -> dict:
+        with self.connect() as db:
+            old_kind = self.document(db, key)['kind'] if key else None
+        require(incidents.KIND not in (data.get('kind'), old_kind), 'Incidents are written with save_incident')
+        return self.write_document(data, actor, key, token, reserved_ok)
+
+    def write_document(self, data: dict, actor: str, key: str | None, token: str, reserved_ok: bool) -> dict:
         with self.transaction() as db:
             old=self.editable_document(db,key,actor) if key else None
             reserved=is_reserved_title(data.get('title')) or bool(old and is_reserved_title(old['title']))
@@ -559,7 +568,7 @@ t ON t.id=d.task_id WHERE 1=1'''
                     old
                     and old['status'] in ('approved', 'answered', 'in_review', 'changes_requested', 'rejected', 'draft')
                 )
-                or (old and old['status'] == 'published' and kind != 'memory')
+                or (old and old['status'] == 'published' and kind not in ('memory', incidents.KIND))
                 else 'published'
             )
             if old:
