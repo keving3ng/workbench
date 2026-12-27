@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 
 from workbench.boardroom import not_open_question_sql
+from workbench.filters import is_truthy
 from workbench.statuses import NEEDS_SPEC
 
 ACTIVE_PROJECTS = "(SELECT id FROM projects WHERE status='active')"
@@ -20,8 +21,7 @@ COUNT_VISIBLE_SQL = " AND (tasks.status NOT IN ('blocked','review') OR " + TASK_
 
 
 def include_paused(filters: dict | None) -> bool:
-    value = (filters or {}).get('include_paused')
-    return value is True or str(value).strip().lower() in ('1', 'true', 'yes')
+    return is_truthy((filters or {}).get('include_paused'))
 
 
 def hides_paused(filters: dict | None) -> bool:

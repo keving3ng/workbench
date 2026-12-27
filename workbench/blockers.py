@@ -129,6 +129,15 @@ def only_time_would_retry(blocker: dict) -> bool:
     return blocker.get('cause') == 'dependency' and blocker.get(DEFAULTED) is True
 
 
+def is_routine_check_back(blocker: dict) -> bool:
+    resolution = blocker.get('resolution') or {}
+    set_by_a_rule = (
+        blocker.get(DEFAULTED) or blocker.get('keeps_coming_back') or resolution.get('condition')
+        or resolution.get('action') == LEON_REVIEW_ACTION
+    )
+    return resolution.get('owner') == 'agent' and bool(set_by_a_rule)
+
+
 COMMIT_PATTERN = re.compile(r'[0-9a-f]{7,40}\Z')
 
 

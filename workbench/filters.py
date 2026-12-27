@@ -5,6 +5,10 @@ from workbench.errors import require
 REFERENCE_TABLES = {'task_id': 'tasks', 'parent_id': 'tasks', 'milestone_id': 'milestones'}
 
 
+def is_truthy(value: object) -> bool:
+    return value is True or str(value).strip().lower() in ('1', 'true', 'yes')
+
+
 def require_known_reference(db: sqlite3.Connection, filters: dict, field: str) -> None:
     value = filters.get(field)
     if not value:

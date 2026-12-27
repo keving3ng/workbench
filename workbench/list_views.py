@@ -1,7 +1,8 @@
 import json
 
 from workbench.errors import page_numbers
-from workbench.store import TASK_SUMMARY_FIELDS, is_truthy
+from workbench.filters import is_truthy
+from workbench.store import TASK_SUMMARY_FIELDS
 
 DEFAULT_EVENT_LIMIT = 100
 MAX_EVENT_LIMIT = 500

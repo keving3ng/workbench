@@ -11,6 +11,7 @@ from workbench.auth import AuthStore
 from workbench.boardroom import AskResolution
 from workbench.documents import DOCUMENT_STATES, KINDS, without_revision_text
 from workbench.errors import Problem, page_numbers, require, unencodable_text
+from workbench.filters import is_truthy
 from workbench.heartbeats import grace_of
 from workbench.list_views import (
     DEFAULT_EVENT_LIMIT,
@@ -28,7 +29,7 @@ from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.spend import SPEND_REPORTER
 from workbench.statuses import STATES
-from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION, is_truthy
+from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION
 from workbench.ticket_brief import ReadOptions
 from workbench.usage_rows import BODY_LIMIT as USAGE_BODY_LIMIT
 from workbench.waiting import wait_for_work
@@ -104,6 +105,7 @@ API_INDEX = {
         'POST /api/okr/spend-usage {rows:[{day,source,model,tokens...}], counters?} (daily totals from the Mac)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
+        'GET /api/upcoming?kind=...&from=2027-01-01&to=2027-01-31 (dates coming up, overdue first, then earliest)',
         'GET /api/roadmap?tz=<minutes east of UTC> (open milestones by due date, with forecasts)',
         (
             'GET /api/dashboard?project_id=...&tz=<minutes east of UTC>&unit=complexity|usage|count '
@@ -463,6 +465,10 @@ def dashboard(c: RouteContext) -> Response:
 
 def roadmap(c: RouteContext) -> Response:
     return ok(c.store.roadmap(c.query))
+
+
+def upcoming(c: RouteContext) -> Response:
+    return ok(c.store.upcoming(c.query))
 
 
 def search(c: RouteContext) -> Response:
@@ -843,6 +849,7 @@ ROUTES = (
     route('POST', '/api/okr/restarts', record_restart, server_only=True),
     route('GET', '/api/dashboard', dashboard, server_only=True),
     route('GET', '/api/roadmap', roadmap, server_only=True),
+    route('GET', '/api/upcoming', upcoming),
     route('GET', '/api/search', search),
     route('GET', '/api/tasks', list_tasks),
     route('POST', '/api/tasks', create_task),

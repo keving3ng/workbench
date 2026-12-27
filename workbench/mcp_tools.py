@@ -5,6 +5,7 @@ from workbench.blockers import BLOCKER_SHAPE, QUESTION_KINDS, QUESTION_OPTIONS_L
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.result_waits import WAITING_SHAPE, WAITING_STATUS
 from workbench.schema_version import MCP_SCHEMA_VERSION
+from workbench.upcoming import KINDS, MAX_LIMIT
 from workbench.verified_done import PROOF_FORMAT
 
 TEXT = {'type':'string'}
@@ -1021,6 +1022,23 @@ TOOLS = [
         read=True,
     ),
     tool(
+        'upcoming',
+        'List dates coming up in active projects, overdue first, then earliest: milestone target dates, ticket '
+        'check-backs (blocked or waiting_for_results), paused projects due to resume, and schedule next runs. Each '
+        'row has kind, id and due (a Toronto day, or a time when one is stored). counts covers every page. Routine '
+        'agent check-backs (24-hour default, Leon reviews, repeat or automatic waits) are only counted, in '
+        'routine_check_backs_hidden. 50 rows by default.',
+        {
+            'kind': {'type': 'string', 'enum': list(KINDS)},
+            'from': {'type': 'string', 'description': 'First day, YYYY-MM-DD; drops anything earlier, overdue too'},
+            'to': {'type': 'string', 'description': 'Last day, YYYY-MM-DD, included'},
+            'include_routine': {'type': 'boolean', 'description': 'List routine agent check-backs as rows'},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': MAX_LIMIT},
+            'offset': {'type': 'integer', 'minimum': 0},
+        },
+        read=True,
+    ),
+    tool(
         'events',
         'Poll the event stream for agent coordination. Use next_cursor as after on the next request; more=true means '
         'another page is waiting. Empty results preserve the cursor. Compact rows name the changed fields and the '
@@ -1071,6 +1089,7 @@ ROUTES = {
     'submit_for_review': route('POST', '/api/tasks/{id}/submit', 'id'),
     'task': route('GET', '/api/tasks/{id}', query={'view': 'brief'}),
     'transfer_claim': route('POST', '/api/tasks/{id}/transfer', 'id'),
+    'upcoming': route('GET', '/api/upcoming'),
     'update_task': route('PATCH', '/api/tasks/{id}', 'id'),
     'validate_proof': route('POST', '/api/tasks/{id}/validate-proof'),
     'your_actions': route('GET', '/api/your-actions'),

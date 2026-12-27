@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 47,
+  "mcp_schema_version": 48,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -2355,6 +2355,37 @@
         "id",
         "to_owner"
       ],
+      "type": "object"
+    },
+    "upcoming": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "include_routine": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "milestone",
+            "check_back",
+            "project_resume",
+            "schedule"
+          ],
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "update_schedule": {

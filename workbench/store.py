@@ -26,6 +26,7 @@ from workbench import (
     ticket_brief,
     ticket_format,
     ticket_schema,
+    upcoming,
     wait_graph,
     work_categories,
 )
@@ -114,7 +115,7 @@ from workbench.errors import (
     require_sqlite_integer,
     string,
 )
-from workbench.filters import require_known_reference
+from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
@@ -426,9 +427,6 @@ TASK_LIST_FIELDS = (
 )
 LIST_RECEIPT_FIELDS = ('commit_sha', 'branch', 'release_id', 'health_status', 'live_url')
 LIST_VIEWS = ('full', 'list')
-
-def is_truthy(value: object) -> bool:
-    return value is True or str(value).strip().lower() in ('1','true','yes')
 
 def task_summary(task: dict) -> dict:
     return {field: task.get(field) for field in TASK_SUMMARY_FIELDS}
@@ -5087,6 +5085,10 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
             value = roadmap.build(db, self.milestone_members(db, ids), now, offset)
         self.dashboard_cache.put(key, marker, now, value)
         return value
+
+    def upcoming(self, filters: dict) -> dict:
+        with self.connect() as db:
+            return upcoming.report(db, filters, time.time())
 
     @staticmethod
     def _stats_counts(
