@@ -139,7 +139,8 @@ def comment_entry(view: View, row: dict, detail: dict | None, limit: int) -> dic
 def typed_sections(view: View, comments: list[dict], details: dict) -> tuple[dict, set[int]]:
     of_type = {name: [row for row in comments if (details.get(row['id']) or {}).get('type') == name]
                for name in schema.COMMENT_SHAPES}
-    replaced = {details[row['id']]['fields'].get('replaces') for row in of_type['finding']}
+    named = [details[row['id']]['fields'].get('replaces') for row in of_type['finding']]
+    replaced = {item for item in named if type(item) is int}
     findings = view.rows('findings', [row for row in of_type['finding'] if row['id'] not in replaced])
     handoff = of_type['handoff'][-1:]
     verdicts = [row for row in of_type['review'] if details[row['id']]['fields'].get('verdict') in schema.VERDICTS]

@@ -3711,7 +3711,12 @@ ORDER BY e.id DESC LIMIT ?""",
         return ticket_format.warned(result, warnings)
 
     def started_brief(self, started: dict) -> dict:
-        brief = self.brief(started['id'])
+        try:
+            brief = self.brief(started['id'])
+        except Exception:
+            LOG.exception('Short read failed after claiming %s', started['id'])
+            brief = {name: started[name] for name in ('id', 'version', 'title')}
+            brief['brief_error'] = 'The claim holds. The short read failed; call task to read the ticket.'
         project = started['project']
         brief.update({name: started[name] for name in ('claim_token', 'claim_until', 'lease_seconds', 'warnings')
                       if name in started})

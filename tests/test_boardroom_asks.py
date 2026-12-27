@@ -24,11 +24,12 @@ class AskApprovalTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_agent_cannot_resolve_an_ask(self) -> None:
-        ask = self.store.create_ask(ask_body(3600), 'pm')
-        with self.assertRaises(Problem) as refused:
-            self.store.resolve_ask(ask['id'], ask['body']['version'], 'approved', 'pm', human=False)
-        self.assertEqual(refused.exception.status, 403)
+    def test_neither_an_agent_nor_an_expired_ask_resolves(self) -> None:
+        for lifetime, actor, human, status in ((3600, 'pm', False, 403), (-1, 'kevin', True, 409)):
+            ask = self.store.create_ask(ask_body(lifetime), 'pm')
+            with self.subTest(actor=actor), self.assertRaises(Problem) as refused:
+                self.store.resolve_ask(ask['id'], ask['body']['version'], 'approved', actor, human=human)
+            self.assertEqual(refused.exception.status, status)
         self.assertEqual(self.store.search_boardroom_records('ask_resolution'), [])
 
     def test_stale_version_is_refused(self) -> None:
@@ -59,13 +60,6 @@ class AskApprovalTests(unittest.TestCase):
         with self.assertRaises(Problem) as refused:
             self.store.resolve_ask(ask['id'], 1, 'rejected', 'kevin', human=True)
         self.assertEqual(refused.exception.status, 409)
-
-    def test_an_expired_ask_does_not_approve(self) -> None:
-        ask = self.store.create_ask(ask_body(-1), 'pm')
-        with self.assertRaises(Problem) as refused:
-            self.store.resolve_ask(ask['id'], 1, 'approved', 'kevin', human=True)
-        self.assertEqual(refused.exception.status, 409)
-        self.assertEqual(self.store.search_boardroom_records('ask_resolution'), [])
 
     def test_an_ask_missing_a_field_is_refused(self) -> None:
         body = ask_body(3600)

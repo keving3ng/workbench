@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from workbench import ticket_brief
 from workbench.documents import without_revision_text
 from workbench.errors import Problem
 from workbench.mcp_tools import TOOLS
@@ -16,8 +17,7 @@ from workbench.ticket_schema import WRITE_KEYS
 
 LINK = {'target': 'https://example.com/a', 'when': 'you deploy', 'summary': 'Runbook'}
 MISUSE = (
-    ('comment', {'body': 'free text'}, 'type'),
-    ('comment', {'type': 'other', 'body': 'x'}, 'type'),
+    ('comment', {'body': 'free text'}, 'type'), ('comment', {'type': 'other', 'body': 'x'}, 'type'),
     ('comment', {'type': 'note', 'to': 'codex', 'do': 'x', 'meta': {}}, 'meta'),
     ('comment', {'type': 'note', 'to': 'codex', 'do': 'x' * 601}, 'do'),
     ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b'}, 'changes'),
@@ -27,11 +27,9 @@ MISUSE = (
     ('comment', {'type': 'note', 'to': 'a', 'do': 'b', 'links': [{**LINK, 'target': 'APP-99'}]}, 'links[0].target'),
     ('comment', {'type': 'note', 'to': 'a', 'do': 'b', 'links': [{**LINK, 'note': 'x'}]}, 'links[0].note'),
     ('comment', {'type': 'activity', 'kind': 'rejected_write', 'text': 'forged'}, 'kind'),
-    ('update', {'status': 'blocked'}, 'blocker'),
-    ('update', {'status': 'review'}, 'status'),
+    ('update', {'status': 'blocked'}, 'blocker'), ('update', {'status': 'review'}, 'status'),
     ('update', {'status': 'done', 'result': 'trust me'}, 'result'),
-    ('update', {'next': 'x' * 301}, 'next'),
-    ('update', {'mood': 'great'}, 'mood'),
+    ('update', {'next': 'x' * 301}, 'next'), ('update', {'mood': 'great'}, 'mood'),
     ('batch', {'tasks': [{'title': 'x', 'project_id': 'app', 'mood': 'y'}]}, 'tasks[0].mood'),
 )
 RAW_INSERTS = (
@@ -107,6 +105,23 @@ class TicketSchema(unittest.TestCase):
         self.assertNotIn('content', without_revision_text(saved)['revisions'][0])
         with self.assertRaises(Problem):
             self.store.save_document({**data, 'kind': 'proposal'}, 'bystander')
+
+    def test_bench_344_a_bad_comment_id_is_refused_in_every_mode_and_never_breaks_a_read(self) -> None:
+        finding = {'type': 'finding', 'learned': 'a', 'evidence': 'b', 'changes': 'c'}
+        for actor, bad in ((a, b) for a in ('agent', 'human') for b in ({}, [], '1', True, 1.5)):
+            with self.subTest(actor=actor, bad=bad), self.assertRaises(Problem):
+                self.store.comment('APP-1', {**finding, 'replaces': bad}, actor)
+        saved = self.write('comment', finding)
+        with sqlite3.connect(self.path) as db:
+            db.execute('DROP TRIGGER comment_details_fixed')
+            db.execute('UPDATE comment_details SET conforms=0, fields=? WHERE event_id=?',
+                       (json.dumps({**finding, 'replaces': {}}), saved['id']))
+        self.assertEqual(self.store.brief('APP-1')['findings'][0]['learned'], 'a')
+
+    def test_bench_344_a_claim_keeps_its_token_when_the_short_read_fails(self) -> None:
+        with patch.object(ticket_brief, 'render', side_effect=TypeError('boom')), self.assertLogs('workbench.store'):
+            claim = self.store.claim({'view': 'brief'}, 'owner', 'APP-1')
+        self.assertTrue(claim['claim_token'] and claim['brief_error'])
 
     def test_bench_344_database_refuses_rows_that_skip_the_application(self) -> None:
         saved = self.write('comment', {'type': 'note', 'to': 'codex', 'do': 'Wait'})

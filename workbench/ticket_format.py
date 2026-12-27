@@ -145,7 +145,7 @@ def reference_exists(db: sqlite3.Connection, task_id: str | None, value: str) ->
     if kind == 'release':
         return db.execute('SELECT 1 FROM live_releases WHERE release_id=?',
                           (value.split(':', 1)[1],)).fetchone() is not None
-    return True
+    return kind in ('commit', 'other')
 
 
 def link_references(db: sqlite3.Connection, raw: object) -> list[dict]:
@@ -164,10 +164,10 @@ def comment_references(db: sqlite3.Connection, task_id: str, data: dict) -> list
     for item in schema.COMMENT_SHAPES.get(kind, ()) if isinstance(kind, str) else ():
         value = data.get(item.name)
         missing = False
-        if item.kind == schema.REFERENCE and isinstance(value, str) and value:
+        if item.kind == schema.REFERENCE and isinstance(value, str) and schema.reference_kind(value.strip()):
             missing = not reference_exists(db, task_id, value.strip())
-        elif item.kind == schema.COMMENT_ID and value is not None:
-            missing = not reference_exists(db, task_id, f'comment:{value}')
+        elif item.kind == schema.COMMENT_ID and value not in (None, ''):
+            missing = type(value) is not int or not reference_exists(db, task_id, f'comment:{value}')
         if missing:
             found.append(schema.problem(item.name, f'an existing record; {value} does not exist', item.example))
     return found
@@ -265,6 +265,8 @@ def parse_comment(data: dict, actor: str) -> CommentEntry:
     shape = schema.ACTIVITY_FIELDS if kind == schema.ACTIVITY else schema.COMMENT_SHAPES[kind]
     fields = {item.name: data[item.name] if item.kind == schema.COMMENT_ID else as_text(data[item.name])
               for item in shape if data.get(item.name) not in (None, '')}
+    require(all(type(fields[item.name]) is int for item in shape
+                if item.kind == schema.COMMENT_ID and item.name in fields), 'replaces must be an integer comment id')
     require(fields or body, 'send the fields of this type')
     if kind == schema.ACTIVITY:
         require(fields.get('kind') != schema.REJECTED_WRITE, 'rejected_write entries are written by Workbench only')

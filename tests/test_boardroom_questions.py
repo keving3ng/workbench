@@ -123,12 +123,15 @@ class BoardroomQuestions(unittest.TestCase):
             self.confirm(ask['id'], bearer='tok-c')
         self.assertEqual(raised.exception.status, 409)
 
-    def test_bench_309_web_answer_to_a_question_is_refused(self) -> None:
+    def test_bench_309_web_and_off_option_answers_are_refused(self) -> None:
         ask = self.file()
         self.confirm(ask['id'])
         with self.assertRaises(Problem) as raised:
             self.store.resolve_request(AskResolution(ask['id'], 1, 'Rotate now', 'kevin', None), human=True)
         self.assertEqual(raised.exception.status, 403)
+        with self.assertRaises(Problem) as outside:
+            self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'approved', 'kevin', None), '123')
+        self.assertEqual(outside.exception.status, 400)
         self.assertEqual(self.open_ids(), [ask['id']])
 
     def test_bench_309_telegram_answer_chooses_an_option_and_closes_the_question(self) -> None:
@@ -268,13 +271,6 @@ class BoardroomQuestions(unittest.TestCase):
         with self.assertRaises(Problem) as repeated:
             self.file(self.body())
         self.assertEqual(repeated.exception.status, 409)
-
-    def test_bench_309_answer_outside_the_options_is_refused(self) -> None:
-        ask = self.file()
-        self.confirm(ask['id'])
-        with self.assertRaises(Problem) as raised:
-            self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'approved', 'kevin', None), '123')
-        self.assertEqual(raised.exception.status, 400)
 
     def test_bench_309_one_question_at_a_time_money_first(self) -> None:
         first = self.file(self.body(what='Lower priority'))

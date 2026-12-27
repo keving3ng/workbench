@@ -200,20 +200,15 @@ class Coordination(unittest.TestCase):
             db.execute('UPDATE tasks SET updated_at=? WHERE id=?',(old,ticket['id']))
             db.execute("UPDATE events SET created_at=? WHERE task_id=? AND kind='claim'",(old,ticket['id']))
 
-    def test_only_p0_p1_can_be_recovered_before_expiry(self) -> None:
-        ticket=self.task(priority=2)
-        self.store.claim({},'first',ticket['id'])
-        self.stall(ticket)
+    def test_only_stalled_p0_p1_work_can_be_recovered_before_expiry(self) -> None:
+        low, urgent = self.task(priority=2), self.task(priority=0)
+        for ticket in (low, urgent):
+            self.store.claim({},'first',ticket['id'])
+            self.stall(ticket)
         with self.assertRaises(Problem):
-            self.store.claim({'reason': 'attempt early recovery'}, 'second', ticket['id'])
-
-    def test_claim_next_can_recover_stalled_priority_work_with_reason(self) -> None:
-        ticket=self.task(priority=0)
-        self.store.claim({},'first',ticket['id'])
-        self.stall(ticket)
+            self.store.claim({'reason': 'attempt early recovery'}, 'second', low['id'])
         recovered=self.store.claim({'project_id':'app','reason':'Taking over the stalled critical task.'},'second')
-        self.assertEqual(recovered['id'],ticket['id'])
-        self.assertEqual(recovered['claim_owner'],'second')
+        self.assertEqual((recovered['id'],recovered['claim_owner']),(urgent['id'],'second'))
 
     def test_infrastructure_request_can_block_an_application_ticket(self) -> None:
         self.store.save_project({'id':'infra','name':'Keg'},'human')
