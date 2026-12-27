@@ -145,9 +145,9 @@ def bullpen_model(stored: str | None) -> str:
 
 def bullpen_entries(db: sqlite3.Connection) -> list[dict]:
     query = ('SELECT recorded_at, model, input_tokens, output_tokens, cache_read_input_tokens, '
-             'cache_creation_input_tokens, estimated_cost_usd FROM usage_rows')
+             'cache_creation_input_tokens, estimated_cost_usd FROM usage_rows WHERE reporter=?')
     entries = []
-    for row in db.execute(query):
+    for row in db.execute(query, (BULLPEN,)):
         entries.append({
             'day': toronto_day(datetime.fromisoformat(row['recorded_at']).timestamp()),
             'source': BULLPEN, 'model': bullpen_model(row['model']), 'usd': row['estimated_cost_usd'],
@@ -253,7 +253,7 @@ def source_row(source: str, entries: list[dict], reported: dict[str, str]) -> di
 
 def last_reports(db: sqlite3.Connection) -> dict[str, str]:
     mac = db.execute(f'SELECT MAX(reported_at) FROM {TABLE}').fetchone()[0]
-    bullpen = db.execute('SELECT MAX(received_at) FROM usage_rows').fetchone()[0]
+    bullpen = db.execute('SELECT MAX(received_at) FROM usage_rows WHERE reporter=?', (BULLPEN,)).fetchone()[0]
     latest = {BULLPEN: bullpen, **dict.fromkeys(MAC_SOURCES, mac)}
     return {source: toronto_day(moment) for source, moment in latest.items() if moment is not None}
 
