@@ -13,5 +13,5 @@ Rule:
 - Exception: the server's own project pause and resume change exactly the `paused-project` label and nothing else on the
   ticket. They do not change the marker. The same label changed by hand through an ordinary ticket edit clears it, as any
   label change does.
-- Old tickets have a NULL marker, which means unknown, and Bullpen refuses them.
+- Old tickets have a NULL marker, which means unknown, and Bullpen refuses them. A one-off startup step fills it with the creator only where the history shows the text and labels never changed.
 - Scheduled tickets are created without a marker, so they also read as unknown and Bullpen refuses them.
