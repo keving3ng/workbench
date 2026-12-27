@@ -106,6 +106,10 @@ def open_question(view: View) -> dict:
     return filled(values)
 
 
+def unrepeated(question: dict, now: dict) -> dict:
+    return {key: value for key, value in question.items() if value != now.get('waiting_for')}
+
+
 def link_rows(view: View, attached: list[dict]) -> list[dict]:
     links = list(view.task.get('links') or [])
     named = {link['target'] for link in links}
@@ -119,9 +123,9 @@ def comment_entry(view: View, row: dict, detail: dict | None, limit: int) -> dic
     detail = detail or {}
     kind = detail.get('type')
     reported = kind == 'decision' and row['actor'] != HUMAN_ACTOR
-    entry = {'id': row['id'], 'reported_by' if reported else 'by_actor': row['actor'],
+    entry = {'id': row['id'], 'reported_by' if reported else 'author': row['actor'],
              'at': iso_day(row['created_at']), 'type': kind}
-    what = f"comment {row['id']}"
+    what = 'comment_text'
     fields = detail.get('fields') or {}
     if fields:
         entry.update({name: view.text(value, limit, what) if isinstance(value, str) else value
@@ -227,7 +231,7 @@ def build(view: View) -> dict:
         'context': view.text(task.get('context') or '', SECTION_CHARS['context'], 'context'),
         'links': link_rows(view, task['documents']),
         'result': view.text(task['result'], SECTION_CHARS['result'], 'result'),
-        'open_question': open_question(view),
+        'open_question': unrepeated(open_question(view), now),
         'decisions': kevin_decisions(view),
         **comment_sections(view),
         **metadata(view, now['state']),

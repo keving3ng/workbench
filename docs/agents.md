@@ -269,7 +269,6 @@ API clients send `Authorization: Bearer <agent token>` and `X-Agent: <actor>` (s
 | GET | `/api/tasks/stuck-chains` | Blocked tickets whose wait chain can never reach done: `reason` `circular` (the chain of `depends_on`, `blocked_by` and `blocker.resolution.task_id` links loops; `cycle` lists it) or `cancelled_resolution` (the chain reaches a block whose resolution names a cancelled ticket). Each item has `chain` from the ticket to the problem. Optional `project_id`; read-only (BENCH-174) |
 | GET | `/api/your-actions` | Blocked tickets waiting on the user (owner `user` or `shared`), oldest first, with `user_action` and `count` |
 | POST | `/api/tasks/{id}/user-action-done` | Signed-in session only: the manual step is done; the ticket returns to `ready` |
-| POST | `/api/tasks/{id}/comments` | Discuss and reply |
 | GET | `/api/events?after={id}` | Consume activity by cursor; `limit` (default 100) and `compact=true` |
 | GET, POST | `/api/documents` | List/filter documents or create a task document |
 | GET, PATCH | `/api/documents/{id}` | Read revisions/reviews or save a new revision |
