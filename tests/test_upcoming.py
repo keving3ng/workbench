@@ -99,3 +99,11 @@ class UpcomingBench346(unittest.TestCase):
         for bad in ({'kind': 'x'}, {'from': 'soon'}, {'to': '20270131'}, {'from': '2027-02-01', 'to': '2027-01-31'}):
             with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, 'HTTP 400'):
                 mcp.call('upcoming', bad)
+
+    def test_bench_371_a_check_back_date_at_the_edge_of_the_calendar_still_lists_and_reads(self) -> None:
+        for written in ('0001-01-01T00:00:00Z', '0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-12:00'):
+            with self.subTest(written=written), patch.object(self, 'at', return_value=written):
+                key = self.blocked(written, 1)
+                due = {row['id']: row['due'] for row in mcp.call('upcoming', {})['items']}
+                self.assertEqual(due[key][:4], written[:4])
+                self.assertEqual(self.store.brief(key)['open_question']['check_after'][:4], written[:4])

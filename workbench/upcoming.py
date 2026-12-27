@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from workbench.blockers import LAST_SHOWN, is_routine_check_back
+from workbench.blockers import is_routine_check_back, shown_seconds
 from workbench.errors import Problem, page_numbers, require, require_optional_choice
 from workbench.filters import is_truthy
 from workbench.paused import ACTIVE_PROJECTS, TASK_VISIBLE
@@ -48,7 +48,7 @@ def range_of(filters: dict) -> Range:
 
 
 def local_minute(seconds: float) -> str:
-    return datetime.fromtimestamp(min(seconds, LAST_SHOWN), ZONE).isoformat(timespec='minutes')
+    return datetime.fromtimestamp(shown_seconds(seconds), ZONE).isoformat(timespec='minutes')
 
 
 def on_day(row: sqlite3.Row, kind: str, today: str) -> dict:
