@@ -57,9 +57,12 @@ class ProgressBench354(unittest.TestCase):
                                    human=True)
         self.assertEqual((self.stage(key), self.sources(key)), ('merged', [('merged', 'human', 'recorded')]))
 
-    def test_bench_354_live_follows_the_running_release(self) -> None:
+    def test_bench_354_live_follows_the_running_release_and_old_rows_migrate(self) -> None:
         key, short, mac = self.delivered(), self.delivered(ONE[:9]), self.delivered(holder='claude-mac')
         self.ship(ONE)
+        with sqlite3.connect(self.path) as db:
+            db.execute('ALTER TABLE live_releases DROP COLUMN removed')
+        self.store = Store(self.path)
         self.assertEqual([self.stage(item) for item in (key, short)], ['live, not confirmed'] * 2)
         self.assertEqual(self.sources(key), [('merged', 'worker', 'reported'), ('live', RELEASER, 'recorded')])
         later = self.delivered(TWO)
@@ -104,11 +107,3 @@ class ProgressBench354(unittest.TestCase):
         self.assertEqual(self.sources(key)[-1], ('confirmed', RELEASER, 'recorded'))
         self.ship(THREE, removed=[TWO])
         self.assertEqual(self.stage(key), 'merged, no longer live')
-
-    def test_bench_354_old_release_rows_migrate_with_nothing_removed(self) -> None:
-        key = self.delivered()
-        self.ship(ONE)
-        with sqlite3.connect(self.path) as db:
-            db.execute('ALTER TABLE live_releases DROP COLUMN removed')
-        self.store = Store(self.path)
-        self.assertEqual(self.stage(key), 'live, not confirmed')

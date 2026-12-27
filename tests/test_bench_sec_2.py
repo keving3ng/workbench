@@ -26,12 +26,8 @@ class ExpiredClaimLeavesOnlyThroughRecovery(unittest.TestCase):
         return self.store.update_task(self.key, {'version': version, **change}, actor, '')
 
     def test_sec_2_other_agent_cannot_block_or_cancel_an_expired_claim(self) -> None:
-        for change in (
-            {'status': 'blocked', 'blocker': BLOCKER},
-            {'status': 'cancelled'},
-            {'status': 'needs_spec'},
-            {'status': 'waiting_for_results', 'waiting': WAITING},
-        ):
+        for change in ({'status': 'blocked', 'blocker': BLOCKER}, {'status': 'cancelled'}, {'status': 'needs_spec'},
+            {'status': 'waiting_for_results', 'waiting': WAITING}):
             with self.subTest(status=change['status']), self.assertRaises(Problem) as raised:
                 self.move('agent-b', change)
             self.assertEqual(raised.exception.status, 409)

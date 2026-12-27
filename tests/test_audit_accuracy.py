@@ -26,11 +26,8 @@ class AuditAccuracyBench119(unittest.TestCase):
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (1.0, task_id))
 
     def finish(self, claim: dict) -> None:
-        self.store.update_task(claim['id'],
-            {'version': claim['version'], 'status': 'done', 'result': 'ok'},
-            claim['claim_owner'],
-            claim['claim_token'],
-        )
+        self.store.update_task(claim['id'], {'version': claim['version'], 'status': 'done', 'result': 'ok'},
+            claim['claim_owner'], claim['claim_token'])
 
     def done_duration(self) -> float:
         return next(i for i in self.store.audit({})['items'] if i['kind'] == 'updated')['elapsed_seconds']
@@ -71,12 +68,10 @@ class AuditAccuracyBench119(unittest.TestCase):
         slate = self.store.record_slate({'task_ids': [self.task['id']], 'total_complexity': 2}, 'worker')
         self.assertEqual(slate['project_id'], 'app')
         self.assertEqual(
-            [i['kind'] for i in self.store.audit({'project_id': 'app', 'event_type': 'slate'})['items']], ['slate']
-        )
+            [i['kind'] for i in self.store.audit({'project_id': 'app', 'event_type': 'slate'})['items']], ['slate'])
         cases = [{'task_ids': [self.task['id'], elsewhere['id']], 'total_complexity': 2},
             {'task_ids': [self.task['id']], 'total_complexity': 2, 'project_id': 'other'},
-            {'task_ids': [self.task['id']], 'total_complexity': True},
-        ]
+            {'task_ids': [self.task['id']], 'total_complexity': True}]
         for payload in cases:
             with self.subTest(payload=payload), self.assertRaises(Problem):
                 self.store.record_slate(payload, 'worker')

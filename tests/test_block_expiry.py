@@ -36,8 +36,7 @@ class BlockExpiryBench157(unittest.TestCase):
     def blocked(self, **blocker) -> dict:
         return self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(**blocker)}, 'agent',
-            authenticated=True,
-        )
+            authenticated=True)
 
     def reblock(self, key: str, blocker: dict) -> dict:
         version = self.store.detail(key)['version']
@@ -278,8 +277,7 @@ class BlockExpiryBench157(unittest.TestCase):
             ('bullpen 583: Kevin asked for changes', 'e1e1111', {'kevin': True}, 'e1e1111', held),
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
             ('583: a human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', human_held),
-            ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
-        ]
+            ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held)]
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)

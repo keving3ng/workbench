@@ -84,8 +84,7 @@ class CredentialsBench85(unittest.TestCase):
         status, head, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
         self.assertEqual(status, 200, body)
         cookie = next(
-            line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:')
-        )
+            line.split(':', 1)[1].strip() for line in head.split('\r\n') if line.lower().startswith('set-cookie:'))
         self.assertIn('HttpOnly', cookie)
         self.assertIn('SameSite=Strict', cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
@@ -103,8 +102,7 @@ class CredentialsBench85(unittest.TestCase):
                     self.assertNotIn('Set-Cookie', head)
             with self.subTest(origin=origin, path='upgrade'):
                 self.assertEqual(
-                    self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403
-                )
+                    self.call('GET', '/api/tasks', extra={'Upgrade': 'websocket', 'Origin': origin})[0], 403)
         for method in ('GET', 'OPTIONS'):
             head = self.call(method, '/api/projects', extra={'Origin': 'https://x.protos.example.test'})[1]
             self.assertNotIn('access-control-', head.lower())
@@ -121,8 +119,7 @@ class CredentialsBench85(unittest.TestCase):
 
     def test_bench_96_secure_login_cookie_is_host_only_and_prefixed(self) -> None:
         self.server.auth_settings = AuthSettings(
-            mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True
-        )
+            mode='enforce', password_hash=self.server.auth_settings.password_hash, cookie_secure=True)
         cookie = self.login()['Cookie']
         head = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)[1]
         header = next(line for line in head.split('\r\n') if line.startswith('Set-Cookie:'))
@@ -171,8 +168,7 @@ class CredentialsBench85(unittest.TestCase):
             ('POST', f"/api/documents/{doc['id']}/reviews", {'version': 2, 'revision': 1, 'action': 'approve'}, 403),
             ('POST', '/api/milestones', major, 403),
             ('PATCH', f'/api/milestones/{milestone}', {'version': 1, 'dispatch_hold': False}, 403),
-            ('PATCH', f'/api/tasks/{held}', {'version': 1, 'status': 'done', 'result': 'Shipped'}, 403),
-        ]
+            ('PATCH', f'/api/tasks/{held}', {'version': 1, 'status': 'done', 'result': 'Shipped'}, 403)]
         for mode in ('off', 'warn', 'enforce', 'signed in'):
             self.use_mode('warn' if mode == 'signed in' else mode)
             extra = {**BROWSER, **self.login()} if mode == 'signed in' else BROWSER
@@ -228,8 +224,7 @@ class CredentialsBench85(unittest.TestCase):
     def test_bench_161_wb_warns_on_stderr_only_when_a_create_comes_back_unauthenticated(self) -> None:
         token = self.mint('claude-mac')['token']
         create = ['POST', '/api/tasks', json.dumps({'project_id': 'tst', 'title': 't'})]
-        cases = (('unauthenticated create', '', create, False),
-                 ('authenticated create', token, create, True),
+        cases = (('unauthenticated create', '', create, False), ('authenticated create', token, create, True),
                  ('read of an unauthenticated ticket', '', ['GET', '/api/tasks/TST-1'], False))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -287,8 +282,7 @@ class CredentialsBench85(unittest.TestCase):
         token = self.mint('claude-mac')
         body = {'project_id': 'tst', 'tasks': [{'title': 'a'}, {'title': 'b'}]}
         status, _, result = self.call(
-            'POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac')
-        )
+            'POST', '/api/tasks/batch', body, auth=False, extra=self.bearer(token, 'claude-mac'))
         self.assertEqual(status, 201, result)
         for item in result['items'] if 'items' in result else result['tasks']:
             detail = self.call('GET', '/api/tasks/' + item['id'])[2]
@@ -310,11 +304,9 @@ class CredentialsBench85(unittest.TestCase):
             'POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'}
         )
         rows = {(r['actor'], r['method'], r['route']): r['count']
-            for r in AuthStore(self.server.store).unauthenticated_writes()
-        }
+            for r in AuthStore(self.server.store).unauthenticated_writes()}
         self.assertEqual(
-            rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1}
-        )
+            rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
 
     def test_unauthenticated_write_table_is_capped(self) -> None:
         auth = AuthStore(self.server.store)
@@ -341,8 +333,7 @@ class CredentialsBench85(unittest.TestCase):
         self.assertEqual(task['created_by'], 'human')
         self.assertTrue(task['created_by_authenticated'])
         state = self.call('GET', '/api/auth/session', auth=False, extra=session)[2]
-        self.assertEqual(
-            state,
+        self.assertEqual(state,
             {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True},
         )
         self.assertEqual(self.create(session)[0], 403)
@@ -382,15 +373,13 @@ class CredentialsBench85(unittest.TestCase):
         session = self.login()
         self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
         self.server.auth_settings = AuthSettings(
-            mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS)
-        )
+            mode='off', password_hash=hash_password('a different password', iterations=TEST_ITERATIONS))
         self.assertFalse(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
 
     def test_sign_out_everywhere_ends_every_session(self) -> None:
         first, second = self.login(), self.login()
         self.assertEqual(
-            self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200
-        )
+            self.call('POST', '/api/auth/sign-out-everywhere', {}, auth=False, extra={**BROWSER, **first})[0], 200)
         self.assertFalse(self.create({**BROWSER, **second})[2]['created_by_authenticated'])
 
     def test_login_without_configured_password_is_unavailable(self) -> None:
@@ -409,23 +398,18 @@ class CredentialsBench85(unittest.TestCase):
         token = self.mint('claude-mac')
         agent = self.bearer(token, 'claude-mac')
         task = self.call(
-            'POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent
-        )[2]
-        reviewed = self.call(
-            'PATCH', '/api/tasks/' + task['id'],
+            'POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent)[2]
+        reviewed = self.call('PATCH', '/api/tasks/' + task['id'],
             {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'}, auth=False, extra=agent
         )[2]
         self.use_mode('enforce')
         decision = {'version': reviewed['version'], 'action': 'approve'}
         self.assertEqual(
-            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403
-        )
+            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=agent)[0], 403)
         self.assertEqual(
-            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER)[0], 401
-        )
+            self.call('POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=BROWSER)[0], 401)
         status, _, approved = self.call(
-            'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={**BROWSER, **self.login()}
-        )
+            'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra={**BROWSER, **self.login()})
         self.assertEqual(status, 200, approved)
         self.assertEqual(approved['status'], 'done')
 
@@ -444,8 +428,7 @@ class CredentialsBench85(unittest.TestCase):
                     task = self.call('GET', '/api/tasks/' + key, auth=False, extra=agent)[2]
                     status, _, moved = self.call(
                         'PATCH', '/api/tasks/' + key, {'version': task['version'], **exit_change}, auth=False,
-                        extra=agent,
-                    )
+                        extra=agent)
                     self.assertEqual(status, 403, (exit_change, moved))
                 decision = {'version': task['version'], 'action': 'approve'}
                 closed = self.call('POST', '/api/tasks/' + key + '/review', decision, auth=False, extra=kevin)[2]
@@ -507,36 +490,24 @@ class CredentialsBench85(unittest.TestCase):
         own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'agent-b'))[2]
         self.assertEqual(([item['agent'] for item in own['items']], own['unauthenticated_writes']), (['agent-b'], []))
         prefix_named_like_kevin = self.mint('claude-mac', scope='prefix')
-        self.assertEqual(
-            self.call(
+        self.assertEqual(self.call(
                 'GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefix_named_like_kevin, 'claude-mac-x')
-            )[2]['scope'],
-            'own',
-        )
+            )[2]['scope'], 'own')
 
     def test_token_status_cannot_change_tokens_without_the_session(self) -> None:
         token = self.mint('claude-mac')
         self.assertEqual(
             self.call('POST', '/api/auth/tokens', {'agent': 'x'}, auth=False, extra=self.bearer(token, 'claude-mac'))[
-                0
-            ],
-            401,
-        )
-        self.assertEqual(
-            self.call(
-                'POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False,
-                extra=self.bearer(token, 'claude-mac')
-            )[0],
-            401,
-        )
+                0], 401)
+        self.assertEqual(self.call('POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False,
+                extra=self.bearer(token, 'claude-mac'))[0], 401)
 
     def test_token_admin_needs_a_signed_in_human_and_never_reveals_tokens_again(self) -> None:
         agent_token = self.mint('claude-mac')
         request = {'agent': 'agent-b', 'label': 'Keg'}
         self.assertEqual(
             self.call('POST', '/api/auth/tokens', request, auth=False, extra=self.bearer(agent_token, 'claude-mac'))[0],
-            401,
-        )
+            401)
         self.assertEqual(self.call('POST', '/api/auth/tokens', request, auth=False, extra=BROWSER)[0], 401)
         admin = {**BROWSER, **self.login()}
         status, _, minted = self.call('POST', '/api/auth/tokens', request, auth=False, extra=admin)
@@ -546,30 +517,21 @@ class CredentialsBench85(unittest.TestCase):
         granted = {**BROWSER, **self.login()}
         status, _, granted_token = self.call(
             'POST', '/api/auth/tokens', {'agent': 'agent-c', 'label': 'Keg', 'capabilities': ['workbench_write']},
-            auth=False, extra=granted,
-        )
+            auth=False, extra=granted)
         self.assertEqual(status, 201)
         self.assertEqual(self.create({'Authorization': 'Bearer ' + granted_token['token']})[2]['created_by'], 'agent-c')
         listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
-        exposed = json.dumps(
-            [
-                listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2],
-                self.call('GET', '/api/audit')[2]
-            ]
-        )
+        exposed = json.dumps([listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2],
+                self.call('GET', '/api/audit')[2]])
         for raw in (minted['token'], agent_token['token']):
             self.assertNotIn(raw, exposed)
         self.assertNotIn('token_hash', exposed)
         status, _, revoked = self.call(
-            'POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin
-        )
+            'POST', '/api/auth/tokens/' + minted['id'] + '/revoke', {}, auth=False, extra=admin)
         self.assertEqual(status, 200)
         self.assertIsNotNone(revoked['revoked_at'])
-        self.assertFalse(
-            self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'agent-b'})[2][
-                'created_by_authenticated'
-            ]
-        )
+        self.assertFalse(self.create({'Authorization': 'Bearer ' + minted['token'], 'X-Agent': 'agent-b'})[2][
+                'created_by_authenticated'])
 
 
 class CutoverBench85(unittest.TestCase):
@@ -594,10 +556,8 @@ class CutoverBench85(unittest.TestCase):
         detail = self.call('GET', '/api/tasks/' + task['id'], auth=False)[2]
         self.assertEqual(detail['authenticated_since'], first)
         summary = self.call('GET', '/api/tasks?project_id=tst&status=ready', auth=False)[2]['items'][0]
-        self.assertEqual(
-            {k: summary[k] for k in ('created_by', 'created_by_authenticated')},
-            {'created_by': 'agent-one', 'created_by_authenticated': False},
-        )
+        self.assertEqual({k: summary[k] for k in ('created_by', 'created_by_authenticated')},
+            {'created_by': 'agent-one', 'created_by_authenticated': False})
 
 
 class SettingsBench85(unittest.TestCase):
@@ -656,10 +616,8 @@ class ClientTokenBench85(unittest.TestCase):
             legacy.write_text('legacy-access-key-value\n')
             tokens = Path(home) / 'tokens'
             tokens.mkdir()
-            with (
-                mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
-                mock.patch.dict(os.environ, {'WORKBENCH_TOKEN_FILE': str(legacy)}),
-            ):
+            with (mock.patch.object(client, 'DEFAULT_TOKEN_DIRECTORY', tokens),
+                mock.patch.dict(os.environ, {'WORKBENCH_TOKEN_FILE': str(legacy)})):
                 self.assertEqual(client.read_agent_token('codex-mac'), '')
                 (tokens / 'codex-mac').write_text('wbt_example\n')
                 self.assertEqual(client.read_agent_token('codex-mac'), 'wbt_example')
@@ -736,13 +694,11 @@ class WriteGrantBench240(unittest.TestCase):
 
     def grant(self, agent: str, capabilities: list[str]) -> dict:
         return AuthStore(self.server.store).mint_token(
-            {'agent': agent, 'scope': 'exact', 'label': 'test', 'capabilities': capabilities}, 'test'
-        )
+            {'agent': agent, 'scope': 'exact', 'label': 'test', 'capabilities': capabilities}, 'test')
 
     def test_bench_240_a_token_minted_without_a_grant_reads_but_cannot_write(self) -> None:
         token = AuthStore(self.server.store).mint_token(
-            with_default_grant({'agent': 'new-agent', 'scope': 'exact', 'label': 'test'}), 'test'
-        )
+            with_default_grant({'agent': 'new-agent', 'scope': 'exact', 'label': 'test'}), 'test')
         status, _, body = self.create(self.bearer(token, 'new-agent'))
         self.assertEqual(status, 403)
         self.assertEqual(body['code'], 'write_access_required')
@@ -763,8 +719,7 @@ class WriteGrantBench240(unittest.TestCase):
 
     def new_identity(self, agent: str) -> dict:
         return AuthStore(self.server.store).mint_token(
-            with_default_grant({'agent': agent, 'scope': 'exact', 'label': 'test'}), 'test'
-        )
+            with_default_grant({'agent': agent, 'scope': 'exact', 'label': 'test'}), 'test')
 
     def live_server(self) -> http.server.ThreadingHTTPServer:
         from test_http import QuietHandler
@@ -804,8 +759,7 @@ class WriteGrantBench240(unittest.TestCase):
         with mock.patch.dict(os.environ, self.client_env(token, 'cli-writer', url)):
             created = client.request('POST', '/api/tasks', {'project_id': 'tst', 'title': 'cli'})
             mcp_created = mcp.route_request(
-                {'method': 'POST', 'path': '/api/tasks'}, {'project_id': 'tst', 'title': 'mcp'}
-            )
+                {'method': 'POST', 'path': '/api/tasks'}, {'project_id': 'tst', 'title': 'mcp'})
         self.assertEqual(created['created_by'], 'cli-writer')
         self.assertEqual(mcp_created['created_by'], 'cli-writer')
 
@@ -818,8 +772,7 @@ class WriteGrantBench240(unittest.TestCase):
         status = self.call('GET', '/api/auth/tokens', extra=self.bearer(token, 'viewer'))[0]
         self.assertEqual(status, 200)
         refused = self.call(
-            'POST', '/api/auth/tokens', {'agent': 'x', 'label': 'x'}, extra=self.bearer(token, 'viewer')
-        )
+            'POST', '/api/auth/tokens', {'agent': 'x', 'label': 'x'}, extra=self.bearer(token, 'viewer'))
         self.assertEqual(refused[0], 403)
 
     def test_bench_240_existing_scoped_tokens_keep_their_own_endpoints_and_no_ordinary_writes(self) -> None:

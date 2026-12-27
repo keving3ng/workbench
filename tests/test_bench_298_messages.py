@@ -72,8 +72,7 @@ class RefusalsNameTheBadValueBench298(unittest.TestCase):
         question = {'id': 'q', 'prompt': 'p', 'type': BAD, 'options': []}
         blocker = {**UNKNOWN_BLOCKER, 'cause': BAD}
         owner = {**UNKNOWN_BLOCKER, 'resolution': {'owner': BAD, 'action': 'a'}}
-        for method, path, values, choices in (
-            ('POST', 'tasks', {**TASK, 'status': BAD}, (NEW_STATES,)),
+        for method, path, values, choices in (('POST', 'tasks', {**TASK, 'status': BAD}, (NEW_STATES,)),
             ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': blocker}, CAUSES),
             ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': owner}, OWNERS),
             ('POST', 'tasks', {**TASK, 'status': 'blocked', 'blocker': condition}, CONDITION_KINDS),
@@ -107,19 +106,14 @@ class RefusalsNameTheBadValueBench298(unittest.TestCase):
             ('GET', 'tasks', {'work_type': BAD}, WORK_TYPES),
             ('GET', 'tasks/ready-queue', {'work_type': BAD}, WORK_TYPES),
             ('GET', 'documents', {'status': BAD}, ('in_review', 'published', 'answered')),
-            ('GET', 'documents', {'kind': BAD}, KINDS),
-            ('GET', 'documents', {'work_type': BAD}, WORK_TYPES),
-            ('GET', 'milestones', {'status': BAD}, MILESTONE_STATES),
-        ):
+            ('GET', 'documents', {'kind': BAD}, KINDS), ('GET', 'documents', {'work_type': BAD}, WORK_TYPES),
+            ('GET', 'milestones', {'status': BAD}, MILESTONE_STATES)):
             self.refused((method, path, values), 400, (BAD, *choices))
 
     def check_reference_filters(self) -> None:
-        for path, field, known in (
-            ('documents', 'task_id', self.ticket['id']),
-            ('tasks', 'parent_id', self.ticket['id']),
-            ('tasks', 'milestone_id', self.milestone['id']),
-            ('tasks/ready-queue', 'milestone_id', self.milestone['id']),
-        ):
+        for path, field, known in (('documents', 'task_id', self.ticket['id']),
+            ('tasks', 'parent_id', self.ticket['id']), ('tasks', 'milestone_id', self.milestone['id']),
+            ('tasks/ready-queue', 'milestone_id', self.milestone['id'])):
             self.refused(('GET', path, {field: MISSING}), 400, (field, MISSING))
             with self.subTest(path=path, known=known):
                 self.assertIn('items', self.send('GET', path, {field: known.lower()}))

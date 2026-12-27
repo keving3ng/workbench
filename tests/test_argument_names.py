@@ -56,18 +56,15 @@ class ErrorTextsBench77(unittest.TestCase):
         version_required = '"code": "version_required", "field": "version", "current_version": 1'
         revision_required = '"code": "revision_required", "field": "revision", "current_revision": 1'
         stale = '"code": "stale_version", "field": "version", "sent_version": 9, "current_version": 1'
-        cases = (('update_task', task, version_required),
-            ('update_task', {**task, 'version': 9}, stale),
+        cases = (('update_task', task, version_required), ('update_task', {**task, 'version': 9}, stale),
             ('update_task', {**task, 'version': 1, 'status': 'blocked', 'blocker': 'waiting'},
              '"resolution": {"owner"'),
             ('save_document', {**document, 'title': 'x', 'content': 'c'}, version_required),
             ('save_document', {**document, 'title': 'x', 'content': 'c', 'version': 9}, stale),
-            ('save_milestone', milestone, version_required),
-            ('save_milestone', {**milestone, 'version': 9}, stale),
+            ('save_milestone', milestone, version_required), ('save_milestone', {**milestone, 'version': 9}, stale),
             ('publish_document', {**document, 'version': '1', 'revision': 1}, version_required),
             ('submit_document', {**document, 'version': 1, 'revision': '1'}, revision_required),
-            ('update_schedule', {**schedule, 'version': '1'}, version_required),
-        )
+            ('update_schedule', {**schedule, 'version': '1'}, version_required))
         database = Path(self.directory.name) / 'names.db'
 
         def relay(method: str, path: str, data: dict | None = None, *rest: object, **options: object) -> object:
@@ -89,7 +86,6 @@ class ErrorTextsBench77(unittest.TestCase):
         milestone = self.store.save_milestone({'project_id': 'app', 'title': 'M1'}, 'human')
         with self.assertRaises(Problem) as raised:
             self.store.save_milestone(
-                {'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id']
-            )
+                {'version': milestone['version'], 'status': 'completed'}, 'human', milestone['id'])
         self.assertIn('use one of', raised.exception.message)
         self.assertIn('done', raised.exception.message)

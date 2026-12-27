@@ -39,13 +39,11 @@ class SchemaInvalidArgumentsBench299(unittest.TestCase):
 
     def test_bench_299_schema_invalid_arguments_are_refused_by_name(self) -> None:
         current = {'id': 'APP-1', 'version': 1, 'result': 'r'}
-        for name, arguments, named in (
-            ('save_document', {**DOCUMENT, 'id': None}, 'id must not be null'),
+        for name, arguments, named in (('save_document', {**DOCUMENT, 'id': None}, 'id must not be null'),
             ('claim', {'id': None, 'project_id': 'app'}, 'id must not be null'),
             ('schedules', {'id': None}, 'id must not be null'),
             ('save_project', {'id': None, 'name': 'N'}, 'id must not be null'),
-            ('tasks', {'q': None}, 'q must not be null'),
-            ('documents', {'kind': None}, 'kind must not be null'),
+            ('tasks', {'q': None}, 'q must not be null'), ('documents', {'kind': None}, 'kind must not be null'),
             ('wait_for_work', {'timeout_s': None}, 'timeout_s must not be null'),
             ('wait_for_work', {'timeout_s': 'abc'}, 'timeout_s must be a whole number'),
             ('update_schedule', {'id': self.schedule, 'trigger': 'true'}, 'trigger must be true or false'),
@@ -54,10 +52,8 @@ class SchemaInvalidArgumentsBench299(unittest.TestCase):
             ('project_context', {'id': 'app', 'sections': 'tasks'}, 'sections must be a list'),
             ('project_context', {'id': 'app', 'sections': [None]}, 'sections[0] must be text'),
             ('batch_create_tasks', {'project_id': 'app', 'tasks': [{'title': 'a', 'blocked_by': []}]},
-             'tasks[0] has unknown field(s) blocked_by'),
-            ('task', {'id': ''}, 'id must not be empty'),
-            ('document', {'id': ' '}, 'id must not be empty'),
-            ('milestone', {'id': ''}, 'id must not be empty'),
+             'tasks[0] has unknown field(s) blocked_by'), ('task', {'id': ''}, 'id must not be empty'),
+            ('document', {'id': ' '}, 'id must not be empty'), ('milestone', {'id': ''}, 'id must not be empty'),
             ('next_task', {'complete_current': current}, 'complete_current.claim_token is required'),
             ('update_schedule', {'id': self.schedule, 'cron': 5}, 'cron must be text'),
             ('tasks', {'q': []}, 'q must be text'),
@@ -65,8 +61,7 @@ class SchemaInvalidArgumentsBench299(unittest.TestCase):
             ('comment', {'id': self.task, 'body': 'b', 'reply_to': HUGE}, 'HTTP 400: reply_to must reference'),
             ('create_task', {'project_id': 'app', 'title': 'T', 'blocker': {'reason': LONE_SURROGATE}},
              'blocker.reason must be valid Unicode text'),
-            ('tasks', {'offset': HUGE}, 'HTTP 400: offset is too large'),
-        ):
+            ('tasks', {'offset': HUGE}, 'HTTP 400: offset is too large')):
             with self.subTest(tool=name, arguments=arguments):
                 refused, text = self.answer(name, arguments)
                 self.assertTrue(refused, text)
@@ -76,8 +71,7 @@ class SchemaInvalidArgumentsBench299(unittest.TestCase):
             ('GET', 'tasks', {'offset': str(HUGE)}, {}), ('GET', 'audit', {'before': str(HUGE)}, {}),
             ('GET', 'events', {'after': str(HUGE)}, {}),
             ('POST', 'tasks', {}, {'project_id': 'app', 'title': LONE_SURROGATE}),
-            ('PATCH', f'schedules/{self.schedule}', {}, {'cron': 5}),
-        ):
+            ('PATCH', f'schedules/{self.schedule}', {}, {'cron': 5})):
             with self.subTest(method=method, path=path), self.assertRaises(Problem) as refusal:
                 routes.handle(method, ['api', *path.split('/')], routes.RouteContext(
                     self.store, 'agent-a', query, partial(dict, body), bool))

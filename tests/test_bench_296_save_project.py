@@ -21,10 +21,8 @@ class SaveProjectBench296(unittest.TestCase):
         self.store.save_project({'id': 'app', 'name': 'App', 'description': 'Original'}, 'human')
 
     def test_bench_296_save_project_refuses_create_over_existing_and_update_of_unknown(self) -> None:
-        for arguments, status in (
-            ({'id': 'app', 'name': 'Renamed'}, 'HTTP 409'),
-            ({'id': 'ghost', 'name': 'Ghost', 'update': True}, 'HTTP 404'),
-        ):
+        for arguments, status in (({'id': 'app', 'name': 'Renamed'}, 'HTTP 409'),
+            ({'id': 'ghost', 'name': 'Ghost', 'update': True}, 'HTTP 404')):
             with self.subTest(arguments=arguments):
                 result = mcp.call_tool({'name': 'save_project', 'arguments': arguments}, ServerSchemaProbe(dict))
                 self.assertTrue(result['isError'])
