@@ -143,10 +143,8 @@ class HTTP(unittest.TestCase):
             'POST',
             '/api/tasks',
             {
-                'project_id': project['id'],
-                'title': 'Add offline cache',
-                'status': 'ready',
-                'acceptance': 'Saved cafes open offline',
+                'project_id': project['id'], 'title': 'Add offline cache', 'status': 'ready',
+                'acceptance': 'Saved cafes open offline'
             },
         )
         self.assertEqual(status,201)
@@ -227,11 +225,9 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra=kevin)[0],400)
         status, _, changed = self.call(
-            'POST',
-            '/api/tasks/' + t2['id'] + '/review',
-            {'version': 2, 'action': 'request_changes', 'feedback': 'Please add a rollback test.'},
-            auth=False,
-            extra=kevin,
+            'POST', '/api/tasks/' + t2['id'] + '/review',
+            {'version': 2, 'action': 'request_changes', 'feedback': 'Please add a rollback test.'}, auth=False,
+            extra=kevin
         )
         self.assertEqual((status, changed['status']), (200, 'ready'))
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':changed['version'],'status':'review',**DECIDE,'result':'Evidence'})
@@ -241,11 +237,8 @@ class HTTP(unittest.TestCase):
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review',**DECIDE,'result':'Evidence'})
         status, _, rejected = self.call(
-            'POST',
-            '/api/tasks/' + task3['id'] + '/review',
-            {'action': 'reject', 'feedback': 'Overwrites user data.', 'version': 2},
-            auth=False,
-            extra=kevin,
+            'POST', '/api/tasks/' + task3['id'] + '/review',
+            {'action': 'reject', 'feedback': 'Overwrites user data.', 'version': 2}, auth=False, extra=kevin
         )
         self.assertEqual((status, rejected['status']), (200, 'cancelled'))
         self.assertEqual(rejected['result'], 'Evidence')
@@ -268,10 +261,8 @@ class HTTP(unittest.TestCase):
         self.assertEqual(status,201)
         submitted=self.call('POST','/api/documents/'+doc['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
         reject = {
-            'action': 'reject',
-            'feedback': 'This proposal omits the required recovery path.',
-            'version': submitted['version'],
-            'revision': 1,
+            'action': 'reject', 'feedback': 'This proposal omits the required recovery path.',
+            'version': submitted['version'], 'revision': 1
         }
         self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
         self.assertEqual(len(self.call('GET','/api/documents?status=in_review&work_type=planned')[2]['items']),1)
@@ -474,10 +465,8 @@ class HTTP(unittest.TestCase):
             'POST',
             '/api/tasks/' + task['id'] + '/checkpoint',
             {
-                'worktree_path': '/tmp/bench',
-                'git_branch': 'task/bench',
-                'last_commit_sha': 'abc',
-                'progress_summary': 'Implementing recovery',
+                'worktree_path': '/tmp/bench', 'git_branch': 'task/bench', 'last_commit_sha': 'abc',
+                'progress_summary': 'Implementing recovery'
             },
             extra={'X-Claim-Token': claim['claim_token']},
         )
@@ -511,12 +500,8 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
 
         status,_,sched=self.call('POST','/api/schedules',{
-            'project_id':'app',
-            'title':'Daily backup check',
-            'description':'Verify offsite snapshots.',
-            'acceptance':'Snapshots verified.',
-            'priority':1,
-            'labels':['backup','ops'],
+            'project_id':'app', 'title':'Daily backup check', 'description':'Verify offsite snapshots.',
+            'acceptance':'Snapshots verified.', 'priority':1, 'labels':['backup','ops'],
             'recurrence':{'kind':'daily','time':'02:00'}
         })
         self.assertEqual(status,201)
@@ -545,9 +530,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual([s['id'] for s in paused_only],['OPS-S1'])
 
         status,_,updated=self.call('PATCH','/api/schedules/APP-S1',{
-            'version':sched['version'],
-            'title':'Daily backup check v2',
-            'recurrence':{'kind':'interval','hours':6},
+            'version':sched['version'], 'title':'Daily backup check v2', 'recurrence':{'kind':'interval','hours':6},
             'enabled':False
         })
         self.assertEqual(status,200)
@@ -594,12 +577,8 @@ class HTTP(unittest.TestCase):
             'POST',
             '/api/tasks',
             {
-                'project_id': 'ops',
-                'title': 'Cancelled task',
-                'status': 'cancelled',
-                'priority': 3,
-                'work_type': 'experimental',
-                'cancellation': {'resolution': 'wont_do', 'reason': 'No longer needed'},
+                'project_id': 'ops', 'title': 'Cancelled task', 'status': 'cancelled', 'priority': 3,
+                'work_type': 'experimental', 'cancellation': {'resolution': 'wont_do', 'reason': 'No longer needed'}
             },
         )[2]
 
@@ -696,21 +675,13 @@ class HTTP(unittest.TestCase):
             'POST',
             '/api/tasks',
             {
-                'project_id': 'app',
-                'title': 'Investigate SQLite WAL locking',
-                'description': 'Encountered SQLITE_BUSY during concurrent checkpointing',
-                'status': 'ready',
+                'project_id': 'app', 'title': 'Investigate SQLite WAL locking',
+                'description': 'Encountered SQLITE_BUSY during concurrent checkpointing', 'status': 'ready'
             },
         )[2]
         t2 = self.call(
-            'POST',
-            '/api/tasks',
-            {
-                'project_id': 'ops',
-                'title': 'Deploy proxy',
-                'description': 'Configure nginx upstream',
-                'status': 'ready',
-            },
+            'POST', '/api/tasks',
+            {'project_id': 'ops', 'title': 'Deploy proxy', 'description': 'Configure nginx upstream', 'status': 'ready'}
         )[2]
 
         c1 = self.call(
@@ -724,20 +695,16 @@ class HTTP(unittest.TestCase):
             'POST',
             '/api/documents',
             {
-                'project_id': 'app',
-                'kind': 'memory',
-                'title': 'SQLite Concurrency Guide',
-                'content': 'Always set busy_timeout and avoid long read transactions to prevent starvation.',
+                'project_id': 'app', 'kind': 'memory', 'title': 'SQLite Concurrency Guide',
+                'content': 'Always set busy_timeout and avoid long read transactions to prevent starvation.'
             },
         )[2]
         self.call(
             'POST',
             '/api/documents',
             {
-                'project_id': 'ops',
-                'kind': 'document',
-                'title': 'Router Runbook',
-                'content': 'Restart keepalived if VIP drifts.',
+                'project_id': 'ops', 'kind': 'document', 'title': 'Router Runbook',
+                'content': 'Restart keepalived if VIP drifts.'
             },
         )[2]
 
@@ -816,10 +783,8 @@ class HTTP(unittest.TestCase):
                     'POST',
                     '/api/tasks',
                     {
-                        'project_id': project,
-                        'title': project + ' work',
-                        'status': 'ready',
-                        'milestone_id': initiative['id'],
+                        'project_id': project, 'title': project + ' work', 'status': 'ready',
+                        'milestone_id': initiative['id']
                     },
                 )[0],
                 201,

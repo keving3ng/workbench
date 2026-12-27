@@ -46,7 +46,8 @@ API_INDEX = {
     'documentation': 'See README.md and docs/agents.md in the Workbench repository',
     'endpoints': [
         'GET /api/mcp/tools (MCP tool catalog for adapters older than the server)',
-        'POST /api/mcp/calls {tool, outcome: ok|error|refused} (one MCP tools/call outcome, sent by the adapter)',
+        'POST /api/mcp/calls {tool, outcome: ok|error|refused} (one MCP tools/call outcome, sent by the adapter; '
+        '{reports: [{report_id, day, tool, outcome, calls}]} delivers counts kept during an outage)',
         'GET/POST /api/milestones',
         'GET/PATCH /api/milestones/{id}',
         'GET/POST /api/schedules',

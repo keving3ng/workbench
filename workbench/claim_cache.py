@@ -44,6 +44,27 @@ def cache_path_for(agent: str) -> Path:
     return DEFAULT_CACHE_DIRECTORY.expanduser() / f'{cache_file_stem(agent)}.json'
 
 
+def write_private(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+    temporary = path.with_name(path.name + '.tmp')
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
+    with os.fdopen(descriptor, 'w') as handle:
+        json.dump(data, handle)
+    os.chmod(temporary, FILE_MODE)
+    os.replace(temporary, path)
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+    descriptor = os.open(path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT, FILE_MODE)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def hand_over(own_cache: Path, to_owner: str, task_id: str, token: str | None) -> None:
     recipient = cache_path_for(to_owner)
     if token and to_owner and recipient != Path(own_cache):
@@ -64,36 +85,17 @@ class ClaimCache:
             return {}
         return {str(k): v for k, v in data.items() if isinstance(v, str)}
 
-    def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
-        temporary = self.path.with_suffix('.tmp')
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
-        with os.fdopen(descriptor, 'w') as handle:
-            json.dump(self.tokens, handle)
-        os.chmod(temporary, FILE_MODE)
-        os.replace(temporary, self.path)
-
     def get(self, task_id: str) -> str | None:
         return self.tokens.get(str(task_id).upper())
 
-    @contextmanager
-    def _locked(self) -> Iterator[None]:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
-        descriptor = os.open(self.path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT, FILE_MODE)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(descriptor)
-
     def remember(self, task_id: str, token: str) -> None:
-        with self._locked():
+        with locked(self.path):
             self.tokens = self._load()
             self.tokens[str(task_id).upper()] = token
-            self._save()
+            write_private(self.path, self.tokens)
 
     def forget(self, task_id: str) -> None:
-        with self._locked():
+        with locked(self.path):
             self.tokens = self._load()
             if self.tokens.pop(str(task_id).upper(), None) is not None:
-                self._save()
+                write_private(self.path, self.tokens)

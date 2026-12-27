@@ -411,11 +411,8 @@ class CredentialsBench85(unittest.TestCase):
             'POST', '/api/tasks', {'project_id': 'tst', 'title': 'r', 'status': 'ready'}, auth=False, extra=agent
         )[2]
         reviewed = self.call(
-            'PATCH',
-            '/api/tasks/' + task['id'],
-            {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'},
-            auth=False,
-            extra=agent,
+            'PATCH', '/api/tasks/' + task['id'],
+            {'version': task['version'], 'status': 'review', **DECIDE, 'result': 'Evidence'}, auth=False, extra=agent
         )[2]
         self.use_mode('enforce')
         decision = {'version': reviewed['version'], 'action': 'approve'}
@@ -526,11 +523,8 @@ class CredentialsBench85(unittest.TestCase):
         )
         self.assertEqual(
             self.call(
-                'POST',
-                '/api/auth/tokens/' + token['id'] + '/revoke',
-                {},
-                auth=False,
-                extra=self.bearer(token, 'claude-mac'),
+                'POST', '/api/auth/tokens/' + token['id'] + '/revoke', {}, auth=False,
+                extra=self.bearer(token, 'claude-mac')
             )[0],
             401,
         )
@@ -558,10 +552,8 @@ class CredentialsBench85(unittest.TestCase):
         listing = self.call('GET', '/api/auth/tokens', auth=False, extra=admin)[2]
         exposed = json.dumps(
             [
-                listing,
-                self.call('GET', '/api/events')[2],
-                self.call('GET', '/api/export')[2],
-                self.call('GET', '/api/audit')[2],
+                listing, self.call('GET', '/api/events')[2], self.call('GET', '/api/export')[2],
+                self.call('GET', '/api/audit')[2]
             ]
         )
         for raw in (minted['token'], agent_token['token']):

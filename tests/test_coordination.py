@@ -48,16 +48,12 @@ class Coordination(unittest.TestCase):
         second=self.store.claim({'project_id':'app','reason':'The previous lease expired; taking over.'},'second')
         with self.assertRaises(Problem):
             self.store.update_task(
-                ticket['id'],
-                {'version': second['version'], 'status': 'done', 'result': 'Late finish'},
-                'first',
-                first['claim_token'],
+                ticket['id'], {'version': second['version'], 'status': 'done', 'result': 'Late finish'}, 'first',
+                first['claim_token']
             )
         completed = self.store.update_task(
-            ticket['id'],
-            {'version': second['version'], 'status': 'done', 'result': 'Implemented; reviewed diff'},
-            'second',
-            second['claim_token'],
+            ticket['id'], {'version': second['version'], 'status': 'done', 'result': 'Implemented; reviewed diff'},
+            'second', second['claim_token']
         )
         self.assertEqual(completed['status'],'done')
         self.assertFalse(completed['claim_active'])
@@ -296,33 +292,22 @@ class Coordination(unittest.TestCase):
 
     def test_schema_7_model_selection_validation_and_preservation(self) -> None:
         ticket=self.task(model_selection={
-            'complexity':'complex',
-            'separate_plan':True,
-            'planning_model':'gpt-5.4',
-            'implementation_model':'claude-opus-4-7',
-            'rationale':'Cross-service migration'
+            'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
+            'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
         })
         self.assertEqual(ticket['model_selection'],{
-            'complexity':'complex',
-            'separate_plan':True,
-            'planning_model':'gpt-5.4',
-            'implementation_model':'claude-opus-4-7',
-            'rationale':'Cross-service migration'
+            'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
+            'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
         })
         renamed=self.store.update_task(ticket['id'],{'version':1,'title':'Ship model selection'},'human','')
         self.assertEqual(renamed['model_selection']['planning_model'],'gpt-5.4')
         with self.assertRaises(Problem):
             self.store.update_task(ticket['id'],{'version':2,'model_selection':{
-                'complexity':'bounded',
-                'separate_plan':False,
-                'planning_model':'gpt-5.4',
+                'complexity':'bounded', 'separate_plan':False, 'planning_model':'gpt-5.4',
                 'implementation_model':'gpt-5.4-mini'
             }},'human','')
         bounded=self.store.update_task(ticket['id'],{'version':2,'model_selection':{
-            'complexity':'bounded',
-            'separate_plan':False,
-            'planning_model':None,
-            'implementation_model':'gpt-5.4-mini',
+            'complexity':'bounded', 'separate_plan':False, 'planning_model':None, 'implementation_model':'gpt-5.4-mini',
             'rationale':'Single file fix'
         }},'human','')
         self.assertFalse(bounded['model_selection']['separate_plan'])
@@ -488,9 +473,7 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({
                 'complete_current': {
-                    'id': t1['id'],
-                    'version': claim1['version'] + 99,
-                    'claim_token': claim1['claim_token'],
+                    'id': t1['id'], 'version': claim1['version'] + 99, 'claim_token': claim1['claim_token'],
                     'result': 'Finished'
                 }
             }, 'agent-fence')

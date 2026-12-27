@@ -26,10 +26,8 @@ class DocumentWorkflow(unittest.TestCase):
 
     def decision(self, doc: dict, action: str, **kwargs) -> dict:
         return self.store.review_document(
-            doc['id'],
-            {'version': doc['version'], 'revision': doc['revision'], 'action': action, **kwargs},
-            'human',
-            human=True,
+            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': action, **kwargs}, 'human',
+            human=True
         )
 
     def test_work_types_and_pickup_filter(self) -> None:
@@ -138,10 +136,8 @@ class DocumentWorkflow(unittest.TestCase):
             db.execute('UPDATE tasks SET claim_until=0 WHERE id=?', (self.task['id'],))
         with self.assertRaises(Problem):
             self.store.save_document(
-                {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'},
-                'writer',
-                doc['id'],
-                claim['claim_token'],
+                {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'}, 'writer', doc['id'],
+                claim['claim_token']
             )
 
     def test_document_filters(self) -> None:
@@ -301,10 +297,8 @@ class DocumentWorkflow(unittest.TestCase):
             with self.subTest(action), self.assertRaises(Problem):
                 self.decision(asked, action, feedback='x', answers=[{'question_id': 'q', 'option_ids': ['a']}])
         changes = self.decision(
-            asked,
-            'request_changes',
-            feedback='Neither',
-            answers=[{'question_id': 'q', 'option_ids': [], 'note': 'Want C'}],
+            asked, 'request_changes', feedback='Neither',
+            answers=[{'question_id': 'q', 'option_ids': [], 'note': 'Want C'}]
         )
         self.assertEqual(changes['answers'],[{'question_id':'q','option_ids':[],'note':'Want C'}])
         again=self.ask(decision,changes)

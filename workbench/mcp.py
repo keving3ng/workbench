@@ -1,6 +1,5 @@
 import http.client
 import json
-import logging
 import os
 import socket
 import sys
@@ -15,6 +14,7 @@ from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
 from workbench.mcp_calls import TOOL_NAME_LIMIT
 from workbench.mcp_tools import LIST_TOOLS, MCP_LIST_LIMIT, ROUTES, TOOLS
+from workbench.outcome_reports import OutcomeReporter
 from workbench.tool_arguments import (
     RELOAD_HINT,
     ServerSchemaProbe,
@@ -30,8 +30,6 @@ AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.
 AGENT_LOOP_MAX_BYTES = 64 * 1024
 
 
-LOG = logging.getLogger('workbench.mcp')
-OUTCOME_REPORT_TIMEOUT_SECONDS = 2
 BRIEF = {'view': 'brief'}
 WIDENING_ARGUMENTS = ('comments', 'events', 'full')
 
@@ -379,15 +377,6 @@ def default_read_size(name: str, params: dict, result: dict) -> tuple[int, ...]:
     return (len(result['content'][0]['text']),)
 
 
-def report_call_outcome(tool: str, outcome: str, read_chars: int | None = None) -> None:
-    size = {} if read_chars is None else {'read_chars': read_chars}
-    try:
-        request('POST', '/api/mcp/calls', {'tool': tool, 'outcome': outcome, **size},
-                timeout=OUTCOME_REPORT_TIMEOUT_SECONDS)
-    except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
-        LOG.warning('MCP call outcome not recorded for %s (%s): %s: %s', tool, outcome, type(error).__name__, error)
-
-
 class Session:
     def __init__(self, report: Callable[..., None] | None = None) -> None:
         self.initialized = False
@@ -475,7 +464,7 @@ def main() -> None:
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
-    session = Session(report_call_outcome)
+    session = Session(OutcomeReporter(CLAIM_CACHE.path.with_suffix('.outcomes'), request).report)
     for line in sys.stdin:
         session.handle_line(line)
 

@@ -117,7 +117,7 @@ from workbench.errors import (
 from workbench.filters import require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
-from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_call
+from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
@@ -1280,7 +1280,7 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def record_mcp_call(self, data: object, actor: str) -> dict:
         with self.transaction() as db:
-            return record_call(db, data, actor)
+            return record_calls(db, data, actor)
 
     def begin_restart(self, service: str, process_started_at: float, booted_at: float | None) -> dict:
         with self.transaction() as db:

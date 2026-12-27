@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import call, patch
+from unittest.mock import ANY, call, patch
 
 from scripts.mcp_schema_snapshot import live_surface, load_snapshot, surface_problem
 from workbench import mcp
@@ -69,7 +69,8 @@ class MCP(unittest.TestCase):
         output=io.StringIO()
         current=ServerSchemaProbe(lambda:{'mcp_schema_version':MCP_SCHEMA_VERSION})
         stdin=patch('sys.stdin',io.StringIO('\n'.join(json.dumps(r) for r in requests)))
-        with stdin,redirect_stdout(output),patch('workbench.mcp.SCHEMA_PROBE',current):
+        cache=patch.dict(os.environ,{'WORKBENCH_CLAIM_CACHE':'/nonexistent/claims.json'})
+        with cache,stdin,redirect_stdout(output),patch('workbench.mcp.SCHEMA_PROBE',current):
             mcp.main()
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
@@ -128,7 +129,7 @@ class MCP(unittest.TestCase):
         self.assertEqual(text,mcp.AGENT_LOOP_PATH.read_text(encoding='utf-8'))
         for expected in ('claim','heartbeat','structured blocker','medium','top 5%','live'):
             self.assertIn(expected,text)
-        request.assert_called_once_with('POST', '/api/mcp/calls', {'tool': 'agent_loop', 'outcome': 'ok'}, timeout=2)
+        request.assert_called_once_with('POST', '/api/mcp/calls', ANY, timeout=2)
 
     def test_agent_loop_reports_missing_or_oversized_guidance(self) -> None:
         from pathlib import Path
