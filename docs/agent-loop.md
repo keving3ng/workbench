@@ -78,6 +78,8 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
 - `links` are `{target, when, summary}`: a ticket id, DOC id, URL or path.
   `summary` is required for a URL or path. Longer material goes in a linked
   document; its first paragraph is what links show.
+- `linked_from` on a ticket or document lists what links to it or names it;
+  `cited_for` is when the link's writer said the link matters.
 - A write that does not fit returns `schema_warnings`. With
   `WORKBENCH_STRICT_SCHEMA=1` it is refused instead and saved as an activity
   entry. Propose a format change with a ticket in project `bench` labelled

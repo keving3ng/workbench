@@ -6,6 +6,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
+from workbench import backlinks
 from workbench.digest import update_digest
 from workbench.errors import (
     Problem,
@@ -291,7 +292,8 @@ class Documents:
 
     def document_detail(self, key: str) -> dict:
         with self.connect() as db:
-            return self.document(db,key,True)
+            document = self.document(db,key,True)
+            return {**document, **backlinks.document_backlinks(db, document['id'])}
 
     def diff_document(self, key: str, filters: dict | None = None) -> dict:
         filters=filters or {}

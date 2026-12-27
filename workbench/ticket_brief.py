@@ -2,7 +2,7 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 
-from workbench import ticket_format
+from workbench import backlinks, ticket_format
 from workbench import ticket_schema as schema
 from workbench.blockers import iso_time
 from workbench.boardroom import task_decisions
@@ -14,7 +14,7 @@ SCALES = (1.0, 0.65, 0.4, 0.25, 0.12)
 SECTION_CHARS = {'goal': 1200, 'done_when': 1200, 'context': 700, 'result': 600}
 ENTRY_CHARS = 300
 LEGACY_CHARS = 400
-ROW_LIMITS = {'links': 8, 'decisions': 4, 'findings': 5, 'notes': 5}
+ROW_LIMITS = {'links': 8, 'decisions': 4, 'findings': 5, 'notes': 5, 'linked_from': 5}
 LEGACY_COMMENTS = 5
 FINISHED = ('done', 'cancelled')
 COMMENT_KINDS = ('comment', schema.ACTIVITY)
@@ -155,6 +155,12 @@ def link_rows(view: View, attached: list[dict]) -> list[dict]:
     return [ticket_format.resolved_link(view.db, link) for link in kept]
 
 
+def backlink_rows(view: View, attached: list[dict]) -> list[dict]:
+    forward = {link['target'] for link in view.task.get('links') or []} | {doc['id'] for doc in attached}
+    found = backlinks.sources(view.db, view.task['id'], forward)
+    return [backlinks.backlink(view.db, source) for source in view.rows('linked_from', found)]
+
+
 def comment_entry(view: View, row: dict, detail: dict | None, limit: int) -> dict:
     detail = detail or {}
     kind = detail.get('type')
@@ -268,6 +274,7 @@ def build(view: View) -> dict:
         'done_when': view.text(task['acceptance'], SECTION_CHARS['done_when'], 'done_when'),
         'context': view.text(task.get('context') or '', SECTION_CHARS['context'], 'context'),
         'links': link_rows(view, task['documents']),
+        'linked_from': backlink_rows(view, task['documents']),
         'result': view.text(task['result'], SECTION_CHARS['result'], 'result'),
         'open_question': unrepeated(open_question(view), now),
         'decisions': kevin_decisions(view),

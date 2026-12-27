@@ -198,6 +198,14 @@ class TicketSchema(unittest.TestCase):
         self.assertNotIn('decisions', read)
         self.assertTrue({'comments', 'activity', 'events', 'goal'} <= {item['what'] for item in read['omitted']})
         self.assertGreater(len(self.store.brief('APP-1', ReadOptions(comments='all'))['comments']), 30)
+        other, named = [self.store.save_document({'project_id': 'app', 'title': text, 'content': text}, 'agent')['id']
+                        for text in ('APP-20 only', 'See APP-2.')]
+        self.assertEqual([(row['target'], row.get('cited_for')) for row in self.store.brief('APP-2')['linked_from']],
+                         [(named, None), ('APP-1', 'you touch the queue')])
+        for number in range(11):
+            self.store.save_document({'project_id': 'app', 'title': f'N{number}', 'content': other}, 'agent')
+        self.assertEqual(self.store.document_detail(other)['linked_from_total'], 11)
+        self.assertEqual(len(self.store.brief('APP-2', ReadOptions(full=True))['linked_from']), 2)
         self.write('update', {'depends_on': []})
         self.assertEqual(self.store.detail('APP-1')['inferred_depends_on'], [])
 

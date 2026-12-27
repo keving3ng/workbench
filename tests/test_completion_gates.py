@@ -44,14 +44,9 @@ class CompletionGatesBench74(unittest.TestCase):
 
     def test_memory_document_does_not_block_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
-        self.store.save_document(
-            {'task_id': self.ticket['id'], 'title': 'Lesson', 'content': 'note', 'kind': 'memory'},
-            'agent',
-            token=claim['claim_token'],
-        )
-        self.store.save_document(
-            {'task_id': self.ticket['id'], 'title': 'Handoff', 'content': 'note'}, 'agent', token=claim['claim_token']
-        )
+        for extra in ({'title': 'Lesson', 'kind': 'memory'}, {'title': 'Handoff'}):
+            data = {'task_id': self.ticket['id'], 'content': 'note', **extra}
+            self.store.save_document(data, 'agent', token=claim['claim_token'])
         self.assertEqual(self.complete(token=claim['claim_token'])['status'], 'done')
 
     def test_proposal_document_still_blocks_done(self) -> None:

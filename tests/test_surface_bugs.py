@@ -68,13 +68,12 @@ class SurfaceBugs(unittest.TestCase):
             context = mcp.dispatch_tool('project_context', {'id': 'Web App', 'sections': ['project']})
         self.assertEqual(context['project']['id'], 'app')
 
+    def claim_environment(self) -> dict:
+        cache = str(Path(self.directory.name) / 'claims.json')
+        return {'WORKBENCH_DB': str(self.database), 'WORKBENCH_AGENT': 'agent-a', 'WORKBENCH_CLAIM_CACHE': cache}
+
     def test_local_mode_stale_cached_token_not_retried(self) -> None:
-        environment = {
-            'WORKBENCH_DB': str(self.database),
-            'WORKBENCH_AGENT': 'agent-a',
-            'WORKBENCH_CLAIM_CACHE': str(Path(self.directory.name) / 'claims.json'),
-        }
-        with mock.patch.dict(os.environ, environment):
+        with mock.patch.dict(os.environ, self.claim_environment()):
             os.environ.pop('WORKBENCH_CLAIM_TOKEN', None)
             cache = ClaimCache(cache_path_for('agent-a'))
             cache.remember(self.ticket['id'], 'lapsed')
@@ -85,12 +84,7 @@ class SurfaceBugs(unittest.TestCase):
             self.assertIsNone(ClaimCache(cache_path_for('agent-a')).get(self.ticket['id']))
 
     def test_bughunt_cli_sends_cached_claim_token_for_task_documents(self) -> None:
-        environment = {
-            'WORKBENCH_DB': str(self.database),
-            'WORKBENCH_AGENT': 'agent-a',
-            'WORKBENCH_CLAIM_CACHE': str(Path(self.directory.name) / 'claims.json'),
-        }
-        with mock.patch.dict(os.environ, environment):
+        with mock.patch.dict(os.environ, self.claim_environment()):
             os.environ.pop('WORKBENCH_CLAIM_TOKEN', None)
             client.cached_request('POST', '/api/tasks/' + self.ticket['id'] + '/claim', {})
             created = client.cached_request('POST', '/api/documents', {
