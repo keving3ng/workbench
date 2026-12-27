@@ -38,6 +38,7 @@ from workbench.blockers import (
     wait_warnings,
     with_wait_author,
 )
+from workbench.confirmed_close import asked_fingerprint, confirmed_close_allowed, readable_asked
 from workbench.boardroom import (
     DEDICATED_KINDS,
     AskResolution,
@@ -348,7 +349,8 @@ BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 HELD_CANCELLATIONS = ('duplicate', 'superseded')
-LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({'bullpen-release', 'claude-mac'})
+RELEASE_JOB_AGENT = 'bullpen-release'
+LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
 TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
@@ -4356,7 +4358,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     ) -> dict:
         self._require_live_release_writer(actor, human, verified_agent)
         require(isinstance(data, dict), 'Live release must be a JSON object')
-        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers'})
+        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers', 'confirmed'})
         require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")
         commit = str(data.get('commit_sha') or '')
         release_id = str(data.get('release_id') or '').strip()
@@ -4372,6 +4374,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'covers must list commit_sha and other commits, all as lowercase hex',
         )
         listed = sorted(set(covers))
+        confirmed = self._confirmed_tickets(data.get('confirmed'), listed, verified_agent)
         with self.transaction() as db:
             self.project(db, project_id)
             now = time.time()
@@ -4380,8 +4383,47 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 'VALUES(?,?,?,?,?,?)',
                 (project_id, commit, release_id, json.dumps(listed), actor, now),
             )
+            closed = [key for key, named in confirmed.items() if self._close_confirmed(db, key, project_id, *named)]
             self._release_waits_on_new_release(db, project_id, now)
-        return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed}
+        return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed,
+                'closed': closed}
+
+    @staticmethod
+    def _confirmed_tickets(
+        data: object, listed: list[str], verified_agent: str | None,
+    ) -> dict[str, tuple[list[str], str]]:
+        if not data:
+            return {}
+        require(verified_agent == RELEASE_JOB_AGENT,
+                'Only the release job may name the tickets a release delivers', 403)
+        require(
+            isinstance(data, dict)
+            and all(isinstance(named, dict) and isinstance(named.get('commits'), list) and named['commits']
+                    and all(item in listed for item in named['commits']) and readable_asked(named.get('asked'))
+                    for named in data.values()),
+            'confirmed must map a ticket id to the text judged and commits listed in covers',
+        )
+        return {key: (named['commits'], asked_fingerprint(named['asked'])) for key, named in data.items()}
+
+    def _close_confirmed(
+        self, db: sqlite3.Connection, key: str, project_id: str, commits: list[str], judged: str
+    ) -> bool:
+        if db.execute('SELECT 1 FROM tasks WHERE id=?', (key,)).fetchone() is None:
+            return False
+        if not confirmed_close_allowed(db, self.task(db, key), project_id, judged):
+            return False
+        now = time.time()
+        result = (f"Live in {project_id} at {', '.join(commits)}: Bullpen's release job shipped it and a second "
+                  'agent confirmed it did what was asked.')
+        db.execute(
+            "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
+            'updated_at=?,updated_by=? WHERE id=?',
+            (result, now, now, RELEASE_JOB_AGENT, key),
+        )
+        self.release_dependants(db, key, RELEASE_JOB_AGENT)
+        self.event(db, key, project_id, 'auto_done', RELEASE_JOB_AGENT,
+                   json.dumps({'note': AUTO_DONE_NOTE, 'via': 'confirmed_release'}))
+        return True
 
     def _release_waits_on_new_release(self, db: sqlite3.Connection, project_id: str, now: float) -> None:
         rows = db.execute(
