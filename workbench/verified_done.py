@@ -29,6 +29,10 @@ def human_hold_labels(task: dict) -> list[str]:
                   if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith('needs-kevin'))
 
 
+def security_marked(labels: list[str]) -> set[str]:
+    return {key for key in label_keys(labels) if 'security' in key}
+
+
 def security_labels(task: dict) -> list[str]:
     return sorted(label_keys(task['labels']) & SECURITY_LABELS)
 

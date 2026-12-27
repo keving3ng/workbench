@@ -2,7 +2,8 @@ import hashlib
 import json
 import sqlite3
 
-from workbench.verified_done import guard_problems, label_keys
+from workbench.review_reasons import HUMAN_ACTOR
+from workbench.verified_done import guard_problems, security_marked
 
 ASKED_TEXT = ('title', 'description', 'acceptance', 'work_type')
 SPOKEN_KINDS = frozenset({
@@ -16,6 +17,7 @@ MERGED_WAIT_PROOF = (
     "not verified: the live release; Bullpen's release job had not closed the ticket when the commit went live"
 )
 OPEN_CHECK_PROBLEM = 'a check is still open'
+SELF_PROJECT = 'bullpen'
 
 
 def asked_fingerprint(asked: dict) -> str:
@@ -94,12 +96,39 @@ def kevin_spoke_or_was_asked(db: sqlite3.Connection, task_id: str) -> bool:
     )
 
 
+def agent_wait_problems(db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
+    if condition.get('set_by') == HUMAN_ACTOR:
+        return []
+    problems = []
+    if row['project_id'] == SELF_PROJECT:
+        problems.append('only a confirmed live release or Kevin closes a Bullpen ticket, not an agent-set wait')
+    if kevin_spoke_or_was_asked(db, row['id']):
+        problems.append('Kevin has spoken on this ticket or been asked about it')
+    return problems
+
+
+def text_is_the_creators(task: dict) -> bool:
+    return task['text_edited_by_authenticated'] is True and task['text_edited_by'] == task['created_by']
+
+
+def retyped_by_agent(db: sqlite3.Connection, task_id: str) -> bool:
+    edits = db.execute(
+        "SELECT body FROM events WHERE task_id=? AND kind='updated' AND actor!=?", (task_id, HUMAN_ACTOR),
+    ).fetchall()
+    try:
+        return any('work_type' in json.loads(edit['body']) for edit in edits)
+    except (TypeError, ValueError, RecursionError):
+        return True
+
+
 def confirmed_close_allowed(
     db: sqlite3.Connection, task: dict, project_id: str, commits: list[str], judged: str
 ) -> bool:
     if task['project_id'] != project_id or not awaits_release(task) or task.get('dispatch_hold'):
         return False
-    if judged != asked_fingerprint(task) or any('security' in key for key in label_keys(task['labels'])):
+    if judged != asked_fingerprint(task) or security_marked(task['labels']):
+        return False
+    if not text_is_the_creators(task) or retyped_by_agent(db, task['id']):
         return False
     if not waits_for_these(db, task, commits):
         return False

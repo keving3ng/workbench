@@ -90,7 +90,13 @@ from workbench.boardroom import (
 )
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
-from workbench.confirmed_close import asked_fingerprint, confirmed_close_allowed, readable_asked, wait_problems
+from workbench.confirmed_close import (
+    agent_wait_problems,
+    asked_fingerprint,
+    confirmed_close_allowed,
+    readable_asked,
+    wait_problems,
+)
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
@@ -175,6 +181,7 @@ from workbench.verified_done import (
     proof_block_problems,
     proof_lines,
     security_labels,
+    security_marked,
     verification_problems,
 )
 from workbench.waiting_on_kevin import waiting_on_kevin_report
@@ -3474,7 +3481,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if actor==HUMAN_ACTOR:
             return
         kept=label_keys(values['labels'])
-        removed=sorted(set(human_hold_labels(old))-kept)
+        removed=sorted((set(human_hold_labels(old))|security_marked(old['labels']))-kept)
         require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],
@@ -4444,6 +4451,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def _close_problems(self, db: sqlite3.Connection, row: sqlite3.Row, condition: dict) -> list[str]:
         resolution = json.loads(row['blocker'] or '{}').get('resolution') or {}
         problems = wait_problems(db, {**resolution, 'condition': condition}, row['project_id'])
+        problems += agent_wait_problems(db, row, condition)
         task = self.task(db, row['id'])
         unfinished = db.execute(
             "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on "
