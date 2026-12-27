@@ -20,8 +20,9 @@ NEVER_SAVED = ('_settle_open_question',)
 STATE_DONE = ('done', 'cancelled')
 
 
-def strict_schema() -> bool:
-    return os.environ.get(STRICT_ENV, '').strip().lower() in ('1', 'true', 'on')
+def strict_schema(operation: str) -> bool:
+    mode = os.environ.get(STRICT_ENV, '').strip().lower()
+    return mode in ('1', 'true', 'on') or (mode == 'comments' and operation == 'comment')
 
 
 def rule_triggers() -> dict[str, tuple[str, str]]:

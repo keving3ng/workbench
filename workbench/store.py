@@ -2290,7 +2290,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         with self.connect() as db:
             old = self.task(db, key) if key else None
             problems, broken = self.schema_problems(db, operation, old, data)
-        if broken or (problems and ticket_format.strict_schema()):
+        if broken or (problems and ticket_format.strict_schema(operation)):
             self.refuse_write(broken + problems, old, data, actor)
         return problems
 

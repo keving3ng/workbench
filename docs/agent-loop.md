@@ -83,9 +83,9 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   only as quote lines under `Reported from Kevin`, never mixed with yours.
 - `linked_from` lists tickets that link here and documents whose text names it;
   `cited_for` is when the link's writer said the link matters.
-- A write that does not fit returns `schema_warnings`. With
-  `WORKBENCH_STRICT_SCHEMA=1` it is refused instead and saved as an activity
-  entry. Propose a format change with a ticket in project `bench` labelled
+- A comment that does not fit is refused and saved as an activity entry. Other
+  writes that do not fit return `schema_warnings`. (`WORKBENCH_STRICT_SCHEMA`:
+  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose a format change with a ticket in project `bench` labelled
   `schema-change`.
 
 ## Claim, work, and handoff

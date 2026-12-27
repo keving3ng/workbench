@@ -78,6 +78,9 @@ class TicketSchema(unittest.TestCase):
         self.assertEqual(self.store.detail('APP-1')['status'], 'ready')
         warned = self.write('comment', {'body': 'free text', 'mood': 'x'})
         self.assertEqual([item['field'] for item in warned['schema_warnings']], ['type', 'mood'])
+        with patch.dict(os.environ, {STRICT_ENV: 'comments'}):
+            self.assertRaises(Problem, self.write, 'comment', {'body': 'free text'})
+            self.assertEqual(self.write('update', {'mood': 'great'})['schema_warnings'][0]['field'], 'mood')
 
         advertised = {tool['name']: set(tool['inputSchema']['properties']) - {'id'} for tool in TOOLS}
         for name, operation in TOOL_WRITES.items():
