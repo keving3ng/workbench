@@ -189,6 +189,9 @@ class BoardroomQuestions(unittest.TestCase):
         ticket = self.store.detail(self.ticket['id'])
         self.assertEqual((ticket['status'], ticket['blocker']), ('ready', None))
         self.assertEqual(self.open_ids(), [])
+        with self.assertRaisesRegex(Problem, 'waits on Kevin'):
+            self.store.agent_close(ticket['id'], {'version': ticket['version'], 'outcome': 'done'},
+                                   'claude-mac', 'claude-mac')
         with self.assertRaises(Problem) as answered:
             self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual(answered.exception.status, 409)

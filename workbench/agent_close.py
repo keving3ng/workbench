@@ -133,7 +133,7 @@ def unanswered_wait_at(db: sqlite3.Connection, task_id: str) -> int:
     asked = db.execute(
         "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) "
         f"AND (json_extract(body,'$.blocker.resolution.owner') IN ({owners}) "
-        "OR json_extract(body,'$.review_reason')='decision')",
+        "OR json_extract(body,'$.review_reason')='decision' OR json_extract(body,'$.question') IS NOT NULL)",
         (task_id, *USER_OWNERS),
     ).fetchone()[0]
     if asked is None:

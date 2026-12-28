@@ -398,8 +398,7 @@ class Coordination(unittest.TestCase):
                 'cause': 'user_input', 'reason': 'Waiting', 'resolution': {'owner': 'user', 'action': 'Decide'},
             }}, 'kevin', '')),
             ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready'}, 'agent-b', '')),
-            ('bot', lambda v: self.store.claim({}, 'bot', key)),
-        ]
+            ('bot', lambda v: self.store.claim({}, 'bot', key)), ]
         for actor,change in steps:
             with self.subTest(actor=actor):
                 result=change(self.store.detail(key)['version'])
@@ -434,8 +433,7 @@ class Coordination(unittest.TestCase):
         claimed = self.store.claim({}, 'agent-1', ticket['id'])
         self.store.next_task({'complete_current': {
             'id': ticket['id'], 'version': claimed['version'], 'claim_token': claimed['claim_token'],
-            'result': 'Shipped the zebracorn exporter',
-        }}, 'agent-1')
+            'result': 'Shipped the zebracorn exporter', }}, 'agent-1')
         found = self.store.search_content({'q': 'zebracorn'})['items']
         self.assertEqual([item['id'] for item in found], [ticket['id']])
 
@@ -470,13 +468,10 @@ class Coordination(unittest.TestCase):
 
         self.store.save_document(
             {'project_id': 'app', 'task_id': t1['id'], 'title': 'Draft plan', 'content': 'Draft', 'kind': 'proposal'},
-            'agent-fence',
-            token=claim1['claim_token'],
-        )
+            'agent-fence', token=claim1['claim_token'], )
         v_after_doc = self.store.detail(t1['id'])['version']
         with self.assertRaises(Problem) as ctx:
-            self.store.next_task({
-                'complete_current': {
+            self.store.next_task({'complete_current': {
                     'id': t1['id'], 'version': v_after_doc, 'claim_token': claim1['claim_token'], 'result': 'Finished'
                 }
             }, 'agent-fence')
@@ -514,8 +509,7 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.create_task(
                 {'project_id': 'ops', 'title': 'Out of scope', 'status': 'ready', 'milestone_id': milestone['id']},
-                'human',
-            )
+                'human', )
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
