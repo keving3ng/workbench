@@ -200,7 +200,7 @@ def waits_on_kevin(task: dict, parked_counts: bool) -> bool:
     if task['status'] == WAITING_STATUS:
         return (task['waiting'] or {'owner': HUMAN_ACTOR})['owner'] == HUMAN_ACTOR
     blocker = task['blocker'] if parked_counts and task['status'] == 'blocked' else None
-    return bool(blocker) and blocker['resolution']['owner'] in USER_OWNERS
+    return bool(blocker) and blocker.get('resolution', {'owner': USER_OWNERS[0]})['owner'] in USER_OWNERS
 
 
 def reported_answer(db: sqlite3.Connection, task_id: str, answer_id: object) -> dict:

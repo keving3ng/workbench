@@ -13,35 +13,36 @@ class RoutineDocuments(unittest.TestCase):
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App'},'human')
 
-    def ticket(self, title: str, labels: list[str]) -> dict:
-        return self.store.create_task(
-            {'project_id':'app','title':title,'status':'ready','work_type':'proposal','labels':labels},
-            'human',
-        )
+    def ticket(self, title: str, labels: list[str], **values: object) -> dict:
+        data = {'project_id':'app','title':title,'status':'ready','work_type':'proposal','labels':labels, **values}
+        return self.store.create_task(data, 'human')
 
     def submit(self, task: dict, kind: str, actor: str = 'writer', **kwargs) -> dict:
-        doc=self.store.save_document(
-            {'task_id':task['id'],'title':'Caching options','content':'# Options\nUse local storage.','kind':kind},
-            'writer',
-        )
-        return self.store.review_document(
-            doc['id'],
-            {'version':doc['version'],'revision':doc['revision'],'action':'submit',**kwargs},
-            actor,
-        )
+        fields = {'task_id':task['id'],'title':'Caching options','content':'# Options\nUse local storage.','kind':kind}
+        doc=self.store.save_document(fields, 'writer')
+        data = {'version':doc['version'],'revision':doc['revision'],'action':'submit',**kwargs}
+        return self.store.review_document(doc['id'], data, actor)
 
-    def test_bench_255_routine_publishes_and_only_unset_or_false_goes_to_review(self) -> None:
+    def test_bench_255_bench_382_routine_publishes_and_leaves_a_wait_on_kevin_or_a_spec(self) -> None:
+        def blocked(owner: str) -> dict:
+            resolution = {'owner': owner, 'action': 'Add', 'user_action': '' if owner=='agent' else 'Add'}
+            return {'status': 'blocked', 'blocker': {'cause': 'user_input', 'reason': 'DNS', 'resolution': resolution}}
         cases=[
-            ('routine true', {'routine':True}, 'published', 'ready'),
-            ('routine unset', {}, 'in_review', 'review'),
-            ('routine false', {'routine':False}, 'in_review', 'review'),
+            ('routine true', {}, {'routine':True}, 'published', 'ready'),
+            ('routine unset', {}, {}, 'in_review', 'review'),
+            ('routine false', {}, {'routine':False}, 'in_review', 'review'),
+            ('needs a spec', {'status':'needs_spec'}, {'routine':True}, 'published', 'needs_spec'),
+            ('waits on the user', blocked('user'), {'routine':True}, 'published', 'blocked'),
+            ('waits on an agent', blocked('agent'), {'routine':True}, 'published', 'ready'),
         ]
-        for name,extra,status,task_status in cases:
+        for name,values,extra,status,task_status in cases:
             with self.subTest(case=name):
-                task=self.ticket(f'Investigate {name}', [])
+                task=self.ticket(f'Investigate {name}', [], **values)
                 submitted=self.submit(task,'proposal',**extra)
                 self.assertEqual(submitted['status'],status)
-                self.assertEqual(self.store.detail(task['id'])['status'],task_status)
+                after=self.store.detail(task['id'])
+                kept=task['blocker'] if task_status=='blocked' else None
+                self.assertEqual((after['status'], after['blocker']),(task_status, kept))
 
     def test_bench_255_routine_is_refused_with_a_decision_or_a_non_boolean(self) -> None:
         task=self.ticket('Investigate refusals', [])
@@ -59,8 +60,7 @@ class RoutineDocuments(unittest.TestCase):
         ]
         for name,task,kind,status in cases:
             with self.subTest(case=name):
-                actor='other-agent' if name=='not the author' else 'writer'
-                submitted=self.submit(task,kind,actor,routine=True)
+                submitted=self.submit(task,kind,'other-agent' if name=='not the author' else 'writer',routine=True)
                 self.assertEqual(submitted['status'],status)
                 self.assertEqual(self.store.detail(task['id'])['status'],'review')
 

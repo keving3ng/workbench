@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 
 from workbench import backlinks, incidents
+from workbench.agent_close import waits_on_kevin
 from workbench.digest import update_digest
 from workbench.document_templates import template_hint
 from workbench.errors import (
@@ -694,6 +695,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             return
         if task['status']=='done':
             self._require_reopen_allowed(db, task)
+        if action==ROUTINE_SUBMIT and (task['status']=='needs_spec' or waits_on_kevin(task, parked_counts=True)):
+            return
         working=task['status']=='in_progress' or task['claim_active']
         if action not in SUBMIT_ACTIONS and (task['status']=='cancelled' or working):
             return
