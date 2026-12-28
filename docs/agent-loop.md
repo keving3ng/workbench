@@ -28,6 +28,26 @@ ticket id plus this guide's text (from `agent_loop`), not a paraphrase.
   spec, then move it to `ready`. Waiting on a decision or human step is
   `blocked` with a reason. Wanted but not now is priority P3, not a status. A
   proposal or research request does not authorize implementation.
+- What earns a new ticket, for anything you notice yourself (what the user asks
+  you to file is filed as asked):
+  - Small and part of what you are already changing (a missed case, a missing
+    test, wording, a reviewer note): fix it in the same change. No ticket.
+  - Same cause as an open ticket: add a `finding` comment there. No second
+    ticket. Add what its acceptance lacks, or name it in the comment when
+    another agent holds the ticket.
+  - File a new ticket only for a real bug (someone or some run hits it, and you
+    can show how), a security finding, the user's own ask, a step of a plan
+    they approved, or where another rule here or in the repo calls for one (a
+    dependency, a Keg request, a schema change, incident prevention).
+  - Anything else: name it in your result and stop there. Unmet acceptance of
+    your own ticket is never "anything else": finish it or block the ticket.
+  - A security finding (secrets, access, login, data loss) is never dropped or
+    downgraded, confirmed or not: file it with the `security` label, or add it
+    to the open ticket with the same cause, then give that ticket the label and
+    at least the priority the finding deserves. If you cannot set both (another
+    agent holds that ticket), file a new `security` ticket that links to it.
+    Fixing it in the same change still gets it named in the result.
+  - An audit or bug hunt files one ticket per cause, not one per symptom.
 - Work enters Workbench two ways, with the same rules (search first, stable
   idempotency key, the status rule above, `work_type` that
   matches the ask — an idea with no acceptance criteria is a `proposal`):
@@ -168,7 +188,7 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      `proposal_review` (the ticket's document is submitted).
    A review submission without `review_reason` is refused unless the server
    verifies it for done. Research, proposal and `Investigate:` tickets: file
-   the follow-up tickets, then `submit_document`; the ticket completes and the
+   the follow-up tickets that earn one ("What earns a new ticket" above), then `submit_document`; the ticket completes and the
    document's review stays Kevin's gate. Approval alone does not authorize
    implementation. A ticket stuck in review whose submitter is unknown or idle
    for 24 hours may be withdrawn or completed by any authenticated agent

@@ -506,7 +506,11 @@ TOOLS = [
         'default). Use status=needs_spec only when an agent would have to guess what to build or what done looks '
         'like; write the spec, then move it to ready. Waiting on a decision or human step is blocked with a blocker '
         'reason; wanted but not now is priority P3, not a status. Include acceptance criteria and an idempotency_key '
-        'for retry safety. project_id also accepts the project name or repository name.',
+        'for retry safety. project_id also accepts the project name or repository name. For anything you noticed '
+        'yourself, agent_loop "What earns a new ticket" applies: a small follow-up that is part of what you are '
+        'already changing is fixed there, a duplicate goes on the open ticket, and new tickets are for real bugs, '
+        'security findings (always filed, never downgraded), the user\'s asks, steps of approved plans and what '
+        'another rule calls for.',
         {**FIELDS, 'source': OBJECT, 'claim_token': TEXT},
         ['project_id', 'title'],
     ),
