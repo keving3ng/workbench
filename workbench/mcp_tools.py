@@ -741,9 +741,11 @@ TOOLS = [
         'hands_on or product_direction. Only product_direction has a time limit: unanswered 3 days after Kevin was '
         'shown it on the web, its recommendation (which must be one of the option labels) is '
         'taken. Never use it for anything '
-        'involving the other four. options: 2 to 4 objects {label, next}; next is done or agent, and either way '
-        'the ticket goes  '
-        'back to an agent, which completes it through the normal claim path (the default is agent). claim_token is '
+        'involving the other four. options: 2 to 4 objects {label, next, effect}; next is done or agent (the '
+        'default). effect is proceed when choosing that option lets the work go ahead, else refuse; state it on '
+        'every option. With effects stated, a refusing answer puts the ticket on Kevin\'s hold and any other ending '
+        'sends it to needs_spec; a question with no effect returns the ticket to ready as before. Check each effect '
+        'matches its label before confirming. claim_token is '
         'the claim on task_id.',
         {
             'task_id': TEXT,

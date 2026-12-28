@@ -1,7 +1,9 @@
 import json
+import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from dataclasses import dataclass
 
 from workbench.blockers import QUESTION_EFFECTS, QUESTION_KINDS, QUESTION_OPTION_CHARS, QUESTION_OPTIONS_LIMIT
@@ -207,6 +209,42 @@ QUESTION_DEFAULT_NEXT = 'agent'
 PROCEED, DEFAULT_EFFECT = QUESTION_EFFECTS
 
 
+UNSEEN_CATEGORIES = ('Cc', 'Cf', 'Cs', 'Co', 'Cn')
+UNSEEN_CODEPOINTS = frozenset((
+    0x34F, 0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0,
+    *range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0),
+))
+REFUSAL_OPENING = re.compile(r"^\W*(no|don['’]?t|do not|stop|drop|cancel|wait|decline|never|not)\b", re.IGNORECASE)
+
+
+def plain_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ''
+    folded = ' '.join(unicodedata.normalize('NFKC', value).split())
+    seen = (char for char in folded
+            if unicodedata.category(char) not in UNSEEN_CATEGORIES and ord(char) not in UNSEEN_CODEPOINTS)
+    return ' '.join(''.join(seen).split())
+
+
+def reads_as_refusal(outcome: str) -> bool:
+    return REFUSAL_OPENING.search(plain_text(outcome)) is not None
+
+
+def states_effects(question: dict) -> bool:
+    return any('effect' in option for option in question['options'])
+
+
+def answer_effect(question: dict, outcome: str) -> str:
+    chosen = (option.get('effect') for option in question['options'] if option['label'] == outcome)
+    proceeds = next(chosen, None) == PROCEED and not reads_as_refusal(outcome)
+    return PROCEED if proceeds else DEFAULT_EFFECT
+
+
+def answer_line(effect: str, outcome: str) -> str:
+    result = 'goes ahead' if effect == PROCEED else 'holds the ticket'
+    return f'Kevin answered, {result}: {outcome}'
+
+
 def validate_option(option: object) -> dict:
     require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect'},
             'question option must be an object')
@@ -217,9 +255,11 @@ def validate_option(option: object) -> dict:
     )
     next_step = option.get('next', QUESTION_DEFAULT_NEXT)
     require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
-    effect = option.get('effect', DEFAULT_EFFECT)
-    require(effect in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
-    return {'label': label.strip(), 'next': next_step, 'effect': effect}
+    checked = {'label': label.strip(), 'next': next_step}
+    if 'effect' not in option:
+        return checked
+    require(option['effect'] in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
+    return {**checked, 'effect': option['effect']}
 
 
 def validate_question(body: dict) -> dict:
@@ -482,6 +522,7 @@ def decision_view(row: sqlite3.Row) -> dict:
     return {'id': row['id'], 'created_by': row['created_by'], 'created_at': row['created_at'],
             'what': body['what'], 'outcome': body['outcome'], 'task_id': body['task_id'],
             'closes': body.get('closes') is True,
+            'effect': body.get('effect'),
             'source_ask': body.get('source_ask')}
 
 

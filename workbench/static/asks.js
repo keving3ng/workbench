@@ -20,6 +20,13 @@ async function api(path, method = "GET", body) {
 	return result;
 }
 
+function effectText(effect) {
+	if (effect === "proceed") {
+		return "Goes ahead: ";
+	}
+	return effect === "refuse" ? "Holds the ticket: " : "";
+}
+
 function questionCard(ask) {
 	const card = document.createElement("div");
 	card.className = "ask question";
@@ -29,9 +36,18 @@ function questionCard(ask) {
 	why.textContent = "Why: " + ask.body.why;
 	const recommendation = document.createElement("p");
 	recommendation.textContent = "Recommended: " + ask.body.recommendation;
-	const options = document.createElement("p");
-	options.textContent =
-		"Options: " + ask.body.options.map((option) => option.label).join(" · ");
+	const options = document.createElement("ul");
+	options.append(
+		...ask.body.options.map((option) => {
+			const item = document.createElement("li");
+			const effect = document.createElement("strong");
+			effect.textContent = effectText(option.effect);
+			const label = document.createElement("span");
+			label.textContent = option.label;
+			item.append(effect, label);
+			return item;
+		}),
+	);
 	const note = document.createElement("p");
 	note.className = "meta";
 	note.textContent = "Answer in Telegram. This page does not take answers.";

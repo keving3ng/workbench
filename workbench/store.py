@@ -44,8 +44,11 @@ from workbench.blockers import (
 )
 from workbench.boardroom import (
     DEDICATED_KINDS,
+    PROCEED,
     AskResolution,
     Confirmer,
+    answer_effect,
+    answer_line,
     check_decision_slot,
     confirm_question,
     confirmed_questions,
@@ -80,6 +83,7 @@ from workbench.boardroom import (
     resolve_ask,
     retire_superseded,
     search_records,
+    states_effects,
     task_decisions,
     thread_close_body,
     thread_view,
@@ -259,13 +263,18 @@ class QuestionClosure:
     withdraw_reason: str | None = None
 
 
-def without_question_block(data: dict, question_id: str) -> dict:
+def question_ending_status(db: sqlite3.Connection, ask_id: str) -> str:
+    row = db.execute('SELECT body FROM boardroom_records WHERE id=?', (ask_id,)).fetchone()
+    return NEEDS_SPEC if states_effects(json.loads(row['body'])) else 'ready'
+
+
+def without_question_block(data: dict, question_id: str, ending_status: str) -> dict:
     blocker = data.get('blocker')
     if blocker is not None and blocker != {} and not is_settled_question_block(blocker, question_id):
         return data if 'status' in data else {**data, 'status': 'blocked'}
     cleaned = {k: v for k, v in data.items() if k != 'blocker'}
     if cleaned.get('status') == 'blocked':
-        cleaned = {**cleaned, 'status': 'ready'}
+        cleaned = {**cleaned, 'status': ending_status}
     return cleaned
 
 
@@ -1539,7 +1548,7 @@ e.kind='completed_at_unknown')""").fetchall():
         self.event(db, task_id, self.project_of(db, task_id), 'comment', closure.actor, closure.comment)
         if self.release_ticket_for_question(db, task_id, ask_id, closure.actor):
             self.event(db, task_id, self.project_of(db, task_id), 'updated', closure.actor,
-                       json.dumps({'status': 'ready'}))
+                       json.dumps({'status': question_ending_status(db, ask_id)}))
         return task_id
 
     def settle_open_question(self, db: sqlite3.Connection, task_id: str, actor: str, settle: bool, old: dict) -> dict:
@@ -1598,7 +1607,7 @@ e.kind='completed_at_unknown')""").fetchall():
                                     decline: dict, actor: str) -> None:
         now = time.time()
         if self.blocked_for_question(db, task_id, ask_id):
-            self.change_status(db, task_id, StatusChange('ready', actor, now))
+            self.change_status(db, task_id, StatusChange(question_ending_status(db, ask_id), actor, now))
         project = self.project_of(db, task_id)
         self.event(db, task_id, project, 'comment', actor, f"Question {ask_id} declined: {decline['reason']}")
 
@@ -1628,12 +1637,26 @@ e.kind='completed_at_unknown')""").fetchall():
         ).fetchone()
         if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
             return
-        self.close_question(db, ask_id, QuestionClosure(actor, f'Kevin answered: {outcome}'))
+        answered = f'Kevin answered: {outcome}'
+        if states_effects(question):
+            effect = answer_effect(question, outcome)
+            answered = answer_line(effect, outcome)
+            if effect != PROCEED:
+                self.hold_refused_ticket(db, ticket['id'], answered, actor)
+        self.close_question(db, ask_id, QuestionClosure(actor, answered))
+
+    def hold_refused_ticket(self, db: sqlite3.Connection, task_id: str, reason: str, actor: str) -> None:
+        now = time.time()
+        blocker = hold_blocker({'reason': reason})
+        columns = {'blocker': json.dumps(blocker, sort_keys=True), 'kevin_hold': hold_record(actor, now)}
+        self.change_status(db, task_id, StatusChange('blocked', actor, now, columns))
+        body = json.dumps({'status': 'blocked', 'blocker': blocker, 'kevin_hold': True})
+        self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, body)
 
     def release_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> bool:
         if not ticket_waits_on_question(db, task_id, ask_id):
             return False
-        self.change_status(db, task_id, StatusChange('ready', actor, time.time()))
+        self.change_status(db, task_id, StatusChange(question_ending_status(db, ask_id), actor, time.time()))
         return True
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
@@ -1642,7 +1665,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def return_ticket_to_agent(self, task_id: str, ask_id: str, actor: str) -> None:
         with self.transaction() as db:
             if self.release_ticket_for_question(db, task_id, ask_id, actor):
-                self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
+                body = json.dumps({'status': question_ending_status(db, ask_id)})
+                self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, body)
 
     def ask_is_question(self, ask_id: str) -> bool:
         with self.connect() as db:
@@ -1662,6 +1686,8 @@ e.kind='completed_at_unknown')""").fetchall():
             question = json.loads(live_ask_row(db, request.ask_id)['body'])
             if is_question(question):
                 decision = {'task_id': question['task_id'], 'what': question['what'], 'outcome': request.outcome}
+                if states_effects(question):
+                    decision['effect'] = answer_effect(question, request.outcome)
                 if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
                     record_decision(db, decision, request.actor, request.ask_id)
                     self.note_requested_changes(db, {**decision, 'closes': False}, request.actor)
@@ -3100,7 +3126,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             settled_question = open_question_id(db, key)
             old = self.settle_open_question(db, key, actor, settle, old)
             if settled_question is not None:
-                data = without_question_block(data, settled_question)
+                data = without_question_block(data, settled_question, question_ending_status(db, settled_question))
             values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)

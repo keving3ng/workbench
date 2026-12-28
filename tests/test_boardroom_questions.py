@@ -53,12 +53,32 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.confirm(ask['id'])['body']['decision'], 'confirm')
         self.assertEqual(self.open_ids(), [ask['id']])
 
-    def test_bench_309_an_option_states_its_effect_and_refuses_unless_it_says_proceed(self) -> None:
+    def test_bench_309_an_option_keeps_only_the_effect_it_states(self) -> None:
         ask = self.file(self.body(options=[{'label': 'Go', 'effect': 'proceed'}, {'label': 'Wait'}]))
-        self.assertEqual([option['effect'] for option in ask['body']['options']], ['proceed', 'refuse'])
+        self.assertEqual([option.get('effect') for option in ask['body']['options']], ['proceed', None])
         with self.assertRaisesRegex(Problem, 'proceed or refuse'):
             bad = [{'label': 'a', 'effect': 'maybe'}, {'label': 'b'}]
             self.file(self.body(options=bad, task_id=self.fresh_ticket()))
+
+    def test_bench_309_an_answer_or_ending_follows_the_stated_effect(self) -> None:
+        stated = [{'label': 'Go', 'effect': 'proceed'}, {'label': 'Wait', 'effect': 'refuse'},
+                  {'label': 'No\u200b thanks', 'effect': 'proceed'}]
+        silent = [{'label': 'Go'}, {'label': 'No thanks'}]
+        rows = ((stated, 'Go', 'needs_spec', False), (stated, 'Wait', 'blocked', True),
+                (stated, 'No\u200b thanks', 'blocked', True), (stated, None, 'needs_spec', False),
+                (silent, 'Go', 'ready', False), (silent, 'No thanks', 'ready', False), (silent, None, 'ready', False))
+        for options_filed, answer, status, held in rows:
+            with self.subTest(answer=answer, status=status):
+                ticket_id = self.fresh_ticket()
+                what = f'Rotate {ticket_id}'
+                ask = self.file(self.body(what=what, recommendation='Go', options=options_filed))
+                self.confirm(ask['id'])
+                if answer is None:
+                    self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
+                else:
+                    self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, answer, 'kevin', None), '123')
+                ticket = self.store.detail(ticket_id)
+                self.assertEqual((ticket['status'], bool(ticket['kevin_hold'])), (status, held))
 
     def test_bench_309_filing_blocks_the_ticket_with_the_question_id_in_one_step(self) -> None:
         ask = self.file()
