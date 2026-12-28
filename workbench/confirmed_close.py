@@ -3,7 +3,7 @@ import json
 import sqlite3
 
 from workbench.review_reasons import HUMAN_ACTOR
-from workbench.verified_done import guard_problems, security_marked
+from workbench.verified_done import guard_problems, human_hold_labels, security_marked
 
 ASKED_TEXT = ('title', 'description', 'acceptance', 'work_type')
 SPOKEN_KINDS = frozenset({
@@ -18,6 +18,10 @@ MERGED_WAIT_PROOF = (
 )
 OPEN_CHECK_PROBLEM = 'a check is still open'
 SELF_PROJECT = 'bullpen'
+RELEASE_JOB_AGENT = 'bullpen-release'
+RELEASE_FINDING_LABEL = 'release-finding'
+LIVE_FINDING_ASK = ('This change is live. Check what is still open, then finish this ticket; '
+                    'do not wait for a release again.')
 
 
 def asked_fingerprint(asked: dict) -> str:
@@ -107,6 +111,12 @@ def finished_wait_problems(db: sqlite3.Connection, row: sqlite3.Row) -> list[str
 
 def text_is_the_creators(task: dict) -> bool:
     return task['text_edited_by_authenticated'] is True and task['text_edited_by'] == task['created_by']
+
+
+def stays_with_agents(db: sqlite3.Connection, task: dict) -> bool:
+    filed_by_release_job = task['created_by'] == RELEASE_JOB_AGENT and task['created_by_authenticated']
+    return (filed_by_release_job and RELEASE_FINDING_LABEL in task['labels']
+            and not human_hold_labels(task) and not kevin_spoke_or_was_asked(db, task['id']))
 
 
 def retyped_by_agent(db: sqlite3.Connection, task_id: str) -> bool:
