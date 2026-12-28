@@ -29,6 +29,7 @@ from workbench.review_reasons import (
     ASIDE_DRAFTS_SQL,
     AWAITING_DECISION_SQL,
     HUMAN_ACTOR,
+    LATE_DRAFTS_SQL,
     PROPOSAL_REVIEW,
     ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
@@ -637,8 +638,6 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 '?,?,?,?,?,?)',
                 (key, revision, title, content, actor, now, json.dumps(source)),
             )
-            if task:
-                self.touch_task_for_document(db, task, key, actor, now)
             index_search_item(
                 db, 'documents', key, project, task['id'] if task else '', key, kind,
                 old['created_by'] if old else actor, now, title, content,
@@ -654,6 +653,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                     **({'revised_from': old['status']} if old else {}),
                 }),
             )
+            if task:
+                self.touch_task_for_document(db, task, key, actor, now)
             return {**self.document(db,key,True), **template_hint(kind, content)}
 
     def imported_duplicate(self, db: sqlite3.Connection, data: dict, source_key: str | None) -> dict | None:
@@ -686,12 +687,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def revises_shown_proposal(self, db: sqlite3.Connection, task: dict, key: str, actor: str) -> bool:
         if actor == HUMAN_ACTOR or task.get('review_reason') != PROPOSAL_REVIEW:
             return False
-        decided = db.execute(
-            'SELECT action FROM document_reviews WHERE document_id=? ORDER BY id DESC LIMIT 1', (key,)
-        ).fetchone()
-        if decided and decided['action'] in ('approve', 'answer'):
-            return True
-        return db.execute(f'SELECT 1 FROM ({SUPERSEDED_SUBMISSIONS_SQL}) WHERE id=?', (key,)).fetchone() is not None
+        return db.execute(
+            f'SELECT 1 FROM ({SUPERSEDED_SUBMISSIONS_SQL}) WHERE id=? '
+            f'UNION ALL SELECT 1 FROM ({LATE_DRAFTS_SQL}) WHERE id=?', (key, key)
+        ).fetchone() is not None
 
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor != HUMAN_ACTOR and task.get('review_reason') == 'decision':

@@ -42,14 +42,19 @@ SENT_TO_KEVIN_SQL = (
     "AND json_extract(w.body,'$.revision')=r.revision+1 "
     "AND coalesce(json_extract(w.body,'$.revised_from'),'in_review')='in_review' END))"
 )
+DRAFT_RUN_START_SQL = (
+    "(SELECT max(w.id) FROM events w WHERE w.task_id=t.id AND w.kind IN ('document_created','document_revised') "
+    "AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id')=d.id "
+    "AND (w.kind='document_created' OR json_extract(w.body,'$.revised_from')!='draft') END)"
+)
 LATE_DRAFTS_SQL = (
     f"SELECT d.id {DRAFTS_IN_QUESTION_SQL} AND coalesce(r.action,'')!='request_changes' "
-    "AND (t.review_reason='decision' OR r.action IN ('approve','answer')) "
+    "AND (t.review_reason='decision' OR r.action IN ('approve','answer') OR (SELECT "
+    f"json_extract(s.body,'$.revised_from') FROM events s WHERE s.id={DRAFT_RUN_START_SQL})='published') "
     f"AND d.id NOT IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL})) "
     "AND (SELECT max(asked.id) FROM events asked WHERE asked.task_id=t.id AND asked.kind='updated' "
-    "AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END='review') < "
-    "(SELECT max(w.id) FROM events w WHERE w.task_id=t.id AND w.kind IN ('document_created','document_revised') "
-    "AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id') END=d.id)"
+    f"AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END='review') < "
+    f"{DRAFT_RUN_START_SQL}"
 )
 SPARE_DRAFTS_SQL = (
     "SELECT u.id FROM documents u WHERE u.status='draft' "
