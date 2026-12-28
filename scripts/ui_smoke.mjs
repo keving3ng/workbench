@@ -22,6 +22,9 @@ const LONG_LIST_PROJECT = 'zz';
 const LONG_LIST_TASKS = 101;
 const LONG_NAME_PROJECT = 'longname';
 const TABLET_WIDTH = 768;
+const PHONE_WIDTH = 390;
+const PHONE_FIELD_PX = 16;
+const SIGNED_IN_WIDTHS = [320, 721, 768, 845, 1050, 1051, 1180, 1250, 1251, 1440];
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
@@ -198,6 +201,36 @@ const pageFitsCheck = width => `(() => {
   return { width: ${width}, scrollWidth, ok: scrollWidth <= ${width} };
 })()`;
 
+const resizePage = (page, width) => page.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: true });
+
+const SHOW_SIGNED_IN_HEADER = `(() => {
+  document.querySelector('#tokens-view-link').hidden = false;
+  const button = document.querySelector('#auth-button');
+  button.hidden = false;
+  button.textContent = 'Sign out';
+})()`;
+
+async function signedInHeaderCheck(page) {
+  await page.evaluate(SHOW_SIGNED_IN_HEADER);
+  const wide = [];
+  for (const width of SIGNED_IN_WIDTHS) {
+    await resizePage(page, width);
+    const fit = await page.evaluate(pageFitsCheck(width));
+    if (!fit.ok) wide.push(fit);
+  }
+  return { widths: SIGNED_IN_WIDTHS, wide, ok: wide.length === 0 };
+}
+
+const PHONE_FIELDS_CHECK = `(async () => {
+  const { items } = await api('/documents');
+  await openDocument(items[0].id);
+  editDocument(currentDocument);
+  const fields = [...document.querySelectorAll('dialog[open] :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden]))')];
+  const small = fields.filter(field => parseFloat(getComputedStyle(field).fontSize) < ${PHONE_FIELD_PX})
+    .map(field => field.name || field.getAttribute('aria-label'));
+  return { fields: fields.length, small, ok: fields.length > 1 && small.length === 0 };
+})()`;
+
 const SEARCH_TERM = 'feature';
 const SEARCH_BOX_CHECK = `(() => {
   const shown = document.querySelector('#search').value;
@@ -330,6 +363,8 @@ function recoveryViews(base, found) {
     { name: 'dialog-focus-and-names', url: project, expect: 'button[data-place]', extra: dialogFocusCheck },
     { name: 'last-click-wins', url: project, expect: 'button[data-place]', extra: page => page.evaluate(LAST_CLICK_CHECK) },
     { name: 'tablet-long-project-fits', url: `${base}/?project=${LONG_NAME_PROJECT}`, width: TABLET_WIDTH, expect: '#project-context:not([hidden])', extra: page => page.evaluate(pageFitsCheck(TABLET_WIDTH)) },
+    { name: 'signed-in-header-fits', url: `${base}/?project=${LONG_NAME_PROJECT}`, width: TABLET_WIDTH, expect: '#project-context:not([hidden])', extra: signedInHeaderCheck },
+    { name: 'phone-document-fields', url: project, width: PHONE_WIDTH, expect: '#project-context:not([hidden])', extra: page => page.evaluate(PHONE_FIELDS_CHECK) },
     { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
   ];
 }
@@ -361,7 +396,7 @@ function viewsFor(base, found) {
 async function runView(page, view, outDirectory, index) {
   const record = { name: view.name, url: view.url, ok: true, problems: [] };
   try {
-    if (view.width) await page.send('Emulation.setDeviceMetricsOverride', { width: view.width, height: 1000, deviceScaleFactor: 1, mobile: true });
+    if (view.width) await resizePage(page, view.width);
     await visit(page, view.url, view.before);
     const rendered = await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(view.expect)}))`);
     if (!rendered) record.problems.push(`nothing rendered for selector ${view.expect}`);
