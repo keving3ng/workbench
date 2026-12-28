@@ -45,7 +45,7 @@ Personal project and task coordination for humans and coding agents. Python 3.11
 - A new regression test needs a distinct failure through a public interface: show it red on the parent commit (or against a scratch copy with the fix reverted, never by editing shared state) and green on the branch.
 - Prefer folding near-duplicates into one `subTest` table over deleting them; delete only exact duplicates. Before folding, check each row guards its own branch (BENCH-230 example: the `RemoteDisconnected` row in `test_surface_bugs.py` fails alone when `mcp.py` catches `OSError` before `HTTPException`).
 - Leave security, auth, approval and contract tests as they are, even when they look alike, unless an equivalent public-interface test is cited.
-- Check runtime and flakes with `python3 -m unittest discover -s tests --durations 15`, run more than once.
+- Check runtime and flakes with `python3 scripts/run_tests_parallel.py tests --durations 15`, run more than once.
 
 ## Using Workbench itself
 

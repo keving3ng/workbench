@@ -100,7 +100,7 @@ Reads are open to the local network. Writes carry a credential-derived actor and
 ## Checks
 
 ```sh
-python3 -m unittest discover -s tests -v
+python3 scripts/run_tests_parallel.py tests -v
 node --check workbench/static/app.js
 ```
 
