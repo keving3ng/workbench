@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from workbench.errors import Problem, page_numbers, require, require_choice, require_current_version, string
 from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
+from workbench.paused import project_is_active
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
 
@@ -221,6 +222,12 @@ def _with_zone(spec: dict, zone: str) -> dict:
 
 def _zone_of(spec: dict) -> ZoneInfo:
     return ZoneInfo(spec.get('timezone', 'UTC'))
+
+
+def _keeping_zone(sent: object, stored: dict) -> object:
+    if not isinstance(sent, dict) or 'timezone' in sent or 'timezone' not in stored:
+        return sent
+    return {**sent, 'timezone': stored['timezone']}
 
 
 def normalize_recurrence(raw: str | dict) -> dict:
@@ -567,6 +574,8 @@ class Schedules:
                 'Schedule project_id cannot be changed')
 
         merged = {**old, **data}
+        if 'recurrence' in data:
+            merged['recurrence'] = _keeping_zone(data['recurrence'], old['recurrence'])
         if 'recurrence' not in data and any(
             k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')
         ):
@@ -703,11 +712,22 @@ class Schedules:
                 except Problem as problem:
                     self._pause_broken_schedule(db, sched['id'], now_ts, problem)
                     continue
+                if not project_is_active(db, sched['project_id']):
+                    self._skip_held_run(db, sched, next_run, now_ts)
+                    continue
                 idem = f"schedule:{sched['id']}:{round(due_at * 1000)}"
                 task, _ = self._spawn_scheduled_task(db, sched, now_ts, actor, _Spawn('scheduled', due_at, idem))
                 self._record_schedule_run(db, sched, task, _ScheduleRun('scheduled', due_at, next_run, now_ts), actor)
                 spawned.append(task)
         return spawned
+
+    def _skip_held_run(self, db: sqlite3.Connection, sched: dict, next_run: float, now_ts: float) -> None:
+        status = self.project(db, sched['project_id'])['status']
+        detail = f"run skipped: project {sched['project_id']} is {status}"
+        LOG.info('Schedule %s: %s', sched['id'], detail)
+        db.execute('UPDATE schedules SET next_run_at=?, updated_at=? WHERE id=?', (next_run, now_ts, sched['id']))
+        write_heartbeat(db, {'name': SCHEDULE_PREFIX + sched['id'], 'next_due_at': next_run, 'detail': detail},
+                        'scheduler', now_ts)
 
     def _pause_broken_schedule(self, db: sqlite3.Connection, key: str, now_ts: float, problem: Problem) -> None:
         LOG.warning('Pausing schedule %s: its recurrence has no next run (%s)', key, problem)
@@ -735,6 +755,7 @@ class Schedules:
             if changes:
                 self._apply_schedule_update(db, key, {**changes, 'now': now_ts}, actor)
             sched = self.schedule(db, key)
+            self.require_project_open(db, sched['project_id'])
             task, _ = self._spawn_scheduled_task(db, sched, now_ts, actor, _Spawn('manual', now_ts, None))
             next_run = sched['next_run_at']
             if sched['enabled'] and (next_run is None or next_run <= now_ts):

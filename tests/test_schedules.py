@@ -13,13 +13,11 @@ from workbench.store import Problem, Store
 class ScheduleTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.db_path = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.db_path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.store.save_project({'id': 'ops', 'name': 'Ops'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_recurrence_normalization_and_calculation(self) -> None:
         base = datetime(2026, 11, 13, 1, 30, 0, tzinfo=timezone.utc).timestamp()
@@ -82,7 +80,21 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(self.store.list_schedules({}), [])
 
     def test_bench_270_trigger_refuses_a_bad_now_with_a_400(self) -> None:
-        sched = self.create_daily(now=1790000000.0)
+        sched = self.create_daily(now=1790000000.0, recurrence={
+            'kind': 'daily', 'time': '09:00', 'timezone': 'America/Toronto'})
+        edited = self.store.update_schedule(sched['id'], {'recurrence': {'kind': 'daily', 'time': '09:00'}})
+        self.assertEqual((edited['recurrence']['timezone'], edited['next_run_at']),
+                         ('America/Toronto', sched['next_run_at']), 'BENCH-379: an edit keeps the zone')
+        for status in ('paused', 'archived'):
+            self.store.save_project({'id': status, 'name': status}, 'human')
+            held = self.create_daily(project_id=status)
+            self.store.save_project({'status': status, 'status_reason': 'Hold'}, 'human', status)
+            later = time.time() + 2 * 86400
+            self.store.tick_schedules(now=later)
+            with self.assertRaisesRegex(Problem, f'is {status}'):
+                self.store.trigger_schedule(held['id'])
+            self.assertEqual(self.store.listing({'project_id': status}), [])
+            self.assertNotIn(f"schedule:{held['id']}", self.store.heartbeats(0, now=later)['late'])
         for value in (float('nan'), float('inf'), 'soon'):
             with self.subTest(value=value):
                 with self.assertRaises(Problem) as caught:
