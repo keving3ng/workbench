@@ -55,8 +55,7 @@ class BurndownBench153(unittest.TestCase):
     def history(self, days: int = 20, complexity: int = 2) -> None:
         self.add(*[{'done': LOCAL_MIDNIGHT - d * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - d * DAY + DAY / 2 - 3600,
              'complexity': complexity, 'created': LOCAL_MIDNIGHT - days * DAY + 1800}
-            for d in range(1, days + 1)
-        ])
+            for d in range(1, days + 1)])
 
     def test_projection_maths_with_fixed_inputs_and_seed(self) -> None:
         steady = [(2.0, 0.0)] * 10
@@ -79,8 +78,7 @@ class BurndownBench153(unittest.TestCase):
         counts = {key: (p['tickets'], p['previous_tickets']) for key, p in periods.items()}
         self.assertEqual(counts, {'today': (1, 1), 'week': (3, 1), 'month': (5, 1), 'all': (6, 1)})
         self.assertEqual((periods['month']['points'], periods['month']['previous_points']), (15.0, 3.0))
-        utc = {p['key']: p['tickets'] for p in self.build(tz=0)['done']}
-        self.assertEqual(utc['today'], 2)
+        self.assertEqual({p['key']: p['tickets'] for p in self.build(tz=0)['done']}['today'], 2)
 
     def test_cancelled_retroactive_bulk_umbrella_and_archived_work_stay_out_of_the_projection(self) -> None:
         self.history(days=20, complexity=2)
@@ -185,11 +183,14 @@ class BurndownBench153(unittest.TestCase):
         self.assertEqual((today['wanted']['typical_error'], today['wanted']['scored']), (0.0, 25))
         late = [r for r in today['urgent']['records'] if r['error'] is not None]
         self.assertEqual([(r['forecast'], r['error'], r['late']) for r in late[:2]], [(2, 4, True), (2, 3, True)])
-        with patch.object(burndown, 'replay', wraps=burndown.replay) as bench_304_replay:
-            self.add({'status': 'ready', 'complexity': 4, 'created': NOW - 60, 'claim': NOW - 30})
-            self.assertEqual((self.build()['queues']['ready']['tickets'], bench_304_replay.call_count), (2, 0))
-            self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 12 * DAY + 3600})
-            self.assertEqual(self.build()['queues']['urgent']['error_days'], 6.5)
+        self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 12 * DAY + 3600})
+        self.assertEqual(self.build()['queues']['urgent']['error_days'], 6.5)
+        self.add({'status': 'ready', 'complexity': 4, 'created': NOW - 60, 'claim': NOW - 30})
+        with patch.object(burndown, 'estimate', wraps=burndown.estimate) as bench_304, self.store.transaction() as db:
+            db.execute("UPDATE tasks SET status='done', completed_at=? WHERE priority=1", (NOW - 60,))
+            queues = burndown.build(db, None, NOW, TZ)['queues']
+        self.assertEqual((queues['ready']['tickets'], queues['urgent']['error_days']), (1, 5.0))
+        self.assertLessEqual(bench_304.call_count, len(queues))
 
     def test_bench_202_forecast_in_usage_complexity_or_count_picks_the_smallest_replay_error(self) -> None:
         self.history(days=40, complexity=2)

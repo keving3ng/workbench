@@ -5,11 +5,12 @@ import random
 import sqlite3
 import statistics
 import threading
-from bisect import bisect_left
-from collections.abc import Iterator
+from bisect import bisect_left, bisect_right, insort
+from collections import deque
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from itertools import accumulate, count, islice
-from operator import attrgetter
+from itertools import accumulate, count, islice, repeat
+from operator import attrgetter, itemgetter, mul
 
 from workbench.dashboard import CLAIM_KINDS, DAY, blocked_owner, day_index, day_label
 
@@ -19,7 +20,8 @@ RUNS = 500
 SEED = 153
 CAP_DAYS = 365
 CHUNK_DAYS = 32
-PICK_CACHE_SIZE = 8
+PICK_CACHE_SIZE = HISTORY_DAYS + 1
+SIMULATION_CACHE_SIZE = 1024
 REPLAY_CACHE_SIZE = 64
 BULK_SIZE = 5
 BULK_SECONDS = 600
@@ -79,58 +81,80 @@ class Facts:
     tickets: list[Ticket]
     blocked_counts: dict[str, int] = field(default_factory=dict)
     excluded: dict[str, int] = field(default_factory=dict)
+    before_today: tuple[tuple, ...] = ()
 
 
-def median_or_none(values: list[int]) -> float | None:
-    return float(statistics.median(values)) if values else None
+def finish_time(ticket: Ticket) -> float:
+    return math.inf if ticket.completed_at is None else ticket.completed_at
 
 
-def finished_before(ticket: Ticket, before: float | None) -> bool:
-    return ticket.status == 'done' and (before is None or (ticket.completed_at is not None
-                                                            and ticket.completed_at < before))
+@dataclass
+class SizeGroup:
+    group_of: Callable[[Ticket], object]
+    least: int
+    known: dict[object, list[int]] = field(default_factory=dict)
+
+    def medians(self) -> dict[object, float]:
+        return {key: (values[(len(values) - 1) // 2] + values[len(values) // 2]) / 2
+                for key, values in self.known.items() if len(values) >= self.least}
 
 
-def size_tickets(tickets: list[Ticket], method: 'Method', before: float | None = None) -> str:
-    if method.unit == 'count':
-        for ticket in tickets:
-            ticket.size, ticket.estimated = 1.0, False
-        return 'count'
-    size_by_complexity(tickets, method.learned, before)
-    if method.unit != 'usage':
-        return 'complexity'
-    measured = [t for t in tickets if t.usage and finished_before(t, before)]
-    if len(measured) < MIN_MATCHES:
-        return 'complexity'
-    per_point = sum(t.usage for t in measured) / sum(t.size for t in measured)
-    known = {t.id for t in measured}
-    for ticket in tickets:
-        ticket.size = ticket.usage if ticket.id in known else ticket.size * per_point
-    return 'usage'
+@dataclass
+class Sizing:
+    unit: str
+    tables: list[tuple[Callable[[Ticket], object], dict[object, float]]] = field(default_factory=list)
+    per_point: float = 1.0
 
-
-def size_by_complexity(tickets: list[Ticket], learned: bool, before: float | None) -> None:
-    finished = [t for t in tickets if t.complexity is not None and finished_before(t, before)]
-    overall = median_or_none([t.complexity for t in finished]) or DEFAULT_POINTS
-    groups = SIZE_GROUPS if learned else (('project_id',),)
-    tables = []
-    for fields in groups:
-        group_of = attrgetter(*fields)
-        found: dict[object, list[int]] = {}
-        for ticket in finished:
-            found.setdefault(group_of(ticket), []).append(ticket.complexity)
-        least = MIN_MATCHES if learned else 1
-        tables.append((group_of, {key: float(statistics.median(v)) for key, v in found.items() if len(v) >= least}))
-    for ticket in tickets:
-        ticket.estimated = ticket.complexity is None
+    def of(self, ticket: Ticket) -> float:
+        if self.unit == 'count':
+            return 1.0
         if ticket.complexity is not None:
-            ticket.size = float(ticket.complexity)
-            continue
-        ticket.size = overall
-        for group_of, table in tables:
+            return ticket.complexity * self.per_point
+        for group_of, table in self.tables:
             size = table.get(group_of(ticket))
             if size:
-                ticket.size = size
-                break
+                return size * self.per_point
+        return DEFAULT_POINTS * self.per_point
+
+
+class Sizer:
+    def __init__(self, tickets: list[Ticket], method: 'Method') -> None:
+        self.tickets = tickets
+        self.method = method
+        self.upcoming = deque(sorted((t for t in tickets if t.status == 'done'), key=finish_time))
+        self.measured: list[Ticket] = []
+        groups = SIZE_GROUPS if method.learned else (('project_id',),)
+        self.groups = [SizeGroup(attrgetter(*fields), MIN_MATCHES if method.learned else 1) for fields in groups]
+        self.groups.append(SizeGroup(lambda ticket: None, 1))
+
+    def learn(self, ticket: Ticket) -> None:
+        if ticket.usage:
+            self.measured.append(ticket)
+        if ticket.complexity is not None:
+            for group in self.groups:
+                insort(group.known.setdefault(group.group_of(ticket), []), ticket.complexity)
+
+    def advance(self, before: float | None = None) -> Sizing:
+        while self.upcoming and (before is None or finish_time(self.upcoming[0]) < before):
+            self.learn(self.upcoming.popleft())
+        if self.method.unit == 'count':
+            sizing = Sizing('count')
+        else:
+            sizing = Sizing('complexity', [(group.group_of, group.medians()) for group in self.groups])
+        if self.method.unit == 'usage' and len(self.measured) >= MIN_MATCHES:
+            points = sum(sizing.of(t) for t in self.measured)
+            sizing = replace(sizing, unit='usage', per_point=sum(t.usage for t in self.measured) / points)
+        for ticket in self.tickets:
+            ticket.size = sizing.of(ticket)
+            ticket.estimated = ticket.complexity is None and sizing.unit != 'count'
+        if sizing.unit == 'usage':
+            for ticket in self.measured:
+                ticket.size = ticket.usage
+        return sizing
+
+
+def size_tickets(tickets: list[Ticket], method: 'Method') -> str:
+    return Sizer(tickets, method).advance().unit
 
 
 def bulk_closed(tickets: list[Ticket]) -> set[str]:
@@ -208,7 +232,8 @@ def load(db: sqlite3.Connection, project_id: str | None, clock: 'Clock') -> Fact
             GROUP BY task_id"""
         ).fetchall()
     )
-    return Facts(values, {key: count for key, count in blocked.items() if key in tickets}, excluded)
+    return Facts(values, {key: count for key, count in blocked.items() if key in tickets}, excluded,
+                 known_before_today(values, clock))
 
 
 def exclusion(ticket: Ticket, retroactive: set[str], bulk: set[str], parents: set[str]) -> str | None:
@@ -234,6 +259,9 @@ class Clock:
     def today(self) -> int:
         return day_index(self.now, self.offset)
 
+    def start_of(self, day: int) -> int:
+        return day * DAY - self.offset
+
     def day(self, timestamp: float) -> int:
         return day_index(timestamp, self.offset)
 
@@ -241,26 +269,43 @@ class Clock:
         return int((timestamp + self.offset) % DAY // 3600)
 
 
-def history(facts: Facts, clock: Clock, priorities: tuple[int, ...] | None = None,
-            skip: frozenset[int] = frozenset(), own_speed: bool = False) -> list[tuple[float, float, float]]:
-    counted = [t for t in facts.tickets if t.counted]
-    if not counted:
-        return []
-    first = max(clock.today - HISTORY_DAYS, min(t.created_day for t in counted))
-    days = [day for day in range(first, clock.today) if day not in skip]
-    done = dict.fromkeys(days, 0.0)
-    arrived = dict.fromkeys(days, 0.0)
-    finished = dict.fromkeys(days, 0.0)
-    for ticket in counted:
-        if ticket.done_day in skip:
-            continue
-        own = priorities is None or ticket.priority in priorities
-        if ticket.done_day in done and (own or not own_speed):
-            done[ticket.done_day] += ticket.size
-            finished[ticket.done_day] += 1
-        if own and ticket.active and ticket.created_day in arrived:
-            arrived[ticket.created_day] += ticket.size
-    return [(done[day], arrived[day], finished[day]) for day in days]
+class Timeline:
+    def __init__(self, tickets: list[Ticket]) -> None:
+        self.first = min((t.created_day for t in tickets if t.counted), default=math.inf)
+        self.done: dict[int | None, list[Ticket]] = {}
+        self.created: dict[int, list[Ticket]] = {}
+        for ticket in tickets:
+            if ticket.counted:
+                self.done.setdefault(ticket.done_day, []).append(ticket)
+                if ticket.active:
+                    self.created.setdefault(ticket.created_day, []).append(ticket)
+
+    def days(self, today: int, skip: frozenset[int]) -> list[int]:
+        if self.first == math.inf:
+            return []
+        return [day for day in range(max(today - HISTORY_DAYS, self.first), today) if day not in skip]
+
+    def finished(self, today: int, skip: frozenset[int] = frozenset(),
+                 priorities: tuple[int, ...] | None = None) -> list[tuple[float, float]]:
+        totals = []
+        for day in self.days(today, skip):
+            points, tickets = 0.0, 0
+            for ticket in self.done.get(day, ()):
+                if priorities is None or ticket.priority in priorities:
+                    points += ticket.size
+                    tickets += 1
+            totals.append((points, float(tickets)))
+        return totals
+
+    def arrived(self, today: int, skip: frozenset[int], priorities: tuple[int, ...]) -> list[float]:
+        totals = []
+        for day in self.days(today, skip):
+            points = 0.0
+            for ticket in self.created.get(day, ()):
+                if ticket.priority in priorities and ticket.done_day not in skip:
+                    points += ticket.size
+            totals.append(points)
+        return totals
 
 
 def weights(count: int) -> list[float]:
@@ -286,20 +331,21 @@ def first_reach(peaks: list[float], target: float) -> float:
 
 class DayPicks:
     def __init__(self, day_count: int, seed: int) -> None:
-        self.rng = random.Random(seed)
-        self.indexes = range(day_count)
-        self.cum_weights = list(accumulate(weights(day_count)))
-        self.chunks: list[bytes] = []
+        cum_weights = list(accumulate(weights(day_count)))
+        draws = map(mul, iter(random.Random(seed).random, None), repeat(cum_weights[-1]))
+        self.indexes = map(bisect_right, repeat(cum_weights), draws, repeat(0), repeat(day_count - 1))
+        self.chunks: list[itemgetter] = []
         self.lock = threading.Lock()
 
-    def chunk(self, position: int) -> bytes:
+    def chunk(self, position: int) -> itemgetter:
         with self.lock:
             while len(self.chunks) <= position:
-                self.chunks.append(bytes(self.rng.choices(self.indexes, cum_weights=self.cum_weights, k=CHUNK_DAYS)))
+                self.chunks.append(itemgetter(*islice(self.indexes, CHUNK_DAYS)))
             return self.chunks[position]
 
-    def stream(self) -> Iterator[bytes]:
-        return map(self.chunk, count())
+    def stream(self) -> Iterator[itemgetter]:
+        for position in count():
+            yield self.chunks[position] if position < len(self.chunks) else self.chunk(position)
 
 
 @functools.lru_cache(maxsize=PICK_CACHE_SIZE)
@@ -307,18 +353,24 @@ def day_picks(day_count: int, seed: int) -> DayPicks:
     return DayPicks(day_count, seed)
 
 
-def sample_path(chunks: Iterator[bytes], days: tuple[tuple[float, float], ...], goal: float,
-                arrivals: bool) -> tuple[list[float], list[float]]:
+def sample_path(chunks: Iterator[itemgetter], values: tuple[float, ...], goal: float) -> list[float]:
+    path = list(accumulate(next(chunks)(values)))
+    while path[-1] < goal and len(path) < CAP_DAYS:
+        path += islice(accumulate(next(chunks)(values), initial=path[-1]), 1, None)
+    return path[:CAP_DAYS]
+
+
+def sample_paths(chunks: Iterator[itemgetter], done: tuple[float, ...], net: tuple[float, ...],
+                 goal: float) -> tuple[list[float], list[float]]:
     done_path: list[float] = [0.0]
     net_path: list[float] = [0.0]
     peaks: list[float] = [0.0]
-    while len(done_path) <= CAP_DAYS and (done_path[-1] < goal or (arrivals and peaks[-1] < goal)):
-        picks = [days[index] for index in next(chunks)]
-        done_path += islice(accumulate([p[0] for p in picks], initial=done_path[-1]), 1, None)
-        if arrivals:
-            net = list(islice(accumulate([p[0] - p[1] for p in picks], initial=net_path[-1]), 1, None))
-            net_path += net
-            peaks += islice(accumulate(net, max, initial=peaks[-1]), 1, None)
+    while len(done_path) <= CAP_DAYS and (done_path[-1] < goal or peaks[-1] < goal):
+        pick = next(chunks)
+        done_path += islice(accumulate(pick(done), initial=done_path[-1]), 1, None)
+        gained = list(islice(accumulate(pick(net), initial=net_path[-1]), 1, None))
+        net_path += gained
+        peaks += islice(accumulate(gained, max, initial=peaks[-1]), 1, None)
     return done_path[1:CAP_DAYS + 1], peaks[1:CAP_DAYS + 1]
 
 
@@ -327,22 +379,29 @@ def simulate(days: list[tuple[float, float]], targets: dict[str, float], arrival
     return simulate_inputs(tuple(days), tuple(targets.items()), arrivals, runs, seed)
 
 
-@functools.lru_cache(maxsize=256)
+@functools.lru_cache(maxsize=SIMULATION_CACHE_SIZE)
 def simulate_inputs(days: tuple[tuple[float, float], ...], target_items: tuple[tuple[str, float], ...], arrivals: bool,
                     runs: int, seed: int) -> dict:
     targets = dict(target_items)
     chunks = day_picks(len(days), seed).stream()
+    done = tuple([day[0] for day in days])
+    net = tuple([day[0] - day[1] for day in days])
     goal = max(targets.values(), default=0)
     smallest = min(targets.values(), default=0)
     results: dict[str, dict[str, list[float]]] = {key: {'alone': [], 'arrivals': []} for key in targets}
     stuck = 0
-    for _ in range(runs):
-        with_arrivals = arrivals and stuck * 2 <= runs
-        done_path, net_peaks = sample_path(chunks, days, goal, with_arrivals)
-        stuck += with_arrivals and first_reach(net_peaks, smallest) == math.inf
+    for run in range(runs):
+        if not arrivals or stuck * 2 > runs:
+            paths = [sample_path(chunks, done, goal) for _ in range(run, runs)]
+            for key, target in targets.items():
+                results[key]['alone'] += [first_reach(path, target) for path in paths]
+                results[key]['arrivals'] += [math.inf] * len(paths)
+            break
+        done_path, net_peaks = sample_paths(chunks, done, net, goal)
+        stuck += first_reach(net_peaks, smallest) == math.inf
         for key, target in targets.items():
             results[key]['alone'].append(first_reach(done_path, target))
-            results[key]['arrivals'].append(first_reach(net_peaks, target) if with_arrivals else math.inf)
+            results[key]['arrivals'].append(first_reach(net_peaks, target))
     summary: dict[str, dict[str, list[int | None]]] = {}
     for key, scenarios in results.items():
         summary[key] = {}
@@ -451,35 +510,39 @@ def cap_value(values: list[float], rule: str | None) -> float:
 @dataclass
 class Pace:
     done: float
-    arrived: float
     days: list[tuple[float, float]]
+    arrived: float = 0.0
 
 
-def pace(past: list[tuple[float, float, float]], rule: str | None) -> Pace:
-    if not past:
-        return Pace(0.0, 0.0, [])
-    done_cap = cap_value([d[0] for d in past], rule)
-    in_cap = cap_value([d[1] for d in past], rule)
-    days = [(min(d[0], done_cap), min(d[1], in_cap)) for d in past]
-    weight = weights(len(days))
-    return Pace(weighted_mean([d[0] for d in days], weight), weighted_mean([d[1] for d in days], weight), days)
+def capped(values: list[float], rule: str | None) -> list[float]:
+    cap = cap_value(values, rule)
+    return [min(value, cap) for value in values]
 
 
-def outlier_days(past: list[tuple[float, float, float]], clock: Clock, method: Method) -> frozenset[int]:
-    busy = [d[2] for d in past if d[2] > 0]
+def outlier_days(past: list[tuple[float, float]], today: int, method: Method) -> frozenset[int]:
+    busy = [tickets for _, tickets in past if tickets > 0]
     if method.keep_outliers or len(busy) < OUTLIER_MIN_DAYS:
         return frozenset()
     limit = OUTLIER_MULTIPLE * statistics.median(busy)
-    first = clock.today - len(past)
-    return frozenset(first + index for index, day in enumerate(past) if day[2] > limit)
+    first = today - len(past)
+    return frozenset(first + index for index, (_, tickets) in enumerate(past) if tickets > limit)
 
 
-def class_pace(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> Pace:
-    past = history(facts, clock, priorities)
-    skip = outlier_days(past, clock, method)
+def done_pace(timeline: Timeline, today: int, method: Method,
+              priorities: tuple[int, ...]) -> tuple[Pace, frozenset[int]]:
+    past = timeline.finished(today)
+    skip = outlier_days(past, today, method)
     if skip or method.class_speed:
-        past = history(facts, clock, priorities, skip, method.class_speed)
-    return pace(past, method.cap)
+        past = timeline.finished(today, skip, priorities if method.class_speed else None)
+    days = capped([points for points, _ in past], method.cap)
+    return Pace(weighted_mean(days, weights(len(days))), [(points, 0.0) for points in days]), skip
+
+
+def class_pace(timeline: Timeline, today: int, method: Method, priorities: tuple[int, ...]) -> Pace:
+    speed, skip = done_pace(timeline, today, method, priorities)
+    arrived = capped(timeline.arrived(today, skip, priorities), method.cap)
+    speed.arrived = weighted_mean(arrived, weights(len(arrived)))
+    return speed
 
 
 def estimate(method: Method, points: float, speed: Pace) -> int | None:
@@ -502,7 +565,8 @@ def date_of(clock: Clock, days: int | None) -> str | None:
 
 def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict:
     found, left = queues(facts, clock.now)
-    paces = {URGENT: class_pace(facts, clock, method, URGENT), WANTED: class_pace(facts, clock, method, WANTED)}
+    timeline = Timeline(facts.tickets)
+    paces = {priorities: class_pace(timeline, clock.today, method, priorities) for priorities in (URGENT, WANTED)}
     out = {}
     for key, queue in found.items():
         priorities = QUEUE_CLASSES[key]
@@ -522,9 +586,9 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
                 safe = safe_days(queue.points, speed)
                 item.update({'date': date_of(clock, days), 'safe_days': safe, 'safe_date': date_of(clock, safe)})
         out[key] = item
-    every = history(facts, clock)
-    skip = outlier_days(every, clock, method)
-    past = history(facts, clock, skip=skip) if skip else every
+    every = timeline.finished(clock.today)
+    skip = outlier_days(every, clock.today, method)
+    past = timeline.finished(clock.today, skip) if skip else every
     weight = weights(len(past))
     first = clock.today - len(every)
     return {
@@ -533,35 +597,53 @@ def projection(clock: Clock, facts: Facts, method: Method, errors: dict) -> dict
         'speed': {
             'points_per_day': round(paces[WANTED].done, 2),
             'arrivals_per_day': round(paces[WANTED].arrived, 2),
-            'tickets_per_day': round(weighted_mean([d[2] for d in past], weight), 2) if past else 0.0,
+            'tickets_per_day': round(weighted_mean([d[1] for d in past], weight), 2) if past else 0.0,
             'history_days': len(past),
             'active_days': sum(1 for d in past if d[0]),
-            'outlier_days': [{'day': day_label(day), 'tickets': int(every[day - first][2])} for day in sorted(skip)],
+            'outlier_days': [{'day': day_label(day), 'tickets': int(every[day - first][1])} for day in sorted(skip)],
         },
     }
 
 
-def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...],
-           days: int = REPLAY_DAYS) -> list[dict]:
-    records = []
-    finished = sorted((t for t in facts.tickets if t.counted and t.priority in priorities and t.status == 'done'
-                       and t.completed_at is not None), key=attrgetter('completed_at'))
-    for back in range(days, 0, -1):
-        day = clock.today - back
-        as_of = day * DAY - clock.offset
-        size_tickets(facts.tickets, method, before=as_of)
-        then = Clock(as_of, clock.offset)
-        known = Facts([t for t in facts.tickets if t.created_at < as_of])
-        queue = [t for t in known.tickets if t.counted and t.active and t.priority in priorities
-                 and (t.completed_at is None or t.completed_at >= as_of)
-                 and (not method.startable or t.completed_at is not None or startable(t, clock.now))]
+@dataclass
+class PastForecast:
+    day: int
+    tickets: int
+    points: float
+    forecast: int | None
+    sizing: Sizing
+
+
+def past_forecasts(tickets: list[Ticket], clock: Clock, method: Method, priorities: tuple[int, ...],
+                   days: int = REPLAY_DAYS) -> list[PastForecast]:
+    forecasts = []
+    sizer = Sizer(tickets, method)
+    timeline = Timeline(tickets)
+    wanted = [t for t in tickets if t.counted and t.active and t.priority in priorities
+              and finish_time(t) >= clock.start_of(clock.today - days)
+              and (not method.startable or t.completed_at is not None or startable(t, clock.now))]
+    for day in range(clock.today - days, clock.today):
+        as_of = clock.start_of(day)
+        sizing = sizer.advance(as_of)
+        queue = [t for t in wanted if t.created_day < day and finish_time(t) >= as_of]
         points = sum(t.size for t in queue)
-        forecast = estimate(method, points, class_pace(known, then, method, priorities)) if queue else None
+        forecast = estimate(method, points, done_pace(timeline, day, method, priorities)[0]) if queue else None
+        forecasts.append(PastForecast(day, len(queue), points, forecast, sizing))
+    return forecasts
+
+
+def score(forecasts: list[PastForecast], tickets: list[Ticket], clock: Clock,
+          priorities: tuple[int, ...]) -> list[dict]:
+    records = []
+    finished = sorted((t for t in tickets if t.counted and t.priority in priorities and t.status == 'done'
+                       and t.completed_at is not None), key=finish_time)
+    for past in forecasts:
+        day, forecast = past.day, past.forecast
         actual = None
         running = 0.0
-        for ticket in finished[bisect_left(finished, as_of, key=attrgetter('completed_at')):]:
-            running += ticket.size
-            if running >= points - 1e-9:
+        for ticket in islice(finished, bisect_left(finished, clock.start_of(day), key=finish_time), None):
+            running += past.sizing.of(ticket)
+            if running >= past.points - 1e-9:
                 actual = clock.day(ticket.completed_at) - day + 1
                 break
         elapsed = clock.today - day
@@ -570,9 +652,14 @@ def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ..
             error = abs(forecast - actual)
         elif forecast is not None and forecast <= elapsed:
             error, late = elapsed + 1 - forecast, True
-        records.append({'day': day_label(day), 'tickets': len(queue), 'points': round(points, 1),
+        records.append({'day': day_label(day), 'tickets': past.tickets, 'points': round(past.points, 1),
                         'forecast': forecast, 'actual': actual, 'error': error, 'late': late})
     return records
+
+
+def replay(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...],
+           days: int = REPLAY_DAYS) -> list[dict]:
+    return score(past_forecasts(facts.tickets, clock, method, priorities, days), facts.tickets, clock, priorities)
 
 
 def typical_error(records: list[dict]) -> float | None:
@@ -580,21 +667,34 @@ def typical_error(records: list[dict]) -> float | None:
     return float(statistics.median(errors)) if len(errors) >= MIN_SCORED else None
 
 
+def known_before_today(tickets: list[Ticket], clock: Clock) -> tuple[tuple, ...]:
+    midnight = clock.start_of(clock.today)
+    rows = []
+    for t in tickets:
+        if t.created_day >= clock.today:
+            continue
+        if t.completed_at is not None and t.completed_at >= midnight:
+            status, completed_at, usage, done_day = 'open', None, None, None
+        else:
+            status = 'done' if t.status == 'done' else 'open'
+            completed_at, usage, done_day = t.completed_at, t.usage, t.done_day
+        rows.append((t.id, t.project_id, '', status, t.complexity, t.created_at, completed_at, None, t.active, 0.0,
+                     False, t.counted, None, None, t.priority, t.work_type, usage, t.created_day, done_day))
+    return tuple(rows)
+
+
 def replay_error(facts: Facts, clock: Clock, method: Method, priorities: tuple[int, ...]) -> float | None:
     if method.startable:
         return typical_error(replay(facts, clock, method, priorities))
-    rows = tuple([(t.id, t.project_id, '', 'done' if t.status == 'done' else 'open', t.complexity, t.created_at,
-                   t.completed_at, None, t.active, 0.0, False, t.counted, None, None, t.priority, t.work_type, t.usage,
-                   t.created_day, t.done_day)
-                  for t in facts.tickets if t.completed_at is not None or t.created_day < clock.today])
-    return replay_error_inputs(rows, clock.today, clock.offset, method, priorities)
+    forecasts = remembered_forecasts(facts.before_today, clock.today, clock.offset, method, priorities)
+    return typical_error(score(forecasts, facts.tickets, clock, priorities))
 
 
 @functools.lru_cache(maxsize=REPLAY_CACHE_SIZE)
-def replay_error_inputs(rows: tuple[tuple, ...], today: int, offset: int, method: Method,
-                        priorities: tuple[int, ...]) -> float | None:
+def remembered_forecasts(rows: tuple[tuple, ...], today: int, offset: int, method: Method,
+                         priorities: tuple[int, ...]) -> list[PastForecast]:
     clock = Clock(today * DAY - offset, offset)
-    return typical_error(replay(Facts([Ticket(*row) for row in rows]), clock, method, priorities))
+    return past_forecasts([Ticket(*row) for row in rows], clock, method, priorities)
 
 
 def done_totals(facts: Facts, clock: Clock) -> list[dict]:
@@ -635,7 +735,7 @@ def recent_pace(facts: Facts, clock: Clock, included: set[str]) -> Pace:
     method = most_accurate(unit_errors(facts, clock))
     size_tickets(facts.tickets, method)
     selected = Facts([ticket for ticket in facts.tickets if ticket.id in included])
-    return class_pace(selected, clock, method, WANTED)
+    return class_pace(Timeline(selected.tickets), clock.today, method, WANTED)
 
 
 def build(db: sqlite3.Connection, project_id: str | None, now: float, offset_minutes: int,
