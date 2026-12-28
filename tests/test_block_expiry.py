@@ -110,8 +110,7 @@ class BlockExpiryBench157(unittest.TestCase):
         *_, linked = keys = [self.blocked(**fields)['id'] for fields in cases]
         prior = self.blocked(owner='user')['id']
         self.store.update_task(linked, {'version': 1, 'depends_on': [prior]}, 'agent', '')
-        self.store.update_task(prior, {'version': 1, 'status': 'cancelled',
-                                       'cancellation': {'resolution': 'wont_do'},
+        self.store.update_task(prior, {'version': 1, 'status': 'cancelled', 'cancellation': {'resolution': 'wont_do'},
                                        'off_kevin_list': {'withdrawn': 'Not needed'}}, 'a', '')
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))

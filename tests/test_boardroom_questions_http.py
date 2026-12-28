@@ -105,8 +105,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         if telegram_id is not None:
             body['telegram_user_id'] = telegram_id
         status, _, _ = self.call(
-            'POST', f'/api/boardroom/asks/{ask_id}/resolve', body, extra=self.as_token(token, agent) if token else {},
-        )
+            'POST', f'/api/boardroom/asks/{ask_id}/resolve', body, extra=self.as_token(token, agent) if token else {}, )
         return status
 
     def test_bench_309_only_a_boardroom_approve_token_with_kevin_telegram_id_answers(self) -> None:
@@ -125,8 +124,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         later = time.time() + 4 * 24 * 3600
         for token, agent, telegram_id, expected in (
             (self.filer, 'filer-agent', KEVIN_TELEGRAM_ID, 403), (self.full, 'full-agent', KEVIN_TELEGRAM_ID, 403),
-            (self.approver, 'approver-agent', '1', 403), (self.approver, 'approver-agent', KEVIN_TELEGRAM_ID, 200),
-        ):
+            (self.approver, 'approver-agent', '1', 403), (self.approver, 'approver-agent', KEVIN_TELEGRAM_ID, 200), ):
             self.assertEqual(self.store.take_lapsed_recommendations(later), [])
             status, _, _ = self.call('POST', f'/api/boardroom/questions/{ask_id}/shown',
                                      {'telegram_user_id': telegram_id}, extra=self.as_token(token, agent))
@@ -139,8 +137,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         status, _, body = self.call('GET', '/api/boardroom/questions/pending', extra=agent)
         self.assertEqual((status, body['items'][0]['task_id']), (200, self.ticket['id']))
         for method, path in (('PATCH', '/api/tasks/' + self.ticket['id']), ('POST', '/api/tasks'),
-                             ('POST', f'/api/boardroom/asks/{ask_id}/resolve'),
-                             ('POST', '/api/boardroom/questions')):
+                             ('POST', f'/api/boardroom/asks/{ask_id}/resolve'), ('POST', '/api/boardroom/questions')):
             status, _, _ = self.call(method, path, {'title': 'x', 'project_id': 'app', 'version': 1}, extra=agent)
             self.assertEqual(status, 403, path)
         self.confirm(ask_id)
@@ -158,8 +155,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.assertEqual(raised.exception.status, 400)
         ask_id = self.file_question()
         status, _, _ = self.call('POST', f'/api/boardroom/questions/{ask_id}/confirm',
-            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'}, extra=self.as_token(self.full, 'full-agent'),
-        )
+            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'}, extra=self.as_token(self.full, 'full-agent'), )
         self.assertEqual(status, 403)
 
     def test_bench_309_agent_cannot_settle_a_confirmed_question_over_http(self) -> None:

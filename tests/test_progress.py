@@ -68,14 +68,12 @@ class ProgressBench354(unittest.TestCase):
         later = self.delivered(TWO)
         self.ship(TWO)
         self.assertEqual([self.stage(item) for item in (key, later)], ['live, not confirmed'] * 2)
-        steps = (
-            ('rolled back', lambda: self.ship(ONE), 'live, not confirmed', 'merged, no longer live'),
+        steps = (('rolled back', lambda: self.ship(ONE), 'live, not confirmed', 'merged, no longer live'),
             ('shipped again', lambda: self.ship(TWO), 'live, not confirmed', 'live, not confirmed'),
             ('removed', lambda: self.ship(THREE, ONE, removed=[ONE[:12]]), 'merged, no longer live',
              'live, not confirmed'),
             ('voided', lambda: self.store.void_live_release(5, 'wrong', RELEASER, verified_agent=RELEASER),
-             'live, not confirmed', 'live, not confirmed'),
-        )
+             'live, not confirmed', 'live, not confirmed'), )
         for name, act, first, second in steps:
             act()
             with self.subTest(step=name):
@@ -85,6 +83,22 @@ class ProgressBench354(unittest.TestCase):
         for removed in ('x', ['XYZ'], [THREE]):
             with self.subTest(removed=removed), self.assertRaises(Problem):
                 self.ship(THREE, removed=removed)
+        bare = self.store.create_task({'project_id': 'app', 'title': 'Outside'}, 'agent')['id']
+        unshipped, waiting = self.delivered('f6' * 20), finished_wait(self, 'e5' * 20, 'e5' * 20)['id']
+        for state, shown in (('in_effect', 'live, not confirmed'), ('partly_removed', 'partly live'),
+                             ('removed', 'merged, no longer live'), ('unknown', 'merged, live state unknown')):
+            entry = {'state': state, 'commits': [ONE]}
+            self.ship(THREE, landed={bare: entry, later: {**entry, 'commits': [TWO]}, unshipped: entry, waiting: entry})
+            with self.subTest(landed=state):
+                self.assertEqual([self.stage(item) for item in (bare, later, unshipped)],
+                                 [shown, shown, 'merged, reported'])
+        self.assertEqual([self.store.brief(item)['now']['state'] for item in (bare, waiting)], ['ready', 'blocked'])
+        for bad, actor in (({bare: entry}, 'claude-mac'), ({'x': entry}, RELEASER), ([], RELEASER),
+                           ({bare: {'state': 'live', 'commits': [ONE]}}, RELEASER)):
+            with self.subTest(refused=bad), self.assertRaises(Problem):
+                self.ship(THREE, actor=actor, landed=bad)
+        self.ship(THREE)
+        self.assertEqual(self.stage(bare), 'not recorded')
 
     def test_bench_354_only_the_confirmed_close_reads_as_confirmed_and_only_while_live(self) -> None:
         waits = [finished_wait(self, ONE, ONE), finished_wait(self, ONE, ONE, open_check=True)]

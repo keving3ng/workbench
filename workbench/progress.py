@@ -12,10 +12,14 @@ SHOWN_COMMIT_CHARS = 12
 NOT_RECORDED = 'not recorded'
 LIVE = 'live'
 GONE = 'no longer live'
+PARTLY = 'partly live'
+UNKNOWN = 'live state unknown'
+LANDED_STATES = {'in_effect': LIVE, 'partly_removed': PARTLY, 'removed': GONE, 'unknown': UNKNOWN}
+FINISHED = ('done', 'cancelled')
 WORK_EVENTS = """SELECT id,kind,actor,body,created_at,project_id FROM events WHERE task_id=? AND json_valid(body)
     AND (kind IN ('task_delivered','auto_done')
          OR (kind IN ('created','updated','release') AND body LIKE '%finished_live%')) ORDER BY id"""
-RELEASES = """SELECT release_id,commit_sha,covers,removed,reported_by,reported_at FROM live_releases
+RELEASES = """SELECT release_id,commit_sha,covers,removed,landed,reported_by,reported_at FROM live_releases
     WHERE project_id=? AND voided_at IS NULL ORDER BY id"""
 
 
@@ -73,6 +77,38 @@ def release_fact(db: sqlite3.Connection, checked: Fact) -> Fact | None:
         return None
     name, row = found
     return Fact(name, row['reported_by'], row['reported_at'], f"release:{row['release_id']}", checked.commits)
+
+
+def readable_landed(named: object) -> bool:
+    if not isinstance(named, dict) or named.get('state') not in LANDED_STATES:
+        return False
+    commits = named.get('commits')
+    return (isinstance(commits, list) and bool(commits)
+            and all(isinstance(item, str) and COMMIT_PATTERN.match(item) for item in commits))
+
+
+def landed_fact(db: sqlite3.Connection, task: dict) -> Fact | None:
+    if task['status'] in FINISHED:
+        return None
+    running = releases_in_effect(db.execute(RELEASES, (task['project_id'],)).fetchall())[-1:]
+    if not running or running[0]['landed'] is None:
+        return None
+    row = running[0]
+    named = json.loads(row['landed']).get(task['id'])
+    if named is None:
+        return None
+    return Fact(LANDED_STATES[named['state']], row['reported_by'], row['reported_at'],
+                f"release:{row['release_id']}", tuple(named['commits']))
+
+
+def release_with_landed(work: Fact | None, release: Fact | None, landed: Fact | None) -> Fact | None:
+    if landed is None:
+        return release
+    if work is None:
+        return landed
+    live = release is not None and release.name == LIVE
+    delivered = any(same_commit(commit, known) for commit in work.commits for known in landed.commits)
+    return landed if live or delivered else release
 
 
 def commit_ids(values: list) -> tuple[str, ...]:
@@ -134,6 +170,8 @@ def shown_fact(fact: Fact, trust: str) -> dict:
 def stage_name(work: Fact | None, release: Fact | None, confirmed: bool, trust: str) -> str:
     if release is not None and release.name == LIVE:
         return 'confirmed' if confirmed else 'live, not confirmed'
+    if release is not None and release.name == PARTLY:
+        return PARTLY
     base = work.name if work else 'merged'
     if release is not None:
         return f'{base}, {release.name}'
@@ -142,11 +180,12 @@ def stage_name(work: Fact | None, release: Fact | None, confirmed: bool, trust: 
 
 def stage(db: sqlite3.Connection, task: dict) -> dict:
     work, confirmed = recorded_work(db, task['id'])
-    if work is None and confirmed is None:
+    landed = landed_fact(db, task)
+    if work is None and confirmed is None and landed is None:
         return {'stage': NOT_RECORDED}
     holds = still_confirmed(task, work, confirmed)
     checked = confirmed if holds or work is None else work
-    release = release_fact(db, checked)
+    release = release_with_landed(work, None if checked is None else release_fact(db, checked), landed)
     holders = claim_holders(db, task['id'])
 
     def trust(fact: Fact) -> str:
