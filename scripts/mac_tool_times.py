@@ -11,7 +11,7 @@ from workbench.client import request
 from workbench.spend import ZONE
 
 SLEEP_LOG = Path('~/Library/Application Support/workbench-tool-times/sleep.json').expanduser()
-SLEEP_LINE = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}) (\w*)')
+SLEEP_LINE = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}) (.*?)(?:\s{2}|\t|$)')
 PMSET_SECONDS = 300
 KEEP_SLEEP_SECONDS = 40 * 24 * 3600
 HOUR = 3600
@@ -64,7 +64,9 @@ def remembered_sleep(text: str, path: Path) -> tuple[float, list[tuple[float, fl
         spans = [*spans, *((begin, end) for begin, end in kept['spans'] if end > until - KEEP_SLEEP_SECONDS)]
     spans = merged(spans)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({'since': since, 'until': until, 'spans': spans}))
+    scratch = path.with_suffix('.tmp')
+    scratch.write_text(json.dumps({'since': since, 'until': until, 'spans': spans}))
+    scratch.replace(path)
     return since, spans
 
 

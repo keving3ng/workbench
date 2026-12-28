@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -123,9 +124,18 @@ def whole_entries(path: Path) -> Iterator[dict]:
                 raise RuntimeError(f'tool times not sent: a session log could not be read: {path}') from None
 
 
+def unreadable(error: OSError) -> None:
+    raise RuntimeError(f'tool times not sent: a session log folder could not be read: {error.filename}') from error
+
+
+def log_files(root: Path) -> list[Path]:
+    return [Path(folder) / name for folder, _, names in os.walk(root, onerror=unreadable)
+            for name in names if name.endswith('.jsonl')]
+
+
 def read_logs(root: Path) -> Logs:
     logs = Logs()
-    for path in root.glob('**/*.jsonl'):
+    for path in log_files(root):
         for entry in whole_entries(path):
             add_entry(logs, entry)
     return logs

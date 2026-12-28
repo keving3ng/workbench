@@ -39,7 +39,8 @@ TOOL_CALLS = [
     *tool_call('c', '2026-12-23', 'npm test', 100),
 ]
 TODAY = date(2026, 12, 28)
-SLEEP_LOG = '2026-12-21 00:00:00 +0000 Assertions\n2026-12-23 15:00:00 +0000 Sleep\n2026-12-23 15:01:00 +0000 Wake\n'
+SLEEP_LOG = ('2026-12-21 00:00:00 +0000 Assertions\n2026-12-23 15:00:00 +0000 Sleep\n'
+             '2026-12-23 15:00:01 +0000 Wake Requests x\n2026-12-23 15:01:00 +0000 Wake\n')
 LATER_SLEEP_LOG = '2026-12-22 00:00:00 +0000 Assertions\n'
 
 
