@@ -29,13 +29,11 @@ def blocker(cause: str, task_id: str = '') -> dict:
 class DependencyReleaseBench118(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'deps.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.first = self.make('First')
         self.second = self.make('Second')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')
@@ -166,6 +164,12 @@ class DependencyReleaseBench118(unittest.TestCase):
                     self.store.claim({}, 'worker', dependant['id'])
                 self.finish(replacement)
                 self.assertIn(dependant['id'], [t['id'] for t in self.store.ready_queue({})['items']])
+                unnamed = self.make('Prerequisite')
+                held = self.make('Held', depends_on=[unnamed['id']])['id']
+                self.cancel_as(unnamed, resolution, 'Covered by other work')
+                self.assertNotIn(held, [t['id'] for t in self.store.ready_queue({})['items']])
+                with self.assertRaises(Problem):
+                    self.store.claim({}, 'worker', held)
 
     def test_bench_252_vivi_111_block_on_a_named_task_records_its_edge_and_waits_for_it_whatever_the_cause(
             self) -> None:
@@ -180,6 +184,15 @@ class DependencyReleaseBench118(unittest.TestCase):
         self.assertIn(waiting['id'], [t['id'] for t in self.store.ready_queue({})['items']])
         kinds = [e['kind'] for e in self.store.detail(waiting['id'])['events']]
         self.assertLess(kinds.index('dependency_added'), kinds.index('dependencies_released'))
+        running, ended = self.make('Running')['id'], blocker('dependency', self.first['id'])
+        claim = self.store.claim({}, 'agent', running)
+        release = {'to_status': 'blocked', 'reason': 'Needs it', 'blocker': ended}
+        change = {'version': claim['version'], 'status': 'blocked', 'blocker': ended}
+        for route in (lambda: self.make('Late', status='blocked', blocker=ended),
+                      lambda: self.store.claim(release, 'agent', running, claim['claim_token'], 'release'),
+                      lambda: self.store.update_task(running, change, 'agent', claim['claim_token'])):
+            with self.assertRaisesRegex(Problem, 'already done'):
+                route()
 
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
         waiting = self.waiting('user_input', [self.first['id']])

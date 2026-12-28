@@ -14,6 +14,7 @@ PAGE = 100
 class TaskListTotalsBench117(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'list.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         for number in range(ACTIVE_COUNT):
@@ -25,9 +26,6 @@ class TaskListTotalsBench117(unittest.TestCase):
         )
         claim = self.store.claim({}, 'agent', newest['id'])
         self.running = claim['id']
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_default_list_puts_in_progress_first_and_counts_are_exact(self) -> None:
         items = self.store.listing({'status': 'active'})
@@ -49,6 +47,10 @@ class TaskListTotalsBench117(unittest.TestCase):
                 body = list_tasks(context).data
                 self.assertEqual(body['total'], ACTIVE_COUNT + 1)
                 self.assertEqual(body['next_offset'], expected_next)
+        wanted = self.store.create_task(
+            {'project_id': 'app', 'title': 'Later', 'status': 'ready', 'priority': 3, 'labels': ['Rare']}, 'human')
+        for filters in ({'priority': '3'}, {'label': 'rare'}):
+            self.assertEqual([task['id'] for task in self.store.listing(filters)], [wanted['id']], 'BENCH-379')
 
 
 class StatementCountBench306(unittest.TestCase):
@@ -94,7 +96,3 @@ class StatementCountBench306(unittest.TestCase):
         for name in routes:
             with self.subTest(route=name):
                 self.assertEqual(counts[0][name], counts[1][name])
-
-
-if __name__ == '__main__':
-    unittest.main()

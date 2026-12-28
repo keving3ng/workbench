@@ -363,6 +363,10 @@ BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 HELD_CANCELLATIONS = ('duplicate', 'superseded')
+HELD_PREREQUISITE_SQL = ("(dep.status='cancelled' AND json_extract(dep.cancellation,'$.resolution') IN "
+                         f"('{"','".join(HELD_CANCELLATIONS)}'))")
+OPEN_PREREQUISITE_SQL = ("(dep.status NOT IN ('done','cancelled') OR "
+                         f"(t.status IN ('needs_spec','ready','blocked') AND {HELD_PREREQUISITE_SQL}))")
 RELEASE_JOB_AGENT = 'bullpen-release'
 LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
@@ -1912,16 +1916,15 @@ e.kind='completed_at_unknown')""").fetchall():
         items = [decoded_task(rows[key]) for key in ids if key in rows]
         dependencies: dict[str, list[sqlite3.Row]] = {key: [] for key in ids}
         for r in db.execute(
-            'SELECT d.task_id,d.depends_on,t.status FROM dependencies d LEFT JOIN tasks t ON t.id=d.depends_on '
+            f'SELECT d.task_id,d.depends_on,{OPEN_PREREQUISITE_SQL} AS unfinished FROM dependencies d '
+            'JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks dep ON dep.id=d.depends_on '
             'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
             dependencies[r['task_id']].append(r)
         now = time.time()
         for item in items:
             edges = dependencies[item['id']]
             item['depends_on'] = [r['depends_on'] for r in edges]
-            item['blocked_by'] = [
-                r['depends_on'] for r in edges if r['status'] is not None and r['status'] not in TERMINAL
-            ]
+            item['blocked_by'] = [r['depends_on'] for r in edges if r['unfinished']]
             item['dependencies_resolved'] = item['status'] == 'blocked' and bool(edges) and not item['blocked_by']
             item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > now)
         if lean or not items:
@@ -2138,13 +2141,23 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             sql += ' AND (title LIKE ? OR description LIKE ? OR id LIKE ?)'
             args.extend(['%' + filters['q'] + '%'] * 3)
         label_sql, label_args = self._listing_label(filters)
-        return sql + label_sql, [*args, *label_args]
+        priority_sql, priority_args = self._listing_priority(filters)
+        return sql + label_sql + priority_sql, [*args, *label_args, *priority_args]
 
     @staticmethod
     def _listing_label(filters: dict) -> tuple[str, list]:
         if not filters.get('label'):
             return '', []
-        return ' AND EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=?)', [filters['label']]
+        return ' AND EXISTS (SELECT 1 FROM json_each(tasks.labels) WHERE value=? COLLATE NOCASE)', [filters['label']]
+
+    @staticmethod
+    def _listing_priority(filters: dict) -> tuple[str, list]:
+        value = str(filters.get('priority', ''))
+        if not value:
+            return '', []
+        require(value in {str(level) for level in range(MAX_PRIORITY + 1)},
+                'priority must be an integer from 0 (P0) through 3 (P3)')
+        return ' AND priority=?', [int(value)]
 
     @staticmethod
     def _listing_complexity(filters: dict) -> int | None:
@@ -2185,10 +2198,11 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             f'SELECT {columns} FROM tasks WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
         depends, blocked = {key: [] for key in ids}, {key: [] for key in ids}
         for r in db.execute(
-            'SELECT d.task_id,d.depends_on,t.status FROM dependencies d JOIN tasks t ON t.id=d.depends_on '
+            f'SELECT d.task_id,d.depends_on,{OPEN_PREREQUISITE_SQL} FROM dependencies d '
+            'JOIN tasks t ON t.id=d.task_id JOIN tasks dep ON dep.id=d.depends_on '
             'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
             depends[r[0]].append(r[1])
-            if r[2] not in TERMINAL:
+            if r[2]:
                 blocked[r[0]].append(r[1])
         receipts = self.delivery_receipts(db, ids)
         subtree = self.subtrees(db, ids)
@@ -2400,7 +2414,23 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if validate_graph:
             self.validate_work_graph(db)
 
-    def record_blocking_dependency(self, db: sqlite3.Connection, key: str, blocker: dict | None, actor: str) -> None:
+    def refuse_finished_wait(self, db: sqlite3.Connection, key: str, blocker: dict | None, stored: dict | None) -> None:
+        resolution = (blocker or {}).get('resolution') or {}
+        named = resolution.get('task_id') or ''
+        if not named or named == ((stored or {}).get('resolution') or {}).get('task_id'):
+            return
+        owner = resolution.get('owner')
+        if owner not in ('agent', 'dependency_owner') or (owner == 'agent' and blocker.get('check_after')):
+            return
+        dep = self.task(db, named)
+        require(dep['status'] not in TERMINAL,
+                f"Cannot block {key} on {dep['id']}: it is already {dep['status']}, so nothing would end the wait. "
+                'Continue the work, or name what is still open.', 409)
+
+    def record_blocking_dependency(
+        self, db: sqlite3.Connection, key: str, blocker: dict | None, actor: str, stored: dict | None = None
+    ) -> None:
+        self.refuse_finished_wait(db, key, blocker, stored)
         named = ((blocker or {}).get('resolution') or {}).get('task_id') or ''
         if not named or (blocker or {}).get('resolution', {}).get('owner') == 'user':
             return
@@ -2994,7 +3024,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             if values['status'] == 'blocked' and ('blocker' in data or old['status'] != 'blocked'):
-                self.record_blocking_dependency(db, key, values['blocker'], actor)
+                waited_on = old['blocker'] if old['status'] == 'blocked' else None
+                self.record_blocking_dependency(db, key, values['blocker'], actor, waited_on)
                 wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
             if any(k in data for k in ('parent_id','depends_on')):
                 self.validate_work_graph(db)
@@ -3615,8 +3646,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 continue
             if db.execute(
                 "SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=? AND "
-                "(dep.status NOT IN ('done','cancelled') OR (dep.status='cancelled' AND "
-                "json_extract(dep.cancellation,'$.resolution') IN ('duplicate','superseded')))",
+                f"(dep.status NOT IN ('done','cancelled') OR {HELD_PREREQUISITE_SQL})",
                 (row['id'],),
             ).fetchone():
                 continue
@@ -3810,8 +3840,8 @@ e.kind IN \
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
-d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
-            + DISPATCHABLE_SQL + f' AND {not_open_question_sql("t.id")}'
+d.task_id=t.id AND '''
+            + OPEN_PREREQUISITE_SQL + ')' + DISPATCHABLE_SQL + f' AND {not_open_question_sql("t.id")}'
             f' ORDER BY priority,{SCORE_ORDER_SQL},created_at,id LIMIT 1',
             (project, work_type, work_type, req.now, recovery, req.actor, req.now, stale_after),
         ).fetchone()
@@ -3860,7 +3890,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 409,
                 f"Task {key} waits on unfinished dependencies: "
                 + ', '.join(f"{b['id']} ({b['status']})" for b in blocking)
-                + '. Finish them first or pick a task from ready_queue with claimable=true.',
+                + '. Finish them (re-point or remove a cancelled one) or pick from ready_queue with claimable=true.',
                 'unfinished_dependencies',
                 {'task_status': task['status'], 'blocking': blocking},
             )
@@ -4085,7 +4115,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
               AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
               AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE \
-d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
+d.task_id=t.id AND ''' + OPEN_PREREQUISITE_SQL + ''')
               AND t.project_id IN (SELECT id FROM projects WHERE status='active')''' + DISPATCHABLE_SQL
         sql += f' AND {not_open_question_sql("t.id")}'
         args = [now, now]
@@ -4160,7 +4190,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         project=filters.get('project_id') or None
         sql = """SELECT t.id FROM tasks t WHERE t.status='ready' AND (t.claim_until IS NULL OR t.claim_until<=?)
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id \
-AND dep.status NOT IN ('done','cancelled'))
+AND """ + OPEN_PREREQUISITE_SQL + """)
             AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=t.id AND child.status NOT IN \
 ('done','cancelled'))
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?)"""
@@ -4177,7 +4207,7 @@ AND dep.status NOT IN ('done','cancelled'))
         resolved_sql = """SELECT t.id FROM tasks t WHERE t.status='blocked'
             AND EXISTS (SELECT 1 FROM dependencies d WHERE d.task_id=t.id)
             AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks dep ON dep.id=d.depends_on WHERE d.task_id=t.id \
-AND dep.status NOT IN ('done','cancelled'))
+AND """ + OPEN_PREREQUISITE_SQL + """)
             AND (? IS NULL OR t.project_id=?) AND (? IS NULL OR t.work_type=?) ORDER BY t.priority,t.created_at,t.id"""
         with self.connect() as db:
             if project:
