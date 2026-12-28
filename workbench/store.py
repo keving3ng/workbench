@@ -363,8 +363,9 @@ BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 HELD_CANCELLATIONS = ('duplicate', 'superseded')
+HELD_NAMES_SQL = ','.join(f"'{name}'" for name in HELD_CANCELLATIONS)
 HELD_PREREQUISITE_SQL = ("(dep.status='cancelled' AND json_extract(dep.cancellation,'$.resolution') IN "
-                         f"('{"','".join(HELD_CANCELLATIONS)}'))")
+                         f"({HELD_NAMES_SQL}))")
 OPEN_PREREQUISITE_SQL = ("(dep.status NOT IN ('done','cancelled') OR "
                          f"(t.status IN ('needs_spec','ready','blocked') AND {HELD_PREREQUISITE_SQL}))")
 RELEASE_JOB_AGENT = 'bullpen-release'
