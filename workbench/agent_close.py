@@ -7,6 +7,7 @@ from workbench.blockers import COMMIT_PATTERN
 from workbench.errors import require, require_choice, require_current_version, string
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
 from workbench.statuses import TERMINAL
+from workbench.verified_done import HOLD_LABELS, label_keys
 
 CLOSER_AGENTS = frozenset({'claude-mac'})
 CLOSER_NEXT_ACTION = 'keep it in progress or blocked until live and reviewed, then close it with agent_close'
@@ -129,14 +130,33 @@ def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
     return row[0] or 0
 
 
-def unanswered_wait_at(db: sqlite3.Connection, task_id: str) -> int:
-    owners = ','.join('?' * len(USER_OWNERS))
+def kevin_block_at(db: sqlite3.Connection, task_id: str) -> int:
+    blocked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND kind IN ('created','updated','release') "
+        "AND json_valid(body) "
+        "AND (json_extract(body,'$.status')='blocked' OR json_type(body,'$.blocker')='object')",
+        (task_id, HUMAN_ACTOR),
+    ).fetchone()[0]
+    if blocked is None:
+        return 0
+    lifted = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
+        "OR (kind IN ('updated','release') AND json_valid(body) AND json_extract(body,'$.status')!='blocked'))",
+        (task_id, blocked, HUMAN_ACTOR),
+    ).fetchone()
+    return 0 if lifted else blocked
+
+
+def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool) -> int:
+    asks = ["json_extract(body,'$.review_reason')='decision'",
+            "(kind='updated' AND json_extract(body,'$.question') IS NOT NULL)"]
+    values = []
+    if parked_counts:
+        asks.append(f"json_extract(body,'$.blocker.resolution.owner') IN ({','.join('?' * len(USER_OWNERS))})")
+        values += USER_OWNERS
     asked = db.execute(
-        "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) "
-        f"AND (json_extract(body,'$.blocker.resolution.owner') IN ({owners}) "
-        "OR json_extract(body,'$.review_reason')='decision' "
-        "OR (kind='updated' AND json_extract(body,'$.question') IS NOT NULL))",
-        (task_id, *USER_OWNERS),
+        f"SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) AND ({' OR '.join(asks)})",
+        (task_id, *values),
     ).fetchone()[0]
     if asked is None:
         return 0
@@ -148,10 +168,10 @@ def unanswered_wait_at(db: sqlite3.Connection, task_id: str) -> int:
     return 0 if acted else asked
 
 
-def waits_on_kevin(task: dict) -> bool:
+def waits_on_kevin(task: dict, parked_counts: bool) -> bool:
     if task['status'] == 'review':
         return task['review_reason'] == 'decision'
-    blocker = task['blocker'] if task['status'] == 'blocked' else None
+    blocker = task['blocker'] if parked_counts and task['status'] == 'blocked' else None
     return bool(blocker) and blocker['resolution']['owner'] in USER_OWNERS
 
 
@@ -228,12 +248,14 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, data: dict, actor: str
     ) -> dict:
         key = task['id']
-        since = max(sent_back_at(db, key), unanswered_wait_at(db, key))
+        held = bool(label_keys(task['labels']) & HOLD_LABELS)
+        parked_counts = held or outcome != 'done'
+        since = max(sent_back_at(db, key), kevin_block_at(db, key), unanswered_wait_at(db, key, parked_counts))
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
         require(
-            not (since or waits_on_kevin(task)) or bool(answer and answer['answer_id'] > since),
+            not (since or held or waits_on_kevin(task, parked_counts)) or bool(answer and answer['answer_id'] > since),
             f'{key} waits on Kevin or he sent it back: report_answer with what he said since, then close with its '
             'answer_id',
             403,

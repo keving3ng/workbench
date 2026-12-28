@@ -1,6 +1,7 @@
 import unittest
 
 import test_http
+import test_okr_rework
 
 HOUR = 3600
 WEEK = 7 * 86400
@@ -15,6 +16,7 @@ class WaitingOnKevinBench248(unittest.TestCase):
     tearDown = test_http.HTTP.tearDown
     call = test_http.HTTP.call
     setUp = test_http.HTTP.setUp
+    patch = test_okr_rework.ReworkRateBench249.patch
 
     def ticket(self) -> str:
         return self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'change', 'status': 'ready'})[2]['id']
@@ -26,11 +28,6 @@ class WaitingOnKevinBench248(unittest.TestCase):
     def release_blocked(self, key: str, owner: str) -> None:
         body = {'to_status': 'blocked', 'blocker': blocker(owner)}
         self.assertEqual(self.call('POST', f'/api/tasks/{key}/release', body, extra=self.claim(key))[0], 200)
-
-    def patch(self, key: str, change: dict, extra: dict | None = None) -> None:
-        version = self.call('GET', f'/api/tasks/{key}')[2]['version']
-        status, _, body = self.call('PATCH', f'/api/tasks/{key}', {'version': version, **change}, extra=extra)
-        self.assertEqual(status, 200, body)
 
     def wait(self, key: str, hours: float) -> None:
         with self.server.store.transaction() as db:

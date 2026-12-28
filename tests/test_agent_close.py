@@ -18,15 +18,13 @@ class AgentCloseBench375(unittest.TestCase):
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
     def held(self, **fields) -> str:
-        task = {'project_id': 'app', 'title': 'Held', 'status': 'ready', 'labels': ['security', 'needs-kevin'],
-                **fields}
-        return self.store.create_task(task, 'human')['id']
+        task = {'project_id': 'app', 'title': 'Held', 'status': 'ready', 'labels': ['security', 'needs-kevin']}
+        return self.store.create_task({**task, **fields}, 'human')['id']
 
     def go_live(self, *keys: str) -> None:
         for key in keys:
             self.store.update_task(key, {'version': self.store.detail(key)['version'], 'result': COMMIT}, 'human', '')
-        self.store.record_live_release('app', {'commit_sha': COMMIT, 'release_id': 'r1', 'covers': [COMMIT]},
-                                       MAC, verified_agent=MAC)
+        self.store.record_live_release('app', {'commit_sha': COMMIT, 'release_id': 'r1', 'covers': [COMMIT]}, MAC, MAC)
 
     def proof(self, **review) -> dict:
         passed = {'reviewer': 'opus-review', 'verdict': 'pass', 'reference': 'ticket comment 1', 'commit': COMMIT}
@@ -84,29 +82,35 @@ class AgentCloseBench375(unittest.TestCase):
                 self.close(key, **stale)
         self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
 
-    def test_claims_subtickets_implementers_and_pending_decisions_still_block(self) -> None:
-        claimed, own, parent, built = self.held(labels=[]), self.held(labels=[]), self.held(), self.held(labels=[])
-        waiting = self.held(status='blocked', blocker={'cause': 'user_input', 'reason': 'A or B?',
-            'resolution': {'owner': 'user', 'action': 'Choose', 'options': ['A', 'B']}})
-        self.held(title='Child', parent_id=parent)
-        self.go_live(claimed, own, parent, built, waiting)
-        self.store.claim({}, 'codex', claimed)
-        self.store.claim({}, MAC, own)
-        reviewing = self.store.claim({}, 'opus-review', built)['claim_token']
-        self.store.claim({}, 'opus-review', built, reviewing, 'release')
-        cleared = self.held()
-        early = self.report(cleared)
-        self.go_live(cleared)
-        token = self.store.claim({}, 'codex', cleared)['claim_token']
-        for held, change in ((token, {'status': 'blocked', 'blocker': self.store.detail(waiting)['blocker']}),
-                             ('', {'status': 'ready'})):
-            self.store.update_task(cleared, {'version': self.store.detail(cleared)['version'], **change}, 'codex', held)
-        for key in (claimed, own, parent, built, waiting, cleared):
+    def test_bench_390_claims_children_implementers_and_waits_kevin_set_block_but_agent_parks_do_not(self) -> None:
+        claimed, own, parent, built = [self.held(labels=[]) for _ in range(4)]
+        self.held(title='Child', parent_id=parent), self.go_live(claimed, own, parent, built)
+        self.store.claim({}, 'codex', claimed), self.store.claim({}, MAC, own)
+        self.store.claim({}, 'opus-review', built, self.store.claim({}, 'opus-review', built)['claim_token'], 'release')
+        for key in (claimed, own, parent, built):
             with self.subTest(key), self.assertRaises(Problem):
                 self.close(key)
-        with self.assertRaises(Problem):
-            self.close(cleared, answer_id=early)
-        self.assertEqual(self.close(waiting, answer_id=self.report(waiting))['status'], 'done')
+        user, agent = [{'status': 'blocked', 'blocker': {'cause': 'custom', 'reason': 'Wait', 'check_after': 2e9,
+                        'resolution': {'owner': owner, 'action': 'Wait'}}} for owner in ('user', 'agent')]
+        ask = {'status': 'review', 'review_reason': 'decision', 'reason': 'A or B?', 'result': COMMIT}
+        park, requeue, lift = ('codex', user), ('codex', {'status': 'ready'}), ('human', {'status': 'ready'})
+        closes = {'parked': [park], 'requeued': [park, requeue], 'Kevin lifted': [('human', agent), lift, park]}
+        waits = {'Kevin blocked it': [('human', user)], 'Kevin blocked it for an agent': [('human', agent)],
+                 'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park]}
+        for name, steps in {**closes, **waits}.items():
+            with self.subTest(name):
+                key = self.held(labels=['On Hold'] if name == 'On Hold' else [])
+                early = self.report(key)
+                for actor, change in steps:
+                    free = actor == 'human' or change == requeue[1]
+                    token = '' if free else self.store.claim({}, actor, key)['claim_token']
+                    self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
+                self.go_live(key)
+                stale = {'outcome': 'wont_do', 'proof': None, 'answer_id': early} if name in closes else {}
+                with self.assertRaises(Problem):
+                    self.close(key, **stale)
+                said = {'answer_id': self.report(key)} if name in waits else {}
+                self.assertEqual(self.close(key, **said)['status'], 'done')
 
 
 if __name__ == '__main__':
