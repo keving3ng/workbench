@@ -15,8 +15,14 @@ from unittest import mock
 import test_http
 
 from workbench import client, mcp
-from workbench.auth import (LOGIN_GATE, AuthSettings, AuthStore, hash_password, settings_from_environment,
-    with_default_grant, )
+from workbench.auth import (
+    LOGIN_GATE,
+    AuthSettings,
+    AuthStore,
+    hash_password,
+    settings_from_environment,
+    with_default_grant,
+)
 from workbench.server import ScheduleTicker
 from workbench.store import Store
 
@@ -206,7 +212,8 @@ class CredentialsBench85(unittest.TestCase):
                              for renewer in (unsigned, signed_in)]
                     renewed = self.call('GET', '/api/tasks/' + claimed['id'])[2]
                     self.assertEqual([*beats, renewed['claim_owner_authenticated']], [200, 200, False], 'BULLPEN-341')
-                    released = self.call('POST', f"/api/tasks/{claimed['id']}/release", {}, auth=False,
+                    released = self.call(
+                        'POST', f"/api/tasks/{claimed['id']}/release", {}, auth=False,
                         extra={**headers, 'X-Claim-Token': claimed['claim_token']})[2]
                     self.assertIs(released['claim_owner_authenticated'], False)
                     self.call('PATCH', '/api/tasks/' + claimed['id'],
@@ -339,7 +346,8 @@ class CredentialsBench85(unittest.TestCase):
         self.assertTrue(task['created_by_authenticated'])
         state = self.call('GET', '/api/auth/session', auth=False, extra=session)[2]
         self.assertEqual(state,
-            {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True}, )
+            {'actor': 'human', 'authenticated': True, 'signed_in': True, 'mode': 'enforce', 'login_configured': True},
+        )
         self.assertEqual(self.create(session)[0], 403)
         self.call('POST', '/api/auth/logout', auth=False, extra=session)
         self.assertEqual(self.create({**BROWSER, **session})[0], 401)

@@ -44,8 +44,7 @@ class WorkCategoryBench236(unittest.TestCase):
     def test_bench_236_intent_beats_milestone_beats_project_and_p0_never_decides(self) -> None:
         self.assertEqual(self.factory['id'], 'I-M3')
         parent = self.make('overpour', 'Model factory pipeline', milestone_id='I-M3')
-        cases = (
-            (parent, 'factory', 'milestone', 'I-M3', []),
+        cases = ((parent, 'factory', 'milestone', 'I-M3', []),
             (self.make('overpour', 'Factory step', parent_id=parent['id']), 'factory', 'milestone', 'I-M3', []),
             (self.make('cafe', 'Fix the cafe app deploy config', labels=['infra']), 'product', 'project', 'cafe', []),
             (self.make('overpour', 'Review the factory run', milestone_id='I-M3', work_category='evaluation'),

@@ -32,11 +32,9 @@ class KevinHoldEnforcement(unittest.TestCase):
         task = self.held()
         wait = {'cause': 'custom', 'reason': 'x', 'resolution': {'owner': 'agent', 'action': 'y'}}
         cancel = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'no'}}
-        writes = {
-            'ready': {'status': 'ready', 'blocker': None}, 'needs_spec': {'status': 'needs_spec'},
+        writes = {'ready': {'status': 'ready', 'blocker': None}, 'needs_spec': {'status': 'needs_spec'},
             'cancelled': cancel, 'done': {'status': 'done', 'result': 'did it'}, 'replaced blocker': {'blocker': wait},
-            'cleared blocker': {'blocker': None},
-        }
+            'cleared blocker': {'blocker': None}, }
         for name, data in writes.items():
             with self.subTest(name), self.assertRaises(Problem) as refused:
                 self.update(task, **data)
@@ -69,8 +67,7 @@ class KevinHoldEnforcement(unittest.TestCase):
         moved = self.held()
         self.update(moved, 'human', status='ready')
         done = self.held()
-        self.store.complete_user_action(
-            done['id'], {'version': done['version']}, 'human', human=True)
+        self.store.complete_user_action(done['id'], {'version': done['version']}, 'human', human=True)
         for task in (moved, done):
             current = self.store.detail(task['id'])
             self.assertEqual((current['status'], current['kevin_hold']), ('ready', None))

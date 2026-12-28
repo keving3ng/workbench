@@ -28,8 +28,7 @@ class BoardroomQuestions(unittest.TestCase):
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
 
     def body(self, **overrides) -> dict:
-        return {'what': 'Rotate the Cloudflare key', 'why': 'The old key is in a log',
-            'recommendation': 'Rotate now',
+        return {'what': 'Rotate the Cloudflare key', 'why': 'The old key is in a log', 'recommendation': 'Rotate now',
             'kind': 'access_or_login', 'task_id': self.ticket['id'], 'options': options('Rotate now', 'Later'),
             **overrides, }
 
@@ -225,8 +224,7 @@ class BoardroomQuestions(unittest.TestCase):
         ask = self.file()
         with self.assertRaises(Problem) as refused:
             self.store.confirm_question(
-                ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'}, 'tok-c', 'worker-b', 'worker-b',
-            )
+                ask['id'], {'version': 1, 'decision': 'confirm', 'reason': 'Real'}, 'tok-c', 'worker-b', 'worker-b', )
         self.assertEqual(refused.exception.status, 403)
 
     def test_bench_309_filing_agent_can_withdraw_and_the_ticket_goes_back(self) -> None:
