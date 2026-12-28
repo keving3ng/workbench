@@ -25,6 +25,7 @@ from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_docum
 from workbench.planning import gating
 from workbench.review_reasons import (
     HUMAN_ACTOR,
+    LATE_DRAFTS_SQL,
     PROPOSAL_REVIEW,
     ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
@@ -449,8 +450,8 @@ class Documents:
             items=[]
             by_task={}
             drafts = db.execute(
-                "SELECT id,project_id,task_id,kind,title,revision,version FROM documents WHERE status='draft' AND "
-                "task_id IS NOT NULL"
+                "SELECT id,project_id,task_id,kind,title,revision,version,created_by,"
+                f"id IN ({LATE_DRAFTS_SQL}) AS aside FROM documents WHERE status='draft' AND task_id IS NOT NULL"
             ).fetchall()
             subtrees = self.subtrees(db, task_ids)
             for task in self.tasks_by_id(db, task_ids):
@@ -463,7 +464,8 @@ class Documents:
                     'project_name': projects.get(task['project_id'], task['project_id']),
                     'task': task,
                     'documents': [],
-                    'drafts': [dict(row) for row in drafts if row['task_id'] == task_id],
+                    'drafts': [dict(row) for row in drafts if row['task_id'] == task_id and not row['aside']],
+                    'other_drafts': [dict(row) for row in drafts if row['task_id'] == task_id and row['aside']],
                     'task_blocked': blocked,
                     'waiting': bool(blocked),
                 }
@@ -546,7 +548,7 @@ class Documents:
                 require_current_version(data.get('version'), old['version'], 'document')
                 require(
                     not (old['status'] == 'in_review' and task and task['status'] == 'review')
-                    or self.may_reopen_review(db, task, actor),
+                    or self.may_revise_in_review(db, task, actor),
                     'Document is in review; only its submitter or a human may revise it',
                     409,
                 )
@@ -654,9 +656,14 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             )
 
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
+        if actor != HUMAN_ACTOR and task.get('review_reason') == 'decision':
+            return False
+        return self.may_revise_in_review(db, task, actor)
+
+    def may_revise_in_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor == HUMAN_ACTOR:
             return True
-        if human_hold_labels(task) or task.get('review_reason') in (SECURITY_CLOSE, 'decision'):
+        if human_hold_labels(task) or task.get('review_reason') == SECURITY_CLOSE:
             return False
         return actor == self.review_submitter(db, task['id'])
 

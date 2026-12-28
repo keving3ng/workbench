@@ -61,6 +61,16 @@
       });
     }
 
+    function otherDrafts(drafts, rest) {
+      if (!drafts.length) return;
+      rest.push(el('p', 'Added after this question was asked, not part of this approval', 'review-notice'));
+      drafts.forEach(draft => {
+        const link = el('button', `${draft.title} · ${draft.created_by}`, 'task-document');
+        link.onclick = () => deps.openDocument(draft);
+        rest.push(link);
+      });
+    }
+
     function taskCard(item) {
       const task = item.task;
       const header = [el('p', `Task review · ${item.project_name || task.project_id}`, 'review-kind-line'), el('h2', task.title)];
@@ -81,6 +91,7 @@
       documentLinks(item, rest);
       const drafts = item.group.drafts || [];
       draftButtons(drafts, rest);
+      otherDrafts(item.group.other_drafts || [], rest);
       const open = el('button', 'Open full task details', 'text-button');
       open.onclick = () => deps.openTask(task.id);
       rest.push(open);

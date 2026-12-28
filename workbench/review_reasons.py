@@ -20,6 +20,16 @@ ROUTINE_DOCUMENT_KINDS = ('proposal', 'research')
 REVIEW_LIMIT = 5
 STALE_SUBMITTER_SECONDS = 24 * 3600
 UNKNOWN_SUBMITTERS = ('', 'unknown')
+LATE_DRAFTS_SQL = (
+    "SELECT d.id FROM documents d JOIN tasks t ON t.id=d.task_id WHERE d.status='draft' AND t.status='review' "
+    "AND t.review_reason='decision' AND (SELECT max(asked.id) FROM events asked WHERE asked.task_id=t.id "
+    "AND asked.kind='updated' AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END"
+    "='review') < (SELECT CASE coalesce((SELECT r.action FROM document_reviews r WHERE r.document_id=d.id "
+    "ORDER BY r.id DESC LIMIT 1),'') WHEN '' THEN min(w.id) WHEN 'approve' THEN max(w.id) "
+    "WHEN 'answer' THEN max(w.id) END FROM events w WHERE w.task_id=t.id "
+    "AND w.kind IN ('document_created','document_revised') "
+    "AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id') END=d.id)"
+)
 TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
 USER_OWNERS = ('user', 'shared')
 REVIEW_EXITS = (

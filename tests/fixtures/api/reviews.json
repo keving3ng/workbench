@@ -5,6 +5,7 @@
       "drafts": [],
       "key": "APP-1",
       "kind": "task",
+      "other_drafts": [],
       "project_id": "app",
       "project_name": "App",
       "task": {
@@ -110,6 +111,8 @@
       ],
       "drafts": [
         {
+          "aside": 0,
+          "created_by": "agent-two",
           "id": "DOC-000000000004",
           "kind": "memory",
           "project_id": "app",
@@ -121,6 +124,7 @@
       ],
       "key": "APP-2",
       "kind": "task+documents",
+      "other_drafts": [],
       "project_id": "app",
       "project_name": "App",
       "task": {

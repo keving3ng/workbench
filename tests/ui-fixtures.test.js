@@ -32,8 +32,9 @@ function renderCards(groups, filter) {
 test('BENCH-107: every review queue entry from the real /api/reviews payload renders a card', () => {
   const payload = fixture('reviews.json');
   const cards = renderCards(payload.items, 'all');
-  assert.ok(cards.length >= 3, 'fixture holds a task, a document and a draft-bearing task');
-  cards.forEach(nodes => assert.ok(nodes.length > 0));
+  assert.ok(cards.length >= 3 && cards.every(nodes => nodes.length > 0), 'a task, a document and a draft-bearing task');
+  const late = { ...payload.items.find(item => item.task), drafts: [], documents: [], other_drafts: [{ title: 'Late', created_by: 'writer' }] };
+  assert.match(textOf(renderCards([late], 'tasks').flat()), /not part of this approval.*Late · writer/s);
   const text = cards.map(textOf).join('||');
   assert.match(text, /Task review · App/, 'project name comes from the item, not from item.task.project');
   assert.match(text, /Proposal review · App/);
