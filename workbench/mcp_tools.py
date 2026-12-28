@@ -292,6 +292,52 @@ def tool(name: str, description: str, properties: dict, required: Sequence[str] 
 
 TOOLS = [
     tool(
+        'report_answer',
+        "Record an answer Kevin typed in the project chat, with his exact words, the message id and the question it "
+        'answers. It is marked as reported by an agent: it approves no start, release, merge or access change. Only '
+        'the claude-mac token may call it.',
+        {'id': TEXT, 'message_id': TEXT, 'words': TEXT, 'question': TEXT},
+        ('id', 'message_id', 'words', 'question'),
+    ),
+    tool(
+        'agent_close',
+        'Close a ticket for Kevin, held labels included. outcome done needs proof {commit, live, review: {reviewer, '
+        "verdict: 'pass', reference, commit}} and a live release or healthy default-branch delivery recording that "
+        "commit. outcome wont_do needs answer_id from report_answer. Only the claude-mac token may call it.",
+        {
+            'id': TEXT,
+            'version': {'type': 'integer'},
+            'outcome': {'type': 'string', 'enum': ['done', 'wont_do']},
+            'proof': {
+                'type': 'object',
+                'properties': {
+                    'commit': TEXT,
+                    'live': TEXT,
+                    'review': {
+                        'type': 'object',
+                        'properties': {
+                            'reviewer': TEXT, 'verdict': {'type': 'string', 'enum': ['pass']}, 'reference': TEXT,
+                            'commit': TEXT,
+                        },
+                        'required': ['reviewer', 'verdict', 'reference', 'commit'],
+                        'additionalProperties': False,
+                    },
+                },
+                'required': ['commit', 'live', 'review'],
+                'additionalProperties': False,
+            },
+            'answer_id': {'type': 'integer'},
+        },
+        ('id', 'version', 'outcome'),
+    ),
+    tool(
+        'agent_closes',
+        'List tickets agents closed and Kevin answers agents reported, newest first, for a summary. Reopen one with '
+        'update_task status=ready.',
+        {'days': {'type': 'integer', 'minimum': 1, 'maximum': 90}},
+        read=True,
+    ),
+    tool(
         'agent_loop',
         'Read the repository-maintained Workbench agent-ticket loop and coordinator guidance.',
         {},
@@ -1101,6 +1147,9 @@ def route(method: str, path: str, claim_token: str | None = None, query: dict | 
 
 
 ROUTES = {
+    'agent_close': route('POST', '/api/tasks/{id}/agent-close', 'id'),
+    'agent_closes': route('GET', '/api/agent-closes'),
+    'report_answer': route('POST', '/api/tasks/{id}/reported-answer', 'id'),
     'artifacts': route('GET', '/api/artifacts'),
     'audit': route('GET', '/api/audit'),
     'batch_create_tasks': route('POST', '/api/tasks/batch'),

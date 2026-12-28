@@ -9,10 +9,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_comments.py'
 COMMENTED = {
     'module.py': 'value = 1  # why\n',
     'docstring.py': 'def run() -> None:\n    """Explains itself."""\n    return None\n',
-    'app.js': "const url = 'http://x'; // why\n",
-    'block.mjs': 'const a = 1; /* why */\n',
-    'style.css': '.a { color: red; } /* why */\n',
-    'page.html': '<p>x</p><!-- why -->\n',
+    'app.js': "const url = 'http://x'; // why\n", 'block.mjs': 'const a = 1; /* why */\n',
+    'style.css': '.a { color: red; } /* why */\n', 'page.html': '<p>x</p><!-- why -->\n',
     'deploy.sh': 'echo hi # why\n',
     'ci.yml': 'name: test # why\n',
     'Dockerfile': '# why\nFROM python:3.13-alpine\n',
@@ -20,12 +18,10 @@ COMMENTED = {
 CLEAN = {
     'module.py': '#!/usr/bin/env python3\nvalue = "# not a comment"\n',
     'app.js': "#!/usr/bin/env node\nconst url = 'http://x//y'; const re = /\\/\\//;\n",
-    'style.css': '.a::before { content: "/* text */"; }\n',
-    'page.html': '<p>x</p>\n',
+    'style.css': '.a::before { content: "/* text */"; }\n', 'page.html': '<p>x</p>\n',
     'deploy.sh': "#!/bin/sh\necho 'a # b' \"$#\"\n",
     'ci.yml': "name: 'a # b'\n",
-    'Dockerfile': 'FROM python:3.13-alpine\n',
-}
+    'Dockerfile': 'FROM python:3.13-alpine\n', }
 
 
 def check(files: dict[str, str]) -> subprocess.CompletedProcess:

@@ -39,14 +39,11 @@ class BurndownBench153(unittest.TestCase):
                     (key, row.get('project', 'app'), number, row.get('title', key), row.get('status', 'done'),
                      row.get('priority', 2),
                      created, created, row.get('done'), row.get('complexity'), row.get('parent'),
-                     json.dumps(row['blocker']) if row.get('blocker') else None, row.get('milestone')),
-                )
+                     json.dumps(row['blocker']) if row.get('blocker') else None, row.get('milestone')), )
                 if row.get('claim'):
-                    db.execute(
-                        "INSERT INTO events(task_id,project_id,kind,actor,body,created_at) "
+                    db.execute("INSERT INTO events(task_id,project_id,kind,actor,body,created_at) "
                         "VALUES(?,?,'claim',?,'{}',?)",
-                        (key, row.get('project', 'app'), row.get('agent', 'agent-one'), row['claim']),
-                    )
+                        (key, row.get('project', 'app'), row.get('agent', 'agent-one'), row['claim']), )
                 ids.append(key)
         return ids
 
@@ -56,8 +53,7 @@ class BurndownBench153(unittest.TestCase):
             return burndown.build(db, project_id, now, tz, method)
 
     def history(self, days: int = 20, complexity: int = 2) -> None:
-        self.add(*[
-            {'done': LOCAL_MIDNIGHT - d * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - d * DAY + DAY / 2 - 3600,
+        self.add(*[{'done': LOCAL_MIDNIGHT - d * DAY + DAY / 2, 'claim': LOCAL_MIDNIGHT - d * DAY + DAY / 2 - 3600,
              'complexity': complexity, 'created': LOCAL_MIDNIGHT - days * DAY + 1800}
             for d in range(1, days + 1)
         ])
@@ -234,8 +230,7 @@ class BurndownBench153(unittest.TestCase):
             'month': [('month', False, 4, 'ok', '2026-12-20')],
             'later': [('next_month', False, 4, 'ok', '2026-12-22'), ('undated', False, 4, 'ok', '2026-12-24'),
                       ('empty', False, 0, 'no_tickets', None), ('finished', False, 0, 'nothing_left', None),
-                      ('paused', False, 1, 'paused', None),
-                      ('mixed', False, 2, 'partly_paused', None)]})
+                      ('paused', False, 1, 'paused', None), ('mixed', False, 2, 'partly_paused', None)]})
         self.assertEqual([m['forecast']['late'] for m in roadmap['groups']['week']], [True, False])
         for days_ahead, expected in ((9, ('2026-12-24', '2026-12-27', '2026-12-31')),
                                      (10, ('2026-12-25', '2027-01-03', '2027-01-31')),

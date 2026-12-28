@@ -11,15 +11,8 @@ DAY_TWO = DAY_ONE + 86400
 
 
 def run(**changes: object) -> dict:
-    report = {
-        'run_key': 'run-1',
-        'task_id': 'BENCH-176',
-        'turns': 4,
-        'tool_calls': 9,
-        'outcome': 'succeeded',
-        'duration_seconds': 120.5,
-        'started_at': DAY_ONE + 3600,
-    }
+    report = {'run_key': 'run-1', 'task_id': 'BENCH-176', 'turns': 4, 'tool_calls': 9, 'outcome': 'succeeded',
+        'duration_seconds': 120.5, 'started_at': DAY_ONE + 3600, }
     report.update(changes)
     return report
 
@@ -55,20 +48,14 @@ class RunMetricsTests(unittest.TestCase):
         self.store.record_run(run(run_key='b'), 'chief-of-staff')
         self.store.record_run(run(run_key='c', started_at=DAY_TWO + 60), 'leon')
         rows = {(row['day'], row['agent']): row['runs'] for row in self.store.run_summary()}
-        self.assertEqual(rows, {
-            ('2026-12-15', 'leon'): 1,
-            ('2026-12-15', 'chief-of-staff'): 1,
-            ('2026-12-16', 'leon'): 1,
-        })
+        self.assertEqual(rows, {('2026-12-15', 'leon'): 1, ('2026-12-15', 'chief-of-staff'): 1,
+            ('2026-12-16', 'leon'): 1, })
 
-    def test_a_run_key_is_recorded_once_per_agent(self) -> None:
+    def test_a_run_key_is_unique_only_within_one_agent(self) -> None:
         self.store.record_run(run(), 'leon')
         with self.assertRaises(Problem) as refused:
             self.store.record_run(run(), 'leon')
         self.assertEqual(refused.exception.status, 409)
-
-    def test_two_agents_can_use_the_same_run_key(self) -> None:
-        self.store.record_run(run(), 'leon')
         self.store.record_run(run(), 'chief-of-staff')
         self.assertEqual(len(self.store.run_summary()), 2)
 
@@ -79,10 +66,8 @@ class RunMetricsTests(unittest.TestCase):
         self.assertEqual(self.store.run_summary(), [])
 
     def test_bad_reports_are_refused(self) -> None:
-        bad_reports = [
-            run(outcome='unknown'), run(turns=-1), run(tool_calls=True),
-            run(duration_seconds=-0.5), run(duration_seconds=float('nan')), run(started_at=0), run(run_key=''),
-        ]
+        bad_reports = [run(outcome='unknown'), run(turns=-1), run(tool_calls=True),
+            run(duration_seconds=-0.5), run(duration_seconds=float('nan')), run(started_at=0), run(run_key=''), ]
         for report in bad_reports:
             with self.subTest(report=report), self.assertRaises(Problem) as refused:
                 self.store.record_run(report, 'leon')

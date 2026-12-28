@@ -156,6 +156,10 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      the exact commands and click paths as numbered steps. It appears in his
      "Your actions" lane (`your_actions`); when he marks it done the ticket
      returns to `ready` for you.
+   - **closing for Kevin (BENCH-375):** the Mac coordinator may close held
+     tickets with `agent_close` and record his chat answers with
+     `report_answer`; list every one in the summary to him (`agent_closes`).
+     See `docs/agents.md`.
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or
      `proposal_review` (the ticket's document is submitted).

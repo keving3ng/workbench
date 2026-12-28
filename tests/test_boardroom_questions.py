@@ -30,13 +30,10 @@ class BoardroomQuestions(unittest.TestCase):
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
 
     def body(self, **overrides) -> dict:
-        return {
-            'what': 'Rotate the Cloudflare key',
-            'why': 'The old key is in a log',
+        return {'what': 'Rotate the Cloudflare key', 'why': 'The old key is in a log',
             'recommendation': 'Rotate now',
             'kind': 'access_or_login', 'task_id': self.ticket['id'], 'options': options('Rotate now', 'Wait'),
-            **overrides,
-        }
+            **overrides, }
 
     def file(self, body: dict | None = None, bearer: str = 'tok-a') -> dict:
         if body is None:
@@ -45,8 +42,7 @@ class BoardroomQuestions(unittest.TestCase):
 
     def confirm(self, ask_id: str, decision: str = 'confirm', bearer: str = 'tok-b') -> dict:
         return self.store.confirm_question(
-            ask_id, {'version': 1, 'decision': decision, 'reason': 'Real'}, bearer, 'reviewer', 'reviewer',
-        )
+            ask_id, {'version': 1, 'decision': decision, 'reason': 'Real'}, bearer, 'reviewer', 'reviewer', )
 
     def open_ids(self) -> list[str]:
         return [item['id'] for item in self.store.list_open_asks(human=True)]
@@ -237,8 +233,7 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(ask['id'])
         with self.assertRaises(Problem):
             self.store.update_task(
-                self.ticket['id'], {'version': 0, 'title': 'New', 'settle_open_question': True}, 'kevin', '',
-            )
+                self.ticket['id'], {'version': 0, 'title': 'New', 'settle_open_question': True}, 'kevin', '', )
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
         self.assertIn(ask['id'], self.open_ids())
 
@@ -344,8 +339,7 @@ class BoardroomQuestions(unittest.TestCase):
             self.body(options=[{'label': ' '}, {'label': 'b'}]),
             self.body(options=[{'label': 'a', 'next': 'nowhere'}, {'label': 'b'}]),
             self.body(options=options('a', 'a')), self.body(recommendation=''), self.body(task_id=''),
-            self.body(what=None),
-        ]
+            self.body(what=None), ]
         for body in invalid:
             with self.subTest(body=body), self.assertRaises(Problem):
                 self.file(body)

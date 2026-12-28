@@ -13,10 +13,8 @@ KEVIN_ID = '42'
 
 
 def context(store: Store, body: dict) -> RouteContext:
-    return RouteContext(
-        store=store, actor='bullpen-approver', query={}, read_body=lambda maximum=None: body,
-        has_body=lambda: bool(body), capabilities=('boardroom_approve',), human_session=False, authenticated=True,
-    )
+    return RouteContext(store=store, actor='bullpen-approver', query={}, read_body=lambda maximum=None: body,
+        has_body=lambda: bool(body), capabilities=('boardroom_approve',), human_session=False, authenticated=True, )
 
 
 class RejectFromBoardroomTests(unittest.TestCase):
@@ -25,8 +23,7 @@ class RejectFromBoardroomTests(unittest.TestCase):
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.ask_id = self.store.create_ask({
             'what': 'Raise the trial price', 'why': 'Flat conversion', 'default_action': 'keep',
-            'deadline': time.time() + 3600,
-        }, 'pm')['id']
+            'deadline': time.time() + 3600, }, 'pm')['id']
         self.path = ['api', 'boardroom', 'asks', self.ask_id, 'resolve']
         self.env = mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': KEVIN_ID})
         self.env.start()

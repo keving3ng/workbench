@@ -8,12 +8,8 @@ from workbench.store import Problem, Store
 
 
 def ask_body(deadline_offset: float) -> dict:
-    return {
-        'what': 'Raise the trial price',
-        'why': 'Conversion is flat at the current price',
-        'default_action': 'keep the current price',
-        'deadline': time.time() + deadline_offset,
-    }
+    return {'what': 'Raise the trial price', 'why': 'Conversion is flat at the current price',
+        'default_action': 'keep the current price', 'deadline': time.time() + deadline_offset, }
 
 
 class AskApprovalTests(unittest.TestCase):

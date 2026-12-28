@@ -35,13 +35,10 @@ class CompactResponsesBench76(unittest.TestCase):
         part = self.store.create_task(
             {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human'
         )
-        child = self.store.create_task(
-            {'project_id': 'app', 'title': 'Later', 'status': 'blocked',
+        child = self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'blocked',
              'depends_on': [part['id']], 'blocker': {'cause': 'dependency', 'reason': 'waits', 'resolution': {
                  'owner': 'user', 'action': 'wait', 'user_action': 'Pick one\nlong notes',
-                 'task_id': self.ticket['id']}}},
-            'human',
-        )
+                 'task_id': self.ticket['id']}}}, 'human', )
         receipt = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy', 'summary': 'y' * 4000}
         self.store.record_delivery(part['id'], receipt, 'human', human=True)
         full = self.store.listing({'project_id': 'app'})
@@ -100,8 +97,7 @@ class CompactResponsesBench76(unittest.TestCase):
         for number in range(11):
             task = self.store.create_task(
                 {'project_id': 'app', 'title': f'Deploy {number}', 'status': 'ready', 'description': 'deploy ' * 400},
-                'human',
-            )
+                'human', )
             self.store.comment(task['id'], {'body': 'deploy ' * 400}, 'agent')
         with patch('workbench.mcp.request', self.http):
             for name in LIST_TOOLS:

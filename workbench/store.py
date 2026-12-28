@@ -32,6 +32,7 @@ from workbench import (
     wait_graph,
     work_categories,
 )
+from workbench.agent_close import AgentCloses
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
@@ -792,7 +793,9 @@ def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
     ).fetchone() is not None
 
 
-class Store(Documents, Artifacts, Planning, Schedules):
+class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
+    unreviewed_documents = staticmethod(has_unreviewed_review_documents)
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)

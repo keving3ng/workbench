@@ -15,8 +15,7 @@ def pull(store: Store, cursor: str | None = None, capabilities: tuple | None = (
     query = {key: value for key, value in (('cursor', cursor), ('limit', limit)) if value is not None}
     context = RouteContext(
         store=store, actor='boardroom', query=query, read_body=lambda maximum=None: {}, has_body=lambda: False,
-        capabilities=capabilities, human_session=human_session, authenticated=True,
-    )
+        capabilities=capabilities, human_session=human_session, authenticated=True, )
     return handle('GET', ['api', 'boardroom', 'sync'], context).data
 
 
@@ -34,8 +33,7 @@ class BoardroomSyncTestsBench222(unittest.TestCase):
         self.store.create_task({'project_id': 'app', 'title': 'Two', 'status': 'ready'}, 'kevin')
         self.store.record_run({
             'run_key': 'r1', 'turns': 1, 'tool_calls': 2, 'outcome': 'succeeded', 'duration_seconds': 3,
-            'started_at': time.time(),
-        }, 'leon')
+            'started_at': time.time(), }, 'leon')
         page = pull(self.store, limit='1')
         self.assertEqual(([t['title'] for t in page['tasks']], len(page['runs']), page['more']), (['One'], 1, True))
         page = pull(self.store, page['cursor'])
@@ -60,8 +58,7 @@ class BoardroomSyncTestsBench222(unittest.TestCase):
         with self.assertRaises(Problem) as refused:
             handle('GET', ['api', 'boardroom', 'summary'], RouteContext(
                 store=self.store, actor='boardroom', query={}, read_body=lambda maximum=None: {},
-                has_body=lambda: False, capabilities=('boardroom_sync',), authenticated=True,
-            ))
+                has_body=lambda: False, capabilities=('boardroom_sync',), authenticated=True, ))
         self.assertEqual(refused.exception.status, 403)
 
     def test_a_cursor_or_limit_the_feed_did_not_issue_is_refused(self) -> None:

@@ -29,8 +29,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.approver = self.mint('approver-agent', ['workbench_write', 'boardroom_approve'])
         self.full = self.mint('full-agent', None)
         self.ticket = self.store.create_task(
-            {'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'filer-agent', '',
-        )
+            {'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'filer-agent', '', )
         self.claim = self.store.claim({}, 'filer-agent', self.ticket['id'])
 
     def tearDown(self) -> None:
@@ -59,24 +58,18 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
 
     def file_question(self, kind: str = 'access_or_login') -> str:
-        status, _, body = self.call(
-            'POST', '/api/boardroom/questions',
-            {
+        status, _, body = self.call('POST', '/api/boardroom/questions', {
                 'what': 'Rotate the key', 'why': 'In a log', 'recommendation': 'Rotate now',
                 'kind': kind, 'task_id': self.ticket['id'],
-                'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}],
-            },
-            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': self.claim['claim_token']},
-        )
+                'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}], },
+            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': self.claim['claim_token']}, )
         self.assertEqual(status, 201, body)
         return body['id']
 
     def confirm(self, ask_id: str) -> None:
-        status, _, body = self.call(
-            'POST', f'/api/boardroom/questions/{ask_id}/confirm',
+        status, _, body = self.call('POST', f'/api/boardroom/questions/{ask_id}/confirm',
             {'version': 1, 'decision': 'confirm', 'reason': 'Real key'},
-            extra=self.as_token(self.reviewer, 'reviewer-agent'),
-        )
+            extra=self.as_token(self.reviewer, 'reviewer-agent'), )
         self.assertEqual(status, 200, body)
 
     def answer(self, ask_id: str, token: dict | None, agent: str, telegram_id: str | None = KEVIN_TELEGRAM_ID) -> int:
@@ -125,12 +118,10 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.confirm(ask_id)
 
     def test_bench_309_filing_over_http_needs_the_real_claim(self) -> None:
-        status, _, body = self.call(
-            'POST', '/api/boardroom/questions',
+        status, _, body = self.call('POST', '/api/boardroom/questions',
             {'what': 'x', 'why': 'x', 'recommendation': 'x', 'kind': 'hands_on', 'task_id': self.ticket['id'],
              'options': [{'label': 'a'}, {'label': 'b'}]},
-            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': 'invented'},
-        )
+            extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': 'invented'}, )
         self.assertEqual(status, 403, body)
 
     def test_bench_309_one_token_cannot_confirm_and_approve_and_full_access_cannot_confirm(self) -> None:
@@ -138,8 +129,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
             self.mint('both-agent', ['workbench_write', 'question_confirm', 'boardroom_approve'])
         self.assertEqual(raised.exception.status, 400)
         ask_id = self.file_question()
-        status, _, _ = self.call(
-            'POST', f'/api/boardroom/questions/{ask_id}/confirm',
+        status, _, _ = self.call('POST', f'/api/boardroom/questions/{ask_id}/confirm',
             {'version': 1, 'decision': 'confirm', 'reason': 'Real key'}, extra=self.as_token(self.full, 'full-agent'),
         )
         self.assertEqual(status, 403)
@@ -164,11 +154,9 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
     def test_bench_309_unconfirmed_question_is_not_listed_to_agents_without_the_right_token(self) -> None:
         self.file_question()
         status, _, _ = self.call(
-            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.filer, 'filer-agent'),
-        )
+            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.filer, 'filer-agent'), )
         self.assertEqual(status, 403)
         status, _, body = self.call(
-            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.reviewer, 'reviewer-agent'),
-        )
+            'GET', '/api/boardroom/questions/pending', extra=self.as_token(self.reviewer, 'reviewer-agent'), )
         self.assertEqual(status, 200)
         self.assertEqual(body['count'], 1)

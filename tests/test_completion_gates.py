@@ -21,11 +21,8 @@ class CompletionGatesBench74(unittest.TestCase):
         return self.store.detail(self.ticket['id'])['version']
 
     def complete(self, actor: str = 'agent', token: str = '', **extra) -> dict:
-        return self.store.update_task(
-            self.ticket['id'],
-            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra},
-            actor,
-            token,
+        return self.store.update_task(self.ticket['id'],
+            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token,
         )
 
     def event_kinds(self) -> list[str]:
@@ -52,8 +49,7 @@ class CompletionGatesBench74(unittest.TestCase):
     def test_proposal_document_still_blocks_done(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         self.store.save_document(
-            {'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'},
-            'agent',
+            {'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent',
             token=claim['claim_token'],
         )
         with self.assertRaises(Problem) as raised:

@@ -684,6 +684,18 @@ def file_boardroom_question(c: RouteContext) -> Response:
     ))
 
 
+def report_answer(c: RouteContext) -> Response:
+    return created(c.store.report_answer(c.params['id'], c.body(), c.actor, c.verified_agent))
+
+
+def agent_close(c: RouteContext) -> Response:
+    return ok(c.store.agent_close(c.params['id'], c.body(), c.actor, c.verified_agent))
+
+
+def agent_closes(c: RouteContext) -> Response:
+    return ok(c.store.agent_closes(days_of(c.query)))
+
+
 def can_confirm_questions(c: RouteContext) -> bool:
     return c.capabilities is not None and 'question_confirm' in c.capabilities
 
@@ -916,6 +928,9 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
+    route('POST', '/api/tasks/{id}/reported-answer', report_answer),
+    route('POST', '/api/tasks/{id}/agent-close', agent_close),
+    route('GET', '/api/agent-closes', agent_closes),
     route('POST', '/api/live-releases', record_live_release),
     route('POST', '/api/live-releases/{id}/void', void_live_release),
     route('POST', '/api/tasks/{id}/checkpoint', checkpoint),

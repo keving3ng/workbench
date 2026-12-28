@@ -1,6 +1,87 @@
 {
-  "mcp_schema_version": 50,
+  "mcp_schema_version": 51,
   "tools": {
+    "agent_close": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_id": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "wont_do"
+          ],
+          "type": "string"
+        },
+        "proof": {
+          "additionalProperties": false,
+          "properties": {
+            "commit": {
+              "type": "string"
+            },
+            "live": {
+              "type": "string"
+            },
+            "review": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "pass"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reviewer",
+                "verdict",
+                "reference",
+                "commit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "commit",
+            "live",
+            "review"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "agent_closes": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
     "agent_loop": {
       "additionalProperties": false,
       "properties": {},
@@ -1824,6 +1905,30 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "report_answer": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "message_id",
+        "words",
+        "question"
       ],
       "type": "object"
     },

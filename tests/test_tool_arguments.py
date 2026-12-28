@@ -47,48 +47,32 @@ class ToolArgumentsBench73(unittest.TestCase):
         self.assertIn('unknown argument(s) task_id (use id)', text)
         self.assertIn('Accepted arguments: claim_token, id, lease_seconds', text)
         self.assertNotIn('reload', text)
-        for name, given, expected in (
-            ('tasks', {'q': 'a', 'query': 'b'}, 'query (use q)'),
-            ('project_context', {'id': 'app', 'project': 'app'}, 'project (use id)'),
-        ):
+        for name, given, expected in (('tasks', {'q': 'a', 'query': 'b'}, 'query (use q)'),
+            ('project_context', {'id': 'app', 'project': 'app'}, 'project (use id)'), ):
             with self.subTest(bench_191=name):
                 text = self.error_text({'name': name, 'arguments': given}, probe_reporting(MCP_SCHEMA_VERSION))
                 self.assertIn('unknown argument(s) ' + expected, text)
 
     def test_bench_191_alias_reaches_tool_under_its_canonical_name(self) -> None:
-        cases = (
-            ('tasks', {'query': 'cache'}, {'q': 'cache'}),
+        cases = (('tasks', {'query': 'cache'}, {'q': 'cache'}),
             ('search_content', {'query': 'cache'}, {'q': 'cache'}),
             ('project_context', {'project': 'app'}, {'id': 'app'}),
             ('project_context', {'project_id': 'app'}, {'id': 'app'}),
-            ('tasks', {'project': 'app'}, {'project_id': 'app'}),
-            ('claim', {'task_id': 'A-1'}, {'id': 'A-1'}),
+            ('tasks', {'project': 'app'}, {'project_id': 'app'}), ('claim', {'task_id': 'A-1'}, {'id': 'A-1'}),
             ('comment', {'task_id': 'A-1', 'body': 'hi'}, {'id': 'A-1', 'body': 'hi'}),
-            ('heartbeat', {'task_id': 'A-1'}, {'id': 'A-1'}),
-        )
+            ('heartbeat', {'task_id': 'A-1'}, {'id': 'A-1'}), )
         for name, given, forwarded in cases:
             with self.subTest(tool=name, given=given):
                 result = mcp.call_tool({'name': name, 'arguments': given}, probe_reporting(MCP_SCHEMA_VERSION))
                 self.assertFalse(result['isError'], result['content'])
                 self.assertEqual(self.calls[-1], (name, forwarded))
 
-    def test_missing_argument_is_named(self) -> None:
-        text = self.error_text({'name': 'task', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION))
-        self.assertIn('missing required argument(s) id', text)
-
     def test_stale_adapter_forwards_unknown_optional_argument(self) -> None:
-        result = mcp.call_tool(
-            {'name': 'tasks', 'arguments': {'project_id': 'app', 'sort_by': 'priority'}},
-            probe_reporting(MCP_SCHEMA_VERSION + 1),
-        )
+        result = mcp.call_tool({'name': 'tasks', 'arguments': {'project_id': 'app', 'sort_by': 'priority'}},
+            probe_reporting(MCP_SCHEMA_VERSION + 1), )
         self.assertFalse(result['isError'])
         self.assertEqual(self.calls[-1], ('tasks', {'project_id': 'app', 'sort_by': 'priority'}))
         self.assertIn('reload the Workbench MCP server', result['content'][-1]['text'])
-
-    def test_stale_adapter_still_rejects_missing_required(self) -> None:
-        text = self.error_text({'name': 'task', 'arguments': {'x': 1}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
-        self.assertIn('missing required argument(s) id', text)
-        self.assertIn('newer than this MCP adapter', text)
 
     def test_bench_133_adapter_two_or_more_behind_gets_a_structured_warning_on_every_response(self) -> None:
         params = {'name': 'tasks', 'arguments': {'project_id': 'app'}}
@@ -100,14 +84,17 @@ class ToolArgumentsBench73(unittest.TestCase):
         unreachable = mcp.call_tool(params, failing_probe())['content']
         self.assertFalse(any('adapter_outdated' in item['text'] for item in unreachable))
 
-    def test_unknown_tool_on_stale_adapter_says_reload(self) -> None:
-        text = self.error_text({'name': 'future_tool', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION + 1))
-        self.assertIn('Unknown tool future_tool', text)
-        self.assertIn('reload the Workbench MCP server', text)
-
-    def test_unknown_tool_on_current_adapter_points_to_tools_list(self) -> None:
-        text = self.error_text({'name': 'nope', 'arguments': {}}, probe_reporting(MCP_SCHEMA_VERSION))
-        self.assertIn('tools/list', text)
+    def test_missing_arguments_and_unknown_tools_are_explained_by_adapter_age(self) -> None:
+        cases = ((0, 'task', {}, ('missing required argument(s) id',)),
+                 (1, 'task', {'x': 1}, ('missing required argument(s) id', 'newer than this MCP adapter')),
+                 (1, 'future_tool', {}, ('Unknown tool future_tool', 'reload the Workbench MCP server')),
+                 (0, 'nope', {}, ('tools/list',)))
+        for gap, name, given, expected in cases:
+            with self.subTest(gap=gap, tool=name):
+                probe = probe_reporting(MCP_SCHEMA_VERSION + gap)
+                text = self.error_text({'name': name, 'arguments': given}, probe)
+                for part in expected:
+                    self.assertIn(part, text)
 
     def test_unreachable_or_older_server_never_claims_staleness(self) -> None:
         for probe in (failing_probe(), probe_reporting(None), probe_reporting(MCP_SCHEMA_VERSION - 1)):
@@ -139,12 +126,10 @@ class AdapterKeepsPaceBench73(unittest.TestCase):
         probe = ServerSchemaProbe(mcp.fetch_server_meta)
         probe.adapter_version = old.version
         content = base64.b64encode(b'log').decode()
-        calls = [
-            ('claim', {'task_id': ticket['id']}),
+        calls = [('claim', {'task_id': ticket['id']}),
             ('save_artifact', {'project_id': 'app', 'task_id': ticket['id'], 'filename': 'a.txt',
                                'content_base64': content}),
-            ('validate_proof', {'id': ticket['id'], 'result': 'no proof'}),
-        ]
+            ('validate_proof', {'id': ticket['id'], 'result': 'no proof'}), ]
         requests = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
                     {'jsonrpc': '2.0', 'method': 'notifications/initialized'}]
         requests += [{'jsonrpc': '2.0', 'id': n, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}

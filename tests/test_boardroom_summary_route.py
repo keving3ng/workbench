@@ -16,12 +16,8 @@ class BoardroomSummaryRouteTests(unittest.TestCase):
         self.directory.cleanup()
 
     def context(self, human_session: bool) -> RouteContext:
-        return RouteContext(
-            store=self.store, actor='kevin' if human_session else 'agent', query={},
-            read_body=dict,
-            has_body=lambda: False,
-            human_session=human_session,
-        )
+        return RouteContext(store=self.store, actor='kevin' if human_session else 'agent', query={}, read_body=dict,
+            has_body=lambda: False, human_session=human_session, )
 
     def test_summary_route_returns_the_initiative_summary_to_a_login_session(self) -> None:
         response = boardroom_summary(self.context(human_session=True))

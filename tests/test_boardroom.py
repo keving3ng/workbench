@@ -17,8 +17,7 @@ class BoardroomRecordTests(unittest.TestCase):
     def test_invalid_records_are_refused(self) -> None:
         cases = [
             ('unknown kind', 'memo', 'k', {'text': 'x'}), ('empty subject_key', 'decision', '  ', {'text': 'x'}),
-            ('body not an object', 'decision', 'k', ['not', 'an', 'object']),
-        ]
+            ('body not an object', 'decision', 'k', ['not', 'an', 'object']), ]
         for name, kind, subject_key, body in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.store.create_boardroom_record(kind, subject_key, body, 'kevin')
@@ -35,8 +34,7 @@ class BoardroomRecordTests(unittest.TestCase):
     def test_superseding_replaces_the_live_decision(self) -> None:
         first = self.store.create_boardroom_record('decision', 'pricing', {'text': 'v1'}, 'kevin')
         second = self.store.create_boardroom_record(
-            'decision', 'pricing', {'text': 'v2'}, 'chief-of-staff', supersedes=first['id'],
-        )
+            'decision', 'pricing', {'text': 'v2'}, 'chief-of-staff', supersedes=first['id'], )
         superseded = self.store.search_boardroom_records('decision', 'pricing', include_superseded=True)
         by_id = {record['id']: record for record in superseded}
         self.assertEqual(by_id[first['id']]['status'], 'superseded')
@@ -59,10 +57,8 @@ class BoardroomRecordTests(unittest.TestCase):
     def test_generic_writes_cannot_bypass_the_ask_path(self) -> None:
         ask_body = {'what': 'x', 'why': 'y', 'default_action': 'z', 'deadline': 4102444800, 'version': 9}
         initiative = self.store.create_boardroom_record('initiative', None, {'text': 'a'}, 'pm')
-        cases = [
-            ('ask through the generic path', 'ask', None, ask_body, None),
-            ('decision superseding an initiative', 'decision', 'pricing', {'text': 'd'}, initiative['id']),
-        ]
+        cases = [('ask through the generic path', 'ask', None, ask_body, None),
+            ('decision superseding an initiative', 'decision', 'pricing', {'text': 'd'}, initiative['id']), ]
         for name, kind, subject_key, body, supersedes in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.store.create_boardroom_record(kind, subject_key, body, 'pm', supersedes=supersedes)

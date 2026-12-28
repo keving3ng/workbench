@@ -18,14 +18,12 @@ class BullpenDocumentOwnership(unittest.TestCase):
     def document(self, author: str) -> dict:
         return self.store.save_document(
             {'project_id':'app','title':f'{author} notes','content':'# Notes','kind':'proposal'},
-            author,
-        )
+            author, )
 
     def edit(self, doc: dict, actor: str) -> dict:
         return self.store.save_document(
             {'project_id':'app','title':doc['title'],'content':'# Revised','kind':'proposal','version':doc['version']},
-            actor, doc['id'],
-        )
+            actor, doc['id'], )
 
     def test_bench_255_bullpen_edits_only_documents_it_created(self) -> None:
         own=self.document('bullpen-audit')

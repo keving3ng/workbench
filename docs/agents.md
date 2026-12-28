@@ -571,3 +571,14 @@ Start in `off`, mint tokens for your clients, switch to `warn`, and once `unauth
 - An expired lease can be resumed by the same agent: `heartbeat` with its token, or `claim` without a reason (audit `claim_resumed`). Another agent still needs a `reason` (audit `claim_recovered`).
 - `POST /api/tasks/{id}/transfer` (`transfer_claim`) moves an active claim to `to_owner` and returns a new token for the recipient (audit `claim_transferred`).
 
+
+## Agents closing tickets for Kevin (BENCH-375)
+
+Kevin approved on 28 December 2026 that agents manage Workbench for him. A ticket may be closed by an agent, whatever labels it carries (security and `needs-kevin*` included), once its work is live and independently reviewed. Only the `claude-mac` token can do it; Bullpen and other agents cannot.
+
+- `agent_close` (`POST /api/tasks/{id}/agent-close`) with `outcome: done` needs `proof` = `{commit, live, review: {reviewer, verdict: "pass", reference, commit}}`, and a live release of the project or a healthy default-branch delivery on the ticket that records the commit.
+- `report_answer` (`POST /api/tasks/{id}/reported-answer`) records what Kevin typed in the project chat: `message_id`, his exact `words` and the `question`. It is kept apart from recorded decisions and approves nothing that needs his own tap: no start, release, merge or access change.
+- `outcome: wont_do` needs the `answer_id` of such an answer.
+- `agent_closes` (`GET /api/agent-closes?days=14`) lists both for summaries. Reopen with `update_task status=ready`; once Kevin reopens a ticket an agent closed, closing it again needs a newer answer.
+
+The other completion paths keep their old rules.

@@ -64,14 +64,12 @@ class Blockers(unittest.TestCase):
         self.assertNotIn('confirmed_by',resolution)
         plain=self.task(blocker=self.blocker(owner='user'))
         self.assertNotIn('kind',plain['blocker']['resolution'])
-        invalid=[
-            self.blocker(owner='user',kind='nonsense',recommendation='x',options=['a','b']),
+        invalid=[self.blocker(owner='user',kind='nonsense',recommendation='x',options=['a','b']),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a']*5),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=[' ','b']),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a'*201,'b']),
             self.blocker(owner='agent',kind='hands_on'), self.blocker(owner='agent',recommendation='x'),
-            self.blocker(owner='agent',options=['a','b']), self.blocker(owner='user',confirmed_by='worker'),
-        ]
+            self.blocker(owner='agent',options=['a','b']), self.blocker(owner='user',confirmed_by='worker'), ]
         for b in invalid:
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
