@@ -649,6 +649,7 @@ RARE_AUDIT_TYPES = ('created', 'review', 'slate', 'schedule')
 AUDIT_METADATA_FIELDS = (
     'operation',
     'warnings',
+    'warning_count',
     'machine',
     'coordinator',
     'model',

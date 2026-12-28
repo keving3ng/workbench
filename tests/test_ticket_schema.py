@@ -88,7 +88,7 @@ class TicketSchema(unittest.TestCase):
             self.write('comment', {'body': 'private'})
             self.assertRaises(Problem, self.store.update_task, 'APP-1', {'mood': 'y', 'version': 99}, 'agent', '')
             self.store.create_task({'project_id': 'app', 'title': 'Lexer', 'mood': 'private'}, 'agent')
-            self.write('batch', {'tasks': [{'title': 'x', 'project_id': 'app', 'mood': 'y'}]})
+            self.write('batch', {'tasks': [{'title': 'x', 'project_id': 'app', **{f'm{n}': 'y' for n in range(30)}}]})
             token = self.store.claim({}, 'agent', 'APP-1')['claim_token']
             self.store.checkpoint('APP-1', {'next': 'x' * 301}, 'agent', token)
             self.store.claim({'Zq9' * 14 + 'a': 'private'}, 'agent', 'APP-1', token, 'release')
@@ -96,9 +96,9 @@ class TicketSchema(unittest.TestCase):
         self.assertEqual([(item['metadata']['operation'], item['task_id'], item['actor']) for item in found], [
             ('update_task', 'APP-1', 'agent'), ('comment', 'APP-1', 'agent'), ('create_task', 'APP-2', 'agent'),
             ('batch_create_tasks', None, 'agent'), ('checkpoint', 'APP-1', 'agent'), ('release', 'APP-1', 'agent')])
+        self.assertEqual((len(found[3]['metadata']['warnings']), found[3]['metadata']['warning_count']), (20, 30))
         self.assertNotRegex(json.dumps(found), 'private|Zq9')
         self.assertNotIn('schema_warning', [item['kind'] for item in self.store.audit({})['items']])
-
         advertised = {tool['name']: set(tool['inputSchema']['properties']) - {'id'} for tool in TOOLS}
         for name, operation in TOOL_WRITES.items():
             with self.subTest(tool=name):

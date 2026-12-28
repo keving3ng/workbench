@@ -94,7 +94,8 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   - A `done` result on any ticket that is not `research` or `proposal` work
     needs a `## Proof` block.
 - A saved agent write that returned `schema_warnings` is also recorded as a
-  `schema_warning` event (actor, ticket, operation, field and expected value).
+  `schema_warning` event (actor, ticket, operation, field and expected value for the
+  first 20 warnings, and the full `warning_count`).
   Count would-be refusals with `audit` and `event_type=schema_warning`
   (`GET /api/audit?event_type=schema_warning&limit=100`), following
   `next_before` to the last page (`compact=false` shows the fields). A batch is one event with no ticket. The
