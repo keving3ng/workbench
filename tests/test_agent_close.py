@@ -103,15 +103,16 @@ class AgentCloseBench375(unittest.TestCase):
                         'resolution': {'owner': owner, 'action': 'Wait'}}} for owner in ('user', 'agent')]
         ask = {'status': 'review', 'review_reason': 'decision', 'reason': 'A or B?', 'result': COMMIT}
         park, requeue, lift = ('codex', user), ('codex', {'status': 'ready'}), ('human', {'status': 'ready'})
+        due = {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
+        trial = ('human', {'status': 'waiting_for_results', 'waiting': due})
         closes = {'parked': [park], 'requeued': [park, requeue], 'Kevin lifted': [('human', agent), lift, park]}
         waits = {'Kevin blocked it': [('human', user)], 'Kevin blocked it for an agent': [('human', agent)],
                  'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park],
                  'Kevin commented': [lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'), park],
                  'Kevin decided no': [park, lift, lambda key: self.store.add_decision(
                      {'task_id': key, 'what': 'Close it?', 'outcome': 'No'}, 'human', True, None), park],
-                 'Kevin results wait': [('human', {'status': 'waiting_for_results', 'waiting': {
-                     'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}}),
-                     lambda key: self.store.return_due_results(3e9)],
+                 'results wait': [trial], 'requeued over it': [trial, requeue],
+                 'results due': [trial, lambda key: self.store.return_due_results(3e9)],
                  'paused over Kevin': [('human', user), lambda key: [self.store.save_project(
                      {'status': state, 'status_reason': 'x'}, 'human', 'app') for state in ('paused', 'active')]]}
         for name, steps in {**closes, **waits}.items():
@@ -122,16 +123,15 @@ class AgentCloseBench375(unittest.TestCase):
                     self.apply(key, step)
                 self.go_live(key)
                 stale = {'outcome': 'wont_do', 'proof': None, 'answer_id': early} if name in closes else {}
-                with self.assertRaises(Problem):
-                    self.close(key, **stale)
+                self.assertRaises(Problem, self.close, key, **stale)
                 said = {'answer_id': self.report(key)} if name in waits else {}
                 self.assertEqual(self.close(key, **said)['status'], 'done')
-        key = self.held(labels=[])
-        self.apply(key, park)
-        older = self.report(key)
-        self.store.comment(key, {'body': 'Not yet'}, 'human'), self.go_live(key)
-        with self.assertRaises(Problem):
-            self.close(key, answer_id=older)
+        for late in (lambda key: self.store.comment(key, {'body': 'No'}, 'human'), ('human', {'labels': ['hold']})):
+            key = self.held(labels=[])
+            self.apply(key, park)
+            older = self.report(key)
+            self.apply(key, late), self.go_live(key)
+            self.assertRaises(Problem, self.close, key, answer_id=older)
 
 
 if __name__ == '__main__':
