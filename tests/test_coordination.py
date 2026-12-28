@@ -531,8 +531,7 @@ class Coordination(unittest.TestCase):
         progress = self.store.milestone_detail(milestone['id'])['progress']
         self.assertEqual(
             {key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
-            {'total_tickets': 4, 'done': 1, 'cancelled': 1, 'remaining': 2, 'percent': 33},
-        )
+            {'total_tickets': 4, 'done': 1, 'cancelled': 1, 'remaining': 2, 'percent': 33}, )
         self.assertEqual(self.store.milestone_detail(other['id'])['progress']['total_tickets'], 1)
 
     def _assert_milestone_listing(self, project_milestone_id: str) -> None:

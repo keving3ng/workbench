@@ -88,7 +88,8 @@ class AgentCloseBench375(unittest.TestCase):
         self.go_live(claimed, own, parent, built, waiting)
         self.store.claim({}, 'codex', claimed)
         self.store.claim({}, MAC, own)
-        self.store.claim({}, 'opus-review', built)
+        reviewing = self.store.claim({}, 'opus-review', built)['claim_token']
+        self.store.claim({}, 'opus-review', built, reviewing, 'release')
         cleared = self.held()
         early = self.report(cleared)
         self.go_live(cleared)
