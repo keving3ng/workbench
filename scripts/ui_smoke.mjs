@@ -24,6 +24,9 @@ const LONG_NAME_PROJECT = 'longname';
 const TABLET_WIDTH = 768;
 const PHONE_WIDTH = 390;
 const PHONE_FIELD_PX = 16;
+const ACTION_WIDTHS = [320, 390, 480, 721, 768, 820, 1024, 1440];
+const LONG_COMMAND = 'export MADE_UP_SETTING=' + 'very_long_made_up_name_'.repeat(12);
+const LONG_LINK = 'https://example.test/' + 'made_up_segment_'.repeat(16);
 const SIGNED_IN_WIDTHS = [320, 721, 768, 845, 1050, 1051, 1180, 1250, 1251, 1440];
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -69,6 +72,7 @@ function seedLocalDatabase(directory) {
     `store.save_project({'id': '${LONG_LIST_PROJECT}', 'name': 'Zz long list', 'locations': {'mac': '/code/zz'}}, 'human')`,
     `store.save_project({'id': '${LONG_NAME_PROJECT}', 'name': 'Sample application with a fairly long name', 'locations': {'mac': '/code/longname'}}, 'human')`,
     `store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up task with a long title', 'status': 'ready'}, 'human')`,
+    `store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up step for Kevin', 'status': 'blocked', 'blocker': {'cause': 'access_environment', 'reason': ${JSON.stringify(LONG_LINK)}, 'resolution': {'owner': 'user', 'action': 'Run it', 'user_action': ${JSON.stringify(`1. ${LONG_COMMAND}\n2. Open the page`)}, 'url': ${JSON.stringify(LONG_LINK)}}}}, 'human')`,
     `for number in range(${LONG_LIST_TASKS}): store.create_task({'project_id': '${LONG_LIST_PROJECT}', 'title': f'Long list task {number}', 'status': 'ready'}, 'human')`,
   ].join('\n');
   execFileSync('python3', ['-c', script], { stdio: 'inherit' });
@@ -211,15 +215,25 @@ const SHOW_SIGNED_IN_HEADER = `(() => {
   button.textContent = 'Sign out';
 })()`;
 
-async function signedInHeaderCheck(page) {
-  await page.evaluate(SHOW_SIGNED_IN_HEADER);
+async function fitsAtWidths(page, widths) {
   const wide = [];
-  for (const width of SIGNED_IN_WIDTHS) {
+  for (const width of widths) {
     await resizePage(page, width);
     const fit = await page.evaluate(pageFitsCheck(width));
     if (!fit.ok) wide.push(fit);
   }
-  return { widths: SIGNED_IN_WIDTHS, wide, ok: wide.length === 0 };
+  return { widths, wide, ok: wide.length === 0 };
+}
+
+async function signedInHeaderCheck(page) {
+  await page.evaluate(SHOW_SIGNED_IN_HEADER);
+  return fitsAtWidths(page, SIGNED_IN_WIDTHS);
+}
+
+async function actionStepsFitCheck(page) {
+  const fit = await fitsAtWidths(page, ACTION_WIDTHS);
+  await page.send('Emulation.clearDeviceMetricsOverride');
+  return fit;
 }
 
 const PHONE_FIELDS_CHECK = `(async () => {
@@ -419,7 +433,7 @@ function viewsFor(base, found) {
     { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])', extra: page => page.evaluate(FILTER_MENU_BOUNDS_CHECK) },
     { name: 'search-link', url: `${base}/?project=${found.project}&q=${SEARCH_TERM}`, expect: '#task-list', extra: page => page.evaluate(SEARCH_BOX_CHECK) },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
-    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions' },
+    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions', extra: actionStepsFitCheck },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
     { name: 'stats', url: base + '/?view=stats', expect: '#task-list', title: 'Workspace stats' },
   ];
