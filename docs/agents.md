@@ -523,6 +523,19 @@ Bullpen reports one Claude usage row per attempt (session) and ticket, or per SD
   rows, sessions, sums of known values and `<field>_unknown` counts, `flagged_rows`) and the latest 100 `items`.
   Kevin's session sees every reporter; an agent token sees only its own rows; no credential gets 401.
 
+`GET /api/usage-rows/daily?days=7` (BENCH-387) sums the same rows per Toronto day, ticket, reporter and source,
+with tokens split by model and cache category, and names what is missing under `coverage` and each item's `gaps`.
+The same readers apply: Kevin sees every reporter, an agent token only its own rows.
+
+`scripts/mac_ticket_usage.py` (BENCH-177) is run by the Mac's daily job. It reports closed days of Claude Code
+transcripts, one row per session, ticket and day, and files a call under a ticket only between a successful
+Workbench claim and its end (or two hours without a Workbench call naming it). Everything else is `unattributed`.
+
+Usage caps: `POST /api/usage-caps` with `metric` (`list_price` or `paid`), `period` (`day`, `week`, `month`),
+optional `source` (list price only) and `limit_usd` (null removes it). Only Kevin, or `claude-mac` recording
+his number, may set one. A passed cap files one Boardroom Ask per cap and period and stops nothing.
+`GET /api/usage-caps` shows each cap and its current figure, or `not set`.
+
 ## Authentication (BENCH-85)
 
 The actor of a request comes from a credential, not from a header.

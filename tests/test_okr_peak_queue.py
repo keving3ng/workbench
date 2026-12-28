@@ -1,11 +1,9 @@
-import sys
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-from okr_snapshot import collected_rows_for, run_snapshot
+from okr_snapshot import collected_rows_for, gh_script, run_snapshot
 
-ROOT = Path(__file__).resolve().parents[1]
 DAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
 
 
@@ -25,19 +23,7 @@ JOBS = [
     job(7, '10:00 10:00 11:00', ('ubuntu-latest',)),
 ]
 
-FAKE_GH = f'''#!{sys.executable}
-import json, sys
-path = sys.argv[-1]
-if '/check-runs/' in path:
-    print('[]')
-elif '/jobs' in path:
-    print(json.dumps({{'jobs': {JOBS!r}}}))
-elif path.startswith('repos/keving3ng/kwant/'):
-    print(json.dumps({{'workflow_runs': [{{'id': 99, 'event': 'push', 'head_sha': 'a',
-        'created_at': '{DAY}T10:00:00Z', 'updated_at': '{DAY}T11:10:00Z', 'conclusion': 'success'}}]}}))
-else:
-    print(json.dumps({{'workflow_runs': []}}))
-'''
+FAKE_GH = gh_script(json.dumps({'jobs': JOBS}), f'{DAY}T10:00:00Z', f'{DAY}T11:10:00Z')
 
 
 class PeakQueueTimeBench215(unittest.TestCase):

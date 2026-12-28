@@ -1,7 +1,7 @@
 import subprocess
 import sys
 
-JOBS = ('scripts.mac_asks', 'scripts.mac_spend')
+JOBS = ('scripts.mac_asks', 'scripts.mac_spend', 'scripts.mac_ticket_usage')
 JOB_SECONDS = 3600
 
 

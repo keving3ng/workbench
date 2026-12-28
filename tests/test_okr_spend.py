@@ -9,6 +9,7 @@ from session_fixture import signed_in
 from test_usage_rows import usage
 
 from scripts.mac_spend import spend_body
+from scripts.mac_ticket_usage import ticket_rows
 from workbench.auth import AuthStore
 from workbench.errors import Problem
 from workbench.spend import TOKEN_COLUMNS
@@ -70,7 +71,7 @@ class SpendBench366(unittest.TestCase):
                 gaps = [gap for gap in day['gaps'] if gap.startswith('Claude on your Mac')]
                 self.assertEqual(not gaps, complete, day['gaps'])
 
-    def test_only_the_macs_exact_token_writes(self) -> None:
+    def test_only_the_macs_exact_token_writes_and_a_cap_breach_files_one_ask(self) -> None:
         body = {'rows': [made.row('2026-12-20', 'claude-sonnet-5-6')]}
         mac = {'X-Agent': 'claude-mac', **self.bearer('claude-mac')}
         cases = (
@@ -84,6 +85,17 @@ class SpendBench366(unittest.TestCase):
                 self.assertEqual(got, status)
         self.assertEqual(self.call('GET', '/api/okr/spend', auth=False)[0], 401)
         self.assertEqual(self.call('GET', '/api/okr/spend', auth=False, extra=mac)[0], 200)
+        store, cap = self.server.store, {'metric': 'list_price', 'period': 'day', 'limit_usd': 1.0}
+        self.assertEqual(store.usage_caps(made.NOW)['status'], 'not set')
+        other = {'X-Agent': 'bullpen', **self.bearer('bullpen')}
+        self.assertEqual(self.call('POST', '/api/usage-caps', cap, auth=False, extra=other)[0], 403)
+        store.set_usage_cap(cap, 'human', now=made.NOW)
+        for tokens in (made.MILLION, 2 * made.MILLION):
+            self.record(made.row('2026-12-27', 'claude-sonnet-5-6', input_tokens=tokens))
+        [ask] = store.list_open_asks(human=True)
+        self.assertIn('day cap of $1.00', ask['body']['what'])
+        self.assertIn('Claude on your Mac', ask['body']['why'])
+        self.assertEqual(store.set_usage_cap({**cap, 'limit_usd': None}, 'human', now=made.NOW)['status'], 'not set')
 
     def test_future_and_old_days_are_refused_by_the_toronto_date(self) -> None:
         cases = (
@@ -104,6 +116,15 @@ class SpendBench366(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             rows = spend_body(*made.write_transcripts(Path(folder)))['rows']
             agents = spend_body(*made.write_agents(Path(folder) / 'agents'), today='2026-12-28')
+            claims = ticket_rows(made.write_claims(Path(folder) / 'claims'), '2026-12-20', '2026-12-27')
+        self.assertEqual([(row['idempotency_key'], row['input_tokens'], row['quality_flags']) for row in claims], [
+            ('main:unattributed:2026-12-20', made.MILLION, None),
+            ('main:ABC-1:2026-12-20', made.MILLION, None),
+            ('main:ABC-2:2026-12-20', 2 * made.MILLION, ['overlapping_claims']),
+            ('main:unattributed:2026-12-21', made.MILLION, None),
+        ])
+        for row in claims:
+            self.server.store.record_usage_row(row, 'claude-mac', now=made.NOW)
         columns = ('day', 'model', 'prompt_band', 'requests', *TOKEN_COLUMNS)
         self.assertEqual([tuple(row[column] for column in columns) for row in rows], [
             ('2026-12-20', 'gpt-6-luna', 0, 2, 65, 10, 0, 0, 40),

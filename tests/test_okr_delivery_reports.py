@@ -88,6 +88,7 @@ class ClaudeUsageBench250(ApiCase):
                     usage(single, 's3', 4.0), usage(unpriced, 's4', None), usage(older, 's5', 3.5),
                     usage(other, 's6', 9.0)):
             self.assertEqual(store.record_usage_row(row, 'bullpen')[0], 201)
+        store.record_usage_row(usage(single, 's7', 100.0), 'claude-mac')
         status, _, report = self.call('GET', '/api/okr/claude-usage')
         self.assertEqual(status, 200, report)
         self.assertTrue(report['estimate'])

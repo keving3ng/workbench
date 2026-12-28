@@ -9,6 +9,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def gh_script(jobs_reply: str, created: str, updated: str, check_runs: str = '') -> str:
+    run = {'id': 99, 'event': 'push', 'head_sha': 'a', 'created_at': created, 'updated_at': updated,
+           'conclusion': 'success'}
+    return f'''#!{sys.executable}
+import json, sys
+path = sys.argv[-1]
+{check_runs}if '/check-runs/' in path:
+    print('[]')
+elif '/jobs' in path:
+    print({jobs_reply!r})
+elif path.startswith('repos/keving3ng/kwant/'):
+    print({json.dumps({'workflow_runs': [run]})!r})
+else:
+    print(json.dumps({{'workflow_runs': []}}))
+'''
+
+
 def run_snapshot(fake_gh: str, env: dict | None = None, unset: tuple = ()) -> dict:
     with tempfile.TemporaryDirectory() as directory:
         gh = Path(directory) / 'gh'

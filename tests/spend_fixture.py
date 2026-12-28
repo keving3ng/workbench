@@ -93,3 +93,31 @@ def write_agents(folder: Path) -> tuple[Path, Path, Path]:
     with (claude / 'one' / 'main.jsonl').open('a') as lines:
         lines.write(f'{json.dumps(undated)}\n{{"usage": \n{{"usage": 1')
     return claude, folder / 'codex', folder / 'openrouter'
+
+
+def workbench_call(minute: int, name: str, given: dict, result: dict, *, refused: bool = False) -> list[dict]:
+    stamp, key = f'2026-12-20T10:{minute:02}:00Z', f'{name}-{minute}'
+    use = {'type': 'tool_use', 'id': key, 'name': f'mcp__workbench__{name}', 'input': given}
+    answer = {'type': 'tool_result', 'tool_use_id': key, 'content': [{'type': 'text', 'text': json.dumps(result)}],
+              'is_error': refused}
+    return [{'timestamp': stamp, 'message': {'content': [use]}}, {'timestamp': stamp, 'message': {'content': [answer]}}]
+
+
+def said(minute: int, key: str, day: int = 20) -> dict:
+    spoken = reply(key, 'claude-sonnet-5-6', IN_AND_OUT)
+    return spoken | {'timestamp': f'2026-12-{day}T10:{minute:02}:00Z'}
+
+
+def write_claims(folder: Path) -> Path:
+    def claim(minute: int, ticket: str, *, refused: bool = False) -> list[dict]:
+        answer = {'id': ticket, 'claim_token': 't'}
+        return workbench_call(minute, 'claim', {'id': ticket}, answer, refused=refused)
+
+    write_lines(folder / 'one' / 'main.jsonl', [
+        *claim(1, 'ABC-9', refused=True), said(2, 'before'), *claim(3, 'ABC-1'), said(4, 'held'),
+        *claim(5, 'ABC-2'), said(6, 'both'), *workbench_call(9, 'complete', {'id': 'ABC-1'}, {}),
+        said(20, 'silent', 21),
+    ])
+    write_lines(folder / 'one' / 'main' / 'subagents' / 'agent-a.jsonl', [said(7, 'child')])
+    write_lines(folder / 'two' / 'open.jsonl', [said(1, 'today', 27)])
+    return folder

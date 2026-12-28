@@ -194,6 +194,8 @@ from workbench.statuses import (
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
 from workbench.text_author import TEXT_AUTHOR_FIELDS, backfill_text_authors
 from workbench.throughput import shipped_per_day_report
+from workbench.usage_caps import cap_report, evaluate_caps, set_cap
+from workbench.usage_daily import daily_usage_report
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
     AUTO_DONE_NOTE,
@@ -1751,13 +1753,17 @@ e.kind='completed_at_unknown')""").fetchall():
         moment = time.time() if now is None else now
         row = validate_usage_row(data, actor, moment)
         with self.transaction() as db:
-            return record_usage_row(db, row, moment)
+            result = record_usage_row(db, row, moment)
+            evaluate_caps(db, moment)
+            return result
 
     def record_spend_rows(self, body: dict, now: float | None = None) -> int:
         with self.transaction() as db:
             moment = time.time() if now is None else now
             record_counters(db, body.get('counters', []), moment)
-            return record_spend_rows(db, body.get('rows'), moment)
+            written = record_spend_rows(db, body.get('rows'), moment)
+            evaluate_caps(db, moment)
+            return written
 
     def spend(self, now: float | None = None) -> dict:
         with self.connect() as db:
@@ -1767,6 +1773,21 @@ e.kind='completed_at_unknown')""").fetchall():
     def usage_report(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
         with self.connect() as db:
             return usage_report(db, reporter, query, time.time() if now is None else now)
+
+    def daily_usage(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return daily_usage_report(db, reporter, query, time.time() if now is None else now)
+
+    def usage_caps(self, now: float | None = None) -> dict:
+        with self.connect() as db:
+            return cap_report(db, time.time() if now is None else now)
+
+    def set_usage_cap(self, data: dict, actor: str, now: float | None = None) -> dict:
+        moment = time.time() if now is None else now
+        with self.transaction() as db:
+            set_cap(db, data, actor, moment)
+            self.event(db, None, None, 'usage_cap_set', actor, json.dumps(data, sort_keys=True))
+            return cap_report(db, moment)
 
     def sync_changes(self, cursor: str | None, limit: str | None = None) -> dict:
         position, size = decode_cursor(cursor), page_limit(limit)

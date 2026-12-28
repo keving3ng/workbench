@@ -104,6 +104,20 @@ class UsageRowsBench237(unittest.TestCase):
         [partial] = self.read(idempotency_key='sess-2:BENCH-237')['items']
         self.assertEqual(partial['quality_flags'], ['estimated_output', 'partial'])
         self.assertIsNone(self.read(idempotency_key='sess-3:unattributed:turn-9')['items'][0]['model'])
+        self.post(usage(idempotency_key='sess-4:BENCH-1', session_id='sess-4', task_id='BENCH-1',
+                        cache_read_input_tokens=None, recorded_at=ago(days=1)), actor='claude-mac')
+        daily = self.store.daily_usage(None, {}, now=NOW)
+        by_key = {(row['ticket'], row['reporter']): row for row in daily['items']}
+        self.assertEqual(len({row['day'] for row in daily['items']}), 2)
+        other = by_key['BENCH-1', 'claude-mac']
+        self.assertEqual((other['cache_read_input_tokens'], other['cache_read_input_tokens_unknown']), (None, 1))
+        mine = by_key['BENCH-237', 'bullpen']
+        self.assertEqual((mine['input_tokens'], mine['output_tokens'], mine['cache_creation_input_tokens']),
+                         (2400, 340, 1600))
+        self.assertEqual(sorted(mine['models']), ['claude-opus-5-5,claude-haiku-5-5'])
+        own = self.store.daily_usage('claude-mac', {}, now=NOW)
+        self.assertEqual((own['coverage']['label'], len(own['items'])), ('Mac only', 1))
+        self.assertIn('hidden', ' '.join(own['coverage']['gaps']))
 
     def test_bench_237_replays_are_409_and_a_later_post_only_fills_unknowns(self) -> None:
         self.post(usage(output_tokens=None, estimated_cost_usd=None))

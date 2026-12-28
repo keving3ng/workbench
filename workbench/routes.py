@@ -567,6 +567,23 @@ def usage_rows(c: RouteContext) -> Response:
     return ok(c.store.usage_report(None if c.human_session else c.actor, c.query))
 
 
+def daily_usage(c: RouteContext) -> Response:
+    require(c.authenticated, 'Send an agent token or sign in to read usage rows', 401)
+    return ok(c.store.daily_usage(None if c.human_session else c.actor, c.query))
+
+
+def read_usage_caps(c: RouteContext) -> Response:
+    require(c.authenticated, 'Send an agent token or sign in to read usage caps', 401)
+    return ok(c.store.usage_caps())
+
+
+def write_usage_cap(c: RouteContext) -> Response:
+    require(c.authenticated, 'Usage caps need a sign-in or an agent token', 401)
+    recorder = c.human_session or c.verified_agent == c.actor == SPEND_REPORTER
+    require(recorder, f'Only Kevin, or {SPEND_REPORTER} recording his number, sets a usage cap', 403)
+    return ok(c.store.set_usage_cap(c.body(), c.actor))
+
+
 def agent_run_summary(c: RouteContext) -> Response:
     require(c.human_session, 'Only Kevin can read run metrics', 403)
     return ok({'items': c.store.run_summary()})
@@ -918,6 +935,9 @@ ROUTES = (
     route('GET', '/api/agent-runs/summary', agent_run_summary, server_only=True),
     route('POST', '/api/usage-rows', record_usage_row, server_only=True),
     route('GET', '/api/usage-rows', usage_rows, server_only=True),
+    route('GET', '/api/usage-rows/daily', daily_usage, server_only=True),
+    route('GET', '/api/usage-caps', read_usage_caps, server_only=True),
+    route('POST', '/api/usage-caps', write_usage_cap, server_only=True),
     route('GET', '/api/boardroom/summary', boardroom_summary, server_only=True),
     route('GET', '/api/boardroom/sync', sync_changes, server_only=True, capability='boardroom_sync'),
     route('POST', '/api/boardroom/records', record_boardroom_record, server_only=True, capability='boardroom_write'),
