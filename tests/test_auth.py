@@ -60,6 +60,9 @@ class CredentialsBench85(unittest.TestCase):
     def setUp(self) -> None:
         test_http.HTTP.setUp(self)
         LOGIN_GATE.failure_delay = 0
+        LOGIN_GATE.failures.clear()
+        LOGIN_GATE.overflow.clear()
+        LOGIN_GATE.known_failures.clear()
         self.use_mode('off')
         status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         self.assertEqual(status, 201)
@@ -380,6 +383,100 @@ class CredentialsBench85(unittest.TestCase):
         finally:
             gate.lock.release()
 
+    def test_bench_381_one_device_failing_does_not_block_another(self) -> None:
+        from workbench.auth import LoginGate
+        from workbench.store import Problem
+        encoded = hash_password(PASSWORD, iterations=TEST_ITERATIONS)
+        gate = LoginGate(failure_delay=1, queue_timeout=0.2)
+        failing, release = threading.Event(), threading.Event()
+
+        def held_delay(_: float) -> None:
+            failing.set()
+            release.wait(5)
+
+        with mock.patch('workbench.auth.time.sleep', held_delay):
+            attacker = threading.Thread(target=gate.verify, args=('wrong password!', encoded, '192.0.2.1'))
+            attacker.start()
+            self.assertTrue(failing.wait(5))
+            self.assertTrue(gate.verify(PASSWORD, encoded, '192.0.2.2'))
+            with self.assertRaises(Problem):
+                gate.verify('wrong password!', encoded, '192.0.2.1')
+            release.set()
+            attacker.join()
+        self.assertEqual(gate.lanes, {})
+
+    def test_bench_381_only_the_proxy_says_which_address_is_signing_in(self) -> None:
+        proxy, direct = ('127.0.0.1',), ('10.0.0.1',)
+        cases = {
+            'from the proxy': (proxy, '192.0.2.7', '192.0.2.7'),
+            'from anyone else': (direct, '192.0.2.7', '127.0.0.1'),
+            'a neighbour of an IPv6 proxy': (('2001:db8::5',), '192.0.2.7', '127.0.0.1'),
+            'last of several values': (proxy, '198.51.100.9, 192.0.2.7', '192.0.2.7'),
+            'last of several header lines': (proxy, '198.51.100.9\r\nX-Forwarded-For: 192.0.2.7', '192.0.2.7'),
+            'not an address': (proxy, 'kevin', '127.0.0.1'),
+            'one IPv6 network': (proxy, '2001:db8:1:2:aaaa::1', '2001:db8:1:2::/64'),
+            'mapped IPv4': (proxy, '::ffff:192.0.2.7', '192.0.2.7'),
+        }
+        for name, (trusted, forwarded, expected) in cases.items():
+            with self.subTest(name):
+                self.server.auth_settings = AuthSettings(mode='off', trusted_proxies=trusted)
+                info = self.call('GET', '/api/auth/info', auth=False, extra={'X-Forwarded-For': forwarded})[2]
+                self.assertEqual(info['address_seen'], expected)
+
+    def test_bench_381_only_a_named_proxy_is_trusted(self) -> None:
+        for environ, expected in (({}, ()), ({'WORKBENCH_TRUSTED_PROXY': '10.0.0.2'}, ('10.0.0.2',))):
+            self.assertEqual(settings_from_environment(environ).trusted_proxies, expected)
+
+    def test_bench_381_many_addresses_share_a_cap_that_spares_a_device_kevin_has_used(self) -> None:
+        from workbench.auth import LOGIN_FAILURE_CAP, LOGIN_FREE_FAILURES, LOGIN_OVERFLOW_CAP, LoginGate
+        from workbench.store import Problem
+        gate = LoginGate(failure_delay=0)
+        encoded = hash_password(PASSWORD, iterations=TEST_ITERATIONS)
+        checked = 0
+        for attempt in range(3 * LOGIN_FAILURE_CAP):
+            try:
+                gate.verify('wrong password!', encoded, f'attacker-{attempt}')
+                checked += 1
+            except Problem as refusal:
+                self.assertEqual(refusal.status, 429)
+        self.assertEqual(checked, LOGIN_FAILURE_CAP + LOGIN_OVERFLOW_CAP)
+        gate.queue_timeout = 0.2
+        with gate.lock:
+            for _ in range(LOGIN_FREE_FAILURES + 1):
+                self.assertFalse(gate.verify('wrong password!', encoded, 'kevin', known=True))
+            self.assertTrue(gate.verify(PASSWORD, encoded, 'kevin', known=True))
+        gate.overflow.clear()
+        self.assertFalse(gate.verify('wrong password!', encoded, 'new-device'))
+        self.assertTrue(gate.verify(PASSWORD, encoded, 'new-device'))
+
+    def test_bench_381_strangers_behind_the_proxy_cannot_block_a_device_that_signed_in(self) -> None:
+        from workbench.auth import LOGIN_FAILURE_CAP, LOGIN_OVERFLOW_CAP
+        self.server.auth_settings = AuthSettings(
+            mode='off', password_hash=self.server.auth_settings.password_hash, trusted_proxies=('127.0.0.1',))
+
+        def sign_in(address: str, password: str) -> int:
+            return self.call('POST', '/api/auth/login', {'password': password}, auth=False,
+                             extra={'X-Forwarded-For': address})[0]
+
+        self.assertEqual(sign_in('192.0.2.7', PASSWORD), 200)
+        for attempt in range(LOGIN_FAILURE_CAP + LOGIN_OVERFLOW_CAP):
+            sign_in(f'198.51.100.{attempt}', 'wrong password!')
+        self.assertEqual(sign_in('203.0.113.1', PASSWORD), 429)
+        self.assertEqual(sign_in('192.0.2.7', PASSWORD), 200)
+        self.server.auth_settings = AuthSettings(mode='off')
+        with self.assertLogs('workbench.auth', 'WARNING'):
+            self.call('GET', '/api/auth/info', auth=False, extra={'X-Forwarded-For': '192.0.2.7'})
+
+    def test_bench_381_a_sign_in_is_remembered_for_that_device_only(self) -> None:
+        with mock.patch.object(LOGIN_GATE, 'verify', wraps=LOGIN_GATE.verify) as verify:
+            self.server.auth_settings = AuthSettings(
+                mode='off', password_hash=self.server.auth_settings.password_hash, trusted_proxies=('127.0.0.1',))
+            for forwarded in ('192.0.2.7', '192.0.2.7', '192.0.2.8'):
+                self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False,
+                          extra={'X-Forwarded-For': forwarded})
+        self.assertEqual([call.args[3] for call in verify.call_args_list], [False, True, False])
+        self.assertNotIn('192.0.2.7', json.dumps(self.call('GET', '/api/events')[2]))
+
     def test_changing_the_password_ends_existing_sessions(self) -> None:
         session = self.login()
         self.assertTrue(self.create({**BROWSER, **session})[2]['created_by_authenticated'])
@@ -556,7 +653,8 @@ class CutoverBench85(unittest.TestCase):
         self.assertEqual(auth.record_cutover('enforce'), first)
         self.server.auth_settings = AuthSettings(mode='enforce')
         info = self.call('GET', '/api/auth/info', auth=False)[2]
-        self.assertEqual(info, {'mode': 'enforce', 'login_configured': False, 'authenticated_since': first})
+        self.assertEqual(info, {'mode': 'enforce', 'login_configured': False, 'authenticated_since': first,
+                                'address_seen': '127.0.0.1'})
         self.server.auth_settings = AuthSettings(mode='off')
         self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         task = self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 't', 'status': 'ready'})[2]
@@ -643,6 +741,9 @@ class LiveReleaseWiringBench252(unittest.TestCase):
     def setUp(self) -> None:
         test_http.HTTP.setUp(self)
         LOGIN_GATE.failure_delay = 0
+        LOGIN_GATE.failures.clear()
+        LOGIN_GATE.overflow.clear()
+        LOGIN_GATE.known_failures.clear()
         self.server.auth_settings = AuthSettings(mode='off', password_hash='')
         status, _, _ = self.call('POST', '/api/projects', {'id': 'tst', 'name': 'Test'})
         self.assertEqual(status, 201)
