@@ -379,8 +379,7 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
             self.call('PATCH', f"/api/tasks/{task['id']}", body, extra={'X-Claim-Token': claim['claim_token']})
             keys.append(task['id'])
             load = self.call('GET', '/api/reviews', auth=False)[2]['review_load']
-            self.assertEqual(load['count'], number + 1)
-            self.assertEqual(load['warning'] is not None, number + 1 > load['limit'])
+            self.assertEqual((load['count'], load['warning'] is not None), (number + 1, number + 1 > load['limit']))
         listed = self.call('GET', '/api/reviews?project_id=app', auth=False)[2]
         self.assertEqual([item['key'] for item in listed['items']], keys)
         self.assertIn('6 tickets', listed['review_load']['warning'])
