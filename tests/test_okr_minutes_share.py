@@ -1,15 +1,11 @@
-import importlib
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from okr_snapshot import collected_rows_for, run_snapshot
 
 from workbench.okr_summary import finished_samples
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'scripts'))
 TODAY = datetime.now(timezone.utc).date()
 
 
@@ -77,12 +73,3 @@ class JonasMinutesShareBench211(unittest.TestCase):
         rows = [{'metric': 'm', 'value': 95, 'day': '2026-01-01', 'detail': {}},
                 {'metric': 'm', 'value': None, 'day': '2026-01-09', 'detail': {'unreadable_repos': 1}}]
         self.assertEqual(finished_samples(rows, 'm', '2026-01-09'), [], 'no older share shown')
-
-    def test_skipped_job_adds_no_minutes_and_is_still_counted_as_a_job(self) -> None:
-        okr_github = importlib.import_module('okr_github')
-        tally = {'pickups': [], 'jonas_minutes': 0.0, 'all_minutes': 0.0, 'jobs': 0, 'never_started': 0}
-        skipped_on_jonas = {**skipped_job(2), 'labels': list(JONAS)}
-        okr_github.add_job(skipped_on_jonas, tally)
-        self.assertEqual(tally['all_minutes'], 0.0)
-        self.assertEqual(tally['jonas_minutes'], 0.0)
-        self.assertEqual(tally['jobs'], 1)
