@@ -9,11 +9,9 @@ from workbench.store import Store
 class RoutineDocuments(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App'},'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def ticket(self, title: str, labels: list[str]) -> dict:
         return self.store.create_task(
