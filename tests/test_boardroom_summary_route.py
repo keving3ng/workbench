@@ -18,8 +18,7 @@ class BoardroomSummaryRouteTests(unittest.TestCase):
     def context(self, human_session: bool) -> RouteContext:
         return RouteContext(
             store=self.store,
-            actor='kevin' if human_session else 'agent',
-            query={},
+            actor='kevin' if human_session else 'agent', query={},
             read_body=dict,
             has_body=lambda: False,
             human_session=human_session,

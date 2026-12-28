@@ -18,6 +18,8 @@ PARKED_PRIORITY = 3
 CHARS_PER_TOKEN = 4
 LINK_LIMIT = 30
 NEVER_SAVED = ('_settle_open_question',)
+WARNING_EVENT = 'schema_warning'
+WARNING_CHARS = 300
 STATE_DONE = ('done', 'cancelled')
 
 
@@ -222,6 +224,11 @@ def save_details(db: sqlite3.Connection, event: tuple[int, str | None], kind: st
         db.execute(statement, (*row, int(conforms)))
     except sqlite3.IntegrityError:
         db.execute(statement, (*row, 0))
+
+
+def warning_record(task_id: str | None, operation: str, problems: list[dict]) -> str:
+    kept = [{name: redact(item[name])[:WARNING_CHARS] for name in ('field', 'expected')} for item in problems]
+    return json.dumps({'task_id': task_id, 'operation': operation, 'warnings': kept}, ensure_ascii=False)
 
 
 def refusal(problems: list[dict], saved: int) -> Problem:

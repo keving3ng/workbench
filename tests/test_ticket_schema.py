@@ -64,7 +64,7 @@ class TicketSchema(unittest.TestCase):
             return self.store.batch_create_tasks(data, 'agent')
         return self.store.update_task('APP-1', {**data, 'version': self.store.detail('APP-1')['version']}, 'agent', '')
 
-    def test_bench_344_strict_mode_refuses_misuse_saves_it_and_warns_otherwise(self) -> None:
+    def test_bench_344_bench_372_strict_mode_refuses_misuse_and_warned_writes_are_counted(self) -> None:
         for operation, data, field in MISUSE:
             with self.subTest(field=field, data=data), patch.dict(os.environ, {STRICT_ENV: '1'}):
                 with self.assertRaises(Problem) as refused:
@@ -84,6 +84,20 @@ class TicketSchema(unittest.TestCase):
             self.assertEqual(self.write('update', {'mood': 'great'})['schema_warnings'][0]['field'], 'mood')
             tasks = [_reuse_duplicate(request, {'id': 'APP-1'}, filing) for _ in range(2)]
         self.assertEqual(sum(event['kind'] == 'comment' for event in tasks[-1]['events']), 1)
+        with patch.dict(os.environ, {STRICT_ENV: ''}):
+            self.write('comment', {'body': 'private'})
+            self.assertRaises(Problem, self.store.update_task, 'APP-1', {'mood': 'y', 'version': 99}, 'agent', '')
+            self.store.create_task({'project_id': 'app', 'title': 'Lexer', 'mood': 'private'}, 'agent')
+            self.write('batch', {'tasks': [{'title': 'x', 'project_id': 'app', 'mood': 'y'}]})
+            token = self.store.claim({}, 'agent', 'APP-1')['claim_token']
+            self.store.checkpoint('APP-1', {'next': 'x' * 301}, 'agent', token)
+            self.store.claim({'Zq9' * 14 + 'a': 'private'}, 'agent', 'APP-1', token, 'release')
+        found = self.store.audit({'event_type': 'schema_warning'})['items'][::-1]
+        self.assertEqual([(item['metadata']['operation'], item['task_id'], item['actor']) for item in found], [
+            ('update_task', 'APP-1', 'agent'), ('comment', 'APP-1', 'agent'), ('create_task', 'APP-2', 'agent'),
+            ('batch_create_tasks', None, 'agent'), ('checkpoint', 'APP-1', 'agent'), ('release', 'APP-1', 'agent')])
+        self.assertNotRegex(json.dumps(found), 'private|Zq9')
+        self.assertNotIn('schema_warning', [item['kind'] for item in self.store.audit({})['items']])
 
         advertised = {tool['name']: set(tool['inputSchema']['properties']) - {'id'} for tool in TOOLS}
         for name, operation in TOOL_WRITES.items():

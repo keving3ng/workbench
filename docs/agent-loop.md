@@ -87,6 +87,19 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   writes that do not fit return `schema_warnings`. (`WORKBENCH_STRICT_SCHEMA`:
   `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose a format change with a ticket in project `bench` labelled
   `schema-change`.
+- Two rules agents often miss:
+  - A blocker needs `check_after` or one of `resolution.task_id`,
+    `resolution.condition`, `resolution.user_action`, `resolution.options` or
+    `resolution.url`.
+  - A `done` result on any ticket that is not `research` or `proposal` work
+    needs a `## Proof` block.
+- A saved agent write that returned `schema_warnings` is also recorded as a
+  `schema_warning` event (actor, ticket, operation, field and expected value).
+  Count would-be refusals with `audit` and `event_type=schema_warning`
+  (`GET /api/audit?event_type=schema_warning&limit=100`), following
+  `next_before` to the last page (`compact=false` shows the fields). A batch is one event with no ticket. The
+  unfiltered audit leaves these events out. The event is kept off the
+  ticket's own history: the ticket id is in its body.
 
 ## Claim, work, and handoff
 

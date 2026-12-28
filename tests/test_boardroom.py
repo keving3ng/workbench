@@ -16,8 +16,7 @@ class BoardroomRecordTests(unittest.TestCase):
 
     def test_invalid_records_are_refused(self) -> None:
         cases = [
-            ('unknown kind', 'memo', 'k', {'text': 'x'}),
-            ('empty subject_key', 'decision', '  ', {'text': 'x'}),
+            ('unknown kind', 'memo', 'k', {'text': 'x'}), ('empty subject_key', 'decision', '  ', {'text': 'x'}),
             ('body not an object', 'decision', 'k', ['not', 'an', 'object']),
         ]
         for name, kind, subject_key, body in cases:

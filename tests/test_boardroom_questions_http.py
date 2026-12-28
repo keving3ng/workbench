@@ -84,8 +84,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         if telegram_id is not None:
             body['telegram_user_id'] = telegram_id
         status, _, _ = self.call(
-            'POST', f'/api/boardroom/asks/{ask_id}/resolve', body,
-            extra=self.as_token(token, agent) if token else {},
+            'POST', f'/api/boardroom/asks/{ask_id}/resolve', body, extra=self.as_token(token, agent) if token else {},
         )
         return status
 
@@ -141,8 +140,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         ask_id = self.file_question()
         status, _, _ = self.call(
             'POST', f'/api/boardroom/questions/{ask_id}/confirm',
-            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'},
-            extra=self.as_token(self.full, 'full-agent'),
+            {'version': 1, 'decision': 'confirm', 'reason': 'Real key'}, extra=self.as_token(self.full, 'full-agent'),
         )
         self.assertEqual(status, 403)
 

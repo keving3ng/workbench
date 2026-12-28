@@ -20,8 +20,9 @@ LEON_REVIEW_ACTION = 'Leon reviews'
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
     '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
-    '"task_id", "url", "kind" (one of ' + ', '.join(QUESTION_KINDS) + '), "recommendation", "options" (list)}; '
-    'optional "check_after"}. Send null to clear it.'
+    '"task_id", "url", "kind" (one of ' + ', '.join(QUESTION_KINDS) + '), "recommendation", "options" (list), '
+    '"condition"}; optional "check_after"}. A blocker needs check_after or one of resolution.task_id, '
+    'resolution.condition, resolution.user_action, resolution.options or resolution.url. Send null to clear it.'
 )
 
 FIRST_SHOWN = -62135510400

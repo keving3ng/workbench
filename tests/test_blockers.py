@@ -69,10 +69,8 @@ class Blockers(unittest.TestCase):
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a']*5),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=[' ','b']),
             self.blocker(owner='user',kind='hands_on',recommendation='x',options=['a'*201,'b']),
-            self.blocker(owner='agent',kind='hands_on'),
-            self.blocker(owner='agent',recommendation='x'),
-            self.blocker(owner='agent',options=['a','b']),
-            self.blocker(owner='user',confirmed_by='worker'),
+            self.blocker(owner='agent',kind='hands_on'), self.blocker(owner='agent',recommendation='x'),
+            self.blocker(owner='agent',options=['a','b']), self.blocker(owner='user',confirmed_by='worker'),
         ]
         for b in invalid:
             with self.subTest(blocker=b), self.assertRaises(Problem):

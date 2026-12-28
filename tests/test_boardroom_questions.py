@@ -34,9 +34,7 @@ class BoardroomQuestions(unittest.TestCase):
             'what': 'Rotate the Cloudflare key',
             'why': 'The old key is in a log',
             'recommendation': 'Rotate now',
-            'kind': 'access_or_login',
-            'task_id': self.ticket['id'],
-            'options': options('Rotate now', 'Wait'),
+            'kind': 'access_or_login', 'task_id': self.ticket['id'], 'options': options('Rotate now', 'Wait'),
             **overrides,
         }
 
@@ -342,14 +340,10 @@ class BoardroomQuestions(unittest.TestCase):
 
     def test_bench_309_invalid_questions_are_refused(self) -> None:
         invalid = [
-            self.body(kind='nonsense'),
-            self.body(options=options('only one')),
-            self.body(options=options(*['a'] * 5)),
+            self.body(kind='nonsense'), self.body(options=options('only one')), self.body(options=options(*['a'] * 5)),
             self.body(options=[{'label': ' '}, {'label': 'b'}]),
             self.body(options=[{'label': 'a', 'next': 'nowhere'}, {'label': 'b'}]),
-            self.body(options=options('a', 'a')),
-            self.body(recommendation=''),
-            self.body(task_id=''),
+            self.body(options=options('a', 'a')), self.body(recommendation=''), self.body(task_id=''),
             self.body(what=None),
         ]
         for body in invalid:

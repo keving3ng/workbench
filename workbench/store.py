@@ -647,6 +647,8 @@ class ReviewOutcome:
 
 RARE_AUDIT_TYPES = ('created', 'review', 'slate', 'schedule')
 AUDIT_METADATA_FIELDS = (
+    'operation',
+    'warnings',
     'machine',
     'coordinator',
     'model',
@@ -2336,6 +2338,15 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             ticket_format.save_details(db, (saved, task_id), ticket_schema.ACTIVITY, (fields, [], True))
         raise ticket_format.refusal(problems, saved)
 
+    def record_warnings(
+            self, db: sqlite3.Connection, target: tuple[str | None, str | None], actor: str,
+            warned: tuple[str, list[dict]]
+    ) -> list[dict]:
+        if warned[1]:
+            record = ticket_format.warning_record(target[0], *warned)
+            self.event(db, None, target[1], ticket_format.WARNING_EVENT, actor, record)
+        return warned[1]
+
     def store_context(self, db: sqlite3.Connection, key: str, values: dict) -> None:
         db.execute('UPDATE tasks SET context=?,links=? WHERE id=?',
                    (values['context'], json.dumps(values['links']), key))
@@ -2539,7 +2550,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 ),
             )
             return ticket_format.warned(
-                with_warnings(self.task(db,key), wait_warnings(data.get('blocker'), values['blocker'])), warnings)
+                with_warnings(self.task(db,key), wait_warnings(data.get('blocker'), values['blocker'])),
+                self.record_warnings(db, (key, project), actor, ('create_task', warnings)))
 
     def batch_create_tasks(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
         warnings = self.gate('batch_create_tasks', None, data, actor)
@@ -2590,6 +2602,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.validate_work_graph(db)
             wait_graph.refuse_cycle(db, [p['key'] for p in prepared], 'Cannot create this batch: ')
             created_items = [self.task(db, p['key']) for p in prepared]
+            self.record_warnings(db, (None, created_items[0]['project_id']), actor, ('batch_create_tasks', warnings))
             return ticket_format.warned({'items': created_items, 'count': len(prepared)}, warnings)
 
     def _batch_prepare_item(self, db: sqlite3.Connection, idx: int, raw_item: object, state: BatchState) -> None:
@@ -2954,6 +2967,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self._update_events(db, change, actor, now, outcome)
             result = self._update_result(db, change, actor, outcome)
             ticket_format.write_now(db, key, data, actor)
+            self.record_warnings(db, (key, old['project_id']), actor, ('update_task', warnings))
         return ticket_format.warned(result, warnings)
 
     def _update_values(
@@ -3719,6 +3733,7 @@ ORDER BY e.id DESC LIMIT ?""",
             self._claim_record(db, task, req, (reason, resumed))
             if action == 'release':
                 ticket_format.write_now(db, key, data, actor)
+                self.record_warnings(db, (key, task['project_id']), actor, ('release', warnings))
             result = self.task(db,key)
             if req.skipped_claim:
                 with_warnings(result, f'{req.skipped_claim} {SKIPPED_CLAIM_NOTE}')
@@ -4142,6 +4157,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
             )
             self.event(db,key,task['project_id'],'checkpoint',actor,json.dumps(checkpoint))
             ticket_format.write_now(db, key, data, actor)
+            self.record_warnings(db, (key, task['project_id']), actor, ('checkpoint', warnings))
             saved = self.task(db,key)
         return ticket_format.warned(saved, warnings)
 
@@ -4715,6 +4731,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 ticket_format.save_details(db, (event, task['id']), entry.kind,
                                            (entry.fields, entry.links, not warnings))
             ticket_format.write_now(db, task['id'], data, actor)
+            self.record_warnings(db, (task['id'], task['project_id']), actor, ('comment', warnings))
             saved = dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
         return ticket_format.warned(saved, warnings)
 
@@ -4928,7 +4945,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     def audit(self, query: dict) -> dict:
         event_type=query.get('event_type','')
         filters = {
-            '': '1',
+            '': "+e.kind!='schema_warning'",
+            'schema_warning': "e.kind='schema_warning'",
             'dispatch': "e.kind IN ('dispatch','dispatch_failed')",
             'activity': (
                 "e.kind IN ('comment','checkpoint') AND NOT EXISTS (SELECT 1 FROM events n WHERE n.task_id=e.task_id "
@@ -4976,7 +4994,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 WHERE (+e.kind IN \
 ('dispatch','dispatch_failed','comment','checkpoint','claim','claim_recovered','claim_resumed','claim_transferred',\
 'claim_expired_requeued','block_expired','release','created','review_decided','document_approve','document_answer','document_reject',\
-'document_request_changes','task_delivered','slate','schedule_triggered') OR
+'document_request_changes','task_delivered','slate','schedule_triggered',\
+'schema_warning') OR
                      (+e.kind='updated' AND json_valid(e.body) AND (json_type(e.body,'$.status') IS NOT NULL OR \
 json_type(e.body,'$.cancellation') IS NOT NULL)))
                 AND ("""
@@ -5008,6 +5027,8 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         ):
             item['metadata']['status']='cancelled'
         item.pop('body')
+        if item['kind'] == ticket_format.WARNING_EVENT:
+            item['task_id'] = metadata.get('task_id')
         item['elapsed_seconds']=None
         if item['kind']=='updated' and metadata.get('status')=='done':
             start = db.execute(

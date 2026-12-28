@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 49,
+  "mcp_schema_version": 50,
   "tools": {
     "agent_loop": {
       "additionalProperties": false,
@@ -56,7 +56,8 @@
             "review",
             "delivery",
             "slate",
-            "schedule"
+            "schedule",
+            "schema_warning"
           ],
           "type": "string"
         },
