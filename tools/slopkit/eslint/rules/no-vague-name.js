@@ -1,8 +1,3 @@
-// keg/no-vague-name: a variable, parameter, function, class or type may not have a filler name.
-//
-// Only names the author chose are checked. A property key (`{ data: ... }`, `interface Reply { data }`) is set by
-// the shape it belongs to, which is often someone else's API, so it is left alone. So is an import.
-
 const NAMED_BY_THE_AUTHOR = new Set(["Variable", "Parameter", "FunctionName", "ClassName", "CatchClause", "Type"]);
 
 function scopesUnder(scope) {
@@ -33,7 +28,6 @@ export const noVagueName = {
   },
   create(context) {
     const vagueNames = new Set(context.options[0].names);
-    // A class or function expression is defined in two scopes; report each name node once.
     const reported = new Set();
     const reportIfVague = (definition) => {
       const nameNode = definition.name;

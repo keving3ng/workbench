@@ -1,8 +1,3 @@
-"""`check --base <ref>`: the committed baseline may not be looser than the one on the base branch.
-
-This catches hand edits. Without it an agent could raise a count instead of fixing the code.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,13 +42,11 @@ def raised_entries(base: Baseline, head: Baseline, renames: dict[str, str]) -> l
 
 
 def dropped_rules(base: Baseline, head: Baseline) -> list[str]:
-    """A rule never leaves the baseline inside other work: the drop goes in the kit upgrade that removed the rule."""
     missing = sorted(set(base.rules) - set(head.rules))
     return [f"rule {rule} was removed from the rules list in {BASELINE_NAME}" for rule in missing]
 
 
 def _is_covered(root: Path, path: str, by_paths: tuple[str, ...]) -> bool:
-    """Whether a lint path is still linted: one of by_paths is, on disk, the same directory or a parent of it."""
     target = (root / path).resolve()
     return any((root / candidate).resolve() in (target, *target.parents) for candidate in by_paths)
 
@@ -66,7 +59,6 @@ def _language_scope_problems(root: Path, language: str, base: LintScope, head: L
 
 
 def scope_problems(root: Path, base: LintScope, head: LintScope) -> list[str]:
-    """Ways the head config lints less than the base config did. Linting more is always allowed."""
     problems = []
     for language in base.paths:
         problems.extend(_language_scope_problems(root, language, base, head))
@@ -86,7 +78,6 @@ def _config_problems(base_config: str, head_config: RepoConfig) -> list[str]:
 
 
 def base_problems(root: Path, ref: str, head: Baseline | None, head_config: RepoConfig) -> list[str]:
-    """Reasons the working tree's baseline, lint scope or lint config is looser than the base branch's."""
     commit = comparison_commit(root, ref)
     base_config = file_at(root, commit, CONFIG_NAME)
     if base_config is None:

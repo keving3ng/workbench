@@ -1,9 +1,3 @@
-"""The parts of slop.config.json that set what the keg rules allow: tickets, timers, layers, restricted APIs.
-
-Both the ESLint rules and the Python checkers read them. This module checks their shape, and under
-`check --base` reports any change to them, because loosening one is a way to make a finding disappear.
-"""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +17,6 @@ UNASSIGNED_ERROR = "error"
 
 @dataclass(frozen=True)
 class RuleSettings:
-    """The rule settings of a valid slop.config.json, as the Python checkers read them."""
 
     ticket_prefixes: tuple[str, ...] = ()
     timers_allow: tuple[str, ...] = ()
@@ -38,7 +31,6 @@ class RuleSettings:
 
 
 def settings_from(raw: dict[str, Any], prefixes: tuple[str, ...]) -> RuleSettings:
-    """Call after setting_problems returned nothing: the shapes are trusted here."""
     timers = raw.get("timers", {})
     return RuleSettings(
         ticket_prefixes=prefixes,
@@ -59,10 +51,6 @@ def _is_text_list(value: object) -> bool:
 
 
 def has_ticket(value: object, prefixes: tuple[str, ...]) -> bool:
-    """Whether the text holds a ticket id: a prefix, a dash and digits. With no prefixes nothing is a ticket id.
-
-    tests/fixtures/ticket-cases.json holds the verdicts this shares with eslint/rules/ticket.js.
-    """
     if not prefixes:
         return False
     pattern = r"\b(" + "|".join(re.escape(prefix) for prefix in prefixes) + r")-\d+\b"
@@ -113,7 +101,6 @@ def _timer_problems(timers: object) -> list[str]:
 
 
 def setting_problems(raw: dict[str, Any], prefixes: tuple[str, ...]) -> list[str]:
-    """What is wrong with the rule settings of a parsed slop.config.json; empty when they are usable."""
     problems = _timer_problems(raw.get("timers", {})) + _layer_problems(raw.get("layers", []))
     if raw.get("unassigned_files", "off") not in UNASSIGNED_CHOICES:
         problems.append(f"unassigned_files must be one of {', '.join(UNASSIGNED_CHOICES)}")
@@ -129,7 +116,6 @@ def _settings_of(text: str) -> dict[str, Any]:
 
 
 def changed_settings(base_text: str, head_text: str, config_name: str) -> list[str]:
-    """Rule settings that differ between two slop.config.json texts."""
     base, head = _settings_of(base_text), _settings_of(head_text)
     changed = [key for key in RULE_SETTING_KEYS if base.get(key) != head.get(key)]
     return [f"{key} in {config_name} changed ({CHANGE_ADVICE})" for key in changed]

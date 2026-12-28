@@ -1,9 +1,3 @@
-"""The kit's own Python checkers, SLOP001 to SLOP005: the same rules as the keg ESLint plugin, standard library only.
-
-SLOP001 comment-ticket, SLOP002 no-inline-suppression, SLOP003 no-bare-timers, SLOP004 import-boundary,
-SLOP005 restricted-api. Settings come from slop.config.json; the semantics are fixed by tests/fixtures/*-cases.json.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -21,17 +15,27 @@ NO_SUPPRESSION = "SLOP002"
 NO_BARE_TIMERS = "SLOP003"
 IMPORT_BOUNDARY = "SLOP004"
 RESTRICTED_API = "SLOP005"
-PYTHON_RULES = (COMMENT_TICKET, NO_SUPPRESSION, NO_BARE_TIMERS, IMPORT_BOUNDARY, RESTRICTED_API)
+NO_COMMENT = "SLOP006"
+PYTHON_RULES = (COMMENT_TICKET, NO_SUPPRESSION, NO_BARE_TIMERS, IMPORT_BOUNDARY, RESTRICTED_API, NO_COMMENT)
+NO_COMMENT_MESSAGE = (
+    "Code carries no comments or docstrings. Delete it. If it explains a choice, check the code is correct and fix "
+    "it if not; if the code needs explaining, rewrite it; a reason or shortcut goes on the ticket."
+)
 TIMER_NAMES = ("time.sleep", "asyncio.sleep", "threading.Timer", "signal.alarm", "sched")
 DYNAMIC_LOADERS = ("importlib.import_module", "importlib.__import__", "importlib.util")
 BUILTIN_IMPORT = "__import__"
 FIRST_LINE = 1
+SHEBANG = "#!"
 IMPORTS = (ast.Import, ast.ImportFrom)
 
 
 class Resolver(Protocol):
     def targets(self, file: str, node: ast.AST) -> list[str]:
-        """Repo files that an import statement in `file` loads."""
+        ...
+
+
+def no_comment_finding(path: str, line: int) -> Finding:
+    return Finding(path, line, NO_COMMENT, NO_COMMENT_MESSAGE)
 
 
 def marker_message(marker: str, prefixes: tuple[str, ...]) -> str:
@@ -59,6 +63,9 @@ def _comment_findings(path: str, source: str, tree: ast.AST | None, settings: Ru
                 "change that Kevin merges."
             )
             findings.append(Finding(path, line, NO_SUPPRESSION, message))
+    findings.extend(
+        no_comment_finding(path, line) for line, text in texts if not (line == FIRST_LINE and text.startswith(SHEBANG))
+    )
     return findings
 
 
@@ -144,7 +151,6 @@ def _restricted_findings(path: str, tree: ast.AST, settings: RuleSettings) -> li
 
 
 def _parse(source: str) -> ast.AST | None:
-    """None for a file Python cannot parse; ruff reports that as ruff/invalid-syntax."""
     try:
         return ast.parse(source)
     except (SyntaxError, ValueError):
@@ -152,7 +158,6 @@ def _parse(source: str) -> ast.AST | None:
 
 
 def check_source(path: str, source: str, settings: RuleSettings, resolver: Resolver) -> list[Finding]:
-    """Every SLOP finding in one Python file. `path` is relative to the repo root."""
     tree = _parse(source)
     findings = _comment_findings(path, source, tree, settings)
     if tree is None:

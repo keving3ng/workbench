@@ -1,5 +1,3 @@
-"""The check, baseline, report and fix commands. Each returns a process exit code."""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +21,7 @@ from sloplib.config import CONFIG_NAME, mark_baseline_retired
 from sloplib.findings import Counts, Finding, count_findings, total, totals_by_rule
 from sloplib.guidance import guidance_for
 from sloplib.manifest import verify_vendored
-from sloplib.runner import Context, autofix, collect_findings, enabled_rules
+from sloplib.runner import Context, autofix, collect_findings, enabled_rules, unparsed_paths, was_recorded_unparsed
 
 EXIT_OK = 0
 EXIT_PROBLEMS = 1
@@ -134,7 +132,12 @@ def run_baseline_tighten(context: Context) -> int:
     if baseline is None:
         print(f"no {BASELINE_NAME}: nothing to tighten")
         return EXIT_OK
-    counts = tightened_counts(baseline.counts, count_findings(collect_findings(context)))
+    findings = collect_findings(context)
+    baselined_unparsed = unparsed_paths(findings) & baseline.counts.keys()
+    kept = {path for path in baselined_unparsed if not was_recorded_unparsed(baseline.counts[path])}
+    for path in sorted(kept):
+        print(f"{path} does not parse: kept its baseline entries. Fix the parse error, then tighten again.")
+    counts = tightened_counts(baseline.counts, count_findings(findings), kept)
     before, after = total(baseline.counts), total(counts)
     if not counts:
         delete_baseline(context.root)
@@ -186,8 +189,10 @@ def run_baseline_rename(context: Context, old_path: str, new_path: str) -> int:
         raise BaselineError(f"{old_path} still exists. --rename is only for a file that moved, not a split.")
     if new_path in baseline.counts:
         raise BaselineError(f"{new_path} already has baseline entries; merging two files into one must be clean.")
-    current = count_findings(collect_findings(context))
-    counts = counts_after_rename(baseline.counts, current, old_path, new_path)
+    findings = collect_findings(context)
+    if new_path in unparsed_paths(findings) and not was_recorded_unparsed(baseline.counts[old_path]):
+        raise BaselineError(f"{new_path} does not parse, so its findings cannot be counted. Fix the parse error first.")
+    counts = counts_after_rename(baseline.counts, count_findings(findings), old_path, new_path)
     write_baseline(context.root, Baseline(context.kit_version, baseline.rules, counts))
     print(f"moved baseline entries from {old_path} to {new_path}: {total(baseline.counts)} -> {total(counts)}.")
     return EXIT_OK

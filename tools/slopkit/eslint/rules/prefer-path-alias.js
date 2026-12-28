@@ -1,5 +1,3 @@
-// keg/prefer-path-alias: a relative import whose target a tsconfig path alias covers must use the alias.
-
 import { aliasFor, resolveImport } from "./boundaries.js";
 import { importSourceVisitors } from "./import-sources.js";
 import { fileInRepo, kegSettings } from "./keg-settings.js";

@@ -1,5 +1,3 @@
-// What kegConfig passes to the keg rules as settings.keg (read from slop.config.json).
-
 import { repoRelativePath } from "./glob.js";
 
 const NO_SETTINGS = {

@@ -1,9 +1,8 @@
-// The `keg` ESLint plugin: the kit's own rules.
-
 import { commentTicket } from "./comment-ticket.js";
 import { importBoundary } from "./import-boundary.js";
 import { noBareTimers } from "./no-bare-timers.js";
 import { noBarrelReexport } from "./no-barrel-reexport.js";
+import { noComment } from "./no-comment.js";
 import { noInlineSuppression } from "./no-inline-suppression.js";
 import { noRepeatedString } from "./no-repeated-string.js";
 import { noSwallowedCatch } from "./no-swallowed-catch.js";
@@ -18,6 +17,7 @@ export const kegPlugin = {
     "import-boundary": importBoundary,
     "no-bare-timers": noBareTimers,
     "no-barrel-reexport": noBarrelReexport,
+    "no-comment": noComment,
     "no-inline-suppression": noInlineSuppression,
     "no-repeated-string": noRepeatedString,
     "no-swallowed-catch": noSwallowedCatch,

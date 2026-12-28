@@ -1,5 +1,3 @@
-// SLOP005 keg/restricted-api: a module or global listed in restricted_apis may only be used under its only_in paths.
-
 import { isAllowedHere, moduleMatches } from "./boundaries.js";
 import { dynamicLoadByGlobal, isRequireFactoryModule } from "./dynamic-load.js";
 import { globalReferences } from "./global-references.js";

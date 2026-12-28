@@ -1,9 +1,3 @@
-"""Rule id to "what to do instead". The kit table, with repo entries from slop.config.json on top.
-
-A key is a rule id, or a family: a prefix ending in `*` ("UP*") that covers every rule id starting with it.
-An exact entry wins over a family, and the longest family wins over a shorter one.
-"""
-
 from __future__ import annotations
 
 import json
@@ -16,8 +10,6 @@ MISSING_GUIDANCE = (
     "Fix the root cause in the code; do not suppress the rule or raise the baseline. "
     "(The kit has no specific guidance for {rule} yet.)"
 )
-# Guidance must name the root-cause fix. These are the ways a text can point at hiding the finding instead.
-# A negated sentence ("do not add a noqa") matches too: say what to do, not what to avoid.
 SUPPRESSION_ADVICE = (
     re.compile(
         r"\b(add|use|insert|put|write|append|leave|keep)\b[^.;]*"
@@ -47,7 +39,6 @@ def _family_entry(table: dict[str, str], rule: str) -> str | None:
 
 
 def entry_for(table: dict[str, str], rule: str) -> str | None:
-    """The table's guidance for a rule: its own entry, else its family's, else None."""
     return table.get(rule) or _family_entry(table, rule)
 
 
@@ -56,5 +47,4 @@ def guidance_for(table: dict[str, str], rule: str) -> str:
 
 
 def suggests_suppression(text: str) -> bool:
-    """Whether a guidance text points at hiding the finding: a suppression comment, an ignore list, the baseline."""
     return any(pattern.search(text) is not None for pattern in SUPPRESSION_ADVICE)

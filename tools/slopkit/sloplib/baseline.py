@@ -1,5 +1,3 @@
-"""The ratchet baseline: counts per file per rule that may only go down."""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +10,7 @@ BASELINE_NAME = "slop-baseline.json"
 
 
 class BaselineError(Exception):
-    """slop-baseline.json is unreadable or a baseline command was refused."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -78,7 +76,6 @@ def keys_of(counts: Counts) -> set[tuple[str, str]]:
 
 
 def mismatches(allowed: Counts, current: Counts) -> list[Mismatch]:
-    """Every (file, rule) whose current count differs from the baseline, in a stable order."""
     differing = []
     for path, rule in sorted(keys_of(allowed) | keys_of(current)):
         allowed_count = count_at(allowed, path, rule)
@@ -96,23 +93,21 @@ def from_pairs(pairs: dict[tuple[str, str], int]) -> Counts:
     return counts
 
 
-def tightened_counts(allowed: Counts, current: Counts) -> Counts:
-    """Lower each entry to the current count and drop zeros. Never raises or adds an entry."""
+def tightened_counts(allowed: Counts, current: Counts, kept: set[str]) -> Counts:
     pairs = {}
     for path, rule in keys_of(allowed):
-        pairs[(path, rule)] = min(count_at(allowed, path, rule), count_at(current, path, rule))
+        recorded = count_at(allowed, path, rule)
+        pairs[(path, rule)] = recorded if path in kept else min(recorded, count_at(current, path, rule))
     return from_pairs(pairs)
 
 
 def counts_with_rule(allowed: Counts, current: Counts, rule: str) -> Counts:
-    """The baseline plus the current counts of one newly enabled rule. Other rules are untouched."""
     pairs = {(path, other): count_at(allowed, path, other) for path, other in keys_of(allowed) if other != rule}
     pairs.update({(path, rule): count_at(current, path, rule) for path, found in keys_of(current) if found == rule})
     return from_pairs(pairs)
 
 
 def counts_after_rename(allowed: Counts, current: Counts, old_path: str, new_path: str) -> Counts:
-    """Move a renamed file's entries to its new path, capped at what the new path really has."""
     pairs = {(path, rule): count for path, per_rule in allowed.items() for rule, count in per_rule.items()}
     for rule, count in allowed.get(old_path, {}).items():
         del pairs[(old_path, rule)]

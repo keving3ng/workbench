@@ -1,11 +1,12 @@
-"""Hash manifest for a vendored kit copy: build it, and verify a copy against it."""
-
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import TypedDict
+
+from sloplib.gitread import tracked_paths
 
 MANIFEST_NAME = "MANIFEST.json"
 VERSIONS_NAME = "versions.json"
@@ -19,6 +20,8 @@ class Manifest(TypedDict):
 
 
 def sha256_of(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        return "not a regular file"
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(HASH_CHUNK_BYTES), b""):
@@ -35,16 +38,30 @@ def _is_ignored(relative: Path) -> bool:
     return any(part in IGNORED_DIR_NAMES for part in relative.parts)
 
 
+def _tracked_files(directory: Path) -> frozenset[str]:
+    resolved = directory.resolve()
+    if not any((ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents)):
+        return frozenset()
+    return frozenset(tracked_paths(resolved))
+
+
+def _is_listed_on_disk(path: Path, relative: Path) -> bool:
+    return path.is_symlink() or (path.is_file() and not _is_ignored(relative))
+
+
+def _walked_entries(directory: Path) -> set[str]:
+    pairs = ((path, path.relative_to(directory)) for path in directory.rglob("*"))
+    return {relative.as_posix() for path, relative in pairs if _is_listed_on_disk(path, relative)}
+
+
+def _committed_entries(directory: Path) -> set[str]:
+    return {name for name in _tracked_files(directory) if os.path.lexists(directory / name)}
+
+
 def list_files(directory: Path) -> list[str]:
-    """Every file under directory as a sorted posix path, without caches or the manifest."""
-    found = []
-    for path in directory.rglob("*"):
-        relative = path.relative_to(directory)
-        if not path.is_file() or _is_ignored(relative):
-            continue
-        if relative.as_posix() == MANIFEST_NAME:
-            continue
-        found.append(relative.as_posix())
+    found = _walked_entries(directory) | _committed_entries(directory)
+    if not (directory / MANIFEST_NAME).is_symlink():
+        found.discard(MANIFEST_NAME)
     return sorted(found)
 
 
@@ -76,7 +93,6 @@ def read_manifest(vendored_dir: Path) -> Manifest | None:
 
 
 def compare_files(expected: dict[str, str], actual: dict[str, str]) -> list[str]:
-    """Problems as 'kind: path' lines; an empty list means the two file sets are identical."""
     problems = []
     for relative in sorted(expected.keys() | actual.keys()):
         if relative not in actual:
@@ -89,7 +105,6 @@ def compare_files(expected: dict[str, str], actual: dict[str, str]) -> list[str]
 
 
 def verify_vendored(vendored_dir: Path) -> list[str]:
-    """Check a vendored copy against its own manifest. Works offline."""
     manifest = read_manifest(vendored_dir)
     if manifest is None:
         return [f"missing: {MANIFEST_NAME}"]

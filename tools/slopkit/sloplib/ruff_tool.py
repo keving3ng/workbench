@@ -1,5 +1,3 @@
-"""Ruff adapter: findings, the list of enabled rules, and autofix. Ruff is a dev-only binary at the pinned version."""
-
 from __future__ import annotations
 
 import re
@@ -15,9 +13,7 @@ SYNTAX_ERROR_RULE = "ruff/invalid-syntax"
 RUNNER_RULES = (SYNTAX_ERROR_RULE,)
 RUFF_SYNTAX_CODES = (None, "", "invalid-syntax")
 ENABLED_BLOCK = re.compile(r"^linter\.rules\.enabled = \[\n(.*?)^\]", re.MULTILINE | re.DOTALL)
-# A noqa comment must not hide a finding from the ratchet: legacy findings live in the baseline instead.
 LINT_FLAGS = ("check", "--output-format", "json", "--ignore-noqa")
-# Everything after this is a path, even if a path in slop.config.json were to look like an option.
 END_OF_OPTIONS = "--"
 RULE_CODE = re.compile(r"\(([A-Z]+[0-9]+)\),?\s*$", re.MULTILINE)
 
@@ -30,7 +26,6 @@ def _path_ruff_version() -> str | None:
 
 
 def command(versions: dict[str, Any]) -> list[str]:
-    """The pinned ruff: the one on PATH when its version matches, otherwise through uvx."""
     pinned = str(versions["tools"]["ruff"])
     found = _path_ruff_version()
     if found == pinned:
@@ -59,7 +54,6 @@ def lint(root: Path, paths: tuple[str, ...], versions: dict[str, Any]) -> list[F
 
 
 def enabled_rules(root: Path, paths: tuple[str, ...], versions: dict[str, Any]) -> set[str]:
-    """Rule codes ruff reports as enabled for the configured paths, plus the runner's own ids."""
     shown = run_tool([*command(versions), "check", "--show-settings", END_OF_OPTIONS, *paths], root, NAME)
     block = ENABLED_BLOCK.search(shown.stdout)
     if shown.returncode != 0 or block is None:

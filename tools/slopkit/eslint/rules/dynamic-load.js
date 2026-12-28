@@ -1,6 +1,3 @@
-// Ways to load a module that hide its name from the import checks: require(name), an aliased require,
-// module.require and createRequire. Each returns the short name of what was used, or null when the load is readable.
-
 import { moduleMatches } from "./boundaries.js";
 import { isStringLiteral } from "./import-sources.js";
 
@@ -32,7 +29,6 @@ export function dynamicLoadByGlobal(identifier) {
   return identifier.name === MODULE_MODULE ? moduleObjectUse(identifier) : null;
 }
 
-// node:module exports createRequire, which builds a require the checks cannot follow.
 export function isRequireFactoryModule(source) {
   return moduleMatches(MODULE_MODULE, source);
 }

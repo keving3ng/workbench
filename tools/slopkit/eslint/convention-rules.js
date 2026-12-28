@@ -1,7 +1,3 @@
-// The rule settings behind conventions.md. Every rule is an error: legacy code is
-// handled by the ratchet baseline in slop.py, never by lowering a severity here.
-// slopkit/conventions-map.json says which convention each rule enforces.
-
 const ERROR = "error";
 
 const MAX_FUNCTION_LINES = 60;
@@ -15,12 +11,9 @@ const ALLOWED_NUMBERS = [-1, 0, 1, 2];
 const VAGUE_NAMES = ["data", "info", "tmp", "obj", "handle", "check", "process", "fetchData"];
 const COUNTED_LINES = { skipBlankLines: true, skipComments: true };
 const REACT_BASE_CLASS = "/^(Component|PureComponent)$/";
-// React has no hook for catching render errors, so a class with one of these methods is allowed.
 const NOT_AN_ERROR_BOUNDARY = ":not(:has(MethodDefinition[key.name=/^(componentDidCatch|getDerivedStateFromError)$/]))";
 const CLASS_COMPONENT_MESSAGE = "Class components are not allowed. Write a function component and use hooks for state.";
-// node:test awaits the promises that test() and describe() return, so a test file does not have to.
 const NODE_TEST_CALLS = { from: "package", package: "node:test", name: ["test", "it", "describe", "suite"] };
-// The strict preset also bans numbers in template literals. `${count} items` is plain, so numbers are allowed.
 const TEMPLATE_VALUES = {
   allowAny: false,
   allowBoolean: false,
@@ -100,6 +93,7 @@ const errorHandlingRules = {
 
 const kegRules = {
   "keg/comment-ticket": ERROR,
+  "keg/no-comment": ERROR,
   "keg/no-inline-suppression": ERROR,
   "keg/no-bare-timers": ERROR,
   "keg/no-swallowed-catch": ERROR,
@@ -120,8 +114,6 @@ export const conventionRules = {
   ...kegRules,
 };
 
-// Test files state literal inputs and expected values, and nest describe/it callbacks.
-// Their test doubles implement async interfaces without awaiting anything, so require-await is off there.
 export const testFileRules = {
   "@typescript-eslint/no-magic-numbers": "off",
   "@typescript-eslint/require-await": "off",

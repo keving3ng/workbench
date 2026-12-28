@@ -1,5 +1,3 @@
-"""Red/green proof: the same command fails on the parent commit and passes on the current tree."""
-
 from __future__ import annotations
 
 import shutil
@@ -9,10 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NODE_MODULES = "node_modules"
+NOT_EXECUTABLE_EXIT = 126
+NOT_FOUND_EXIT = 127
+NOT_STARTED_EXITS = frozenset({NOT_EXECUTABLE_EXIT, NOT_FOUND_EXIT})
 
 
 class RedGreenError(Exception):
-    """The parent commit could not be checked out for the red run."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -23,8 +24,12 @@ class RedGreen:
     green_output: str
 
     @property
+    def red_started(self) -> bool:
+        return self.red_exit not in NOT_STARTED_EXITS
+
+    @property
     def proven(self) -> bool:
-        return self.red_exit != 0 and self.green_exit == 0
+        return self.red_started and self.red_exit != 0 and self.green_exit == 0
 
 
 def run_captured(command: list[str], cwd: Path) -> tuple[int, str]:
@@ -32,7 +37,7 @@ def run_captured(command: list[str], cwd: Path) -> tuple[int, str]:
         merged_output = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
         done = subprocess.run(command, cwd=cwd, text=True, check=False, **merged_output)
     except OSError as error:
-        return 127, f"could not start {command[0]}: {error}\n"
+        return NOT_FOUND_EXIT, f"could not start {command[0]}: {error}\n"
     return done.returncode, done.stdout
 
 
@@ -41,7 +46,6 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _carry_over(root: Path, worktree: Path, keep: list[str]) -> None:
-    """Copy the named files (the new test) into the parent checkout, and reuse installed node_modules."""
     for relative in keep:
         source = (root / relative).resolve()
         if root not in source.parents or not source.is_file():

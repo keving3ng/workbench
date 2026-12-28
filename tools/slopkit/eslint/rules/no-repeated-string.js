@@ -1,5 +1,3 @@
-// keg/no-repeated-string: the same string literal three or more times in a file is a magic string.
-
 const REPEAT_LIMIT = 3;
 const MIN_LENGTH = 2;
 const MODULE_SOURCE_PARENTS = new Set(["ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration", "ImportExpression"]);

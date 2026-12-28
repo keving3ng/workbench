@@ -1,5 +1,3 @@
-// keg/no-barrel-reexport: an index file may not re-export from other files.
-
 import path from "node:path";
 
 const INDEX_FILE = /^index\.[cm]?[jt]sx?$/;

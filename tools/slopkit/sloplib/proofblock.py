@@ -1,11 +1,8 @@
-"""The `## Proof` block: its lines, and the validator for a block pasted into a ticket."""
-
 from __future__ import annotations
 
 HEADER = "## Proof"
 NOT_APPLICABLE = "n/a:"
 LINE_NAMES = ("change", "slop", "tests", "red/green", "ui", "live", "not verified")
-# Lines that may not be "n/a" for a kind of change. Every line must be present for every kind.
 REQUIRED_BY_CHANGE_TYPE = {
     "code": ("change", "slop", "tests"),
     "fix": ("change", "slop", "tests", "red/green"),
@@ -15,7 +12,6 @@ REQUIRED_BY_CHANGE_TYPE = {
 
 
 def render(lines: dict[str, list[str]]) -> str:
-    """The block as text. A name with several values (two test commands) gets one line per value."""
     rendered = [HEADER]
     for name in LINE_NAMES:
         rendered.extend(f"{name}: {value}" for value in lines[name])
@@ -46,7 +42,6 @@ def _line_problems(block: list[str], name: str, must_apply: bool) -> list[str]:
 
 
 def validate(text: str, change_types: list[str]) -> list[str]:
-    """Problems with a Proof block; an empty list means it follows the convention."""
     block = _block_lines(text)
     if block is None:
         return [f"no `{HEADER}` header"]

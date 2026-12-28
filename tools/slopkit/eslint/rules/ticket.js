@@ -1,5 +1,3 @@
-// A ticket id is one of the repo's ticket_prefixes, a dash and a number: BULLPEN-12. "UTF-8" is not one.
-
 const NEVER_MATCHES = /(?!)/;
 const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 

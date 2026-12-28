@@ -1,35 +1,32 @@
-"""Run the kit's own checkers over a repo: SLOP001 to SLOP005 on Python files, SLOP001 on shell, YAML, Dockerfiles."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
-from sloplib import linecheck, pychecks
+from sloplib import linecheck, linecomments, pychecks
 from sloplib.config import RepoConfig
 from sloplib.findings import Finding
 from sloplib.pymodules import ModuleResolver
 from sloplib.repofiles import is_under, repo_files
 
 PYTHON_SUFFIX = ".py"
-LINE_RULES = (pychecks.COMMENT_TICKET,)
+LINE_RULES = (pychecks.COMMENT_TICKET, pychecks.NO_COMMENT)
 
 
 def _read(root: Path, path: str) -> str:
-    """Undecodable bytes are replaced: a comment check must not crash on one odd file."""
     return (root / path).read_text(encoding="utf-8", errors="replace")
 
 
 def _line_findings(root: Path, path: str, config: RepoConfig) -> list[Finding]:
     prefixes = config.rules.ticket_prefixes
-    found = linecheck.unticketed_markers(_read(root, path), prefixes)
-    return [
+    text = _read(root, path)
+    banned = [pychecks.no_comment_finding(path, line) for line, _ in linecomments.comments(path, text)]
+    return banned + [
         Finding(path, line, pychecks.COMMENT_TICKET, pychecks.marker_message(marker, prefixes))
-        for line, marker in found
+        for line, marker in linecheck.unticketed_markers(text, prefixes)
     ]
 
 
 def other_file_findings(root: Path, config: RepoConfig) -> list[Finding]:
-    """SLOP001 in every shell, YAML and Dockerfile of the repo, whatever languages the config lints."""
     findings: list[Finding] = []
     for path in repo_files(root):
         if linecheck.is_line_checked(path):

@@ -1,6 +1,3 @@
-// Layer and restricted-API semantics, shared with the Python checkers.
-// slopkit/tests/fixtures/boundary-cases.json is the contract: every implementation must give those verdicts.
-
 import path from "node:path";
 
 import { matchesAnyGlob } from "./glob.js";
@@ -15,13 +12,11 @@ function globsOf(value) {
   return Array.isArray(value) ? value : [value];
 }
 
-// Layer globs match without regard to letter case: src/Web and src/web are the same directory on macOS and Windows.
 function inLayer(relativePath, layer) {
   const globs = globsOf(layer.files).map((glob) => glob.toLowerCase());
   return matchesAnyGlob(relativePath.toLowerCase(), globs);
 }
 
-// A file belongs to the first layer whose `files` matches it.
 export function layerOf(relativePath, layers) {
   return layers.find((layer) => inLayer(relativePath, layer)) ?? null;
 }
@@ -31,7 +26,6 @@ function withoutExtension(target) {
   return extension === undefined ? target : target.slice(0, -extension.length);
 }
 
-// An import names a file without its extension, or a directory. These are the files it can mean.
 export function importCandidates(target) {
   const stem = withoutExtension(target);
   return [target, ...SOURCE_EXTENSIONS.map((extension) => stem + extension), ...INDEX_FILES.map((index) => target + index)];
@@ -67,8 +61,6 @@ function longestFirst(aliases, key) {
   return [...aliases].sort((left, right) => right[key].length - left[key].length);
 }
 
-// The repo-relative path an import points at, or null for a package or a path outside the repo.
-// Aliases are tsconfig `paths` entries as { pattern: "@lib/*", target: "src/lib/*" }; the longest pattern wins.
 export function resolveImport(fromFile, specifier, aliases) {
   if (isRelative(specifier)) {
     return resolveRelative(fromFile, specifier);
@@ -90,7 +82,6 @@ function aliasedForm(target, alias) {
   return target.startsWith(targetPrefix) ? alias.pattern.replace(WILDCARD, target.slice(targetPrefix.length)) : null;
 }
 
-// The alias spelling of a repo-relative path, or null when no alias covers it. The longest target wins.
 export function aliasFor(target, aliases) {
   for (const alias of longestFirst(aliases, "target")) {
     const aliased = aliasedForm(target, alias);
@@ -101,7 +92,6 @@ export function aliasFor(target, aliases) {
   return null;
 }
 
-// "allowed", "denied", or "unassigned" when the importing file or the target is in no layer.
 export function importVerdict(fromLayer, targetLayer) {
   if (fromLayer === null || targetLayer === null) {
     return "unassigned";
@@ -114,7 +104,6 @@ function withoutNodeScheme(name) {
   return name.startsWith(NODE_SCHEME) ? name.slice(NODE_SCHEME.length) : name;
 }
 
-// A restricted module matches itself and its subpaths, with or without "node:".
 export function moduleMatches(match, source) {
   const wanted = withoutNodeScheme(match);
   const actual = withoutNodeScheme(source);

@@ -1,8 +1,3 @@
-"""SLOP010: the repo's tsconfig must have strict mode on, with no strict-family flag switched back off.
-
-Each option is resolved the way tsc does: the nearest config in the `extends` chain that sets it wins.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +25,6 @@ STRICT_FAMILY = (
 
 
 def _string_end(text: str, start: int) -> int:
-    """Index just past the JSON string that opens at start."""
     index = start + 1
     while index < len(text) and text[index] != '"':
         index += 2 if text[index] == "\\" else 1
@@ -46,7 +40,6 @@ def _comment_end(text: str, start: int) -> int:
 
 
 def strip_jsonc(text: str) -> str:
-    """Remove // and /* */ comments and trailing commas, leaving string contents alone."""
     pieces: list[str] = []
     plain: list[str] = []
     index = 0
@@ -89,7 +82,6 @@ def _extends_list(config: dict[str, Any]) -> list[str]:
 
 
 def option_setting(path: Path, root: Path, option: str, depth: int = 0) -> bool | None:
-    """The effective boolean compilerOptions value, or None when no readable config sets it."""
     config = _read(path)
     if config is None or depth > MAX_EXTENDS_DEPTH:
         return None

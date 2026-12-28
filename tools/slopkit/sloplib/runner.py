@@ -1,5 +1,3 @@
-"""Gather findings and enabled rules from every tool the repo's config turns on."""
-
 from __future__ import annotations
 
 import json
@@ -12,6 +10,8 @@ from sloplib.config import RepoConfig, load_config
 from sloplib.findings import Finding, is_vendored_kit
 from sloplib.guidance import load_guidance
 from sloplib.manifest import VERSIONS_NAME
+
+PARSE_RULES = (eslint_tool.PARSE_ERROR_RULE, ruff_tool.SYNTAX_ERROR_RULE)
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,6 @@ def load_context(root: Path, kit_dir: Path) -> Context:
 
 
 def collect_findings(context: Context) -> list[Finding]:
-    """Every finding in the repo, sorted. The vendored kit itself is guarded by self-check, not linted."""
     config = context.config
     findings: list[Finding] = []
     if config.ts_paths is not None:
@@ -45,6 +44,14 @@ def collect_findings(context: Context) -> list[Finding]:
         findings.extend(slopchecks.python_findings(context.root, config))
     findings.extend(slopchecks.other_file_findings(context.root, config))
     return sorted(finding for finding in findings if not is_vendored_kit(finding))
+
+
+def unparsed_paths(findings: list[Finding]) -> set[str]:
+    return {finding.path for finding in findings if finding.rule in PARSE_RULES}
+
+
+def was_recorded_unparsed(recorded: dict[str, int]) -> bool:
+    return any(rule in recorded for rule in PARSE_RULES)
 
 
 def enabled_rules(context: Context) -> set[str]:
