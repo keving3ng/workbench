@@ -155,7 +155,7 @@ def kevin_block_at(db: sqlite3.Connection, task_id: str) -> int:
         db, task_id,
         "kind IN ('created','updated','release') "
         f"AND (json_extract(body,'$.status') IN ('blocked','{WAITING_STATUS}') "
-        "OR json_type(body,'$.blocker')='object')",
+        "OR json_type(body,'$.blocker')='object' OR json_type(body,'$.waiting')='object')",
     )
     due = db.execute(
         "SELECT max(id) FROM events WHERE task_id=? AND kind=? AND json_extract(body,'$.owner')=? "
@@ -181,14 +181,6 @@ def held_at(db: sqlite3.Connection, task_id: str) -> int:
 
 def kevin_said_at(db: sqlite3.Connection, task_id: str) -> int:
     lifted = lifted_at(db, task_id)
-    owners = ','.join('?' * len(USER_OWNERS))
-    parked = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor!=? AND json_valid(body) "
-        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})",
-        (task_id, lifted, HUMAN_ACTOR, *USER_OWNERS),
-    ).fetchone()
-    if parked is None:
-        return 0
     commented = db.execute(
         "SELECT max(id) FROM events WHERE task_id=? AND id>? AND actor=? AND kind='comment' "
         "AND body NOT LIKE 'Kevin decided:%' AND body NOT LIKE 'Kevin: done%'",

@@ -40,8 +40,7 @@ class AgentCloseBench375(unittest.TestCase):
 
     def test_close_needs_the_mac_token_live_record_and_a_passing_review(self) -> None:
         key = self.held()
-        with self.assertRaises(Problem):
-            self.close(key)
+        self.assertRaises(Problem, self.close, key)
         self.go_live(key)
         cases = [('other agent', {'actor': 'bullpen', 'verified': 'bullpen'}), ('no token', {'verified': None}),
                  ('failed review', {'proof': self.proof(verdict='fail')}),
@@ -57,13 +56,11 @@ class AgentCloseBench375(unittest.TestCase):
 
     def test_reported_answer_closes_wont_do_but_is_never_kevins_decision(self) -> None:
         key = self.held()
-        with self.assertRaises(Problem):
-            self.close(key, outcome='wont_do', proof=None)
+        self.assertRaises(Problem, self.close, key, outcome='wont_do', proof=None)
         answer = self.report(key)
         self.assertEqual(self.store.detail(key)['decisions'], [])
-        with self.assertRaises(Problem):
-            self.store.update_task(key, {'version': self.store.detail(key)['version'], 'status': 'done',
-                                         'result': 'x'}, MAC, '')
+        done = {'version': self.store.detail(key)['version'], 'status': 'done', 'result': 'x'}
+        self.assertRaises(Problem, self.store.update_task, key, done, MAC, '')
         closed = self.close(key, outcome='wont_do', proof=None, answer_id=answer)
         self.assertEqual((closed['status'], closed['cancellation']['resolution']), ('cancelled', 'wont_do'))
         mine, sent = self.held(), {'status': 'review', 'review_reason': 'security_close', 'result': 'x'}
@@ -82,14 +79,13 @@ class AgentCloseBench375(unittest.TestCase):
                 self.close(key, **stale)
         self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
 
-    def apply(self, key: str, step: object) -> None:
+    def apply(self, key: str, step: object) -> object:
         if callable(step):
-            step(key)
-            return
+            return step(key)
         actor, change = step
         free = actor == 'human' or change == {'status': 'ready'}
         token = '' if free else self.store.claim({}, actor, key)['claim_token']
-        self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
+        return self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
 
     def test_bench_390_claims_children_implementers_and_waits_kevin_set_block_but_agent_parks_do_not(self) -> None:
         claimed, own, parent, built = [self.held(labels=[]) for _ in range(4)]
@@ -126,12 +122,16 @@ class AgentCloseBench375(unittest.TestCase):
                 self.assertRaises(Problem, self.close, key, **stale)
                 said = {'answer_id': self.report(key)} if name in waits else {}
                 self.assertEqual(self.close(key, **said)['status'], 'done')
-        for late in (lambda key: self.store.comment(key, {'body': 'No'}, 'human'), ('human', {'labels': ['hold']})):
-            key = self.held(labels=[])
-            self.apply(key, park)
+        no, extended = lambda key: self.store.comment(key, {'body': 'No'}, 'human'), {**due, 'check_after': 3e9}
+        hold, extend = ('human', {'labels': ['hold']}), ('human', {'waiting': extended})
+        for labels, first, late in (([], park, no), ([], park, hold), (['On Hold'], lambda key: None, no),
+                                    ([], ('codex', trial[1]), extend)):
+            key = self.held(labels=labels)
+            self.go_live(key), self.apply(key, first)
             older = self.report(key)
-            self.apply(key, late), self.go_live(key)
+            self.apply(key, late)
             self.assertRaises(Problem, self.close, key, answer_id=older)
+            self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
 
 
 if __name__ == '__main__':
