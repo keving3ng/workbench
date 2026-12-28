@@ -485,6 +485,15 @@ coordinator claims it and reads `waiting.metric`), or to `blocked` with a user-o
 
 `completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.
 
+### Kevin's hold (BENCH-309)
+
+A run Kevin stops, or a start he denies, is a hold on the ticket: it is `blocked`, `kevin_hold` names who recorded it, and no agent write or sweep moves it or rewrites its blocker. Placing or lifting one needs Kevin: his web sign-in, or a `boardroom_approve` token with his Telegram id.
+
+- `POST /api/boardroom/holds` `{task_id, reason, action?, telegram_user_id}`: blocks the ticket, ends any claim, and records the hold. Repeating it changes nothing.
+- `POST /api/boardroom/holds/lift` `{task_id, version, telegram_user_id}`: removes the hold and leaves the ticket `blocked`, so the caller then moves it.
+
+Kevin moving the ticket in the web UI, or marking it done there, also lifts the hold.
+
 ## Usage rows (BENCH-237)
 
 Bullpen reports one Claude usage row per attempt (session) and ticket, or per SDK turn with no ticket, to

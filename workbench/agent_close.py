@@ -6,6 +6,7 @@ import time
 from workbench.blockers import COMMIT_PATTERN
 from workbench.boardroom import task_decisions
 from workbench.errors import require, require_choice, require_current_version, string
+from workbench.kevin_hold import is_held, refuse_held_change
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
 from workbench.sent_back import sent_back_at
@@ -329,6 +330,8 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, record: dict, actor: str
     ) -> str:
         key, now = task['id'], time.time()
+        if is_held(db, key):
+            refuse_held_change(actor)
         status = 'done' if outcome == 'done' else 'cancelled'
         result = '\n\n'.join(part for part in (task['result'], close_summary(outcome, record)) if part)
         cancellation = None

@@ -69,7 +69,7 @@ class TaskWriter(Protocol):
 def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: TaskWriter) -> None:
     rows = db.execute(
         "SELECT t.id,t.status,t.labels,t.blocker FROM tasks t WHERE t.project_id=? AND t.status IN ('ready','blocked')"
-        f" AND {not_open_question_sql('t.id')}",
+        f" AND t.kevin_hold IS NULL AND {not_open_question_sql('t.id')}",
         (project,),
     ).fetchall()
     for row in rows:

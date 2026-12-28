@@ -675,6 +675,25 @@ def reported_approver_of(body: dict) -> str | None:
     return value
 
 
+def require_kevin_for_hold(c: RouteContext, body: dict) -> None:
+    telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
+    require(
+        c.human_session or (telegram_user_id is not None and is_kevin_telegram(telegram_user_id)),
+        'Placing or lifting Kevin\'s hold needs Kevin: his web sign-in, or the approve token with his Telegram id', 403)
+
+
+def place_kevin_hold(c: RouteContext) -> Response:
+    body = c.body()
+    require_kevin_for_hold(c, body)
+    return ok(c.store.place_kevin_hold(body, c.actor))
+
+
+def lift_kevin_hold(c: RouteContext) -> Response:
+    body = c.body()
+    require_kevin_for_hold(c, body)
+    return ok(c.store.lift_kevin_hold(body, c.actor))
+
+
 def review_task(c: RouteContext) -> Response:
     return ok(c.store.review_task(c.params['id'], c.body(), c.actor, human=c.human_session))
 
@@ -929,6 +948,8 @@ ROUTES = (
         server_only=True, capability='boardroom_approve',
     ),
     route('POST', '/api/boardroom/decisions', record_decision),
+    route('POST', '/api/boardroom/holds', place_kevin_hold, server_only=True, capability='boardroom_approve'),
+    route('POST', '/api/boardroom/holds/lift', lift_kevin_hold, server_only=True, capability='boardroom_approve'),
     route('POST', '/api/tasks/{id}/user-action-done', complete_user_action, server_only=True),
     route('POST', '/api/tasks/{id}/dispatches', record_dispatch),
     route('POST', '/api/tasks/{id}/delivery', record_delivery),

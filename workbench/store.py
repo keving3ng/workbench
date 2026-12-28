@@ -124,6 +124,7 @@ from workbench.errors import (
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
+from workbench.kevin_hold import ensure_kevin_hold_column, hold_blocker, hold_record, refuse_held_change
 from workbench.kevin_list import OFF_KEVIN_LIST, WAIT_LIFTED, left_kevins_list, lifted_body, recorded_reason
 from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -794,6 +795,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
     item.setdefault('context', '')
     item['links'] = json.loads(item.get('links') or '[]')
     item['blocker'] = json.loads(item['blocker']) if item.get('blocker') else None
+    item['kevin_hold'] = json.loads(item['kevin_hold']) if item.get('kevin_hold') else None
     item['model_selection'] = json.loads(item['model_selection']) if item.get('model_selection') else None
     item['cancellation'] = json.loads(item['cancellation']) if item.get('cancellation') else None
     item['waiting'] = json.loads(item['waiting']) if item.get('waiting') else None
@@ -869,6 +871,7 @@ class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
             self._migrate_priorities(db, previous_schema_version)
             self._migrate_completed_at(db)
             self._migrate_task_extras(db)
+            ensure_kevin_hold_column(db)
             self._migrate_schedules(db)
             ensure_runner_tables(db)
             ensure_restart_table(db)
@@ -1436,6 +1439,40 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def approve_ask_from_telegram(self, request: AskResolution, telegram_user_id: str) -> dict:
         return self.record_ask_resolution(request, telegram_user_id)
+
+    def place_kevin_hold(self, data: dict, actor: str) -> dict:
+        blocker = hold_blocker(data)
+        with self.transaction() as db:
+            task = self.task(db, string(data, 'task_id', required=True, limit=100).upper())
+            key = task['id']
+            require(task['status'] not in TERMINAL, f'{key} is {task["status"]}, so there is nothing to hold', 409)
+            if task['kevin_hold']:
+                return task
+            question_id = open_question_id(db, key)
+            if question_id is not None:
+                reason = 'Kevin stopped the ticket'
+                self.close_question(db, question_id, QuestionClosure(actor, f'Question {question_id} withdrawn: '
+                                                                    f'{reason}', reason))
+            now = time.time()
+            columns = {'blocker': json.dumps(blocker, sort_keys=True), 'kevin_hold': hold_record(actor, now)}
+            self.change_status(db, key, StatusChange('blocked', actor, now, columns))
+            self.event(db, key, task['project_id'], 'updated', actor, json.dumps(
+                {'status': 'blocked', 'blocker': blocker, 'previous_blocker': task['blocker'], 'kevin_hold': True}))
+            return self.task(db, key)
+
+    def lift_kevin_hold(self, data: dict, actor: str) -> dict:
+        with self.transaction() as db:
+            task = self.task(db, string(data, 'task_id', required=True, limit=100).upper())
+            if not task['kevin_hold']:
+                return task
+            require_current_version(data.get('version'), task['version'])
+            now = time.time()
+            db.execute(
+                'UPDATE tasks SET kevin_hold=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?',
+                (now, actor, task['id']),
+            )
+            self.event(db, task['id'], task['project_id'], 'kevin_hold_lifted', actor, '{}')
+            return self.task(db, task['id'])
 
     def file_question(self, body: dict, actor: str, bearer_id: str, bearer_agent: str, claim_token: str) -> dict:
         require(bearer_id != '', 'Filing a question needs a bearer token', 403)
@@ -3015,8 +3052,13 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
-        old = db.execute('SELECT status,completed_at,cancellation FROM tasks WHERE id=?', (key,)).fetchone()
+        old = db.execute('SELECT status,completed_at,cancellation,kevin_hold FROM tasks WHERE id=?', (key,)).fetchone()
         columns = status_columns(old['status'], old['completed_at'], change)
+        if old['kevin_hold']:
+            if change.status != 'blocked' or 'blocker' in change.columns:
+                refuse_held_change(change.actor)
+            if change.status != 'blocked':
+                columns['kevin_hold'] = None
         assignments = ','.join(f'{name}=?' for name in columns)
         db.execute(
             f'UPDATE tasks SET {assignments},version=version+? WHERE id=?',
@@ -3097,6 +3139,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
         values['blocker'] = None if values['status'] == WAITING_STATUS else stored_blocker or values['blocker']
+        if old['kevin_hold'] and (values['status'] != 'blocked' or values['blocker'] != old['blocker']):
+            refuse_held_change(actor)
         if not stored_blocker:
             claim_holder = old['claim_owner'] == actor and old['claim_active']
             waiting_as = old['blocker'] if old['status'] == 'blocked' else None
@@ -3679,7 +3723,7 @@ ORDER BY e.id DESC LIMIT ?""",
 
     def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
         rows = db.execute(
-            "SELECT id FROM tasks WHERE status='blocked' AND (id IN (SELECT task_id FROM "
+            "SELECT id FROM tasks WHERE status='blocked' AND kevin_hold IS NULL AND (id IN (SELECT task_id FROM "
             "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
             (key, key),
         ).fetchall()

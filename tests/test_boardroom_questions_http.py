@@ -57,6 +57,34 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
     def as_token(self, token: dict, agent: str) -> dict:
         return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
 
+    def hold(self, token: dict, agent: str, telegram_id: str | None, path: str = '/api/boardroom/holds') -> int:
+        body = {'task_id': self.ticket['id'], 'reason': 'Run stopped: no',
+                'version': self.store.detail(self.ticket['id'])['version']}
+        if telegram_id is not None:
+            body['telegram_user_id'] = telegram_id
+        return self.call('POST', path, body, extra=self.as_token(token, agent))[0]
+
+    def test_bench_309_only_kevins_approve_token_places_and_lifts_a_hold(self) -> None:
+        refused = [(self.filer, 'filer-agent', KEVIN_TELEGRAM_ID), (self.full, 'full-agent', KEVIN_TELEGRAM_ID),
+                   (self.reviewer, 'reviewer-agent', KEVIN_TELEGRAM_ID), (self.approver, 'approver-agent', None),
+                   (self.approver, 'approver-agent', '1')]
+        for token, agent, telegram_id in refused:
+            with self.subTest(place=agent, telegram_id=telegram_id):
+                self.assertEqual(self.hold(token, agent, telegram_id), 403)
+        self.assertEqual(self.hold(self.approver, 'approver-agent', KEVIN_TELEGRAM_ID), 200)
+        held = self.store.detail(self.ticket['id'])
+        self.assertEqual((held['status'], held['blocker']['resolution']['owner'], held['claim_owner']),
+                         ('blocked', 'user', None))
+        self.assertEqual(held['kevin_hold']['placed_by'], 'approver-agent')
+        for token, agent, telegram_id in refused:
+            with self.subTest(lift=agent, telegram_id=telegram_id):
+                self.assertEqual(self.hold(token, agent, telegram_id, '/api/boardroom/holds/lift'), 403)
+        lift = '/api/boardroom/holds/lift'
+        self.assertEqual(self.hold(self.approver, 'approver-agent', KEVIN_TELEGRAM_ID, lift), 200)
+        self.assertIsNone(self.store.detail(self.ticket['id'])['kevin_hold'])
+        moved = {'status': 'ready', 'blocker': None, 'version': self.store.detail(self.ticket['id'])['version']}
+        self.store.update_task(self.ticket['id'], moved, 'filer-agent', '')
+
     def file_question(self, kind: str = 'access_or_login') -> str:
         status, _, body = self.call('POST', '/api/boardroom/questions', {
                 'what': 'Rotate the key', 'why': 'In a log', 'recommendation': 'Rotate now',

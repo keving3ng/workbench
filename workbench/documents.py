@@ -20,6 +20,7 @@ from workbench.errors import (
     string,
 )
 from workbench.filters import require_known_reference
+from workbench.kevin_hold import is_held
 from workbench.kevin_list import waits_on_kevins_list
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
@@ -688,6 +689,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
 
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         if task['status']=='done' and action!='request_changes':
+            return
+        if actor != HUMAN_ACTOR and is_held(db, task['id']):
             return
         if task['status']=='done':
             self._require_reopen_allowed(db, task)
