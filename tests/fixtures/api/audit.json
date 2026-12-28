@@ -2,7 +2,7 @@
   "items": [
     {
       "actor": "human",
-      "created_at": 1800000000.066,
+      "created_at": 1800000000.071,
       "elapsed_seconds": null,
       "id": 15,
       "kind": "created",
@@ -17,7 +17,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.063,
+      "created_at": 1800000000.068,
       "elapsed_seconds": null,
       "id": 14,
       "kind": "created",
@@ -32,7 +32,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.058,
+      "created_at": 1800000000.062,
       "elapsed_seconds": null,
       "id": 13,
       "kind": "updated",
@@ -46,7 +46,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.05,
+      "created_at": 1800000000.053,
       "elapsed_seconds": null,
       "id": 12,
       "kind": "claim",
@@ -58,7 +58,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.045,
+      "created_at": 1800000000.048,
       "elapsed_seconds": null,
       "id": 11,
       "kind": "created",
@@ -73,7 +73,7 @@
     },
     {
       "actor": "agent-two",
-      "created_at": 1800000000.041,
+      "created_at": 1800000000.044,
       "elapsed_seconds": null,
       "id": 9,
       "kind": "updated",
@@ -87,7 +87,7 @@
     },
     {
       "actor": "agent-two",
-      "created_at": 1800000000.026,
+      "created_at": 1800000000.028,
       "elapsed_seconds": null,
       "id": 6,
       "kind": "claim",
@@ -99,7 +99,7 @@
     },
     {
       "actor": "human",
-      "created_at": 1800000000.021,
+      "created_at": 1800000000.023,
       "elapsed_seconds": null,
       "id": 5,
       "kind": "created",
@@ -114,7 +114,7 @@
     },
     {
       "actor": "agent-one",
-      "created_at": 1800000000.018,
+      "created_at": 1800000000.019,
       "elapsed_seconds": null,
       "id": 4,
       "kind": "updated",

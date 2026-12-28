@@ -139,17 +139,17 @@ class Blockers(unittest.TestCase):
             'off_kevin_list':{'withdrawn':'The vendor answers this'}})
         self.assertEqual((status, changed['blocker']['resolution']['owner']), (200, 'external_party'))
         status,_headers,body=http.call('GET','/blockers.js',auth=False)
-        self.assertEqual(status,200)
-        self.assertIn(b'Why it',body)
-        for sent in ({},{'off_kevin_list':{'answer':{'message_id':'chat','words':'Blue'}}}):
-            ask={'project_id':'app','title':'Ask','status':'blocked','blocker':self.blocker(owner='user')}
+        self.assertEqual((status,b'Why it' in body),(200,True))
+        secret,ask='wbt_'+'a1'*20,{'project_id':'app','title':'Ask','status':'blocked','blocker':self.blocker(owner='user')}
+        for sent in ({},{'off_kevin_list':{'answer':{'message_id':'chat','words':'Blue '+secret,secret:'x'*20000}}}):
             key=http.call('POST','/api/tasks',ask)[2]['id']
-            status,_,answered=http.call('PATCH','/api/tasks/'+key,{'version':1,'status':'ready','blocker':None,**sent},
-                                        extra={'X-Agent':'bullpen'})
+            clear={'version':1,'status':'ready','blocker':None,**sent}
+            status,_,answered=http.call('PATCH','/api/tasks/'+key,clear,extra={'X-Agent':'bullpen'})
             self.assertEqual((status,answered['status'],answered['blocker']),(200,'ready',None))
-            events=http.server.store.detail(key)['events']
-            lifted=json.loads(next(e['body'] for e in events if e['kind']=='kevin_wait_lifted'))
-            self.assertEqual((lifted['without_reason'],lifted.get('sent')),(True,sent.get('off_kevin_list')))
+            lifted=json.loads(next(e['body'] for e in http.server.store.detail(key)['events']
+                                   if e['kind']=='kevin_wait_lifted'))
+            self.assertEqual((lifted['without_reason'],len(lifted.get('sent','')),secret in json.dumps(lifted)),
+                             (True,8000 if sent else 0,False))
 
     def park(self, owner: str, route: str, reason: str = 'Test line budget exceeded') -> dict:
         task=self.task(status='ready')

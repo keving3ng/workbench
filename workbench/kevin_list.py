@@ -13,6 +13,7 @@ from workbench.agent_close import (
 )
 from workbench.errors import Problem, require
 from workbench.paused import project_is_active
+from workbench.redaction import redact, redact_text
 from workbench.result_waits import HUMAN_OWNER, WAITING_STATUS
 from workbench.review_reasons import USER_OWNERS
 
@@ -22,6 +23,8 @@ REASON_KINDS = ('answer', 'live', 'withdrawn')
 REFUSE_WITHOUT_REASON = False
 TELEGRAM_MESSAGE_ID = re.compile(r'[1-9][0-9]{0,18}\Z')
 ANSWER_LIMIT = max(QUOTE_LIMIT, 4096)
+SENT_CHARS = 8000
+REFUSAL_CHARS = 500
 OFF_LIST_SHAPE = (
     'off_kevin_list set to exactly one of: '
     '{"answer": {"message_id": "cmsg_... or a Telegram message id", "words": "<what Kevin answered, word for word>"}}; '
@@ -60,8 +63,14 @@ def recorded_reason(db: sqlite3.Connection, task: dict, value: object, owners: t
     except Problem as refusal:
         if REFUSE_WITHOUT_REASON:
             raise
-        sent = {} if value is None else {'sent': value, 'rejected': refusal.message}
-        return {'without_reason': True, **sent}
+        return {'without_reason': True, **({} if value is None else refused_reason(value, refusal.message))}
+
+
+def refused_reason(value: object, message: str) -> dict:
+    return {
+        'sent': json.dumps(redact(value), ensure_ascii=False)[:SENT_CHARS],
+        'rejected': redact_text(message)[:REFUSAL_CHARS],
+    }
 
 
 def answer_message_id(answer: dict) -> str:
