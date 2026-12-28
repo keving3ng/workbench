@@ -43,8 +43,7 @@ class OkrSummaryTests(unittest.TestCase):
     def test_bench_319_trend_compares_the_latest_value_with_the_usual_one(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
         cases = (
-            ([40.0, 50.0, 400.0], None),
-            ([40.0, None, 50.0, 48.0, 400.0], {'change': 'up', 'usual': 48.0}),
+            ([40.0, 50.0, 400.0], None), ([40.0, None, 50.0, 48.0, 400.0], {'change': 'up', 'usual': 48.0}),
             ([40.0, 50.0, 48.0, 20.0], {'change': 'down', 'usual': 48.0}),
             ([40.0, 50.0, 48.0, 50.0], {'change': 'flat', 'usual': 48.0}),
             ([1.2, 1.3, 1.2, 1.3, 1.3], {'change': 'flat', 'usual': 1.25}),

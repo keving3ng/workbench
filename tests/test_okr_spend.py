@@ -10,6 +10,7 @@ from test_usage_rows import usage
 
 from scripts.mac_spend import spend_body
 from scripts.mac_ticket_usage import ticket_rows
+from scripts.mac_tool_times import tool_weeks
 from workbench.auth import AuthStore
 from workbench.errors import Problem
 from workbench.spend import TOKEN_COLUMNS
@@ -79,10 +80,10 @@ class SpendBench366(unittest.TestCase):
             ('other agent', {'X-Agent': 'bullpen', **self.bearer('bullpen')}, 403),
             ('prefix token claiming the Mac', {'X-Agent': 'claude-mac', **self.bearer('claude', 'prefix')}, 403),
             ('signed in', signed_in(self.server), 403), ('the Mac', mac, 201))
-        for name, headers, status in cases:
-            with self.subTest(name):
-                got = self.call('POST', '/api/okr/spend-usage', body, auth=False, extra=headers)[0]
-                self.assertEqual(got, status)
+        for path, sent in (('spend-usage', body), ('tool-times', {'weeks': [made.SECOND_TOOL_WEEK]})):
+            for name, headers, status in cases:
+                with self.subTest(name, path=path):
+                    self.assertEqual(self.call('POST', f'/api/okr/{path}', sent, auth=False, extra=headers)[0], status)
         self.assertEqual(self.call('GET', '/api/okr/spend', auth=False)[0], 401)
         self.assertEqual(self.call('GET', '/api/okr/spend', auth=False, extra=mac)[0], 200)
         store, cap = self.server.store, {'metric': 'list_price', 'period': 'day', 'limit_usd': 1.0}
@@ -97,6 +98,9 @@ class SpendBench366(unittest.TestCase):
         self.assertIn('day cap of $1.00', ask['body']['what'])
         self.assertIn('Claude on your Mac', ask['body']['why'])
         self.assertEqual(store.set_usage_cap({**cap, 'limit_usd': None}, 'human', now=made.NOW)['status'], 'not set')
+        self.server.store.record_tool_weeks({'weeks': [{**made.SECOND_TOOL_WEEK, 'calls': 1, 'kinds': {}}]})
+        status, _, report = self.call('GET', '/api/okr/spend', auth=False, extra=mac)
+        self.assertEqual((status, report['tool_weeks']), (200, [made.SECOND_TOOL_WEEK]))
 
     def test_future_and_old_days_are_refused_by_the_toronto_date(self) -> None:
         cases = (
@@ -118,6 +122,11 @@ class SpendBench366(unittest.TestCase):
             rows = spend_body(*made.write_transcripts(Path(folder)))['rows']
             agents = spend_body(*made.write_agents(Path(folder) / 'agents'), today='2026-12-28')
             claims = ticket_rows(made.write_claims(Path(folder) / 'claims'), '2026-12-20', '2026-12-27')
+            log, state = made.write_tool_calls(Path(folder) / 'tools'), Path(folder) / 'sleep.json'
+            weeks = [tool_weeks(log.parent, text, state, made.TODAY) for text in (made.SLEEP_LOG, made.LATER_SLEEP_LOG)]
+            log.write_text(log.read_text() + '{"type"\n')
+            with self.assertRaises(RuntimeError):
+                tool_weeks(log.parent, made.SLEEP_LOG, state, made.TODAY)
         self.assertEqual([(row['idempotency_key'], row['input_tokens'], row['quality_flags']) for row in claims], [
             ('mac_claude-2026-12-20:unattributed', made.MILLION, None),
             ('mac_claude-2026-12-20:ABC-1', made.MILLION, None),
@@ -126,10 +135,10 @@ class SpendBench366(unittest.TestCase):
         ])
         for row in claims:
             self.server.store.record_usage_row(row, 'claude-mac', now=made.NOW)
+        self.assertEqual(weeks, [[made.FIRST_TOOL_WEEK, made.SECOND_TOOL_WEEK]] * 2)
         columns = ('day', 'model', 'prompt_band', 'requests', *TOKEN_COLUMNS)
         self.assertEqual([tuple(row[column] for column in columns) for row in rows], [
-            ('2026-12-20', 'gpt-6-luna', 0, 2, 65, 10, 0, 0, 40),
-            ('2026-12-20', 'moonshot/kimi', 0, 1, 50, 3, 0, 0, 0),
+            ('2026-12-20', 'gpt-6-luna', 0, 2, 65, 10, 0, 0, 40), ('2026-12-20', 'moonshot/kimi', 0, 1, 50, 3, 0, 0, 0),
             ('2026-12-27', 'claude-haiku-5-5', 1, 1, 1, 0, 0, 0, 100_000),
             ('2026-12-27', 'claude-opus-5-6', 0, 1, 70, 7, 0, 0, 0),
             ('2026-12-27', 'claude-sonnet-5-6', 0, 1, 10, 5, 10, 20, 0),
@@ -143,14 +152,18 @@ class SpendBench366(unittest.TestCase):
         self.assertEqual((stored['days'], stored['reported_through']), ([made.COUNTED], '2026-12-28'))
         with self.assertRaises(Problem):
             self.server.store.record_spend_rows({**agents, 'counters': [{**counted, 'text': 'said'}]}, now=made.NOW)
+        for refused in made.REFUSED_TOOL_WEEKS:
+            with self.subTest(refused=refused), self.assertRaises(Problem):
+                self.server.store.record_tool_weeks({'weeks': [refused]}, now=made.NOW)
 
     def test_migration_adds_the_spend_table_to_an_existing_database(self) -> None:
         path = Path(self.directory.name) / 'db.sqlite'
         with sqlite3.connect(path) as db:
-            db.executescript('DROP TABLE spend_usage; DROP TABLE spend_counters')
+            db.executescript('DROP TABLE spend_usage; DROP TABLE spend_counters; DROP TABLE spend_tool_weeks')
         self.server.store = Store(path)
         self.assertEqual(self.record(made.row('2026-12-20', 'claude-sonnet-5-6')), 1)
-        self.assertEqual(self.server.store.spend(made.NOW)['counters']['days'], [])
+        report = self.server.store.spend(made.NOW)
+        self.assertEqual((report['counters']['days'], report['tool_weeks']), ([], []))
 
 
 if __name__ == '__main__':

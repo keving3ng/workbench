@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 NOW = datetime(2026, 12, 27, 17, tzinfo=UTC).timestamp()
@@ -20,6 +20,45 @@ COUNTED = {
     'context_bands': {'400k+': {'calls': 1, 'usd': 2.0}, '<50k': {'calls': 2, 'usd': 0.002}},
     'reviews': {'passed': 1, 'failed': 1, 'unclear': 0}, 'tickets_reviewed_7d': 2, 'tickets_rereviewed_7d': 1,
 }
+
+def tool_call(key: str, day: str, command: str, seconds: int) -> list[dict]:
+    block = {'type': 'tool_use', 'id': key, 'name': 'Bash', 'input': {'command': command}}
+    done = {'type': 'tool_result', 'tool_use_id': key}
+    return [
+        {'type': 'assistant', 'sessionId': 's', 'timestamp': f'{day}T15:00:00Z',
+         'message': {'id': key, 'content': [block]}},
+        {'type': 'user', 'sessionId': 's', 'timestamp': f'{day}T15:{seconds // 60:02}:{seconds % 60:02}Z',
+         'message': {'content': [done]}},
+    ]
+
+
+TOOL_CALLS = [
+    *tool_call('old', '2026-12-13', 'git log', 1),
+    *tool_call('a', '2026-12-15', 'git status', 2),
+    *tool_call('b', '2026-12-22', 'git status', 4),
+    *tool_call('c', '2026-12-23', 'npm test', 100),
+]
+TODAY = date(2026, 12, 28)
+SLEEP_LOG = '2026-12-21 00:00:00 +0000 Assertions\n2026-12-23 15:00:00 +0000 Sleep\n2026-12-23 15:01:00 +0000 Wake\n'
+LATER_SLEEP_LOG = '2026-12-22 00:00:00 +0000 Assertions\n'
+
+
+def write_tool_calls(root: Path) -> Path:
+    write_lines(root / 'one' / 'a.jsonl', TOOL_CALLS)
+    return root / 'one' / 'a.jsonl'
+
+
+def timed(seconds: float) -> dict:
+    return {'calls': 1, 'median_s': seconds, 'p95_s': seconds, 'p99_s': seconds, 'blocked_hours': seconds / 3600}
+
+
+FIRST_TOOL_WEEK = {'week': '2026-12-14', 'calls': 1, 'sleep_checked': False, 'kinds': {'git': timed(2.0)}}
+SECOND_TOOL_WEEK = {'week': '2026-12-21', 'calls': 2, 'sleep_checked': True,
+                    'kinds': {'git': timed(4.0), 'tests': timed(40.0)}}
+REFUSED_TOOL_WEEKS = (
+    {**SECOND_TOOL_WEEK, 'week': '2026-12-22'}, {**SECOND_TOOL_WEEK, 'calls': 0},
+    {**SECOND_TOOL_WEEK, 'kinds': {'said': timed(1.0)}},
+)
 
 
 def at(moment: str) -> float:

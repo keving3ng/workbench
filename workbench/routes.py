@@ -103,6 +103,7 @@ API_INDEX = {
         'GET /api/okr/claude-usage (weekly mean estimated Claude usage in USD per shipped change, 4 weeks)',
         'GET /api/okr/spend (equivalent list-price AI spend per Toronto day, week and month, and what was paid)',
         'POST /api/okr/spend-usage {rows:[{day,source,model,tokens...}], counters?} (daily totals from the Mac)',
+        'POST /api/okr/tool-times {weeks:[{week,calls,sleep_checked,kinds}]} (weekly tool call times from the Mac)',
         'POST /api/okr/restarts {service, started_at, start_event, ready_at?, end_event?} (a service restart)',
         'POST /api/okr/history {rows:[{day,metric,value,detail}]} (daily platform OKR values)',
         'GET /api/upcoming?kind=...&from=2027-01-01&to=2027-01-31 (dates coming up, overdue first, then earliest)',
@@ -438,6 +439,13 @@ def write_spend_usage(c: RouteContext) -> Response:
     reporter = not c.human_session and c.verified_agent == c.actor == SPEND_REPORTER
     require(reporter, f'Only {SPEND_REPORTER} reports spend usage', 403)
     return created({'rows': c.store.record_spend_rows(c.body())})
+
+
+def write_tool_times(c: RouteContext) -> Response:
+    require(c.authenticated, 'Tool times need an agent token', 401)
+    reporter = not c.human_session and c.verified_agent == c.actor == SPEND_REPORTER
+    require(reporter, f'Only {SPEND_REPORTER} reports tool times', 403)
+    return created({'weeks': c.store.record_tool_weeks(c.body())})
 
 
 def read_restarts(c: RouteContext) -> Response:
@@ -902,6 +910,7 @@ ROUTES = (
     route('GET', '/api/okr/restarts', read_restarts, server_only=True),
     route('GET', '/api/okr/spend', read_spend, server_only=True),
     route('POST', '/api/okr/spend-usage', write_spend_usage, server_only=True),
+    route('POST', '/api/okr/tool-times', write_tool_times, server_only=True),
     route('GET', '/api/okr/agent-completion', agent_completion, server_only=True),
     route('GET', '/api/okr/idea-to-live', idea_to_live, server_only=True),
     route('GET', '/api/okr/waiting-on-kevin', waiting_on_kevin, server_only=True),

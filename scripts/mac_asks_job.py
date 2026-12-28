@@ -9,6 +9,7 @@ LABEL = 'dev.kgeng.workbench-asks'
 PLIST = Path(f'~/Library/LaunchAgents/{LABEL}.plist').expanduser()
 LOG = Path('~/Library/Logs/workbench-asks.log').expanduser()
 CODE_COPY = Path('~/Library/Application Support/workbench-asks').expanduser()
+SLEEP_STATE = CODE_COPY.with_name('workbench-tool-times')
 ROOT = Path(__file__).resolve().parents[1]
 WORKBENCH_URL = 'https://workbench.keglab.dev'
 AGENT = 'claude-mac'
@@ -43,6 +44,12 @@ def remove() -> None:
         shutil.rmtree(CODE_COPY)
 
 
+def uninstall() -> None:
+    remove()
+    if SLEEP_STATE.exists():
+        shutil.rmtree(SLEEP_STATE)
+
+
 def copy_code() -> None:
     for package in ('scripts', 'workbench'):
         shutil.copytree(ROOT / package, CODE_COPY / package, ignore=shutil.ignore_patterns('__pycache__', 'static'))
@@ -59,7 +66,8 @@ def install() -> None:
 
 
 def main() -> None:
-    actions = {'print': lambda: print(plistlib.dumps(job_definition()).decode()), 'install': install, 'remove': remove}
+    actions = {'install': install, 'remove': uninstall,
+               'print': lambda: print(plistlib.dumps(job_definition()).decode())}
     wanted = ' '.join(sys.argv[1:])
     if wanted not in actions:
         sys.exit(USAGE)

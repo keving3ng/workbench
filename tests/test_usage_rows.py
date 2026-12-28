@@ -23,12 +23,10 @@ def ago(**delta: float) -> str:
 
 
 def usage(**changes: object) -> dict:
-    return {
-        'idempotency_key': 'sess-1:BENCH-237', 'session_id': 'sess-1', 'task_id': 'BENCH-237',
+    return {'idempotency_key': 'sess-1:BENCH-237', 'session_id': 'sess-1', 'task_id': 'BENCH-237',
         'source': 'coordinator', 'machine': 'jonas', 'model': 'claude-opus-5-5,claude-haiku-5-5',
         'input_tokens': 1200, 'output_tokens': 340, 'cache_read_input_tokens': 9000,
-        'cache_creation_input_tokens': 800, 'estimated_cost_usd': 0.42, 'recorded_at': ago(minutes=2), **changes,
-    }
+        'cache_creation_input_tokens': 800, 'estimated_cost_usd': 0.42, 'recorded_at': ago(minutes=2), **changes, }
 
 
 class UsageRowsBench237(unittest.TestCase):

@@ -9,21 +9,15 @@ LOST = 'The self-hosted runner: jonas-3 lost communication with the server. Veri
 
 
 def job(job_id: int, day: str, conclusion: str, steps: list, labels: tuple = ('self-hosted', 'jonas')) -> dict:
-    return {
-        'id': job_id, 'labels': list(labels), 'conclusion': conclusion, 'steps': steps,
-        'created_at': f'{day}T10:00:00Z', 'started_at': f'{day}T10:00:30Z', 'completed_at': f'{day}T10:05:00Z',
-    }
+    return {'id': job_id, 'labels': list(labels), 'conclusion': conclusion, 'steps': steps,
+        'created_at': f'{day}T10:00:00Z', 'started_at': f'{day}T10:00:30Z', 'completed_at': f'{day}T10:05:00Z', }
 
 
 JOBS = [
-    job(1, '2026-12-16', 'success', SETUP_OK[:1]),
-    job(2, '2026-12-16', 'success', SETUP_OK[:1]),
-    job(3, '2026-12-16', 'failure', SETUP_FAILED),
-    job(4, '2026-12-16', 'failure', SETUP_OK),
-    job(5, '2026-12-16', 'failure', SETUP_OK, ('ubuntu-latest',)),
-    job(6, '2026-12-17', 'success', SETUP_OK[:1]),
-    job(7, '2026-12-17', 'failure', SETUP_OK),
-    job(8, '2026-12-17', 'cancelled', SETUP_OK),
+    job(1, '2026-12-16', 'success', SETUP_OK[:1]), job(2, '2026-12-16', 'success', SETUP_OK[:1]),
+    job(3, '2026-12-16', 'failure', SETUP_FAILED), job(4, '2026-12-16', 'failure', SETUP_OK),
+    job(5, '2026-12-16', 'failure', SETUP_OK, ('ubuntu-latest',)), job(6, '2026-12-17', 'success', SETUP_OK[:1]),
+    job(7, '2026-12-17', 'failure', SETUP_OK), job(8, '2026-12-17', 'cancelled', SETUP_OK),
     job(9, '2026-12-17', 'failure', SETUP_OK),
     job(10, '2026-12-17', 'failure', [*SETUP_OK[:1], {'name': 'Run tests', 'status': 'in_progress'}]),
 ]
