@@ -175,6 +175,7 @@ from workbench.sent_back import (
     CHANGES_DECIDED,
     SENT_BACK_NEXT_ACTION,
     SENT_BACK_PROBLEM,
+    answer_approves,
     holds_ticket,
     still_sent_back,
 )
@@ -1585,8 +1586,15 @@ e.kind='completed_at_unknown')""").fetchall():
 
     def note_requested_changes(self, db: sqlite3.Connection, decision: dict, actor: str) -> None:
         if holds_ticket(decision):
-            task_id = decision['task_id']
-            self.event(db, task_id, self.project_of(db, task_id), CHANGES_DECIDED, actor, json.dumps(decision))
+            self.record_send_back(db, decision, actor)
+
+    def record_send_back(self, db: sqlite3.Connection, decision: dict, actor: str) -> None:
+        task_id = decision['task_id']
+        self.event(db, task_id, self.project_of(db, task_id), CHANGES_DECIDED, actor, json.dumps(decision))
+
+    def note_answer(self, db: sqlite3.Connection, answer: dict, actor: str) -> None:
+        if not answer_approves(answer):
+            self.record_send_back(db, {**answer, 'closes': False}, actor)
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1703,7 +1711,7 @@ e.kind='completed_at_unknown')""").fetchall():
                     decision['effect'] = answer_effect(question, request.outcome)
                 if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
                     record_decision(db, decision, request.actor, request.ask_id)
-                    self.note_requested_changes(db, {**decision, 'closes': False}, request.actor)
+                    self.note_answer(db, decision, request.actor)
                 self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 

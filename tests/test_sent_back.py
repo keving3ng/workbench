@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from tests.proof_fixture import good_proof
+from workbench.boardroom import AskResolution
 from workbench.errors import Problem
 from workbench.store import Store
 
@@ -121,6 +122,40 @@ class SentBackBench369(unittest.TestCase):
                 decision = {'task_id': key, 'what': what, 'outcome': outcome}
                 self.store.add_decision(decision, 'relay-agent', False, '7')
                 self.assertEqual(self.agent_completes(key, token), not held)
+
+    def answer_on_telegram(self, what: str, outcome: str, effect: str = 'proceed') -> bool:
+        key, token = self.claimed()
+        options = [{'label': outcome}, {'label': 'Later'}]
+        if effect:
+            options = [{**options[0], 'effect': effect}, {**options[1], 'effect': 'refuse'}]
+        question = {'what': what, 'why': 'Ready', 'recommendation': outcome, 'kind': 'hands_on', 'task_id': key,
+                    'options': options}
+        ask = self.store.file_question(question, 'agent', 'tok-a', 'agent', token)['id']
+        confirmation = {'version': 1, 'decision': 'confirm', 'reason': 'Real'}
+        self.store.confirm_question(ask, confirmation, 'tok-b', 'reviewer', 'reviewer')
+        self.store.record_ask_resolution(AskResolution(ask, 1, outcome, 'relay-agent'), '7')
+        if self.store.detail(key)['status'] == 'blocked':
+            return not any(e['kind'] == 'changes_decided' and e['task_id'] == key for e in self.store.events(0))
+        if self.store.detail(key)['status'] == 'needs_spec':
+            self.update(key, status='ready')
+        return self.agent_completes(key, self.store.claim({}, 'agent', key)['claim_token'])
+
+    def test_a_plain_yes_counts_only_to_a_recorded_question_asking_for_the_step(self) -> None:
+        cases = [(what, 'Yes', True) for what in (
+            'Ship it?', 'Shall I release the fix?', 'OK to merge and deploy this change now?', 'Close it?')]
+        cases += [(what, 'Yes', False) for what in (
+            'Should this wait?', 'Ship it or change it?', 'Do not ship it?', 'Ship it after the header is fixed?',
+            'Close it without shipping?', 'Release the hold?', 'Ship it? Or wait?', 'Request changes?',
+            'Ship the fix with header change?', 'Ship the fix pending header change?',
+            'Ship the fix except header change?', 'Ship the fix once headers change?', 'Release the ticket?',
+            'Close this branch?', 'Close the change?')]
+        cases += [('Ship it?', 'No', False), ('Ship it?', 'Yes, after the header', False)]
+        for what, outcome, closes in cases:
+            with self.subTest(what=what, outcome=outcome):
+                self.assertEqual(self.answer_on_telegram(what, outcome), closes)
+        for outcome, effect in (('Yes', 'refuse'), ('Yes, ship it', 'refuse'), ('Yes', '')):
+            with self.subTest(outcome=outcome, effect=effect):
+                self.assertFalse(self.answer_on_telegram('Ship it?', outcome, effect))
 
     def test_reopening_a_ticket_filed_as_done_counts(self) -> None:
         filed = {'project_id': 'app', 'title': 'Old', 'status': 'done', 'result': 'Done'}
