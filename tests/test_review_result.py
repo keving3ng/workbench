@@ -14,12 +14,10 @@ EVIDENCE = 'Shipped in abc123; tests green.'
 class ReviewKeepsResultBench116(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'review.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def submit_for_review(self, result: str = EVIDENCE) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
@@ -68,7 +66,3 @@ class ReviewKeepsResultBench116(unittest.TestCase):
         version = self.store.detail(restored_task['id'])['version']
         Store(self.path)
         self.assertEqual(self.store.detail(restored_task['id'])['version'], version)
-
-
-if __name__ == '__main__':
-    unittest.main()
