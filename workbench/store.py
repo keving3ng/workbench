@@ -95,10 +95,13 @@ from workbench.boardroom import (
 from workbench.claude_usage import claude_usage_report
 from workbench.completion_rate import completion_report
 from workbench.confirmed_close import (
+    LIVE_FINDING_ASK,
+    RELEASE_JOB_AGENT,
     asked_fingerprint,
     confirmed_close_allowed,
     finished_wait_problems,
     readable_asked,
+    stays_with_agents,
     wait_problems,
 )
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
@@ -368,7 +371,6 @@ HELD_PREREQUISITE_SQL = ("(dep.status='cancelled' AND json_extract(dep.cancellat
                          f"({HELD_NAMES_SQL}))")
 OPEN_PREREQUISITE_SQL = ("(dep.status NOT IN ('done','cancelled') OR "
                          f"(t.status IN ('needs_spec','ready','blocked') AND {HELD_PREREQUISITE_SQL}))")
-RELEASE_JOB_AGENT = 'bullpen-release'
 LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
 TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
@@ -4519,6 +4521,11 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             self.event(db, row['id'], row['project_id'], 'auto_done', author,
                        json.dumps({'note': AUTO_DONE_NOTE, 'via': 'release', 'actor': author}))
             outcome, to = 'closed_on_release', 'done'
+        elif stays_with_agents(db, self.task(db, row['id'])):
+            held = condition['proof'].replace('## Proof', 'Proof text, not verified')
+            columns = {'result': f'{LIVE_FINDING_ASK}\n{held}'}
+            self.change_status(db, row['id'], StatusChange('ready', SWEEP_ACTOR, now, columns))
+            outcome, to = 'ready_on_release', 'ready'
         else:
             held = condition['proof'].replace('## Proof', 'Proof text, not verified')
             columns = {'review_reason': '; '.join(problems), 'result': held}

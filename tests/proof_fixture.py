@@ -1,6 +1,8 @@
 import json
 import unittest
 
+FINDING = {'by': 'bullpen-release', 'labels': ['release-finding']}
+
 
 def good_proof(sha: str) -> str:
     return (f"## Proof\nchange: {sha} on main, pushed to origin/main\nslop: check PASS\ntests: `npm test` exit 0\n"
@@ -26,7 +28,8 @@ def finished_wait(test: 'unittest.TestCase', sha: str, proof_sha: str, **flags: 
         task = test.store.create_task({'project_id': home, 'title': 'Work', 'status': 'blocked', 'blocker': blocker},
                                       'agent' if route == 'unclaimed' else 'human')
     else:
-        task = test.store.create_task({'project_id': home, 'title': 'Work'}, 'agent')
+        creator = flags.get('by', 'agent')
+        task = test.store.create_task({'project_id': home, 'title': 'Work'}, creator, authenticated='by' in flags)
         claimed = test.store.claim({}, 'agent', task['id'])
         if route == 'update':
             change = {'version': claimed['version'], 'status': 'blocked', 'blocker': blocker}

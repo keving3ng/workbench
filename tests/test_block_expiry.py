@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from proof_fixture import close_record, finished_wait, finished_wait_then_released, release_and_reevaluate
+from proof_fixture import FINDING, close_record, finished_wait, finished_wait_then_released, release_and_reevaluate
 
 from workbench.auth import exact_token_agent
 from workbench.confirmed_close import MERGED_WAIT_PROOF
@@ -261,11 +261,11 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertRaises(Problem, self.blocked, owner='user', resolution={**LIVE_WAIT, 'owner': 'user'})
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
-        held, closed = ('review', [], False, 'agent'), ('done', [('agent', 'release')], True, '')
-        by_human, human_held = ('done', [('human', 'release')], True, ''), ('review', [], False, 'human')
+        held, kept, back = ('review', [], False, 'agent'), ('review', [], False, 'human'), ('ready', [], False, '')
+        closed, by_human = ('done', [('agent', 'release')], True, ''), ('done', [('human', 'release')], True, '')
         cases = [('closes with its proof', 'aaa1111', {}, 'aaa1111', closed),
-            ('open check goes to review', 'bbb2222', {'open_check': True}, 'bbb2222', held),
-            ('human hold goes to review', 'ccc3333', {'labels': ['needs-kevin']}, 'ccc3333', held),
+            ('open check is reviewed', 'bbb2222', {'open_check': True, 'labels': ['release-finding']}, 'bbb2222', held),
+            ('held finding', 'ccc3333', FINDING | {'labels': ['release-finding', 'needs-kevin']}, 'ccc3333', held),
             ('proof for another commit goes to review', 'eee5555', {}, 'eee9999', held),
             ('a named task still open goes to review', 'a7a7777', {'named_open': True}, 'a7a7777', held),
             ('bench 318: set without the claim goes to review', 'b3b3333', {'route': 'unclaimed'}, 'b3b3333', held),
@@ -276,8 +276,9 @@ class BlockExpiryBench157(unittest.TestCase):
             ('a failing proof goes to review', 'd0d0000', {'failing': True}, 'd0d0000', held),
             ('bullpen 583: Kevin asked for changes', 'e1e1111', {'kevin': True}, 'e1e1111', held),
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
-            ('583: a human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', human_held),
-            ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held)]
+            ('583: a human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', kept),
+            ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
+            ('bench 384: open release finding', 'f1f1111', FINDING | {'open_check': True}, 'f1f1111', back)]
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)
