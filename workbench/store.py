@@ -143,6 +143,7 @@ from workbench.paused import (
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
+from workbench.progress import LANDED_STATES, readable_landed
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
@@ -999,6 +1000,8 @@ d.id,t.project_id,d.task_id,d.title,d.content,d.status,d.revision,d.version,d.cr
             db.execute('ALTER TABLE live_releases ADD COLUMN void_reason TEXT')
         if 'removed' not in {r[1] for r in db.execute('PRAGMA table_info(live_releases)')}:
             db.execute("ALTER TABLE live_releases ADD COLUMN removed TEXT NOT NULL DEFAULT '[]'")
+        if 'landed' not in {r[1] for r in db.execute('PRAGMA table_info(live_releases)')}:
+            db.execute('ALTER TABLE live_releases ADD COLUMN landed TEXT')
         db.execute('''CREATE TABLE IF NOT EXISTS artifacts (
             id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),
             task_id TEXT REFERENCES tasks(id),document_id TEXT REFERENCES documents(id),
@@ -4535,7 +4538,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     ) -> dict:
         self._require_live_release_writer(actor, human, verified_agent)
         require(isinstance(data, dict), 'Live release must be a JSON object')
-        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers', 'removed', 'confirmed'})
+        unknown = sorted(set(data) - {'commit_sha', 'release_id', 'covers', 'removed', 'confirmed', 'landed'})
         require(not unknown, f"Unknown live release fields: {', '.join(unknown)}")
         commit = str(data.get('commit_sha') or '')
         release_id = str(data.get('release_id') or '').strip()
@@ -4558,18 +4561,33 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         )
         listed = sorted(set(covers))
         confirmed = self._confirmed_tickets(data.get('confirmed'), listed, verified_agent)
+        landed = self._landed_tickets(data.get('landed'), verified_agent)
         with self.transaction() as db:
             self.project(db, project_id)
             now = time.time()
             db.execute(
-                'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,removed,reported_by,reported_at) '
-                'VALUES(?,?,?,?,?,?,?)',
-                (project_id, commit, release_id, json.dumps(listed), json.dumps(sorted(set(removed))), actor, now),
+                'INSERT INTO live_releases(project_id,commit_sha,release_id,covers,removed,landed,'
+                'reported_by,reported_at) VALUES(?,?,?,?,?,?,?,?)',
+                (project_id, commit, release_id, json.dumps(listed), json.dumps(sorted(set(removed))),
+                 None if landed is None else json.dumps(landed), actor, now),
             )
             closed = [key for key, named in confirmed.items() if self._close_confirmed(db, key, project_id, *named)]
             self._release_waits_on_new_release(db, project_id, now)
         return {'project_id': project_id, 'commit_sha': commit, 'release_id': release_id, 'covers': listed,
                 'removed': sorted(set(removed)), 'closed': closed}
+
+    @staticmethod
+    def _landed_tickets(data: object, verified_agent: str | None) -> dict | None:
+        if data is None:
+            return None
+        require(verified_agent == RELEASE_JOB_AGENT,
+                'Only the release job may report which commits on main name a ticket', 403)
+        require(
+            isinstance(data, dict) and all(TASK_ID_PATTERN.fullmatch(key) and readable_landed(named)
+                                           for key, named in data.items()),
+            f"landed must map a ticket id to a state ({', '.join(LANDED_STATES)}) and lowercase hex commits",
+        )
+        return {key: {'state': named['state'], 'commits': named['commits']} for key, named in data.items()}
 
     @staticmethod
     def _confirmed_tickets(

@@ -58,8 +58,7 @@ class ErrorTextsBench77(unittest.TestCase):
         stale = '"code": "stale_version", "field": "version", "sent_version": 9, "current_version": 1'
         cases = (('update_task', task, version_required), ('update_task', {**task, 'version': 9}, stale),
             ('update_task', {**task, 'version': 1, 'status': 'blocked', 'blocker': 'waiting'},
-             '"resolution": {"owner"'),
-            ('save_document', {**document, 'title': 'x', 'content': 'c'}, version_required),
+             '"resolution": {"owner"'), ('save_document', {**document, 'title': 'x', 'content': 'c'}, version_required),
             ('save_document', {**document, 'title': 'x', 'content': 'c', 'version': 9}, stale),
             ('save_milestone', milestone, version_required), ('save_milestone', {**milestone, 'version': 9}, stale),
             ('publish_document', {**document, 'version': '1', 'revision': 1}, version_required),
