@@ -582,4 +582,4 @@ Kevin approved on 28 December 2026 that agents manage Workbench for him. A ticke
 - `outcome: wont_do` needs the `answer_id` of such an answer.
 - `agent_closes` (`GET /api/agent-closes?days=14`) lists both for summaries. Reopen with `update_task status=ready`; once Kevin reopens a ticket an agent closed, closing it again needs a newer answer.
 
-The other completion paths keep their old rules.
+BENCH-380: `claude-mac` is refused when it submits `review_reason: security_close`; its finished security tickets are closed with `agent_close` and never enter Kevin's review queue. Other agents, Bullpen included, still submit them, and the Mac coordinator closes those once they are live and reviewed. The other completion paths keep their old rules.

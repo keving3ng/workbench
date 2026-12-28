@@ -159,7 +159,10 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    - **closing for Kevin (BENCH-375):** the Mac coordinator may close held
      tickets with `agent_close` and record his chat answers with
      `report_answer`; list every one in the summary to him (`agent_closes`).
-     See `docs/agents.md`.
+     See `docs/agents.md`. The Mac coordinator never submits `security_close`
+     (BENCH-380): keep the ticket in progress or blocked until it is live and
+     reviewed, then `agent_close` it. A question for Kevin goes to him in the
+     chat (`report_answer`) or to blocked, owner user.
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or
      `proposal_review` (the ticket's document is submitted).

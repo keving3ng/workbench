@@ -9,6 +9,7 @@ from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
 from workbench.statuses import TERMINAL
 
 CLOSER_AGENTS = frozenset({'claude-mac'})
+CLOSER_NEXT_ACTION = 'keep it in progress or blocked until live and reviewed, then close it with agent_close'
 ANSWER_REPORTED = 'answer_reported'
 AGENT_CLOSED = 'agent_closed'
 CLOSE_OUTCOMES = ('done', 'wont_do')

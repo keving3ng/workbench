@@ -32,7 +32,7 @@ from workbench import (
     wait_graph,
     work_categories,
 )
-from workbench.agent_close import AgentCloses
+from workbench.agent_close import CLOSER_AGENTS, CLOSER_NEXT_ACTION, AgentCloses
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
@@ -775,11 +775,14 @@ def decoded_task(row: sqlite3.Row) -> dict:
 
 def require_no_security_label(task: dict, actor: str) -> None:
     security=security_labels(task)
+    next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
+                 else 'submit_for_review with review_reason security_close, or release it as blocked with resolution '
+                 'owner user')
     require(
         actor==HUMAN_ACTOR or not security,
         f"Label {', '.join(security)} keeps this ticket with a human: only Kevin closes a security ticket",
         403,
-        'submit_for_review with review_reason security_close, or release it as blocked with resolution owner user',
+        next_action,
     )
 
 
@@ -3370,6 +3373,12 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
             return self.reasonless_submission(db,old,values,actor)
         question=string(data,'reason',limit=10000) if data.get('reason') is not None else ''
         require_reason_fits(old,reason,question)
+        require(
+            reason!=SECURITY_CLOSE or actor not in CLOSER_AGENTS,
+            'This agent closes security tickets itself; they do not wait in Kevin\'s review queue',
+            403,
+            CLOSER_NEXT_ACTION,
+        )
         if reason!=PROPOSAL_REVIEW:
             return '', [f'review_reason {reason} waits for a human']
         changed=[key for key in ('title','work_type','labels') if values[key]!=old[key]]

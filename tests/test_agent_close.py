@@ -68,6 +68,10 @@ class AgentCloseBench375(unittest.TestCase):
                                          'result': 'x'}, MAC, '')
         closed = self.close(key, outcome='wont_do', proof=None, answer_id=answer)
         self.assertEqual((closed['status'], closed['cancellation']['resolution']), ('cancelled', 'wont_do'))
+        mine, sent = self.held(), {'status': 'review', 'review_reason': 'security_close', 'result': 'x'}
+        token = self.store.claim({}, MAC, mine)['claim_token']
+        with self.assertRaisesRegex(Problem, 'closes security tickets itself'):
+            self.store.update_task(mine, {**sent, 'version': self.store.detail(mine)['version']}, MAC, token)
 
     def test_kevin_reopening_needs_an_answer_reported_since(self) -> None:
         key = self.held()
