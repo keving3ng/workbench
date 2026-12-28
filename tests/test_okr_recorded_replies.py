@@ -1,5 +1,6 @@
 import http.client
 import io
+import itertools
 import json
 import os
 import unittest
@@ -13,6 +14,7 @@ from workbench import okr_collector
 
 okr_github = okr_collector.load_script('okr_github.py')
 RECORDED = (Path(__file__).parent / 'fixtures/okr_github_replies.json').read_text()
+ANNOTATIONS = '/annotations?'
 EMPTY = {'headers': {}, 'body': {'total_count': 0, 'workflow_runs': []}}
 
 
@@ -27,21 +29,29 @@ class CutOffReply(Reply):
         raise http.client.IncompleteRead(super().read(10))
 
 
-def refusal(code: int, remaining: int) -> urllib.error.HTTPError:
+SECONDARY_LIMIT = 'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.'
+
+
+def refusal(code: int, remaining: int, message: str = 'Not Found', **extra: str) -> urllib.error.HTTPError:
     headers = Message()
     headers['x-ratelimit-remaining'] = str(remaining)
-    return urllib.error.HTTPError('https://example.invalid', code, 'refused', headers, None)
+    for name, value in extra.items():
+        headers[name.replace('_', '-')] = value
+    body = io.BytesIO(json.dumps({'message': message}).encode())
+    return urllib.error.HTTPError('https://example.invalid', code, 'refused', headers, body)
 
 
-def collect(fault: Exception | Reply | None) -> dict:
+def collect(fault: Exception | Reply | None, target: str = '/matchamap/actions/runs?') -> dict:
     replies = json.loads(RECORDED.replace('{day}', datetime.now(timezone.utc).date().isoformat()))
     ran, skipped = replies['jobs1']['body']['jobs'][0], replies['jobs2']['body']['jobs'][0]
     skipped['labels'] = ['self-hosted', 'jonas']
+    if target == ANNOTATIONS:
+        ran.update(conclusion='failure', labels=['jonas'])
     pending = [fault] if fault else []
 
     def urlopen(request: object, timeout: float) -> Reply:
         url = request.full_url
-        if '/matchamap/actions/runs?' in url and pending:
+        if target in url and pending:
             faulty = pending.pop()
             if isinstance(faulty, Exception):
                 raise faulty
@@ -74,4 +84,8 @@ class RecordedRepliesBench378(unittest.TestCase):
                 self.assertEqual((snapshot['jobs_seen'], snapshot['jonas_minutes_share_pct'],
                                   today['share_pct']), (2, 0.0, 0.0))
         self.assertIsNone(collect(refusal(403, 4999))['jonas_minutes_share_pct'])
-        self.assertRaises(urllib.error.HTTPError, collect, refusal(403, 0))
+        limits = (refusal(403, 0), refusal(403, 9, retry_after='60'), refusal(403, 9, SECONDARY_LIMIT))
+        for fault, target in itertools.product(limits, ('/matchamap/actions/runs?', ANNOTATIONS)):
+            with self.subTest(fault=fault.headers.items(), target=target):
+                fault.fp.seek(0)
+                self.assertRaises(urllib.error.HTTPError, collect, fault, target)

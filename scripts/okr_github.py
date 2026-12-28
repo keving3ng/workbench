@@ -36,6 +36,7 @@ GITHUB_API = "https://api.github.com/"
 TOKEN_ENV = "GITHUB_ACTIONS_READ_TOKEN"
 PAGE_RETRIES = 2
 FIRST_SERVER_ERROR = 500
+TOO_MANY_REQUESTS = 429
 
 
 def next_link(header: str | None) -> str | None:
@@ -63,17 +64,23 @@ def read_page_with_retries(request: urllib.request.Request) -> tuple[object, str
     return read_page(request)
 
 
+def api_request(url: str) -> urllib.request.Request:
+    return urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {os.environ[TOKEN_ENV]}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+
+
+def read_one_run() -> None:
+    read_page_with_retries(api_request(f"{GITHUB_API}repos/keving3ng/{REPOS[0]}/actions/runs?per_page=1"))
+
+
 def http_json(path: str) -> list[dict]:
-    token = os.environ[TOKEN_ENV]
     url: str | None = GITHUB_API + path
     pages: list[dict] = []
     while url:
-        request = urllib.request.Request(url, headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        })
-        page, link = read_page_with_retries(request)
+        page, link = read_page_with_retries(api_request(url))
         pages.append(page)
         url = next_link(link)
     return pages
@@ -132,6 +139,15 @@ def window_jobs(repo: str, since: str) -> list[tuple[dict, list[dict]]]:
     return found
 
 
+def rate_limited(error: subprocess.CalledProcessError | urllib.error.HTTPError) -> bool:
+    if isinstance(error, subprocess.CalledProcessError):
+        return "rate limit" in (error.stderr or "").lower()
+    headers = error.headers
+    if error.code == TOO_MANY_REQUESTS or headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after"):
+        return True
+    return error.code in NO_ACCESS and b"rate limit" in error.read().lower()
+
+
 def readable_runs(since: str) -> tuple[list[tuple[str, dict, list[dict]]], list[str]]:
     found = [(repo, run, jobs) for repo in REPOS for run, jobs in window_jobs(repo, since)]
     unreadable = []
@@ -139,8 +155,7 @@ def readable_runs(since: str) -> tuple[list[tuple[str, dict, list[dict]]], list[
         try:
             found += [(repo, run, jobs) for run, jobs in window_jobs(repo, since)]
         except (subprocess.CalledProcessError, urllib.error.HTTPError) as error:
-            limited = (getattr(error, "headers", None) or {}).get("x-ratelimit-remaining") == "0"
-            if limited or getattr(error, "code", NO_ACCESS[0]) not in NO_ACCESS:
+            if rate_limited(error) or getattr(error, "code", NO_ACCESS[0]) not in NO_ACCESS:
                 raise
             unreadable.append(repo)
     return found, unreadable
@@ -149,7 +164,9 @@ def readable_runs(since: str) -> tuple[list[tuple[str, dict, list[dict]]], list[
 def annotations_for(repo: str, job_id: int) -> list[str] | None:
     try:
         pages = gh_json(f"repos/keving3ng/{repo}/check-runs/{job_id}/annotations?per_page=100")
-    except (subprocess.CalledProcessError, urllib.error.HTTPError):
+    except (subprocess.CalledProcessError, urllib.error.HTTPError) as error:
+        if rate_limited(error):
+            raise
         return None
     return [item.get("message") or "" for page in pages for item in page]
 
