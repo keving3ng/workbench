@@ -4417,7 +4417,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 f"""SELECT t.id, t.project_id, t.blocker FROM tasks t WHERE t.status='blocked'
                 AND json_valid(t.blocker) AND json_extract(t.blocker,'$.resolution.owner')='agent'
                 AND json_extract(t.blocker,'$.check_after')<=?
-                AND {open_clause}
+                AND t.kevin_hold IS NULL AND {open_clause}
                 AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.id=d.depends_on
                     WHERE d.task_id=t.id AND p.status NOT IN ({','.join('?' * len(TERMINAL))}))
                 ORDER BY t.id""",

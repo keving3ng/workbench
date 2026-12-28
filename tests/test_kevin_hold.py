@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,3 +67,14 @@ class KevinHoldEnforcement(unittest.TestCase):
         for task in (moved, done):
             current = self.store.detail(task['id'])
             self.assertEqual((current['status'], current['kevin_hold']), ('ready', None))
+
+    def test_bench_309_block_expiry_and_a_document_change_request_leave_a_hold_alone(self) -> None:
+        task = self.held()
+        wait = {'cause': 'custom', 'reason': 'x', 'check_after': 1, 'resolution': {'owner': 'agent', 'action': 'y'}}
+        with self.store.transaction() as db:
+            db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(wait), task['id']))
+        self.assertEqual(self.store.expire_blocks(), [])
+        with self.store.transaction() as db:
+            self.store.move_task_with_document(db, self.store.task(db, task['id']), {}, 'request_changes', 'human')
+        current = self.store.detail(task['id'])
+        self.assertEqual((current['status'], bool(current['kevin_hold'])), ('blocked', True))

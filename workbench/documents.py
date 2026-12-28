@@ -690,7 +690,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         if task['status']=='done' and action!='request_changes':
             return
-        if actor != HUMAN_ACTOR and is_held(db, task['id']):
+        if is_held(db, task['id']):
             return
         if task['status']=='done':
             self._require_reopen_allowed(db, task)
