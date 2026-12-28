@@ -1,11 +1,11 @@
 import json
 import sqlite3
 import time
-from collections.abc import Callable
+from typing import Protocol
 
 from workbench.boardroom import not_open_question_sql
 from workbench.filters import is_truthy
-from workbench.statuses import NEEDS_SPEC
+from workbench.statuses import NEEDS_SPEC, StatusChange
 
 ACTIVE_PROJECTS = "(SELECT id FROM projects WHERE status='active')"
 ACTIVE_PROJECT_SQL = ' AND project_id IN ' + ACTIVE_PROJECTS
@@ -53,7 +53,13 @@ def park_new_task(db: sqlite3.Connection, project: str, values: dict) -> None:
     values['labels'] = with_label(values['labels'])
 
 
-def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, record: Callable[..., int]) -> None:
+class TaskWriter(Protocol):
+    def event(self, db: sqlite3.Connection, task: str, project: str, kind: str, *details: str) -> int: ...
+
+    def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None: ...
+
+
+def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: TaskWriter) -> None:
     rows = db.execute(
         "SELECT t.id,t.status,t.labels,t.blocker FROM tasks t WHERE t.project_id=? AND t.status IN ('ready','blocked')"
         f" AND {not_open_question_sql('t.id')}",
@@ -64,11 +70,11 @@ def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, record: Ca
         change = {'status': NEEDS_SPEC, 'labels': labels, 'blocker': None, 'previous_status': row['status'],
                   'previous_blocker': json.loads(row['blocker']) if row['blocker'] else None,
                   'reason': 'project paused'}
-        write(db, row['id'], change, actor)
-        record(db, row['id'], project, 'updated', actor, json.dumps(change))
+        write(db, row['id'], change, actor, tasks)
+        tasks.event(db, row['id'], project, 'updated', actor, json.dumps(change))
 
 
-def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, record: Callable[..., int]) -> None:
+def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: TaskWriter) -> None:
     rows = db.execute(
         'SELECT id,labels FROM tasks WHERE project_id=? AND status=? AND EXISTS (SELECT 1 FROM json_each(labels) '
         "WHERE value=?) AND coalesce(json_extract(source,'$.external'),0) NOT IN (1,'true')",
@@ -78,16 +84,14 @@ def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, record
         labels = [label for label in json.loads(row['labels']) if label != PAUSED_LABEL]
         change = {'status': 'ready', 'labels': labels, 'blocker': None, 'previous_status': NEEDS_SPEC,
                   'reason': 'project resumed'}
-        write(db, row['id'], change, actor)
-        record(db, row['id'], project, 'updated', actor, json.dumps(change))
+        write(db, row['id'], change, actor, tasks)
+        tasks.event(db, row['id'], project, 'updated', actor, json.dumps(change))
 
 
 def with_label(labels: list) -> list:
     return labels if PAUSED_LABEL in labels else [*labels, PAUSED_LABEL]
 
 
-def write(db: sqlite3.Connection, key: str, change: dict, actor: str) -> None:
-    db.execute(
-        'UPDATE tasks SET status=?,labels=?,blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?',
-        (change['status'], json.dumps(change['labels']), time.time(), actor, key),
-    )
+def write(db: sqlite3.Connection, key: str, change: dict, actor: str, tasks: TaskWriter) -> None:
+    columns = {'labels': json.dumps(change['labels'])}
+    tasks.change_status(db, key, StatusChange(change['status'], actor, time.time(), columns))

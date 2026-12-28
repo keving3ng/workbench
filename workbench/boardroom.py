@@ -416,13 +416,12 @@ def recently_withdrawn_same_question(db: sqlite3.Connection, body: dict, now: fl
     return False
 
 
-def release_ticket_for_question(db: sqlite3.Connection, task_id: str, ask_id: str, actor: str, now: float) -> bool:
-    cursor = db.execute(
-        "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-        "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') = ?",
-        (now, actor, task_id, f'Waiting on Kevin: {ask_id}'),
-    )
-    return cursor.rowcount > 0
+def ticket_waits_on_question(db: sqlite3.Connection, task_id: str, ask_id: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM tasks WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') = ?",
+        (task_id, f'Waiting on Kevin: {ask_id}'),
+    ).fetchone()
+    return row is not None
 
 
 DECISION_TEXT_CHARS = 500

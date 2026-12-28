@@ -74,7 +74,6 @@ from workbench.boardroom import (
     record_shown,
     record_view,
     refuse_web_answer_to_question,
-    release_ticket_for_question,
     require_filing_claim,
     require_open_thread,
     require_same_kind,
@@ -84,6 +83,7 @@ from workbench.boardroom import (
     task_decisions,
     thread_close_body,
     thread_view,
+    ticket_waits_on_question,
     unconfirmed_question_ids,
     usable_agent_name,
     validate_ask,
@@ -167,8 +167,10 @@ from workbench.statuses import (
     NEW_TASK_STATES,
     STATES,
     TERMINAL,
+    StatusChange,
     canonical_status,
     default_new_status,
+    status_columns,
     status_input,
 )
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
@@ -1458,7 +1460,7 @@ e.kind='completed_at_unknown')""").fetchall():
         if closure.withdraw_reason is not None:
             withdraw_question_record(db, ask_id, closure.actor, closure.withdraw_reason)
         self.event(db, task_id, self.project_of(db, task_id), 'comment', closure.actor, closure.comment)
-        if release_ticket_for_question(db, task_id, ask_id, closure.actor, time.time()):
+        if self.release_ticket_for_question(db, task_id, ask_id, closure.actor):
             self.event(db, task_id, self.project_of(db, task_id), 'updated', closure.actor,
                        json.dumps({'status': 'ready'}))
         return task_id
@@ -1512,11 +1514,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def hand_back_declined_question(self, db: sqlite3.Connection, task_id: str, ask_id: str,
                                     decline: dict, actor: str) -> None:
         now = time.time()
-        db.execute(
-            "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-            "WHERE id=? AND status='blocked' AND json_extract(blocker, '$.reason') LIKE ?",
-            (now, actor, task_id, f'%{ask_id}%'),
-        )
+        if self.blocked_for_question(db, task_id, ask_id):
+            self.change_status(db, task_id, StatusChange('ready', actor, now))
         project = self.project_of(db, task_id)
         self.event(db, task_id, project, 'comment', actor, f"Question {ask_id} declined: {decline['reason']}")
 
@@ -1534,11 +1533,8 @@ e.kind='completed_at_unknown')""").fetchall():
             'resolution': {'owner': owner, 'action': action},
         })
         now = time.time()
-        db.execute(
-            "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
-            "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-            (json.dumps(blocker, sort_keys=True), now, actor, task_id),
-        )
+        columns = {'blocker': json.dumps(blocker, sort_keys=True)}
+        self.change_status(db, task_id, StatusChange('blocked', actor, now, columns))
         project = db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
         self.event(db, task_id, project, 'updated', actor, json.dumps({'status': 'blocked', 'question': ask_id}))
 
@@ -1551,12 +1547,18 @@ e.kind='completed_at_unknown')""").fetchall():
             return
         self.close_question(db, ask_id, QuestionClosure(actor, f'Kevin answered: {outcome}'))
 
+    def release_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> bool:
+        if not ticket_waits_on_question(db, task_id, ask_id):
+            return False
+        self.change_status(db, task_id, StatusChange('ready', actor, time.time()))
+        return True
+
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
         return db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
 
     def return_ticket_to_agent(self, task_id: str, ask_id: str, actor: str) -> None:
         with self.transaction() as db:
-            if release_ticket_for_question(db, task_id, ask_id, actor, time.time()):
+            if self.release_ticket_for_question(db, task_id, ask_id, actor):
                 self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, json.dumps({'status': 'ready'}))
 
     def ask_is_question(self, ask_id: str) -> bool:
@@ -2052,9 +2054,9 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                     ),
                 )
                 if status == 'active':
-                    resume_parked_tasks(db, key, actor, self.event)
+                    resume_parked_tasks(db, key, actor, self)
                 else:
-                    park_open_tasks(db, key, actor, self.event)
+                    park_open_tasks(db, key, actor, self)
             return self.project(db, key)
 
     def listing(self, filters: dict) -> list[dict]:
@@ -2937,6 +2939,22 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         question_id = open_question_id(db, task_id)
         require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
 
+    def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
+        old = db.execute('SELECT status,completed_at,cancellation FROM tasks WHERE id=?', (key,)).fetchone()
+        columns = status_columns(old['status'], old['completed_at'], change)
+        assignments = ','.join(f'{name}=?' for name in columns)
+        db.execute(
+            f'UPDATE tasks SET {assignments},version=version+? WHERE id=?',
+            (*columns.values(), change.version_step, key),
+        )
+        moved = old['status'] != change.status
+        if moved or 'result' in columns:
+            self.reindex_task(db, key, change.now)
+        if moved and change.status in TERMINAL:
+            cancelled = json.loads(old['cancellation']) if old['cancellation'] else None
+            self.reroute_held_dependants(db, key, change.actor, cancelled)
+            self.release_dependants(db, key, change.actor)
+
     def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
         settle = bool(data.get(SETTLE_OPEN_QUESTION, False))
         warnings = self.gate('update_task', key, data, actor)
@@ -2969,7 +2987,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
             if any(k in data for k in ('parent_id','depends_on')):
                 self.validate_work_graph(db)
-            self._update_release_claim(db, key, values)
             if 'inferred_dependencies' in data:
                 ticket_format.label_inferred(db, old, data['inferred_dependencies'], actor)
             self._update_events(db, change, actor, now, outcome)
@@ -3127,27 +3144,22 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     ) -> None:
         old, values = change.old, change.values
         key = old['id']
-        completed_at=(old['completed_at'] if old['status']=='done' else now) if values['status']=='done' else None
         db.execute(
-            '''UPDATE tasks SET title=?,description=?,acceptance=?,status=?,priority=?,labels=?,result=?,\
-work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by=? WHERE id=?''',
+            '''UPDATE tasks SET title=?,description=?,acceptance=?,priority=?,labels=?,result=?,\
+work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             (
                 values['title'].strip(),
                 values['description'],
                 values['acceptance'],
-                values['status'],
                 values['priority'],
                 json.dumps(values['labels']),
                 values['result'],
                 values['work_type'],
                 values['parent_id'],
                 values['milestone_id'],
-                now,
-                actor,
                 key,
             ),
         )
-        db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(completed_at,key))
         self.store_context(db, key, values)
         if retroactive_reason and values['status']=='done' and old['status']!='done':
             self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
@@ -3170,15 +3182,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         db.execute(
             'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
         )
-
-    @staticmethod
-    def _update_release_claim(db: sqlite3.Connection, key: str, values: dict) -> None:
-        if values['status'] == 'in_progress':
-            return
-        if values['status'] == 'done':
-            db.execute('UPDATE tasks SET claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
-        else:
-            db.execute('UPDATE tasks SET claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?',(key,))
+        self.change_status(db, key, StatusChange(values['status'], actor, now))
 
     def _classify_block(self, db: sqlite3.Connection, task: dict, actor: str, blocker: dict) -> None:
         if actor == HUMAN_ACTOR or task['claim_owner'] != actor:
@@ -3236,9 +3240,6 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
         if outcome.submit_problems is not None:
             result_task['auto_done']=not outcome.submit_problems
             result_task['auto_done_problems']=outcome.submit_problems
-        if values['status'] in TERMINAL and old['status']!=values['status']:
-            self.reroute_held_dependants(db,key,actor,values.get('cancellation'))
-            self.release_dependants(db,key,actor)
         if values['status']=='cancelled' and old['status']!='cancelled':
             warning=self.cancelled_dependants_warning(db,key)
             if warning:
@@ -3480,10 +3481,7 @@ work_type=?,parent_id=?,milestone_id=?,version=version+1,updated_at=?,updated_by
                 409,
             )
             now=time.time()
-            db.execute(
-                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (now, actor, key),
-            )
+            self.change_status(db, key, StatusChange('ready', actor, now))
             self.event(db,key,old['project_id'],'updated',actor,json.dumps({'status':'ready','blocker':None}))
             self.event(db,key,old['project_id'],'comment',actor,'Kevin: done'+(f'. {note}' if note else ''))
             return self.task(db,key)
@@ -3564,13 +3562,8 @@ ORDER BY e.id DESC LIMIT ?""",
             if dry_run:
                 continue
             now=time.time()
-            db.execute(
-                "UPDATE tasks SET status='done',version=version+1,updated_at=?,updated_by=?,completed_at=?,"
-                "claim_owner=NULL,claim_token=NULL,claim_until=NULL WHERE id=?",
-                (now, actor, now, task['id']),
-            )
+            self.change_status(db, task['id'], StatusChange('done', actor, now, {'claim_owner': None}))
             self.event(db,task['id'],task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':'reevaluation','actor':actor}))
-            self.release_dependants(db,task['id'],actor)
         return moved
 
     def migrate_reevaluate_reviews(self, db: sqlite3.Connection) -> None:
@@ -3620,10 +3613,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 continue
             if named and named!=key and self.task(db,named)['status'] not in TERMINAL:
                 continue
-            db.execute(
-                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (time.time(), actor, row['id']),
-            )
+            self.change_status(db, row['id'], StatusChange('ready', actor, time.time()))
             reason = f'{key} is finished and was the last ticket this one was waiting on'
             self.event(db, row['id'], row['project_id'], 'dependencies_released', actor,
                        json.dumps({'trigger': key, 'from': 'blocked', 'to': 'ready', 'reason': reason}))
@@ -3694,21 +3684,8 @@ ORDER BY e.id DESC LIMIT ?""",
                 status='ready'
                 result=old['result']
             now=time.time()
-            db.execute(
-                'UPDATE tasks SET status=?,result=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
-                'claim_token=NULL,claim_until=NULL WHERE id=?',
-                (status, result, now, actor, key),
-            )
-            db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if status=='done' else None,key))
-            body_text = '\n'.join(
-                part for part in (old['description'], old['acceptance'], result) if part and part.strip()
-            )
-            index_search_item(
-                db, 'tasks', key, old['project_id'], key, '', '', old['created_by'], now, old['title'], body_text
-            )
+            self.change_status(db, key, StatusChange(status, actor, now, {'result': result, 'claim_owner': None}))
             self.event(db,key,old['project_id'],'review_decided',actor,json.dumps({'action':action,'feedback':feedback,'from':'review','to':status}))
-            if status in TERMINAL:
-                self.release_dependants(db,key,actor)
             return self.task(db,key)
 
     def record_recovery(self, db: sqlite3.Connection, task: dict, actor: str, reason: str) -> None:
@@ -3925,24 +3902,17 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
         elif req.action=='transfer':
             req.token = secrets.token_urlsafe(32)
-            db.execute(
-                "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-                "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (req.new_owner, req.token, req.now + req.ttl, req.now, req.actor, key),
-            )
+            self._hold_claim(db, key, req, 1)
         else:
             req.token = req.token if req.action=='heartbeat' else secrets.token_urlsafe(32)
             version_step = 0 if req.action=='heartbeat' else 1
-            db.execute(
-                "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-                "version=version+?,updated_at=?,updated_by=? WHERE id=?",
-                (req.actor, req.token, req.now + req.ttl, version_step, req.now, req.actor, key),
-            )
-            if req.action == 'claim' and task['status'] == 'blocked':
-                db.execute('UPDATE tasks SET blocker=NULL WHERE id=?', (key,))
+            self._hold_claim(db, key, req, version_step)
 
-    @staticmethod
-    def _claim_release(db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
+    def _hold_claim(self, db: sqlite3.Connection, key: str, req: ClaimRequest, version_step: int) -> None:
+        claim = {'claim_owner': req.new_owner, 'claim_token': req.token, 'claim_until': req.now + req.ttl}
+        self.change_status(db, key, StatusChange('in_progress', req.actor, req.now, claim, version_step))
+
+    def _claim_release(self, db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
         to_status=req.data.get('to_status') or 'ready'
         require_choice(to_status, RELEASE_STATUSES, 'to_status')
         require(
@@ -3955,10 +3925,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 blocker is not None,
                 'Releasing to blocked needs a structured blocker (cause, reason, resolution)',
             )
-            db.execute(
-                "UPDATE tasks SET status='blocked',blocker=?,claim_owner=NULL,claim_token=NULL,"
-                "claim_until=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (json.dumps(blocker), req.now, req.actor, key),
+            self.change_status(
+                db, key, StatusChange('blocked', req.actor, req.now, {'blocker': json.dumps(blocker)})
             )
         else:
             require(
@@ -3966,11 +3934,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 'A blocker is kept only with to_status=blocked: add to_status=blocked to park the task, '
                 'or omit blocker to return it to ready',
             )
-            db.execute(
-                "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
-                "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                (req.now, req.actor, key),
-            )
+            self.change_status(db, key, StatusChange('ready', req.actor, req.now))
 
     def _claim_record(self, db: sqlite3.Connection, task: dict, req: ClaimRequest, outcome: tuple[str, bool]) -> None:
         reason, resumed = outcome
@@ -4076,17 +4040,11 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
             )
             db.execute('UPDATE tasks SET complexity=? WHERE id=?', (complexity, key))
 
-        db.execute(
-            '''UPDATE tasks SET status='done', result=?, version=version+1, updated_at=?, updated_by=?, \
-completed_at=?, claim_token=NULL, claim_until=NULL WHERE id=?''',
-            (result, now, actor, now, key),
-        )
+        self.change_status(db, key, StatusChange('done', actor, now, {'result': result}))
         changes = {'status': 'done', 'result': result}
         if complexity is not None:
             changes['complexity'] = complexity
         self.event(db, key, old['project_id'], 'updated', actor, json.dumps(changes))
-        self.reindex_task(db, key, now)
-        self.release_dependants(db, key, actor)
         return self.task(db, key)
 
     def reindex_task(self, db: sqlite3.Connection, key: str, now: float) -> None:
@@ -4133,11 +4091,8 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         self.refuse_while_question_open(db, next_id)
         previous = self.task(db, next_id)
         token = secrets.token_urlsafe(32)
-        db.execute(
-            "UPDATE tasks SET status='in_progress',claim_owner=?,claim_token=?,claim_until=?,"
-            "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-            (actor, token, now + ttl, now, actor, next_id),
-        )
+        claim = {'claim_owner': actor, 'claim_token': token, 'claim_until': now + ttl}
+        self.change_status(db, next_id, StatusChange('in_progress', actor, now, claim))
         task = self.task(db, next_id)
         self.record_next_task_claim(db, previous, actor)
         task['claim_token'] = token
@@ -4284,11 +4239,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 (now - grace_seconds,),
             ).fetchall()
             for row in rows:
-                db.execute(
-                    "UPDATE tasks SET status='ready',claim_owner=NULL,claim_token=NULL,claim_until=NULL,"
-                    "version=version+1,updated_at=?,updated_by=? WHERE id=?",
-                    (now, SWEEP_ACTOR, row['id']),
-                )
+                self.change_status(db, row['id'], StatusChange('ready', SWEEP_ACTOR, now))
                 body = {
                     'old_owner': row['claim_owner'],
                     'lease_expired_at': row['claim_until'],
@@ -4458,12 +4409,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         now = time.time()
         result = (f"Live in {project_id} at {', '.join(commits)}: Bullpen's release job shipped it and a second "
                   'agent confirmed it did what was asked.')
-        db.execute(
-            "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
-            'updated_at=?,updated_by=? WHERE id=?',
-            (result, now, now, RELEASE_JOB_AGENT, key),
-        )
-        self.release_dependants(db, key, RELEASE_JOB_AGENT)
+        self.change_status(db, key, StatusChange('done', RELEASE_JOB_AGENT, now, {'result': result}))
         self.event(db, key, project_id, 'auto_done', RELEASE_JOB_AGENT,
                    json.dumps({'note': AUTO_DONE_NOTE, 'via': 'confirmed_release', 'commits': commits}))
         return True
@@ -4513,23 +4459,15 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         author = condition.get('set_by') or SWEEP_ACTOR
         problems = self._close_problems(db, row, condition)
         if not problems:
-            db.execute(
-                "UPDATE tasks SET status='done',blocker=NULL,result=?,completed_at=?,version=version+1,"
-                'updated_at=?,updated_by=? WHERE id=?',
-                (f"{condition['proof']}\nLive in {condition['project']} at {condition['commit']}.",
-                 now, now, SWEEP_ACTOR, row['id']),
-            )
-            self.release_dependants(db, row['id'], SWEEP_ACTOR)
+            result = f"{condition['proof']}\nLive in {condition['project']} at {condition['commit']}."
+            self.change_status(db, row['id'], StatusChange('done', SWEEP_ACTOR, now, {'result': result}))
             self.event(db, row['id'], row['project_id'], 'auto_done', author,
                        json.dumps({'note': AUTO_DONE_NOTE, 'via': 'release', 'actor': author}))
             outcome, to = 'closed_on_release', 'done'
         else:
             held = condition['proof'].replace('## Proof', 'Proof text, not verified')
-            db.execute(
-                "UPDATE tasks SET status='review',blocker=NULL,review_reason=?,result=?,version=version+1,"
-                'updated_at=?,updated_by=? WHERE id=?',
-                ('; '.join(problems), held, now, SWEEP_ACTOR, row['id']),
-            )
+            columns = {'review_reason': '; '.join(problems), 'result': held}
+            self.change_status(db, row['id'], StatusChange('review', SWEEP_ACTOR, now, columns))
             self.event(db, row['id'], row['project_id'], 'updated', author,
                        json.dumps({'status': 'review', 'blocker': None, 'via': 'release'}))
             outcome, to = 'review_on_release', 'review'
@@ -4590,11 +4528,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                  now, SWEEP_ACTOR, row['id']),
             )
         else:
-            db.execute(
-                "UPDATE tasks SET status='ready',blocker=NULL,version=version+1,updated_at=?,updated_by=? "
-                'WHERE id=?',
-                (now, SWEEP_ACTOR, row['id']),
-            )
+            self.change_status(db, row['id'], StatusChange('ready', SWEEP_ACTOR, now))
         body = {
             'reason': blocker['reason'],
             'check_after': blocker['check_after'],
@@ -4691,12 +4625,11 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             for row in rows:
                 waiting = json.loads(row['waiting'])
                 status, blocker = due_handoff(waiting)
-                db.execute(
-                    'UPDATE tasks SET status=?,blocker=?,waiting=?,version=version+1,updated_at=?,updated_by=? '
-                    'WHERE id=?',
-                    (status, json.dumps(blocker) if blocker else None, json.dumps({**waiting, 'due_at': now}), now,
-                     SWEEP_ACTOR, row['id']),
-                )
+                columns = {
+                    'blocker': json.dumps(blocker) if blocker else None,
+                    'waiting': json.dumps({**waiting, 'due_at': now}),
+                }
+                self.change_status(db, row['id'], StatusChange(status, SWEEP_ACTOR, now, columns))
                 body = {'owner': waiting['owner'], 'check_after': waiting['check_after'], 'metric': waiting['metric'],
                         'from': WAITING_STATUS, 'to': status}
                 self.event(db, row['id'], row['project_id'], RESULTS_DUE, SWEEP_ACTOR, json.dumps(body))

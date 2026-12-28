@@ -33,7 +33,7 @@ from workbench.review_reasons import (
 )
 from workbench.role_memory import is_reserved_title
 from workbench.search_index import index_search_item
-from workbench.statuses import TERMINAL
+from workbench.statuses import TERMINAL, StatusChange
 from workbench.verified_done import AUTO_DONE_NOTE, human_hold_labels
 from workbench.work_types import WORK_TYPES
 
@@ -644,11 +644,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
 
     def touch_task_for_document(self, db: sqlite3.Connection, task: dict, project: str, actor: str, now: float) -> None:
         if task['status']=='review' and self.may_reopen_review(db,task,actor):
-            db.execute(
-                "UPDATE tasks SET status='ready',review_reason=NULL,review_question=NULL,version=version+1,"
-                "updated_at=?,updated_by=? WHERE id=?",
-                (now, actor, task['id']),
-            )
+            cleared = {'review_reason': None, 'review_question': None}
+            self.change_status(db, task['id'], StatusChange('ready', actor, now, cleared))
             self.event(db,task['id'],project,'updated',actor,json.dumps({'status':'ready'}))
         else:
             db.execute(
@@ -674,11 +671,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             return
         status=task_status_after(action,task['status'])
         now=time.time()
-        db.execute(
-            'UPDATE tasks SET status=?,version=version+1,updated_at=?,updated_by=?,claim_owner=NULL,'
-            'claim_token=NULL,claim_until=NULL,completed_at=NULL WHERE id=?',
-            (status, now, actor, task['id']),
-        )
+        unclaimed = {'claim_owner': None, 'claim_token': None, 'claim_until': None}
+        self.change_status(db, task['id'], StatusChange(status, actor, now, unclaimed))
         reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
         if status!=task['status']:
             change={'status':status,'review_reason':reason} if status=='review' else {'status':status}
@@ -701,18 +695,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         result=task['result'].strip() or (
             f"Document {doc['id']} (revision {doc['revision']}) submitted for review; its review is the human gate."
         )
-        db.execute(
-            "UPDATE tasks SET status='done',result=?,review_reason=NULL,completed_at=? WHERE id=?",
-            (result, time.time(), task_id),
-        )
-        parts = (task['description'], task['acceptance'], result)
-        body_text = '\n'.join(part for part in parts if part and part.strip())
-        index_search_item(
-            db, 'tasks', task_id, task['project_id'], task_id, '', '', task['created_by'], time.time(),
-            task['title'].strip(), body_text,
-        )
+        columns = {'result': result, 'review_reason': None}
+        self.change_status(db, task_id, StatusChange('done', actor, time.time(), columns))
         self.event(db,task_id,task['project_id'],'auto_done',actor,json.dumps({'note':AUTO_DONE_NOTE,'via':PROPOSAL_REVIEW,'actor':actor}))
-        self.release_dependants(db,task_id,actor)
 
     @staticmethod
     def is_routine_submission(task: dict | None, doc: dict, action: str, actor: str, data: dict) -> bool:

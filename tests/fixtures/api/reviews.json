@@ -79,7 +79,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Ship the feature",
-        "updated_at": 1800000000.015,
+        "updated_at": 1800000000.016,
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,
@@ -87,7 +87,7 @@
         "work_type": "planned"
       },
       "task_blocked": "",
-      "updated_at": 1800000000.015,
+      "updated_at": 1800000000.016,
       "waiting": false
     },
     {
@@ -103,7 +103,7 @@
           "task_id": "APP-2",
           "task_status": "review",
           "title": "The plan",
-          "updated_at": 1800000000.035,
+          "updated_at": 1800000000.038,
           "version": 2
         }
       ],
@@ -136,7 +136,7 @@
         "complexity": null,
         "confidence": null,
         "context": "",
-        "created_at": 1800000000.018,
+        "created_at": 1800000000.02,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -194,7 +194,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Plan the work",
-        "updated_at": 1800000000.036,
+        "updated_at": 1800000000.039,
         "updated_by": "agent-two",
         "version": 3,
         "waiting": null,
@@ -202,7 +202,7 @@
         "work_type": "planned"
       },
       "task_blocked": "",
-      "updated_at": 1800000000.036,
+      "updated_at": 1800000000.039,
       "waiting": false
     }
   ],
@@ -234,7 +234,7 @@
         "complexity": null,
         "confidence": null,
         "context": "",
-        "created_at": 1800000000.04,
+        "created_at": 1800000000.044,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -292,7 +292,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Parent with open work",
-        "updated_at": 1800000000.051,
+        "updated_at": 1800000000.056,
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,

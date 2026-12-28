@@ -44,16 +44,97 @@ class BugHunt(unittest.TestCase):
             'cancellation': {'resolution': 'duplicate', 'reason': f"Duplicate of {successor['id']}"},
         }, 'human', '')
 
-    def test_next_task_complete_current_leaves_dependants_blocked(self) -> None:
-        first = self.make('First', priority=1)
-        waiting = self.waiting_on(first)
-        claimed = self.store.claim({}, 'agent', first['id'])
+    def change(self, key: str, actor: str, token: str = '', **data: object) -> None:
+        self.store.update_task(key, {'version': self.store.detail(key)['version'], **data}, actor, token)
+
+    def claim(self, key: str) -> str:
+        return self.store.claim({}, 'agent', key)['claim_token']
+
+    def after_results_wait(self, key: str) -> str:
+        self.change(key, 'agent', self.claim(key), status='waiting_for_results',
+                    waiting={'check_after': time.time() + 60, 'reason': 'Running', 'metric': 'Errors'})
+        self.store.return_due_results(time.time() + 120)
+        return self.claim(key)
+
+    def start_next(self, key: str) -> None:
+        self.store.next_task({}, 'agent')
+
+    def complete_next(self, key: str) -> None:
+        token = self.after_results_wait(key)
+        version = self.store.detail(key)['version']
         self.store.next_task({'complete_current': {
-            'id': first['id'], 'version': claimed['version'], 'claim_token': claimed['claim_token'],
-            'result': 'Finished with evidence',
-        }}, 'agent')
-        self.assertEqual(self.store.detail(first['id'])['status'], 'done')
-        self.assertNotEqual(self.store.detail(waiting['id'])['status'], 'blocked')
+            'id': key, 'version': version, 'claim_token': token, 'result': 'Proven'}}, 'agent')
+
+    def update_done(self, key: str) -> None:
+        self.change(key, 'human', status='done', result='Done', retroactive_reason='test')
+
+    def cancel(self, key: str) -> None:
+        self.change(key, 'human', status='cancelled')
+
+    def release(self, key: str) -> None:
+        self.store.claim({}, 'agent', key, self.claim(key), 'release')
+
+    def release_blocked(self, key: str) -> None:
+        blocker = {'cause': 'user_input', 'reason': 'Ask', 'resolution': {'owner': 'user', 'action': 'Answer'}}
+        self.store.claim({'to_status': 'blocked', 'blocker': blocker}, 'agent', key, self.claim(key), 'release')
+
+    def submit(self, key: str, token: str = '') -> None:
+        self.change(key, 'agent', token or self.claim(key), status='review', review_reason='decision',
+                    reason='Choose', result='Options')
+
+    def review(self, key: str, action: str) -> None:
+        version = self.store.detail(key)['version']
+        self.store.review_task(key, {'version': version, 'action': action, 'feedback': 'Because'}, 'human', True)
+
+    def approve(self, key: str) -> None:
+        self.submit(key, self.after_results_wait(key))
+        self.review(key, 'approve')
+
+    def reject(self, key: str) -> None:
+        self.submit(key)
+        self.review(key, 'reject')
+
+    def request_document_changes(self, key: str) -> None:
+        token = self.claim(key)
+        doc = self.store.save_document(
+            {'project_id': 'app', 'task_id': key, 'title': 'Plan', 'content': 'Body', 'kind': 'proposal'},
+            'agent', token=token)
+        doc = self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'agent', token)
+        self.change(key, 'human', status='blocked', reason='Hold', blocker={
+            'cause': 'user_input', 'reason': 'Ask', 'resolution': {'owner': 'user', 'action': 'Answer'}})
+        self.store.review_document(
+            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'request_changes', 'feedback': 'No'},
+            'human', human=True)
+
+    def test_bench_377_each_entry_point_changes_status_with_the_same_side_effects(self) -> None:
+        rows = [
+            (self.start_next, 'in_progress', 'agent', False),
+            (self.complete_next, 'done', 'agent', False),
+            (self.update_done, 'done', None, False),
+            (self.cancel, 'cancelled', None, False),
+            (self.claim, 'in_progress', 'agent', False),
+            (self.release, 'ready', None, False),
+            (self.release_blocked, 'blocked', None, True),
+            (self.submit, 'review', None, False),
+            (self.approve, 'done', None, False),
+            (self.reject, 'cancelled', None, False),
+            (self.request_document_changes, 'ready', None, False),
+        ]
+        for act, status, owner, blocked in rows:
+            with self.subTest(entry=act.__name__):
+                self.tearDown()
+                self.setUp()
+                task = self.make(act.__name__, priority=0)
+                waiting = self.waiting_on(task)
+                act(task['id'])
+                after = self.store.detail(task['id'])
+                terminal = status in ('done', 'cancelled')
+                self.assertEqual(
+                    (after['status'], after['claim_owner'], after['blocker'] is not None,
+                     after['completed_at'] is not None, after['waiting'] if terminal else None,
+                     self.store.detail(waiting['id'])['status'] == 'blocked'),
+                    (status, owner, blocked, status == 'done', None, not terminal))
 
     def test_duplicate_of_already_done_successor_leaves_dependant_blocked(self) -> None:
         prerequisite = self.make('Prerequisite')
