@@ -270,4 +270,24 @@ test('omnibox stale cache: a ticket cancelled after the first open no longer sho
   await settle();
   const shown = ctx.nodes['#omnibox-results'].children.map(option => option.getAttribute('aria-label') || '');
   assert.equal(shown.some(label => label.includes('OTHER-7')), false, shown.join('\n'));
+
+  const crowd = Array.from({ length: 600 }, (_, index) => ({ ...remote, id: 'APP-' + index, status: 'in_progress', labels: ['common'] }));
+  for (const [query, change] of [['#rare', { labels: ['rare'] }], ['#p3', { priority: 3 }],
+    [':ready :review', { status: 'review' }], ['#common #extra', { labels: ['common', 'extra'] }]]) {
+    const tasks = [...crowd, { ...crowd[0], id: 'APP-900', ...change }];
+    const paged = loadOmniboxContext(makeStorage(), async path => {
+      const asked = new URLSearchParams(path.split('?')[1]);
+      const found = path.startsWith('/tasks') ? tasks.filter(task => ['all', task.status].includes(asked.get('status'))
+        && (!asked.get('label') || task.labels.includes(asked.get('label')))
+        && (!asked.get('priority') || String(task.priority) === asked.get('priority'))) : [];
+      const offset = Number(asked.get('offset') || 0);
+      return { items: found.slice(offset, offset + Number(asked.get('limit'))) };
+    });
+    paged.openOmnibox();
+    paged.nodes['#omnibox-input'].value = query;
+    paged.nodes['#omnibox-input'].dispatch('input');
+    await settle();
+    const listed = paged.nodes['#omnibox-results'].children.map(option => option.getAttribute('aria-label') || '');
+    assert.ok(listed.some(label => label.includes('APP-900')), 'BENCH-379 ' + query + ': ' + listed.join(' | '));
+  }
 });

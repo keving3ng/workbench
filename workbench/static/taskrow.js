@@ -1,6 +1,6 @@
 'use strict';
 (function (root) {
-  const GITHUB_REPO = /github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/;
+  const GITHUB_REPO = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
 
   function create(deps) {
     const { document, el, labels } = deps;

@@ -3,6 +3,7 @@
   const RECENT_KEY = 'workbench.omnibox.recent';
   const RECENT_MAX = 10;
   const RESULT_MAX = 30;
+  const FILTER_PAGE_SIZE = 500;
   const SEARCH_DELAY_MS = 140;
   const views = [
     ['tasks', 'Tasks', 'All tasks across projects'],
@@ -434,14 +435,40 @@
       preloadRemote(dialog, status);
     }
 
+    async function everyPage(params) {
+      const found = [];
+      for (;;) {
+        params.set('offset', String(found.length));
+        const page = (await deps.api('/tasks?' + params)).items || [];
+        found.push(...page);
+        if (page.length < FILTER_PAGE_SIZE) return found;
+      }
+    }
+
+    function filteredTasks(parsed) {
+      const statuses = parsed.statuses.length ? parsed.statuses : ['all'];
+      const priorities = parsed.priorities.length ? parsed.priorities : [null];
+      const searches = statuses.flatMap(status => priorities.map(priority => {
+        const params = new URLSearchParams({ status, limit: String(FILTER_PAGE_SIZE) });
+        if (priority !== null) params.set('priority', String(priority));
+        if (parsed.labels.length) params.set('label', parsed.labels[0]);
+        if (parsed.text) params.set('q', parsed.text);
+        return everyPage(params);
+      }));
+      return Promise.all(searches).then(pages => ({ items: pages.flat() }));
+    }
+
+    function textTasks(text) {
+      const params = new URLSearchParams({ status: 'all', limit: '50' });
+      if (text) params.set('q', text);
+      return deps.api('/tasks?' + params);
+    }
+
     async function searchRemote(parsed, raw, status) {
       const sequence = ++state.sequence;
       showStatus(status, 'Searching…');
       try {
-        const statusFilter = parsed.statuses.length === 1 ? parsed.statuses[0] : 'all';
-        const taskParams = new URLSearchParams({ status: statusFilter, limit: '50' });
-        if (parsed.text) taskParams.set('q', parsed.text);
-        const requests = [deps.api('/tasks?' + taskParams)];
+        const requests = [parsed.hasTaskFilters ? filteredTasks(parsed) : textTasks(parsed.text)];
         if (!parsed.hasTaskFilters) requests.push(deps.api('/documents?' + new URLSearchParams({ q: parsed.text || raw, limit: '15' })));
         const [taskPage, documentPage] = await Promise.all(requests);
         if (sequence !== state.sequence) return;

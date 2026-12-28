@@ -28,6 +28,23 @@ test('browser blocker form guides structured/custom causes, shared user actions 
   form.elements.blocker_cause.value='custom';form.elements.blocker_reason.value='Anything can be written here';form.elements.blocker_action.value='Finish access setup';form.elements.blocker_user_action.value='Approve the access request';
   const data={status:'blocked',blocker_cause:'custom'};context.readBlocker(form,data);assert.equal(data.blocker.resolution.user_action,'Approve the access request');assert.equal(data.blocker.reason,'Anything can be written here');assert.equal('blocker_cause' in data,false);
   form.elements.blocker_owner.value='agent';form.elements.blocker_owner.onchange();assert.equal(form.elements.blocker_user_action.disabled,true);const next={status:'blocked'};context.readBlocker(form,next);assert.equal(next.blocker.resolution.user_action,'');
+
+  const sentAfter=(resolution,edits)=>{
+    const edit=new Node('form'),to=new Node('select');to.value='blocked';
+    edit.append(context.blockerFields(edit,to,{status:'blocked',blocker:{cause:'custom',reason:'Waiting',check_after:1800000000,resolution}}));
+    Object.defineProperty(edit,'elements',{get(){return Object.fromEntries(edit.querySelectorAll().map(n=>[n.name,n]));}});
+    Object.entries(edits).forEach(([name,value])=>{edit.elements[name].value=value;});
+    const sent={status:'blocked'};context.readBlocker(edit,sent);return sent.blocker;
+  };
+  const shown={action:'Wait',user_action:'',task_id:'',url:''};
+  const waiting={...shown,owner:'agent',condition:{kind:'commit_live',project:'app',commit:'abc1234'}};
+  const asking={...shown,owner:'user',kind:'access_or_login',recommendation:'Approve',options:['Approve','Decline']};
+  for(const resolution of [waiting,asking]){
+    assert.equal(sentAfter(resolution,{}),undefined,'BENCH-379: an untouched blocker is not rewritten');
+    assert.deepEqual(sentAfter(resolution,{blocker_reason:'Still'}),{cause:'custom',reason:'Still',check_after:1800000000,resolution});
+  }
+  assert.equal('condition' in sentAfter(waiting,{blocker_owner:'user'}).resolution,false);
+  assert.equal('options' in sentAfter(asking,{blocker_owner:'agent'}).resolution,false);
 });
 
 test('BENCH-38: compact and detail dependency badges render clickable prerequisite links and overflow count without inventing badges',()=>{
@@ -124,6 +141,11 @@ test('taskRow renders complexity badge and delivery receipt disclosure',()=>{
   const unrated=context.taskRow({id:'APP-2',title:'No complexity',status:'ready',priority:2,complexity:null,work_type:'planned',labels:[],depends_on:[],blocked_by:[]});
   const unratedMain=unrated.children.find(c=>c.className==='task-main');
   assert.equal(unratedMain.children.find(c=>c.className==='complexity-badge'),undefined);
+
+  projects[0].repo_url='https://github.com/acme/kgeng.dev.git';
+  const dotted=context.taskRow({id:'APP-3',title:'Dotted',status:'done',priority:2,depends_on:[],blocked_by:[],project_id:'app',delivery_receipt:{commit_sha:'abc'}});
+  const found=dotted.children.find(c=>c.className==='delivery-list-popover').children[1].children.filter(c=>c.tagName==='a');
+  assert.deepEqual(Array.from(found,l=>l.href),['https://github.com/acme/kgeng.dev/commit/abc'],'BENCH-379');
 });
 
 test('BENCH-117: group headings use the server count, not the rows loaded so far',()=>{

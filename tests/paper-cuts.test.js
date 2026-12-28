@@ -11,6 +11,8 @@ test('BENCH-120: repo web URL converts git@ and ssh remotes and keeps http',()=>
   for(const remote of ['https://github.com/keving3ng/kgeng.dev','git@github.com:keving3ng/kgeng.dev.git'])
     assert.equal(Links.commitUrl(remote,'abc123'),'https://github.com/keving3ng/kgeng.dev/commit/abc123');
   assert.equal(Links.commitUrl('git@gitlab.com:a/b.git','abc123'),'');
+  const zoned={kind:'daily',time:'09:00',timezone:'America/Toronto',label:'Daily at 09:00 America/Toronto'};
+  assert.equal(Rule.ruleLabel({recurrence:zoned}),zoned.label,'BENCH-379: a zoned label does not also say UTC');
 });
 
 test('BENCH-120: non-JSON responses become a readable error instead of a parse error',async()=>{

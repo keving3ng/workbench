@@ -1,6 +1,21 @@
 'use strict';
 (function (root) {
   const OWNERS_WITH_USER_ACTION = ['user', 'shared'];
+  const QUESTION_FIELDS = ['kind', 'recommendation', 'options'];
+
+  function formValues(blocker) {
+    const resolution = blocker.resolution || {};
+    return [blocker.cause, blocker.reason, resolution.owner, resolution.action, resolution.user_action,
+      resolution.task_id, resolution.url].map(value => String(value || '').replace(/\r\n?/g, '\n').trim());
+  }
+
+  function withUnshownFields(edited, stored) {
+    const kept = { ...stored.resolution };
+    const owner = edited.resolution.owner;
+    if (owner !== 'agent') delete kept.condition;
+    if (!OWNERS_WITH_USER_ACTION.includes(owner)) QUESTION_FIELDS.forEach(name => delete kept[name]);
+    return { ...edited, check_after: stored.check_after ?? null, resolution: { ...kept, ...edited.resolution } };
+  }
 
   function create({ el, labels, blockers }) {
     function field(form, label, name, value, type = 'input') {
@@ -29,6 +44,7 @@
       const hint = 'Choose a structured cause when it fits. Custom reasons can describe anything.';
       box.append(el('legend', 'Why is this blocked?'), el('p', hint, 'muted'));
       const blocker = task.blocker;
+      form.storedBlocker = task.status === 'blocked' ? blocker : null;
       const resolution = blocker?.resolution;
       const cause = field(box, 'Cause', 'blocker_cause', '', 'select');
       addOptions(cause, 'Choose a cause', Object.entries(blockers.causes));
@@ -66,7 +82,7 @@
       const elements = form.elements;
       if (data.status === 'blocked') {
         const owner = elements.blocker_owner.value;
-        data.blocker = {
+        const edited = {
           cause: elements.blocker_cause.value,
           reason: elements.blocker_reason.value,
           resolution: {
@@ -77,6 +93,11 @@
             url: elements.blocker_url.value
           }
         };
+        const stored = form.storedBlocker;
+        if (!stored) data.blocker = edited;
+        else if (formValues(edited).join('\0') !== formValues(stored).join('\0')) {
+          data.blocker = withUnshownFields(edited, stored);
+        }
       }
       Object.keys(data).filter(key => key.startsWith('blocker_')).forEach(key => delete data[key]);
     }

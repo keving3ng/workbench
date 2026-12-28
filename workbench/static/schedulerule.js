@@ -27,7 +27,7 @@
       else if (kind === 'interval') label = 'Every ' + intervalMinutes(recurrence) + ' minutes';
       else label = 'Cron (' + (recurrence.cron || '') + ')';
     }
-    const runsInUtc = kind === 'daily' || kind === 'cron';
+    const runsInUtc = (kind === 'daily' || kind === 'cron') && !recurrence.timezone;
     return runsInUtc && !label.endsWith('UTC') ? label + ' UTC' : label;
   }
 
