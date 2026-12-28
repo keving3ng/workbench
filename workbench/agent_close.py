@@ -86,13 +86,12 @@ def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
     rows = db.execute(
         "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC", (task_id,),
     ).fetchall()
-    receipts = [json.loads(row['body']) for row in rows]
-    return [item for item in receipts if COMMIT_PATTERN.match(str(item.get('commit_sha')))]
+    return [json.loads(row['body']) for row in rows]
 
 
 def ticket_names_commit(db: sqlite3.Connection, task: dict, commit: str) -> bool:
-    named = [item['commit_sha'] for item in delivery_receipts(db, task['id'])]
-    named += COMMIT_IN_TEXT.findall(task['result'])
+    named = [str(item.get('commit_sha')) for item in delivery_receipts(db, task['id'])]
+    named = [item for item in named if COMMIT_PATTERN.match(item)] + COMMIT_IN_TEXT.findall(task['result'])
     return any(same_commit(commit, item) for item in named)
 
 
@@ -106,17 +105,19 @@ def recorded_live(db: sqlite3.Connection, task: dict, commit: str) -> bool:
         if any(same_commit(commit, item) for item in json.loads(row['covers'])):
             return True
     receipts = delivery_receipts(db, task['id'])
-    return bool(receipts) and (
-        receipts[0].get('health_status') == 'healthy'
-        and receipts[0].get('default_branch') is True
-        and same_commit(commit, receipts[0]['commit_sha'])
+    latest = receipts[0] if receipts else {}
+    return (
+        latest.get('health_status') == 'healthy'
+        and latest.get('default_branch') is True
+        and COMMIT_PATTERN.match(str(latest.get('commit_sha'))) is not None
+        and same_commit(commit, latest['commit_sha'])
     )
 
 
 def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
     row = db.execute(
         "SELECT max(e.id) FROM events e WHERE e.task_id=? AND e.actor=? AND ("
-        "e.kind IN ('document_reject','document_request_changes') "
+        "e.kind IN ('document_reject','document_request_changes','review_withdrawn') "
         "OR (e.kind='review_decided' AND json_extract(e.body,'$.to')!='done') "
         "OR (e.kind='updated' AND json_valid(e.body) AND json_type(e.body,'$.status') IS NOT NULL "
         "AND EXISTS (SELECT 1 FROM events c WHERE c.task_id=e.task_id AND c.id<e.id AND (c.kind IN (?,'auto_done') "
@@ -125,6 +126,24 @@ def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
         (task_id, HUMAN_ACTOR, AGENT_CLOSED),
     ).fetchone()
     return row[0] or 0
+
+
+def unanswered_wait_at(db: sqlite3.Connection, task_id: str) -> int:
+    owners = ','.join('?' * len(USER_OWNERS))
+    asked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) "
+        f"AND (json_extract(body,'$.blocker.resolution.owner') IN ({owners}) "
+        "OR json_extract(body,'$.review_reason')='decision')",
+        (task_id, *USER_OWNERS),
+    ).fetchone()[0]
+    if asked is None:
+        return 0
+    acted = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
+        "OR (kind='updated' AND json_valid(body) AND json_type(body,'$.status') IS NOT NULL))",
+        (task_id, asked, HUMAN_ACTOR),
+    ).fetchone()
+    return 0 if acted else asked
 
 
 def waits_on_kevin(task: dict) -> bool:
@@ -207,18 +226,14 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, data: dict, actor: str
     ) -> dict:
         key = task['id']
-        sent_back = sent_back_at(db, key)
+        since = max(sent_back_at(db, key), unanswered_wait_at(db, key))
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
         require(
-            not sent_back or bool(answer and answer['answer_id'] > sent_back),
-            f'Kevin sent {key} back: closing it needs an answer reported since then',
-            403,
-        )
-        require(
-            answer is not None or not waits_on_kevin(task),
-            f'{key} waits on a decision of Kevin: ask him, report_answer, then close with its answer_id',
+            not (since or waits_on_kevin(task)) or bool(answer and answer['answer_id'] > since),
+            f'{key} waits on Kevin or he sent it back: report_answer with what he said since, then close with its '
+            'answer_id',
             403,
         )
         if outcome == 'wont_do':

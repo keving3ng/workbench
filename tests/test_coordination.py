@@ -98,12 +98,9 @@ class Coordination(unittest.TestCase):
     def test_requeued_stalled_task_keeps_checkpoint_for_successor(self) -> None:
         ticket=self.store.create_task({'project_id':'app','title':'Resume me','status':'ready','priority':2},'human')
         claim=self.store.claim({'project_id':'app','lease_seconds':60},'agent-a')
-        self.store.checkpoint(
-            ticket['id'],
+        self.store.checkpoint(ticket['id'],
             {'worktree_path': '/w/x', 'git_branch': 'task/x', 'last_commit_sha': 'abc123', 'step': 'Wire routes'},
-            'agent-a',
-            claim['claim_token'],
-        )
+            'agent-a', claim['claim_token'], )
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - 5, ticket['id']))
         stalled=self.store.interrupted_tasks({'project_id':'app'})['items'][0]
@@ -290,8 +287,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual([t['id'] for t in by_priority_desc],[first['id'],second['id'],unknown['id']])
 
     def test_schema_7_model_selection_validation_and_preservation(self) -> None:
-        selection={
-            'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
+        selection={'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
             'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
         }
         ticket=self.task(model_selection=dict(selection))
@@ -334,9 +330,7 @@ class Coordination(unittest.TestCase):
         }},'human','')
         self.assertEqual(updated['cancellation']['resolution'],'wont_do')
         audit_items=migrated.audit({'project_id':'app'})['items']
-        self.assertTrue(
-            any(
-                item['task_id'] == legacy['id']
+        self.assertTrue(any(item['task_id'] == legacy['id']
                 and item['metadata'].get('cancellation', {}).get('resolution') == 'wont_do'
                 for item in audit_items
             )

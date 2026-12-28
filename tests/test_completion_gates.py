@@ -58,8 +58,7 @@ class CompletionGatesBench74(unittest.TestCase):
     def test_bench_129_result_text_with_done_in_one_update_or_error_names_the_sequence(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         bad_results = (({'result': {'summary': 'x'}}, 'result must be text'),
-            ({'result': '  '}, 'requires a non-empty text result'),
-        )
+            ({'result': '  '}, 'requires a non-empty text result'), )
         for bad, expected in bad_results:
             with self.subTest(bad=bad), self.assertRaises(Problem) as raised:
                 self.complete(token=claim['claim_token'], **bad)
@@ -79,12 +78,9 @@ class CompletionGatesBench74(unittest.TestCase):
             parent['id'], {'version': parent_version, 'status': 'done', 'result': 'Surveyed'}, 'human', '')
         for child, status in ((review_child, 'review'), (done_child, 'done')):
             child_version = self.store.detail(child['id'])['version']
-            moved = self.store.update_task(
-                child['id'],
+            moved = self.store.update_task(child['id'],
                 {'version': child_version, 'status': status, 'result': 'Shipped', **DECISION.get(status, {})},
-                'agent',
-                claims[child['id']]['claim_token'],
-            )
+                'agent', claims[child['id']]['claim_token'], )
             self.assertEqual(moved['status'], status)
         self.assertEqual(self.store.detail(parent['id'])['status'], 'done')
         with self.assertRaises(Problem) as raised:

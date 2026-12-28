@@ -89,9 +89,18 @@ class AgentCloseBench375(unittest.TestCase):
         self.store.claim({}, 'codex', claimed)
         self.store.claim({}, MAC, own)
         self.store.claim({}, 'opus-review', built)
-        for key in (claimed, own, parent, built, waiting):
+        cleared = self.held()
+        early = self.report(cleared)
+        self.go_live(cleared)
+        token = self.store.claim({}, 'codex', cleared)['claim_token']
+        for held, change in ((token, {'status': 'blocked', 'blocker': self.store.detail(waiting)['blocker']}),
+                             ('', {'status': 'ready'})):
+            self.store.update_task(cleared, {'version': self.store.detail(cleared)['version'], **change}, 'codex', held)
+        for key in (claimed, own, parent, built, waiting, cleared):
             with self.subTest(key), self.assertRaises(Problem):
                 self.close(key)
+        with self.assertRaises(Problem):
+            self.close(cleared, answer_id=early)
         self.assertEqual(self.close(waiting, answer_id=self.report(waiting))['status'], 'done')
 
 
