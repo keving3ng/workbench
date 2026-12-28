@@ -141,6 +141,7 @@ from workbench.preflight import clock_marker, ensure_runner_tables
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
+    LATE_DRAFTS_SQL,
     LEAVE_FOR_KEVIN,
     PROPOSAL_REVIEW,
     REVIEW_EXIT_ACTIONS,
@@ -3762,7 +3763,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 require(
                     not db.execute(
                         "SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review',"
-                        "'changes_requested')",
+                        f"'changes_requested') AND id NOT IN ({LATE_DRAFTS_SQL})",
                         (key,),
                     ).fetchone(),
                     'Review or request changes on every attached document first',
@@ -3776,9 +3777,18 @@ ORDER BY e.id DESC LIMIT ?""",
             else:
                 status='ready'
                 result=old['result']
+            left_out=[
+                dict(row) for row in db.execute(
+                    f'SELECT id AS document_id,revision FROM documents WHERE task_id=? AND id IN ({LATE_DRAFTS_SQL})',
+                    (key,),
+                )
+            ]
             now=time.time()
             self.change_status(db, key, StatusChange(status, actor, now, {'result': result, 'claim_owner': None}))
-            self.event(db,key,old['project_id'],'review_decided',actor,json.dumps({'action':action,'feedback':feedback,'from':'review','to':status}))
+            decided={'action':action,'feedback':feedback,'from':'review','to':status}
+            if left_out:
+                decided['drafts_not_covered']=left_out
+            self.event(db,key,old['project_id'],'review_decided',actor,json.dumps(decided))
             return self.task(db,key)
 
     def record_recovery(self, db: sqlite3.Connection, task: dict, actor: str, reason: str) -> None:
