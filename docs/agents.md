@@ -592,3 +592,9 @@ Kevin approved on 28 December 2026 that agents manage Workbench for him. A ticke
 - `agent_closes` (`GET /api/agent-closes?days=14`) lists both for summaries. Reopen with `update_task status=ready`; once Kevin reopens a ticket an agent closed, closing it again needs a newer answer.
 
 BENCH-380: `claude-mac` is refused when it submits `review_reason: security_close`; its finished security tickets are closed with `agent_close` instead. A `finished_live` wait or a submitted document can still put one in review. Other agents, Bullpen included, still submit them, and the Mac coordinator closes those once they are live and reviewed. The other completion paths keep their old rules.
+
+## Tickets Kevin sent back (BENCH-369)
+
+Once Kevin requests changes on a ticket or its document (the web buttons, or any recorded ticket decision that does not close it, unless its whole outcome itself names the approval: ship, merge, release, deploy or close it, or no changes, optionally after a yes; a bare yes, approved, go ahead or do it holds it), rejects either, takes it out of review, or reopens it after it closed, no agent path completes or cancels it: not `complete`, `update_task`, `next_task`, a retroactive close, auto-done on a proof or document, nor a release closing it. A claim, release or requeue does not clear this. It is cleared by Kevin approving the ticket or marking it done, by a closing decision he records afterwards, or by `agent_close` with a newer reported answer. Submit the revised work with `review_reason: decision` (or `security_close`) so he can approve it. A changed research or proposal document no longer completes such a ticket on submission.
+
+An agent cannot cancel a ticket with any label containing `security`, `security-review` included; the one exception is `agent_close` with `wont_do` on an answer of Kevin's reported by `claude-mac`.

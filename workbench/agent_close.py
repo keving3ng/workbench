@@ -8,13 +8,13 @@ from workbench.boardroom import task_decisions
 from workbench.errors import require, require_choice, require_current_version, string
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
-from workbench.statuses import TERMINAL
+from workbench.sent_back import sent_back_at
+from workbench.statuses import AGENT_CLOSED, TERMINAL
 from workbench.verified_done import HOLD_LABELS, label_keys
 
 CLOSER_AGENTS = frozenset({'claude-mac'})
 CLOSER_NEXT_ACTION = 'keep it in progress or blocked until live and reviewed, then close it with agent_close'
 ANSWER_REPORTED = 'answer_reported'
-AGENT_CLOSED = 'agent_closed'
 CLOSE_OUTCOMES = ('done', 'wont_do')
 PROOF_WORK_TYPES = ('planned', 'experimental')
 MESSAGE_ID = re.compile(r'cmsg_[A-Za-z0-9]{10,80}\Z')
@@ -116,20 +116,6 @@ def recorded_live(db: sqlite3.Connection, task: dict, commit: str) -> bool:
         and COMMIT_PATTERN.match(str(latest.get('commit_sha'))) is not None
         and same_commit(commit, latest['commit_sha'])
     )
-
-
-def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
-    row = db.execute(
-        "SELECT max(e.id) FROM events e WHERE e.task_id=? AND e.actor=? AND ("
-        "e.kind IN ('document_reject','document_request_changes','review_withdrawn') "
-        "OR (e.kind='review_decided' AND json_extract(e.body,'$.to')!='done') "
-        "OR (e.kind='updated' AND json_valid(e.body) AND json_type(e.body,'$.status') IS NOT NULL "
-        "AND EXISTS (SELECT 1 FROM events c WHERE c.task_id=e.task_id AND c.id<e.id AND (c.kind IN (?,'auto_done') "
-        "OR (c.kind='review_decided' AND json_extract(c.body,'$.to')='done') OR (c.kind='updated' "
-        "AND json_valid(c.body) AND json_extract(c.body,'$.status') IN ('done','cancelled'))))))",
-        (task_id, HUMAN_ACTOR, AGENT_CLOSED),
-    ).fetchone()
-    return row[0] or 0
 
 
 def moved_by_kevin_at(db: sqlite3.Connection, task_id: str, condition: str) -> int:

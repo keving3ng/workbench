@@ -69,7 +69,7 @@ class ReviewQueueBlockersBench125(unittest.TestCase):
         with self.assertRaises(Problem) as raised:
             self.approve(parent)
         self.assertIn(blocker['id'],str(raised.exception))
-        self.finish(blocker)
+        self.store.update_task(blocker['id'],{'version':self.store.detail(blocker['id'])['version'],'status':'done'},'human','')
         self.assertIn(parent['id'],self.queue_task_ids())
         self.assertEqual(self.store.review_waiting(),[])
 

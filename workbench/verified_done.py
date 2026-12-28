@@ -3,6 +3,8 @@ import re
 import sqlite3
 import unicodedata
 
+from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
+
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
 HUMAN_ONLY_LABELS = frozenset(
     {'human-step', 'human-only', 'human-signoff', 'human', 'security', 'security-core', 'design-choice', 'decision'}
@@ -200,7 +202,7 @@ def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list
 
 
 def guard_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    problems = []
+    problems = [SENT_BACK_PROBLEM] if still_sent_back(db, task['id']) else []
     if task['work_type'] not in AUTO_DONE_WORK_TYPES:
         problems.append(f"work_type {task['work_type']} always goes to human review")
     held = human_hold_labels(task)

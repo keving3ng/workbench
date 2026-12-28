@@ -5,6 +5,8 @@ STATES = (NEEDS_SPEC, 'ready', 'in_progress', 'waiting_for_results', 'blocked', 
 NEW_TASK_STATES = (NEEDS_SPEC, 'ready', 'blocked', 'done', 'cancelled')
 TERMINAL = ('done', 'cancelled')
 DEFAULT_NEW_STATUS = 'ready'
+HUMAN_ACTOR = 'human'
+AGENT_CLOSED = 'agent_closed'
 LEGACY_NEEDS_SPEC = 'backlog'
 
 def canonical_status(status: str | None) -> str | None:

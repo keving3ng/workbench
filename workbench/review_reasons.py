@@ -3,9 +3,10 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.errors import Problem, require
+from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
+from workbench.statuses import HUMAN_ACTOR
 from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys, security_marked
 
-HUMAN_ACTOR = 'human'
 DECISION = 'decision'
 SECURITY_CLOSE = 'security_close'
 PROPOSAL_REVIEW = 'proposal_review'
@@ -109,7 +110,7 @@ def require_reason_fits(task: dict, reason: str, question: str) -> None:
 
 
 def proposal_close_problems(db: sqlite3.Connection, task: dict) -> list[str]:
-    problems = []
+    problems = [SENT_BACK_PROBLEM] if still_sent_back(db, task['id']) else []
     if not is_investigation(task):
         problems.append('only research or proposal tickets, or planned "Investigate:" tickets, close on a document')
     held = human_hold_labels(task)

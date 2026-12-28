@@ -162,6 +162,13 @@ from workbench.run_metrics import ensure_run_metrics_table, insert_run, minutes_
 from workbench.run_metrics import summary as run_summary
 from workbench.schedules import Schedules
 from workbench.search_index import ensure_search_keys, index_search_item, rebuild_search_index, retitle_task_comments
+from workbench.sent_back import (
+    CHANGES_DECIDED,
+    SENT_BACK_NEXT_ACTION,
+    SENT_BACK_PROBLEM,
+    holds_ticket,
+    still_sent_back,
+)
 from workbench.spend import ensure_spend_table, record_spend_rows, spend_report
 from workbench.spend_counters import counter_report, ensure_counter_table, record_counters
 from workbench.statuses import (
@@ -192,6 +199,7 @@ from workbench.verified_done import (
     proof_block_problems,
     proof_lines,
     security_labels,
+    security_marked,
     verification_problems,
 )
 from workbench.waiting_on_kevin import waiting_on_kevin_report
@@ -791,8 +799,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
     return item
 
 
-def require_no_security_label(task: dict, actor: str) -> None:
-    security=security_labels(task)
+def require_no_security_label(task: dict, actor: str, security: list[str]) -> None:
     next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
                  else 'submit_for_review with review_reason security_close, or release it as blocked with resolution '
                  'owner user')
@@ -807,11 +814,24 @@ def require_no_security_label(task: dict, actor: str) -> None:
 def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
     return db.execute(
         "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done',"
-        "'review_withdrawn','document_reject','document_request_changes') OR (kind='updated' AND json_valid(body) "
+        "'review_withdrawn','document_reject','document_request_changes','changes_decided') "
+        "OR (kind='updated' AND json_valid(body) "
         "AND (json_extract(body,'$.status') IN ('done','cancelled') "
         "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))))",
         (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
     ).fetchone() is not None
+
+
+def require_not_sent_back(db: sqlite3.Connection, task_id: str) -> None:
+    if not still_sent_back(db, task_id):
+        return
+    decisions = task_decisions(db, task_id)
+    require(
+        bool(decisions) and decisions[-1]['closes'] and not decision_spent(db, decisions[-1]),
+        SENT_BACK_PROBLEM,
+        403,
+        SENT_BACK_NEXT_ACTION,
+    )
 
 
 class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
@@ -1498,10 +1518,16 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.transaction() as db:
             self.task(db, decision['task_id'])
             record_id = record_decision(db, decision, actor, None)
+            self.note_requested_changes(db, decision, actor)
             self.event(db, decision['task_id'], self.project_of(db, decision['task_id']), 'comment', actor,
                        f'Kevin decided: {decision["what"]} -> {decision["outcome"]}')
             return {'id': record_id, 'created_by': actor, 'human': human, 'telegram_user_id': telegram_user_id,
                     **decision}
+
+    def note_requested_changes(self, db: sqlite3.Connection, decision: dict, actor: str) -> None:
+        if holds_ticket(decision):
+            task_id = decision['task_id']
+            self.event(db, task_id, self.project_of(db, task_id), CHANGES_DECIDED, actor, json.dumps(decision))
 
     def pending_questions(self) -> dict:
         with self.transaction() as db:
@@ -1599,6 +1625,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 decision = {'task_id': question['task_id'], 'what': question['what'], 'outcome': request.outcome}
                 if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
                     record_decision(db, decision, request.actor, request.ask_id)
+                    self.note_requested_changes(db, {**decision, 'closes': False}, request.actor)
                 self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 
@@ -2933,7 +2960,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def require_no_human_hold(db: sqlite3.Connection, task: dict, actor: str) -> None:
         if actor==HUMAN_ACTOR:
             return
-        require_no_security_label(task, actor)
+        require_no_security_label(task, actor, security_labels(task))
         held=human_hold_labels(task)
         decisions=task_decisions(db, task['id']) if held else []
         require(
@@ -2994,6 +3021,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             (*columns.values(), change.version_step, key),
         )
         moved = old['status'] != change.status
+        if moved and change.status in TERMINAL and change.actor != HUMAN_ACTOR:
+            require_not_sent_back(db, key)
         if moved or 'result' in columns:
             self.reindex_task(db, key, change.now)
         if moved and change.status in TERMINAL:
@@ -3140,7 +3169,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'Finish or cancel all subtickets before closing the parent',409,
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] == 'cancelled' and old['status'] != 'cancelled':
-            require_no_security_label(old, authority[0])
+            require_no_security_label(old, authority[0], sorted(security_marked(old['labels'])))
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
