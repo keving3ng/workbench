@@ -1,6 +1,8 @@
 import json
 import logging
 import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import datetime
 
 from workbench.boardroom import insert_record
@@ -17,6 +19,10 @@ ALL_SOURCES = 'all'
 MAX_LIMIT_USD = 1_000_000
 ASK_DAYS = 14
 DAY_SECONDS = 86400
+STANDING_ASK = '''
+SELECT 1 FROM boardroom_records ask WHERE ask.kind='ask' AND ask.subject_key=? AND (ask.status='live' OR EXISTS(
+  SELECT 1 FROM boardroom_records answer WHERE answer.kind='ask_resolution' AND answer.subject_key=ask.id || '@v1'))
+'''
 
 
 def validate_cap(data: dict) -> dict:
@@ -72,14 +78,15 @@ def evaluate_caps(db: sqlite3.Connection, now: float) -> None:
             if period['end'] < cap['set_day'] or value is None or value <= cap['limit_usd']:
                 continue
             breach = f'{CAP_KIND}:{cap["key"]}:{period["start"]}:{cap["limit_usd"]}'
-            if db.execute("SELECT 1 FROM boardroom_records WHERE kind='ask' AND subject_key=?", (breach,)).fetchone():
+            if db.execute(STANDING_ASK, (breach,)).fetchone():
                 continue
             insert_record(db, 'ask', breach, ask_body(cap, period, value, now), 'workbench')
 
 
-def evaluate_caps_safely(db: sqlite3.Connection, now: float) -> None:
+def evaluate_caps_safely(transaction: Callable[[], AbstractContextManager[sqlite3.Connection]], now: float) -> None:
     try:
-        evaluate_caps(db, now)
+        with transaction() as db:
+            evaluate_caps(db, now)
     except (ArithmeticError, LookupError, TypeError, ValueError, sqlite3.Error):
         LOG.exception('Usage caps were not checked; the usage itself is saved')
 

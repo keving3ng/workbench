@@ -1776,8 +1776,7 @@ e.kind='completed_at_unknown')""").fetchall():
             return usage_report(db, reporter, query, time.time() if now is None else now)
 
     def check_usage_caps(self, moment: float) -> None:
-        with self.transaction() as db:
-            evaluate_caps_safely(db, moment)
+        evaluate_caps_safely(self.transaction, moment)
 
     def daily_usage(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
         with self.connect() as db:

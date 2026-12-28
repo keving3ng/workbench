@@ -92,6 +92,7 @@ class SpendBench366(unittest.TestCase):
         store.set_usage_cap(cap, 'human', now=made.NOW)
         for tokens in (made.MILLION, 2 * made.MILLION):
             self.record(made.row('2026-12-27', 'claude-sonnet-5-6', input_tokens=tokens))
+        store.set_usage_cap(cap, 'human', now=made.NOW)
         [ask] = store.list_open_asks(human=True)
         self.assertIn('day cap of $1.00', ask['body']['what'])
         self.assertIn('Claude on your Mac', ask['body']['why'])
