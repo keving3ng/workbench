@@ -63,3 +63,72 @@ class RoutineDocuments(unittest.TestCase):
                 submitted=self.submit(task,kind,actor,routine=True)
                 self.assertEqual(submitted['status'],status)
                 self.assertEqual(self.store.detail(task['id'])['status'],'review')
+
+
+class DocumentsSentToKevin(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store=Store(Path(self.directory.name)/'workbench.db')
+        self.store.save_project({'id':'app','name':'App'},'human')
+
+    def asked_about(self, kind: str) -> tuple[str, dict]:
+        task=self.store.create_task({'project_id':'app','title':'Spend money','status':'ready'},'human')
+        claimed=self.store.claim({},'writer',task['id'])
+        self.store.update_task(
+            task['id'],
+            {'version':claimed['version'],'status':'review','review_reason':'decision','reason':'Spend?','result':'r'},
+            'writer',
+            claimed['claim_token'],
+        )
+        doc=self.store.save_document({'task_id':task['id'],'title':'Plan','content':'v1','kind':kind},'writer')
+        return task['id'], self.act(doc, 'submit')
+
+    def act(self, doc: dict, action: str, actor: str = 'writer', **extra: object) -> dict:
+        data={'version':doc['version'],'revision':doc['revision'],'action':action,**extra}
+        return self.store.review_document(doc['id'],data,actor,human=actor=='human')
+
+    def revise(self, doc: dict, content: str, **changes: str) -> dict:
+        current=self.store.document_detail(doc['id'])
+        data={'version':current['version'],'content':content,**changes}
+        return self.store.save_document(data,'writer',doc['id'])
+
+    def test_bench_392_no_revision_of_a_document_sent_to_kevin_is_published_without_him(self) -> None:
+        cases=[
+            ('undecided', None, {}),
+            ('approved', 'approve', {}),
+            ('changes requested', 'request_changes', {'feedback':'f'}),
+            ('rejected', 'reject', {'feedback':'f'}),
+        ]
+        for name,decision,extra in cases:
+            with self.subTest(case=name):
+                task_id,sent=self.asked_about('research')
+                draft=self.revise(sent,'v2')
+                if decision:
+                    self.act({**draft,'revision':sent['revision']},decision,'human',**extra)
+                    self.revise(sent,'v3')
+                current=self.store.document_detail(sent['id'])
+                waiting=self.store.detail(task_id)['status']
+                with self.assertRaisesRegex(Problem,'without routine'):
+                    self.act(current,'submit',routine=True)
+                self.assertNotEqual(self.store.document_detail(sent['id'])['status'],'published')
+                self.assertEqual(self.store.detail(task_id)['status'],waiting)
+                self.assertEqual(self.act(current,'submit')['status'],'in_review')
+
+    def test_bench_392_publish_cannot_replace_a_document_sent_to_kevin(self) -> None:
+        doc=self.store.save_document({'project_id':'app','title':'Notes','content':'v1','kind':'document'},'writer')
+        sent=self.act(self.revise(doc,'v2'),'submit')
+        with self.assertRaisesRegex(Problem,'without routine'):
+            self.act(self.revise(sent,'v3'),'publish')
+
+    def test_bench_392_a_routine_document_can_be_revised_and_published_again(self) -> None:
+        doc=self.store.save_document({'project_id':'app','title':'Findings','content':'v1','kind':'research'},'writer')
+        published=self.act(doc,'submit',routine=True)
+        again=self.act(self.revise(published,'v2'),'submit',routine=True)
+        self.assertEqual(again['status'],'published')
+
+    def test_bench_392_the_review_card_keeps_the_kind_kevin_was_sent(self) -> None:
+        _,sent=self.asked_about('proposal')
+        self.revise(sent,'v2',kind='memory')
+        shown=self.store.review_queue()[0]['documents']
+        self.assertEqual([(d['kind'],d['revision']) for d in shown],[('proposal',1)])

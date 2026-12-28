@@ -34,6 +34,14 @@ SUPERSEDED_SUBMISSIONS_SQL = (
 AWAITING_DECISION_SQL = (
     f"SELECT id,revision FROM documents WHERE status='in_review' UNION ALL {SUPERSEDED_SUBMISSIONS_SQL}"
 )
+SENT_TO_KEVIN_SQL = (
+    "SELECT 1 FROM document_reviews r JOIN documents d ON d.id=r.document_id WHERE d.id=? AND ("
+    "r.action NOT IN ('submit','publish') OR r.action='submit' AND EXISTS ("
+    "SELECT 1 FROM events w WHERE w.kind='document_revised' AND w.task_id IS d.task_id AND CASE WHEN "
+    "json_valid(w.body) THEN json_extract(w.body,'$.document_id')=d.id "
+    "AND json_extract(w.body,'$.revision')=r.revision+1 "
+    "AND coalesce(json_extract(w.body,'$.revised_from'),'in_review')='in_review' END))"
+)
 LATE_DRAFTS_SQL = (
     f"SELECT d.id {DRAFTS_IN_DECISION_SQL} AND coalesce(r.action,'')!='request_changes' "
     f"AND d.id NOT IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL})) "

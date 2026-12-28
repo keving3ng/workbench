@@ -30,6 +30,7 @@ from workbench.review_reasons import (
     PROPOSAL_REVIEW,
     ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
+    SENT_TO_KEVIN_SQL,
     SUPERSEDED_SUBMISSIONS_SQL,
     held_labels,
     is_security_ticket,
@@ -478,7 +479,12 @@ class Documents:
                 items.append(item)
                 by_task[task_id]=item
             docs = db.execute(
-                f"""SELECT d.id,project_id,task_id,kind,shown.title,'in_review' AS status,shown.revision,version,
+                f"""SELECT d.id,project_id,task_id,CASE WHEN d.revision>shown.revision THEN coalesce((
+                SELECT json_extract(w.body,'$.kind') FROM events w
+                WHERE w.kind IN ('document_created','document_revised') AND w.task_id IS d.task_id
+                AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id')=d.id
+                AND json_extract(w.body,'$.revision')=shown.revision END
+                ),kind) ELSE kind END AS kind,shown.title,'in_review' AS status,shown.revision,version,
                 updated_at,created_by,(SELECT status FROM tasks WHERE tasks.id=d.task_id) AS task_status,
                 CASE WHEN d.revision>shown.revision THEN d.revision END AS newer_draft
                 FROM ({AWAITING_DECISION_SQL}) awaiting JOIN documents d ON d.id=awaiting.id
@@ -788,6 +794,14 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         require_current_revision(data, doc)
         return doc
 
+    def refuse_publishing_what_kevin_was_sent(self, db: sqlite3.Connection, key: str, status: str) -> None:
+        require(
+            status != 'published' or not db.execute(SENT_TO_KEVIN_SQL, (key,)).fetchone(),
+            'Kevin was already asked to review this document, so no revision of it can be published '
+            'without them. Call submit_document without routine to send this revision to Kevin',
+            409,
+        )
+
     def decide_document(self, key: str, data: dict, actor: str, token: str, human: bool) -> dict:
         action,feedback=self.check_review_request(data,human)
         request=review_request(data.get('decision')) if action=='submit' else None
@@ -829,6 +843,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 )
                 answers=review_answers(asked,data.get('answers'),complete=action in ('approve','answer'))
                 status={'approve':'approved','answer':'answered','request_changes':'changes_requested','reject':'rejected'}[action]
+            self.refuse_publishing_what_kevin_was_sent(db, doc['id'], status)
             now=time.time()
             db.execute(
                 'UPDATE documents SET status=CASE WHEN revision>? THEN status ELSE ? END,version=version+1,'
