@@ -90,15 +90,13 @@ class Blockers(unittest.TestCase):
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
         data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
-        with self.assertRaises(Problem):
-            self.store.update_task(task['id'], data, 'other', '')
+        self.assertRaises(Problem, self.store.update_task, task['id'], data, 'other', '')
         result=self.store.update_task(task['id'],data,'worker',claim['claim_token'])
         self.assertFalse(result['claim_active'])
         self.assertNotIn('claim_token',result)
         event=self.store.detail(task['id'])['events'][-1]
         self.assertEqual(json.loads(event['body'])['blocker'],result['blocker'])
-        with self.assertRaises(Problem):
-            self.store.update_task(task['id'], data, 'worker', '')
+        self.assertRaises(Problem, self.store.update_task, task['id'], data, 'worker', '')
         clear={'version':result['version'],'blocker':None,'status':'ready'}
         answer={'message_id':812,'words':'Yes'}
         review={'reviewer':'opus-review','verdict':'pass','reference':'PR 1','commit':'abc1234'}
@@ -219,7 +217,6 @@ class Blockers(unittest.TestCase):
                 self.store.claim({'reason':'blocker resolved'},actor,task['id'])
             self.assertEqual(refused.exception.status,409)
             self.assertEqual(self.store.detail(task['id'])['status'],'blocked')
-        with self.assertRaises(Problem):
-            self.store.claim({'reason':'bench 391'},'worker',other['id'])
+        self.assertRaises(Problem, self.store.claim, {'reason':'bench 391'},'worker',other['id'])
         reason={'reason':'bench 391','off_kevin_list':{'withdrawn':'Not needed'}}
         self.assertEqual(self.store.claim(reason,'worker',other['id'])['status'],'in_progress')

@@ -123,6 +123,9 @@ class AgentCloseBench375(unittest.TestCase):
                 self.assertRaises(Problem, self.close, key, **stale)
                 said = {'answer_id': self.report(key)} if name in waits else {}
                 self.assertEqual(self.close(key, **said)['status'], 'done')
+        key = self.held(labels=[])
+        self.apply(key, park), (bench_391_answer := self.report(key)), self.apply(key, requeue)
+        self.close(key, outcome='wont_do', proof=None, answer_id=bench_391_answer)
         no, extended = lambda key: self.store.comment(key, {'body': 'No'}, 'human'), {**due, 'check_after': 3e9}
         hold, extend = ('human', {'labels': ['hold']}), ('human', {'waiting': extended})
         for labels, first, late in (([], park, no), ([], park, hold), (['On Hold'], lambda key: None, no),

@@ -96,4 +96,4 @@ def checked_reason(db: sqlite3.Connection, task: dict, value: object, owners: tu
 
 
 def lifted_body(reason: dict, before: dict) -> str:
-    return json.dumps({**reason, 'blocker': before['blocker']}, sort_keys=True)
+    return json.dumps({**reason, 'lifted_blocker': before['blocker']}, sort_keys=True)
