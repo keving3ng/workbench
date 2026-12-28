@@ -3649,8 +3649,6 @@ ORDER BY e.id DESC LIMIT ?""",
             owner=(blocker or {}).get('resolution',{}).get('owner')
             if not blocker or owner in USER_OWNERS or (blocker['cause']!='dependency' and not named):
                 continue
-            if owner in USER_OWNERS and blocker['resolution'].get('user_action'):
-                continue
             if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, row['id'], blocker):
                 continue
             if db.execute(
