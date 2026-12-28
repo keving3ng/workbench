@@ -15,14 +15,12 @@ from workbench.store import TASK_LIST_FIELDS, TASK_SUMMARY_FIELDS, Problem, Stor
 class CompactResponsesBench76(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'compact.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task(
             {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human'
         )
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_compact_listing_omits_descriptions(self) -> None:
         items = self.store.listing({'project_id': 'app', 'compact': 'true'})

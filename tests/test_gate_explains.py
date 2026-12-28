@@ -26,13 +26,11 @@ BAD_PROOF = GOOD_PROOF.replace('abc1234 on main, pushed to origin/main', 'merged
 class GateExplainsBench123(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'gate.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         self.claim = self.store.claim({}, 'agent', task['id'])
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def submit(self, result: str) -> dict:
         return self.store.update_task(

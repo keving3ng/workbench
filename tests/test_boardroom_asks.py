@@ -15,10 +15,8 @@ def ask_body(deadline_offset: float) -> dict:
 class AskApprovalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_neither_an_agent_nor_an_expired_ask_resolves(self) -> None:
         for lifetime, actor, human, status in ((3600, 'pm', False, 403), (-1, 'kevin', True, 409)):

@@ -10,15 +10,13 @@ DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 class DraftDocumentReviewBench112(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App'},'human')
         self.store.create_task({'project_id':'app','title':'Do work','status':'ready'},'human')
         self.claim=self.store.claim({'project_id':'app'},'writer')
         self.task_id=self.claim['id']
         self.token=self.claim['claim_token']
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def draft_memory(self) -> dict:
         return self.store.save_document(

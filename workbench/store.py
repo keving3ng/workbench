@@ -3811,7 +3811,7 @@ ORDER BY e.id DESC LIMIT ?""",
         return brief
 
     def brief(self, key: str, options: ticket_brief.ReadOptions | None = None) -> dict:
-        task = self.detail(key)
+        task = self.detail(key, related=False)
         with self.connect() as db:
             return ticket_brief.render(db, task, options or ticket_brief.ReadOptions())
 
@@ -4703,17 +4703,14 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 returned.append({'id': row['id'], **body})
         return returned
 
-    def detail(self, key: str, events: str = 'full') -> dict:
+    def detail(self, key: str, events: str = 'full', related: bool = True) -> dict:
         require_choice(events, ('full', 'summary'), 'events')
         with self.connect() as db:
             task = self.task(db,key)
-            task['parent'] = self.task(db,task['parent_id']) if task['parent_id'] else None
-            task['children'] = [self.task(db,child) for child in task['child_ids']]
-            task['milestone'] = (
-                self.milestone(db, task['effective_milestone_id']) if task['effective_milestone_id'] else None
-            )
+            if related:
+                task.update(self.related_records(db, task))
+            task['children'] = self.tasks_by_id(db,task['child_ids'])
             task['documents'] = self.document_summaries(db,task['id'])
-            task['project'] = self.project(db,task['project_id'])
             rows = db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
             task['events'] = [dict(r) if events == 'full' else event_summary(r) for r in rows]
             task['decisions'] = task_decisions(db, task['id'])
@@ -4722,6 +4719,14 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             cutover = db.execute('SELECT authenticated_since FROM auth_cutover WHERE id=1').fetchone()
             task['authenticated_since'] = cutover['authenticated_since'] if cutover is not None else None
             return task
+
+    def related_records(self, db: sqlite3.Connection, task: dict) -> dict:
+        milestone = task['effective_milestone_id']
+        return {
+            'parent': self.task(db, task['parent_id']) if task['parent_id'] else None,
+            'milestone': self.milestone(db, milestone) if milestone else None,
+            'project': self.project(db, task['project_id']),
+        }
 
     def comment(self, key: str, data: dict, actor: str, system: bool = False) -> dict:
         require(isinstance(data, dict), 'Comment payload must be a JSON object')

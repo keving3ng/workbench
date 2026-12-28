@@ -17,14 +17,12 @@ STEPS = 20
 class MilestoneSummaryBench241(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'summary.db'
         self.store = Store(self.path)
         for key in ('app', 'ops'):
             self.store.save_project({'id': key, 'name': key.title()}, 'human')
         self.initiatives = [self.store.save_milestone({'title': f'Initiative {n}'}, 'human') for n in (1, 2, 3)]
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, title: str, project: str = 'app', **extra) -> dict:
         return self.store.create_task({'project_id': project, 'title': title, 'status': 'ready', **extra}, 'human')

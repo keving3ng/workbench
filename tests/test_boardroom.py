@@ -8,11 +8,9 @@ from workbench.store import Problem, Store
 class BoardroomRecordTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.db_path = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.db_path)
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_invalid_records_are_refused(self) -> None:
         cases = [

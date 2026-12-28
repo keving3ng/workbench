@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -42,7 +43,7 @@ class DroppedOutcomesBench334(unittest.TestCase):
         rows = self.store.read_okr_history('mcp_call_success_pct')
         return [(row['day'], row['value'], row['detail']['ok'], row['detail']['error']) for row in rows]
 
-    def test_bench_334_calls_made_during_an_outage_count_on_their_day_after_recovery(self) -> None:
+    def test_bench_334_385_reports_wait_out_an_outage_and_never_hold_the_next_call(self) -> None:
         with patch.dict(os.environ, UNREACHABLE), self.assertLogs('workbench.mcp') as logs, \
                 patch('workbench.outcome_reports.time.strftime', return_value='2026-12-01'):
             self.run_adapter('projects', 'projects', 'agent_loop')
@@ -52,6 +53,19 @@ class DroppedOutcomesBench334(unittest.TestCase):
         self.run_adapter('projects')
         outage, today = self.counts()
         self.assertEqual((outage, today[1:]), (('2026-12-01', 33.3, 1, 2), (100.0, 2, 0)))
+        both_read, reads, unheld = threading.Event(), [], []
+
+        def held_report(method: str, path: str, *args: object, **options: object) -> object:
+            if method == 'POST':
+                unheld.append(both_read.wait(5))
+            else:
+                reads.append(path)
+                if reads[1:]:
+                    both_read.set()
+            return request(method, path, *args, **options)
+        with patch.object(mcp, 'request', held_report):
+            self.run_adapter('projects', 'projects')
+        self.assertEqual(unheld, [True, True])
 
     def test_bench_334_a_lost_reply_does_not_count_a_call_twice(self) -> None:
         def lost_reply(*args: object, **options: object) -> object:

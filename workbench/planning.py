@@ -164,7 +164,8 @@ JOIN tree ON tree.id=t.id''',
             '''WITH RECURSIVE tree(root,id) AS (
             SELECT parent_id,id FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) UNION ALL
             SELECT tree.root,t.id FROM tasks t JOIN tree ON t.parent_id=tree.id)
-            SELECT tree.root,t.id,t.parent_id,t.status,t.work_type,t.number FROM tree JOIN tasks t ON t.id=tree.id''',
+            SELECT tree.root,t.id,t.parent_id,t.status,t.work_type,t.number FROM tree
+            CROSS JOIN tasks t ON t.id=tree.id''',
             (json.dumps(ids),),
         ):
             found[r['root']].append(dict(r))

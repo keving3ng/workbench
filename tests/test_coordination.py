@@ -5,6 +5,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from workbench.store import Problem, Store
 
@@ -12,11 +13,9 @@ from workbench.store import Problem, Store
 class Coordination(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store=Store(Path(self.directory.name)/'workbench.db')
         self.store.save_project({'id':'app','name':'App','locations':{'mac':'/code/app'}},'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def task(self, **values) -> dict:
         return self.store.create_task({'project_id':'app','title':'Ship a feature','status':'ready',**values},'human')
@@ -515,7 +514,7 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.save_milestone({'version': milestone['version'], 'project_ids': []}, 'human', milestone['id'])
 
-    def test_bench_228_332_progress_counts_parents_and_only_assigned_tickets(self) -> None:
+    def test_bench_228_332_385_progress_counts_and_ticket_reads_stay_flat_as_the_store_grows(self) -> None:
         self.store.save_project({'id': 'api', 'name': 'API'}, 'human')
         milestone = self.store.save_milestone({'project_id': 'app', 'project_ids': ['api'], 'title': 'Launch'}, 'human')
         other = self.store.save_milestone({'project_id': 'app', 'title': 'Later'}, 'human')
@@ -535,6 +534,27 @@ class Coordination(unittest.TestCase):
             {key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
             {'total_tickets': 4, 'done': 1, 'cancelled': 1, 'remaining': 2, 'percent': 33}, )
         self.assertEqual(self.store.milestone_detail(other['id'])['progress']['total_tickets'], 1)
+        before = self._read_cost(parent['id'])
+        for number in range(2):
+            self.task(title=f'Extra child {number}', parent_id=parent['id'])
+        wider = self._read_cost(parent['id'])
+        self.assertEqual(wider[0], before[0])
+        for number in range(400):
+            self.task(title=f'Unrelated {number}', project_id='api')
+        self.assertLess(self._read_cost(parent['id'])[1], wider[1] * 2)
+
+    def _read_cost(self, task_id: str) -> tuple[int, int]:
+        statements, steps, connect = [], [], self.store.connect
+
+        def tracing() -> sqlite3.Connection:
+            db = connect()
+            db.set_trace_callback(statements.append)
+            db.set_progress_handler(lambda: steps.append(1), 100)
+            return db
+
+        with patch.object(self.store, 'connect', tracing):
+            self.store.brief(task_id)
+        return len(statements), len(steps)
 
     def _assert_milestone_listing(self, project_milestone_id: str) -> None:
         self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone_id, 'I-M1', 'I-M2'})

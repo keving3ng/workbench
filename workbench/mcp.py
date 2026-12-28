@@ -1,9 +1,11 @@
 import http.client
 import json
+import logging
 import os
 import socket
 import sys
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -26,6 +28,7 @@ from workbench.tool_arguments import (
 )
 from workbench.waiting import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
 
+LOG = logging.getLogger('workbench.mcp')
 AGENT_LOOP_PATH = Path(__file__).resolve().parent.parent / 'docs' / 'agent-loop.md'
 AGENT_LOOP_MAX_BYTES = 64 * 1024
 
@@ -460,13 +463,21 @@ class Session:
             self.report_outcome()
 
 
+def log_report_crash(report: Future) -> None:
+    crash = report.exception()
+    if crash is not None:
+        LOG.error('MCP call outcome report crashed: %s: %s', type(crash).__name__, crash)
+
+
 def main() -> None:
     global CLAIM_CACHE
     os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
-    session = Session(OutcomeReporter(CLAIM_CACHE.path.with_suffix('.outcomes'), request).report)
-    for line in sys.stdin:
-        session.handle_line(line)
+    reporter = OutcomeReporter(CLAIM_CACHE.path.with_suffix('.outcomes'), request)
+    with ThreadPoolExecutor(max_workers=1) as outbox:
+        session = Session(lambda *outcome: outbox.submit(reporter.report, *outcome).add_done_callback(log_report_crash))
+        for line in sys.stdin:
+            session.handle_line(line)
 
 
 if __name__=='__main__':

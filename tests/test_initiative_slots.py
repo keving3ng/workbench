@@ -16,12 +16,10 @@ FACTORY = {'major_initiative': True, 'work_category': 'factory'}
 class MajorInitiativeSlotsBench235(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'slots.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'jem', 'name': 'Jem'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def save(self, key: str | None, data: dict, actor: str = 'human', human: bool = True) -> dict:
         version = {'version': self.store.milestone_detail(key)['version']} if key else {}

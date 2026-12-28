@@ -10,13 +10,11 @@ RECEIPT = {'commit_sha': 'abc123', 'branch': 'main', 'health_status': 'healthy'}
 class DefaultBranchDeliveryBench82(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'delivery.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         self.claim = self.store.claim({}, 'worker', task['id'])
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def deliver(self, **changes) -> dict:
         return self.store.record_delivery(self.claim['id'], {**RECEIPT, **changes}, 'worker', self.claim['claim_token'])

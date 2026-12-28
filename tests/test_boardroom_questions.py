@@ -16,14 +16,12 @@ def options(*labels: str) -> list[dict]:
 class BoardroomQuestions(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = None
         self.claim = None
         self.new_ticket()
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def new_ticket(self) -> None:
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'worker', '')

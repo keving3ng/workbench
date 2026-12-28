@@ -8,9 +8,6 @@ from workbench.errors import Problem
 class BullpenDocumentOwnership(unittest.TestCase):
     setUp = test_routine_documents.RoutineDocuments.setUp
 
-    def tearDown(self) -> None:
-        self.directory.cleanup()
-
     def document(self, author: str) -> dict:
         return self.store.save_document(
             {'project_id':'app','title':f'{author} notes','content':'# Notes','kind':'proposal'},

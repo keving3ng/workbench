@@ -20,11 +20,9 @@ def dependency_blocker(task_id: str) -> dict:
 class BugHunt(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'hunt.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, title: str, **extra: object) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')

@@ -8,9 +8,6 @@ from workbench.store import Problem
 class BoardroomViewTests(unittest.TestCase):
     setUp = test_routine_documents.RoutineDocuments.setUp
 
-    def tearDown(self) -> None:
-        self.directory.cleanup()
-
     def ticket(self, labels: list[str], status: str = 'ready') -> str:
         return self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': status, 'labels': labels, 'result': 'Shipped'}, 'human',

@@ -17,14 +17,12 @@ DISPATCH = {'machine': 'mac', 'coordinator': 'bullpen', 'model': 'm', 'effort': 
 class InitiativeHoldBench234(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'hold.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'jem', 'name': 'Jem'}, 'human')
         self.held = self.store.save_milestone({'title': 'Factory', 'dispatch_hold': True}, 'human')
         self.other = self.store.save_milestone({'title': 'Unrelated planned'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': 'jem', 'title': title, 'status': 'ready', **extra}, 'human')

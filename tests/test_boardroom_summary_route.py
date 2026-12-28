@@ -10,10 +10,8 @@ from workbench.store import Store
 class BoardroomSummaryRouteTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def context(self, human_session: bool) -> RouteContext:
         return RouteContext(store=self.store, actor='kevin' if human_session else 'agent', query={}, read_body=dict,

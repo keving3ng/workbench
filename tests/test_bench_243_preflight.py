@@ -18,14 +18,12 @@ LEAKED = 'token=wbt_' + 'abcdefabcdefabcdef'
 class PreflightEvidenceBench243(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db.sqlite')
         self.server = SimpleNamespace(store=self.store)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.milestone = self.store.save_milestone({'title': 'Initiative'}, 'human')['id']
         self.held = self.store.save_milestone({'title': 'Held', 'dispatch_hold': True}, 'human')['id']
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def post(self, path: str, body: dict) -> tuple[int, dict]:
         raw = json.dumps(body).encode()

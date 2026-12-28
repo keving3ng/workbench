@@ -22,11 +22,9 @@ def pull(store: Store, cursor: str | None = None, capabilities: tuple | None = (
 class BoardroomSyncTestsBench222(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'kevin')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_the_cursor_advances_and_a_changed_task_appears_in_the_next_pull(self) -> None:
         first = self.store.create_task({'project_id': 'app', 'title': 'One', 'status': 'ready'}, 'kevin')
