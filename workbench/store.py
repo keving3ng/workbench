@@ -3490,7 +3490,9 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             self.require_project(db,project)
             rows=db.execute(
                 f"SELECT id FROM tasks WHERE status='blocked' AND json_extract(blocker,'$.resolution.owner') IN "
-                f"({owners}) AND (? IS NULL OR project_id=?){visible_task_sql(filters)} ORDER BY updated_at,id",
+                f"({owners}) AND (? IS NULL OR project_id=?){visible_task_sql(filters)} AND NOT EXISTS ("
+                "SELECT 1 FROM dependencies d JOIN tasks t ON t.id=d.task_id JOIN tasks dep ON dep.id=d.depends_on "
+                f"WHERE d.task_id=tasks.id AND {OPEN_PREREQUISITE_SQL}) ORDER BY updated_at,id",
                 (*USER_OWNERS, project, project),
             ).fetchall()
             items=[action_item(self.task(db,row['id'],lean=True)) for row in rows]
