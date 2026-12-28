@@ -164,9 +164,16 @@ def restore_deferrals(db: sqlite3.Connection, key: str, now: float) -> dict:
 def decision_cutoff(db: sqlite3.Connection) -> float | None:
     marks = ','.join('?' * len(DECISION_ACTIONS))
     docs = ','.join('?' * len(DECISION_DOCUMENTS))
-    return db.execute(
+    reviewed = db.execute(
         f'SELECT max(created_at) FROM document_reviews WHERE document_id IN ({docs}) AND action IN ({marks})',
         (*DECISION_DOCUMENTS, *DECISION_ACTIONS),
+    ).fetchone()[0]
+    if reviewed is not None:
+        return reviewed
+    return db.execute(
+        'SELECT max(r.created_at) FROM documents d JOIN document_revisions r ON r.document_id=d.id AND '
+        f"r.revision=d.revision WHERE d.id IN ({docs}) AND d.kind='decision' AND d.status='published'",
+        DECISION_DOCUMENTS,
     ).fetchone()[0]
 
 
@@ -211,7 +218,6 @@ def record_deferral(db: sqlite3.Connection, task_id: str, prior: int, cutoff: fl
     held = effective_milestone(db, task_id)
     reasons = (
         (row is None, 'missing'),
-        (row is not None and row['status'] in ('done', 'cancelled'), 'closed'),
         (row is not None and row['priority'] <= prior, 'not_deferred'),
         (row is not None and priority_changed_since(db, task_id, cutoff), 'newer_decision'),
         (held is None or not held['major_initiative'], 'no_major_initiative'),
@@ -219,13 +225,18 @@ def record_deferral(db: sqlite3.Connection, task_id: str, prior: int, cutoff: fl
     skipped = next((reason for hit, reason in reasons if hit), None)
     if skipped:
         return skipped, None
+    closed = row['status'] in ('done', 'cancelled')
+    now = time.time()
     db.execute(
         'INSERT OR IGNORE INTO initiative_deferrals(task_id,milestone_id,prior_priority,deferred_priority,'
-        'deferred_at,recorded_by) VALUES(?,?,?,?,?,?)',
-        (task_id, held['id'], prior, row['priority'], time.time(), MIGRATION),
+        'deferred_at,recorded_by,settled_at,outcome) VALUES(?,?,?,?,?,?,?,?)',
+        (task_id, held['id'], prior, row['priority'], now, MIGRATION,
+         now if closed else None, 'closed' if closed else None),
     )
-    return 'recorded', {'task_id': task_id, 'project_id': row['project_id'], 'milestone_id': held['id'],
-                        'prior_priority': prior, 'deferred_priority': row['priority']}
+    return 'recorded_closed' if closed else 'recorded', {
+        'task_id': task_id, 'project_id': row['project_id'], 'milestone_id': held['id'],
+        'prior_priority': prior, 'deferred_priority': row['priority'], 'closed': closed,
+    }
 
 
 def wire_decisions(db: sqlite3.Connection) -> tuple[dict, list[tuple[str, dict]]]:

@@ -104,21 +104,19 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
             name: self.store.create_task({'project_id': project, 'title': name, 'priority': 2 + (name != 'second'),
                                           'milestone_id': milestone}, 'human')['id']
             for name, project, milestone in (('first', 'jem', 'I-M1'), ('second', 'jem', 'I-M4'),
-                                             ('third', 'bullpen', 'I-M1'), ('fourth', 'infra', 'I-M1'))
+                                             ('third', 'bullpen', 'I-M1'), ('fourth', 'infra', 'I-M1'),
+                                             ('finished', 'jem', 'I-M1'))
         }
-        source = self.store.create_task({'project_id': 'jem', 'title': 'Decision'}, 'human')
-        doc = self.store.save_document({'task_id': source['id'], 'title': 'Rotation', 'content': 'Two slots'}, 'human')
-        doc = self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1,
-                                                     'action': 'submit'}, 'human', human=True)
-        self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'approve'},
-                                   'human', human=True)
+        doc = self.store.save_document({'project_id': 'jem', 'title': 'Rotation', 'content': 'Two slots',
+                                        'kind': 'decision'}, 'human')
+        self.store.update_task(tickets['finished'], {'version': 1, 'status': 'done', 'result': 'Shipped'}, 'human', '')
         self.save('I-M4', {'title': 'Initiative 4, kept by Kevin after the decision'})
         self.store.update_task(tickets['second'], {'version': 1, 'priority': 3}, 'human', '')
         return {'doc': doc['id'], **tickets}
 
     def test_bench_235_migration_wires_decisions_and_swap_restores_only_unchanged_priorities(self) -> None:
         seeded = self.seed_decided_state()
-        deferred = {seeded['first']: 1, seeded['second']: 2, seeded['third']: 2}
+        deferred = {seeded['first']: 1, seeded['second']: 2, seeded['third']: 2, seeded['finished']: 2}
         with patch.multiple(initiative_slots, DECISION_DOCUMENTS=(seeded['doc'],), DEFERRED_PRIORITIES=deferred):
             store = Store(self.path)
             Store(self.path)
@@ -129,10 +127,12 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
         db = sqlite3.connect(self.path)
         detail = json.loads(db.execute('SELECT detail FROM one_off_migrations WHERE name=?',
                                        (initiative_slots.MIGRATION,)).fetchone()[0])
+        closed = db.execute('SELECT task_id,prior_priority FROM initiative_deferrals WHERE outcome="closed"').fetchall()
         db.close()
+        self.assertEqual(closed, [(seeded['finished'], 2)])
         self.assertEqual(detail['milestones']['I-M4'], 'newer_decision')
         self.assertEqual(detail['deferrals'], {seeded['first']: 'recorded', seeded['second']: 'newer_decision',
-                                               seeded['third']: 'recorded'})
+                                               seeded['third']: 'recorded', seeded['finished']: 'recorded_closed'})
         third = store.detail(seeded['third'])
         store.update_task(seeded['third'], {'version': third['version'], 'priority': 2}, 'agent', '')
         store.update_task(seeded['third'], {'version': third['version'] + 1, 'priority': 3}, 'agent', '')
