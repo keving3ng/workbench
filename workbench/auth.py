@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -8,9 +9,10 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from email.message import Message
 from typing import Protocol
 from weakref import WeakKeyDictionary
 
@@ -56,6 +58,13 @@ PASSWORD_SALT_BYTES = 16
 PASSWORD_MIN_LENGTH = 12
 LOGIN_FAILURE_DELAY_SECONDS = 1.0
 LOGIN_QUEUE_TIMEOUT_SECONDS = 5.0
+LOGIN_FAILURE_WINDOW_SECONDS = 60.0
+LOGIN_FAILURE_CAP = 30
+LOGIN_FREE_FAILURES = 3
+LOGIN_OVERFLOW_CAP = 10
+TRUSTED_PROXY_ENV = 'WORKBENCH_TRUSTED_PROXY'
+IPV6_VERSION = 6
+IPV6_DEVICE_PREFIX = 64
 
 
 class AuthBackingStore(Protocol):
@@ -71,6 +80,7 @@ class AuthSettings:
     mode: str = DEFAULT_AUTH_MODE
     password_hash: str = ''
     cookie_secure: bool = False
+    trusted_proxies: tuple[str, ...] = ()
 
     @property
     def login_configured(self) -> bool:
@@ -94,7 +104,8 @@ def settings_from_environment(environ: Mapping[str, str] | None = None) -> AuthS
     if password_hash and not is_password_hash(password_hash):
         print(f'auth: {PASSWORD_HASH_ENV} is malformed; web login is disabled', flush=True)
         password_hash = ''
-    return AuthSettings(mode=mode, password_hash=password_hash, cookie_secure=environ.get(COOKIE_SECURE_ENV) == '1')
+    return AuthSettings(mode=mode, password_hash=password_hash, cookie_secure=environ.get(COOKIE_SECURE_ENV) == '1',
+                        trusted_proxies=trusted_proxies_from(environ))
 
 
 def _b64(raw: bytes) -> str:
@@ -135,24 +146,124 @@ class LoginGate:
         self.failure_delay = failure_delay
         self.queue_timeout = queue_timeout
         self.lock = threading.Lock()
+        self.known_lock = threading.Lock()
+        self.known_failures: dict[str, list[float]] = {}
+        self.lanes_lock = threading.Lock()
+        self.lanes: dict[str, tuple[threading.Lock, int]] = {}
+        self.failures: dict[str, list[float]] = {}
+        self.overflow: list[float] = []
 
-    def verify(self, password: str, encoded: str) -> bool:
-        if not self.lock.acquire(timeout=self.queue_timeout):
-            raise Problem(429, 'Sign-in is busy; try again in a moment', 'login_busy')
-        try:
-            accepted = isinstance(password, str) and verify_password(password, encoded)
+    def verify(self, password: str, encoded: str, client: str = '', known: bool = False) -> bool:
+        with self._lane(client) as lane, self._turn(lane):
+            with self._turn(self.known_lock if known else self.lock):
+                recent = self._admit_known(client) if known else self._admit_new(client)
+                failures = self.known_failures if known else self.failures
+                accepted = isinstance(password, str) and verify_password(password, encoded)
+                if accepted:
+                    failures.pop(client, None)
+                else:
+                    failures[client] = [*recent, time.monotonic()]
             if not accepted:
                 time.sleep(self.failure_delay)
             return accepted
+
+    def _admit_known(self, client: str) -> list[float]:
+        self.known_failures = recent_failures(self.known_failures)
+        own = self.known_failures.get(client, [])
+        if len(own) >= LOGIN_FAILURE_CAP:
+            raise too_many_wrong_passwords()
+        return own
+
+    def _admit_new(self, client: str) -> list[float]:
+        now = time.monotonic()
+        self.failures = recent_failures(self.failures)
+        self.overflow = [at for at in self.overflow if at > now - LOGIN_FAILURE_WINDOW_SECONDS]
+        own = self.failures.get(client, [])
+        if sum(len(times) for times in self.failures.values()) < LOGIN_FAILURE_CAP:
+            return own
+        if len(own) >= LOGIN_FREE_FAILURES or len(self.overflow) >= LOGIN_OVERFLOW_CAP:
+            raise too_many_wrong_passwords()
+        self.overflow.append(now)
+        return own
+
+    @contextmanager
+    def _turn(self, lock: threading.Lock) -> Iterator[None]:
+        if not lock.acquire(timeout=self.queue_timeout):
+            raise Problem(429, 'Sign-in is busy; try again in a moment', 'login_busy')
+        try:
+            yield
         finally:
-            self.lock.release()
+            lock.release()
+
+    @contextmanager
+    def _lane(self, client: str) -> Iterator[threading.Lock]:
+        with self.lanes_lock:
+            lane, waiting = self.lanes.get(client) or (threading.Lock(), 0)
+            self.lanes[client] = (lane, waiting + 1)
+        try:
+            yield lane
+        finally:
+            with self.lanes_lock:
+                waiting = self.lanes[client][1] - 1
+                if waiting:
+                    self.lanes[client] = (lane, waiting)
+                else:
+                    del self.lanes[client]
 
 
 LOGIN_GATE = LoginGate()
 
 
+def recent_failures(failures: dict[str, list[float]]) -> dict[str, list[float]]:
+    since = time.monotonic() - LOGIN_FAILURE_WINDOW_SECONDS
+    kept = {name: [at for at in times if at > since] for name, times in failures.items()}
+    return {name: times for name, times in kept.items() if times}
+
+
+def too_many_wrong_passwords() -> Problem:
+    return Problem(429, 'Too many wrong passwords; try again in a minute', 'login_throttled')
+
+
+def device_mark(password_hash: str, client: str) -> str:
+    return hmac.new(password_hash.encode(), client.encode(), hashlib.sha256).hexdigest()
+
+
 def secret_digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def plain_address(value: str) -> str:
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return ''
+    mapped = address.ipv4_mapped if address.version == IPV6_VERSION else None
+    return str(mapped or address)
+
+
+def device_group(address: str) -> str:
+    parsed = ipaddress.ip_address(address)
+    if parsed.version != IPV6_VERSION:
+        return address
+    return str(ipaddress.ip_network((int(parsed), IPV6_DEVICE_PREFIX), strict=False))
+
+
+def client_address(headers: Message, peer: str, trusted_proxies: tuple[str, ...]) -> str:
+    seen = plain_address(peer)
+    forwarded = ','.join(headers.get_all('X-Forwarded-For') or [])
+    if seen in trusted_proxies:
+        seen = plain_address(forwarded.rsplit(',', 1)[-1]) or seen
+    elif forwarded:
+        LOGGER.warning('X-Forwarded-For ignored: %s is not named in %s', seen or peer, TRUSTED_PROXY_ENV)
+    return device_group(seen) if seen else peer
+
+
+def trusted_proxies_from(environ: Mapping[str, str]) -> tuple[str, ...]:
+    named = environ.get(TRUSTED_PROXY_ENV) or ''
+    proxies = [plain_address(value) for value in named.split(',') if value.strip()]
+    if not all(proxies):
+        LOGGER.warning('%s has a value that is not an IP address: %s', TRUSTED_PROXY_ENV, named)
+    return tuple(proxy for proxy in proxies if proxy)
 
 
 def bearer_token(headers: Mapping[str, str]) -> str:
@@ -273,7 +384,13 @@ class AuthStore:
         finally:
             db.execute(f'PRAGMA busy_timeout={DATABASE_BUSY_TIMEOUT_MS}')
 
-    def create_session(self, password_hash: str) -> str:
+    def signed_in_before(self, device: str) -> bool:
+        with self.store.connect() as db:
+            return db.execute(
+                "SELECT 1 FROM events WHERE kind='auth_login' AND json_extract(body,'$.device')=?", (device,)
+            ).fetchone() is not None
+
+    def create_session(self, password_hash: str, device: str = '') -> str:
         raw = secrets.token_urlsafe(SESSION_BYTES)
         now = time.time()
         with self.store.transaction() as db:
@@ -282,7 +399,7 @@ class AuthStore:
                 'INSERT INTO human_sessions(session_hash,credential_digest,created_at,expires_at) VALUES(?,?,?,?)',
                 (secret_digest(raw), secret_digest(password_hash), now, now + SESSION_TTL_SECONDS),
             )
-            self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, '{}')
+            self.store.event(db, None, None, 'auth_login', HUMAN_ACTOR, json.dumps({'device': device}))
         return raw
 
     def session_valid(self, raw: str, password_hash: str) -> bool:
