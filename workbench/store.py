@@ -3211,6 +3211,8 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
         old, values, data = change.old, change.values, change.data
         key = old['id']
         changes = {k:values[k] for k in UPDATE_FIELDS if values[k] != old[k]}
+        if old['blocker'] and values['status'] != 'blocked':
+            changes['blocker'] = None
         for name in ('depends_on', 'inferred_dependencies'):
             if name in data:
                 changes[name] = data[name]

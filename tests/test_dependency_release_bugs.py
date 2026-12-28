@@ -1,3 +1,4 @@
+import json
 import tempfile
 import time
 import unittest
@@ -78,6 +79,17 @@ class BugHunt(unittest.TestCase):
         blocker = {'cause': 'user_input', 'reason': 'Ask', 'resolution': {'owner': 'user', 'action': 'Answer'}}
         self.store.claim({'to_status': 'blocked', 'blocker': blocker}, 'agent', key, self.claim(key), 'release')
 
+    def last_update(self, key: str) -> dict:
+        updates = [event for event in self.store.detail(key)['events'] if event['kind'] == 'updated']
+        return json.loads(updates[-1]['body'])
+
+    def leave_blocked(self, key: str) -> None:
+        self.release_blocked(key)
+        self.change(key, 'human', status='ready')
+        self.assertIsNone(self.last_update(key)['blocker'])
+        with self.assertRaisesRegex(Problem, 'needs a blocker'):
+            self.change(key, 'human', status='blocked')
+
     def submit(self, key: str, token: str = '') -> None:
         self.change(key, 'agent', token or self.claim(key), status='review', review_reason='decision',
                     reason='Choose', result='Options')
@@ -106,6 +118,7 @@ class BugHunt(unittest.TestCase):
         self.store.review_document(
             doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'request_changes', 'feedback': 'No'},
             'human', human=True)
+        self.assertIsNone(self.last_update(key)['blocker'])
 
     def test_bench_377_each_entry_point_changes_status_with_the_same_side_effects(self) -> None:
         rows = [
@@ -116,6 +129,7 @@ class BugHunt(unittest.TestCase):
             (self.claim, 'in_progress', 'agent', False),
             (self.release, 'ready', None, False),
             (self.release_blocked, 'blocked', None, True),
+            (self.leave_blocked, 'ready', None, False),
             (self.submit, 'review', None, False),
             (self.approve, 'done', None, False),
             (self.reject, 'cancelled', None, False),

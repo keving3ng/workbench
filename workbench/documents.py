@@ -676,6 +676,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         reason=SECURITY_CLOSE if is_security_ticket(task) else PROPOSAL_REVIEW
         if status!=task['status']:
             change={'status':status,'review_reason':reason} if status=='review' else {'status':status}
+            if task['blocker'] and status != 'blocked':
+                change['blocker'] = None
             self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps(change))
         if action in SUBMIT_ACTIONS:
             if action=='submit' or is_security_ticket(task):
