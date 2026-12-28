@@ -107,7 +107,7 @@ class AgentCloseBench375(unittest.TestCase):
         waits = {'Kevin blocked it': [('human', user)], 'Kevin blocked it for an agent': [('human', agent)],
                  'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park],
                  'Kevin commented': [lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'), park],
-                 'Kevin decided no': [lambda key: self.store.add_decision(
+                 'Kevin decided no': [park, lift, lambda key: self.store.add_decision(
                      {'task_id': key, 'what': 'Close it?', 'outcome': 'No'}, 'human', True, None), park],
                  'Kevin results wait': [('human', {'status': 'waiting_for_results', 'waiting': {
                      'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}}),

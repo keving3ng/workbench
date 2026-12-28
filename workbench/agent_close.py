@@ -183,7 +183,7 @@ def kevin_said_at(db: sqlite3.Connection, task_id: str) -> int:
     if not decisions or decisions[-1]['closes']:
         return commented
     decided = db.execute('SELECT max(id) FROM events WHERE created_at<=?', (decisions[-1]['created_at'],)).fetchone()[0]
-    return max(commented, decided if decided > lifted else 0)
+    return max(commented, decided if decided >= lifted else 0)
 
 
 def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool) -> int:
