@@ -35,6 +35,8 @@ test('BENCH-107: every review queue entry from the real /api/reviews payload ren
   assert.ok(cards.length >= 3 && cards.every(nodes => nodes.length > 0), 'a task, a document and a draft-bearing task');
   const late = { ...payload.items.find(item => item.task), drafts: [], documents: [], other_drafts: [{ title: 'Late', created_by: 'writer' }] };
   assert.match(textOf(renderCards([late], 'tasks').flat()), /not part of this approval.*Late · writer/s);
+  const revised = { ...payload.items.find(item => item.documents.length).documents[0], newer_draft: 7 };
+  assert.match(textOf(renderCards([{ ...late, documents: [revised] }], 'documents').flat()), /revision 7\. This decision covers revision 1 only/);
   const text = cards.map(textOf).join('||');
   assert.match(text, /Task review · App/, 'project name comes from the item, not from item.task.project');
   assert.match(text, /Proposal review · App/);
@@ -45,8 +47,7 @@ test('BENCH-107: a task whose approval would be refused is listed as waiting, no
   const payload = fixture('reviews.json');
   assert.equal(payload.waiting.length, 1);
   assert.match(payload.waiting[0].reason, /subticket/);
-  const ids = ReviewCard.buildEntries(payload.items, 'all').map(entry => entry.key);
-  assert.ok(!ids.includes(payload.waiting[0].task.id));
+  assert.ok(!ReviewCard.buildEntries(payload.items, 'all').some(entry => entry.key === payload.waiting[0].task.id));
 });
 
 test('BENCH-107: every task in the real /api/tasks payload renders a row', () => {

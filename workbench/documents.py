@@ -24,11 +24,13 @@ from workbench.kevin_list import waits_on_kevins_list
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
+    AWAITING_DECISION_SQL,
     HUMAN_ACTOR,
     LATE_DRAFTS_SQL,
     PROPOSAL_REVIEW,
     ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
+    SUPERSEDED_SUBMISSIONS_SQL,
     held_labels,
     is_security_ticket,
     proposal_close_problems,
@@ -422,7 +424,10 @@ class Documents:
                 "WHERE r.status='review' AND t.status NOT IN ('done','cancelled')")}
             subtrees = self.subtrees(db, list(review))
             in_review = [
-                r[0] for r in db.execute("SELECT task_id FROM documents WHERE status='in_review'" + ACTIVE_PROJECT_SQL)
+                r[0] for r in db.execute(
+                    f'SELECT task_id FROM documents WHERE id IN (SELECT id FROM ({AWAITING_DECISION_SQL}))'
+                    + ACTIVE_PROJECT_SQL
+                )
             ]
         with_documents = set(in_review) & set(review)
         decidable = sum(
@@ -451,7 +456,8 @@ class Documents:
             by_task={}
             drafts = db.execute(
                 "SELECT id,project_id,task_id,kind,title,revision,version,created_by,"
-                f"id IN ({LATE_DRAFTS_SQL}) AS aside FROM documents WHERE status='draft' AND task_id IS NOT NULL"
+                f"(id IN ({LATE_DRAFTS_SQL}) OR id IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL}))) AS aside "
+                "FROM documents WHERE status='draft' AND task_id IS NOT NULL"
             ).fetchall()
             subtrees = self.subtrees(db, task_ids)
             for task in self.tasks_by_id(db, task_ids):
@@ -472,11 +478,14 @@ class Documents:
                 items.append(item)
                 by_task[task_id]=item
             docs = db.execute(
-                """SELECT id,project_id,task_id,kind,title,status,revision,version,updated_at,created_by,
-                (SELECT status FROM tasks WHERE tasks.id=documents.task_id) AS task_status
-                FROM documents WHERE status='in_review' AND (? IS NULL OR project_id=?)"""
+                f"""SELECT d.id,project_id,task_id,kind,shown.title,'in_review' AS status,shown.revision,version,
+                updated_at,created_by,(SELECT status FROM tasks WHERE tasks.id=d.task_id) AS task_status,
+                CASE WHEN d.revision>shown.revision THEN d.revision END AS newer_draft
+                FROM ({AWAITING_DECISION_SQL}) awaiting JOIN documents d ON d.id=awaiting.id
+                JOIN document_revisions shown ON shown.document_id=d.id AND shown.revision=awaiting.revision
+                WHERE (? IS NULL OR project_id=?)"""
                 + hidden_documents
-                + ' ORDER BY updated_at DESC,id',
+                + ' ORDER BY updated_at DESC,d.id',
                 (project, project),
             ).fetchall()
             documents = [dict(row) for row in docs]
@@ -625,7 +634,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 project,
                 'document_revised' if old else 'document_created',
                 actor,
-                json.dumps({'document_id': key, 'title': title, 'kind': kind, 'revision': revision}),
+                json.dumps({
+                    'document_id': key, 'title': title, 'kind': kind, 'revision': revision,
+                    **({'revised_from': old['status']} if old else {}),
+                }),
             )
             return {**self.document(db,key,True), **template_hint(kind, content)}
 
@@ -765,6 +777,17 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         )
         self.comment(refused.task_id, {'body': body}, actor, system=True)
 
+    def revision_to_decide(self, db: sqlite3.Connection, doc: dict, data: dict, action: str) -> dict:
+        superseded = db.execute(
+            f'SELECT revision FROM ({SUPERSEDED_SUBMISSIONS_SQL}) WHERE id=?', (doc['id'],)
+        ).fetchone()
+        decides = action not in ('submit', 'publish') and type(data.get('revision')) is int
+        if superseded and decides and data['revision'] == superseded['revision']:
+            shown = {**doc, 'status': 'in_review', 'revision': superseded['revision']}
+            doc = {**shown, **self.revision_decisions(db, [shown])[0]}
+        require_current_revision(data, doc)
+        return doc
+
     def decide_document(self, key: str, data: dict, actor: str, token: str, human: bool) -> dict:
         action,feedback=self.check_review_request(data,human)
         request=review_request(data.get('decision')) if action=='submit' else None
@@ -774,7 +797,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             task=self.task(db,doc['task_id']) if doc['task_id'] else None
             if task:
                 self.refuse_while_question_open(db, task['id'])
-            require_current_revision(data, doc)
+            doc=self.revision_to_decide(db,doc,data,action)
             answers=None
             routine=self.is_routine_submission(task,doc,action,actor,data)
             if action in ('submit','publish'):
@@ -807,7 +830,11 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 answers=review_answers(asked,data.get('answers'),complete=action in ('approve','answer'))
                 status={'approve':'approved','answer':'answered','request_changes':'changes_requested','reject':'rejected'}[action]
             now=time.time()
-            db.execute('UPDATE documents SET status=?,version=version+1,updated_at=? WHERE id=?',(status,now,doc['id']))
+            db.execute(
+                'UPDATE documents SET status=CASE WHEN revision>? THEN status ELSE ? END,version=version+1,'
+                'updated_at=? WHERE id=?',
+                (doc['revision'], status, now, doc['id']),
+            )
             db.execute(
                 'INSERT INTO document_reviews(document_id,revision,action,feedback,actor,created_at,request,answers) '
                 'VALUES(?,?,?,?,?,?,?,?)',
