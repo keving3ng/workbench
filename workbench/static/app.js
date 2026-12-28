@@ -63,7 +63,7 @@ function focusTaskList(){
   (head.hidden?target:head).scrollIntoView({block:'start'});
   target.focus({preventScroll:true});
 }
-function showWorkspace(){ $('#boot-message').hidden=true; $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>refresher.tick(),15000); }
+function showWorkspace(){ $('#boot-message').hidden=!$('#boot-message').dataset.failed; $('#workspace').hidden=false; clearInterval(refreshTimer); refreshTimer=setInterval(()=>refresher.tick(),15000); }
 function showConnectionProblem(failed,message){
   const banner=$('#connection-banner');
   banner.textContent=failed?message+'. Retrying every 15 seconds.':'';
@@ -168,7 +168,7 @@ async function load(reset=false){
   }catch(error){
     if(sequence!==loadSequence)return;
     refresher.remember(null);
-    if(selected&&error.status===404&&projects.length&&!projects.some(project=>project.id===selected)){
+    if(WorkbenchNavigation.unknownProject(selected,error,projects)){
       toast(`There is no project called “${selected}”. Showing all projects.`);
       selected=null;
       writeRoute('replace');

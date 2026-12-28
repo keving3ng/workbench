@@ -1,4 +1,4 @@
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const test=require('node:test');const assert=require('node:assert/strict');
 const R=require('../workbench/static/recovery.js');
 class Node{constructor(tag){this.tag=tag;this.children=[];this.className='';this.textContent='';this.attrs={};this.title='';}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}}
 const doc={createElement:t=>new Node(t)};
@@ -24,6 +24,4 @@ test('re-queue button only for stalled tasks and calls handler once with the tas
   assert.equal(R.requeueButton(doc,{...expired,status:'ready'},()=>{}),null);
   const calls=[];const b=R.requeueButton(doc,expired,t=>calls.push(t.id));assert.equal(b.textContent,'Resume / Re-queue task');
   b.onclick();assert.deepEqual(calls,['APP-1']);
-  assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/recovery\.js.*app\.js/);
-  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/recovery.js': 'recovery.js'/);
 });

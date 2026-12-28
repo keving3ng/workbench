@@ -29,10 +29,11 @@ const SIGNED_IN_WIDTHS = [320, 721, 768, 845, 1050, 1051, 1180, 1250, 1251, 1440
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 function parseArguments(argv) {
-  const options = { local: false, url: '', out: 'ui-smoke-report' };
+  const options = { local: false, url: '', out: 'ui-smoke-report', only: '' };
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === '--local') options.local = true;
     else if (argv[index] === '--out') { index += 1; options.out = argv[index]; }
+    else if (argv[index] === '--only') { index += 1; options.only = argv[index]; }
     else options.url = argv[index].replace(/\/$/, '');
   }
   if (!options.url) options.local = true;
@@ -127,7 +128,7 @@ async function connect(websocketUrl) {
     waiting.set(nextId, { done, fail });
     socket.send(JSON.stringify({ id: nextId, method, params }));
   });
-  await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Log.enable')]);
+  await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Log.enable'), send('Network.enable')]);
   const evaluate = async expression => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
@@ -251,6 +252,30 @@ async function startRecoveryCheck(page) {
   return { down, recovered, ok: down && recovered };
 }
 
+const blockScripts = (page, urls) => page.send('Network.setBlockedURLs', { urls });
+
+const bootMessage = page => page.evaluate("document.querySelector('#boot-message').getClientRects().length ? document.querySelector('#boot-message').textContent : ''");
+
+async function scriptRecoveryCheck(page) {
+  const message = await bootMessage(page);
+  await blockScripts(page, []);
+  const opened = "Boolean(document.querySelector('#task-dialog[open]')) && document.querySelector('#boot-message').hidden";
+  const recovered = await waitFor(() => page.evaluate(opened), 'the page to reload', REFRESH_PERIOD_MS + SETTLE_MS + REFRESH_MARGIN_MS).catch(() => false);
+  return { message, recovered, ok: message.includes('did not load') && recovered };
+}
+
+const UNKNOWN_PROJECT_CHECK = `(() => {
+  const toastText = document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent;
+  const rows = document.querySelectorAll('#projects .nav-item').length;
+  const ok = toastText.includes('no project called') && rows > 1 && !location.search.includes('project=') && document.querySelector('#connection-banner').hidden;
+  return { toastText, rows, search: location.search, ok };
+})()`;
+
+const NO_SCRIPT_CHECK = `(() => {
+  const shown = [...document.querySelectorAll('noscript p')].filter(node => node.getClientRects().length).map(node => node.textContent);
+  return { shown, ok: shown.some(text => text.includes('needs JavaScript')) };
+})()`;
+
 const FOCUS_CHECK = `(async () => {
   const row = document.querySelector('[data-place]');
   const place = row.dataset.place;
@@ -354,10 +379,21 @@ const LOAD_MORE_LEAK_CHECK = `(async () => {
   return { shownOnList, leaks, ok: shownOnList && leaks.length === 0 };
 })()`;
 
+const SCRIPT_PROBLEM = /ERR_BLOCKED_BY_CLIENT|Workbench\w* is not defined/;
+
 function recoveryViews(base, found) {
   const project = `${base}/?project=${found.project}`;
   return [
     { name: 'start-while-down', url: `${project}#${found.task}`, before: FAIL_UNTIL_RELEASED, expect: '#connection-banner:not([hidden])', extra: startRecoveryCheck },
+    ...['app.js', 'diffview.js', '*.js'].map(script => ({
+      name: `script-fails-${script.replace('*.js', 'all')}`, url: `${project}#${found.task}`, expect: '#boot-message', expectedProblem: SCRIPT_PROBLEM,
+      setUp: page => blockScripts(page, [`*/${script}`]), tearDown: page => blockScripts(page, []), extra: scriptRecoveryCheck,
+    })),
+    { name: 'unknown-project', url: `${base}/?project=nosuchproject`, expect: '#toast:not([hidden])', expectedProblem: /status of 404/, extra: page => page.evaluate(UNKNOWN_PROJECT_CHECK) },
+    {
+      name: 'javascript-off', url: project, expect: 'noscript p', extra: page => page.evaluate(NO_SCRIPT_CHECK),
+      setUp: page => page.send('Emulation.setScriptExecutionDisabled', { value: true }), tearDown: page => page.send('Emulation.setScriptExecutionDisabled', { value: false }),
+    },
     { name: 'focus-after-refresh', url: project, expect: '[data-place]', extra: page => page.evaluate(FOCUS_CHECK) },
     { name: 'lost-reply-saves-once', url: project, expect: '#new-task', extra: page => page.evaluate(LOST_REPLY_CHECK) },
     { name: 'dialog-focus-and-names', url: project, expect: 'button[data-place]', extra: dialogFocusCheck },
@@ -397,6 +433,7 @@ async function runView(page, view, outDirectory, index) {
   const record = { name: view.name, url: view.url, ok: true, problems: [] };
   try {
     if (view.width) await resizePage(page, view.width);
+    if (view.setUp) await view.setUp(page);
     await visit(page, view.url, view.before);
     const rendered = await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(view.expect)}))`);
     if (!rendered) record.problems.push(`nothing rendered for selector ${view.expect}`);
@@ -406,7 +443,7 @@ async function runView(page, view, outDirectory, index) {
       record.extra = await view.extra(page);
       if (record.extra.checked !== false && record.extra.applies !== false && record.extra.ok === false) record.problems.push('extra check failed: ' + JSON.stringify(record.extra));
     }
-    record.problems.push(...page.problems);
+    record.problems.push(...page.problems.filter(problem => !view.expectedProblem?.test(problem)));
     const shot = await page.send('Page.captureScreenshot', { format: 'png' });
     const file = `${String(index + 1).padStart(2, '0')}-${view.name}.png`;
     writeFileSync(join(outDirectory, file), Buffer.from(shot.data, 'base64'));
@@ -414,6 +451,7 @@ async function runView(page, view, outDirectory, index) {
   } catch (error) {
     record.problems.push(`${error.message}`);
   } finally {
+    if (view.tearDown) await view.tearDown(page);
     if (view.width) await page.send('Emulation.clearDeviceMetricsOverride');
   }
   record.ok = record.problems.length === 0;
@@ -431,7 +469,8 @@ async function main() {
   try {
     const page = await connect(chrome.websocketUrl);
     const found = await discover(base);
-    const views = [...viewsFor(base, found), ...(local ? recoveryViews(base, found) : [])];
+    const views = [...viewsFor(base, found), ...(local ? recoveryViews(base, found) : [])].filter(view => new RegExp(options.only).test(view.name));
+    if (!views.length) throw new Error(`No view matches ${options.only}`);
     for (const [index, view] of views.entries()) results.push(await runView(page, view, outDirectory, index));
     page.close();
   } finally {

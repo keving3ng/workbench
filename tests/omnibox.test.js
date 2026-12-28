@@ -72,22 +72,15 @@ function loadOmniboxContext(storage = makeStorage(), api = async () => ({ items:
   const openedMilestones = [];
   const navigatedViews = [];
   const source = {
-    projects: [
-      { id: 'bench', name: 'Workbench', description: 'Agent workspace' },
-      { id: 'map', name: 'TrailMap', description: 'Trail discovery' }
-    ],
+    projects: [{ id: 'bench', name: 'Workbench', description: 'Agent workspace' }, { id: 'map', name: 'TrailMap', description: 'Trail discovery' }],
     tasks: [
       { id: 'BENCH-56', project_id: 'bench', title: 'Add quick status filters to omnibox', status: 'in_progress', priority: 2, labels: ['omnibox', 'ui'] },
       { id: 'BENCH-60', project_id: 'bench', title: 'Urgent production outage fix', status: 'ready', priority: 0, labels: ['ops'] },
       { id: 'MAP-5', project_id: 'map', title: 'Harden security audit', status: 'blocked', priority: 0, labels: ['security'] },
       { id: 'BENCH-49', project_id: 'bench', title: 'Review proposal for schema migration', status: 'review', priority: 1, labels: ['db'] }
     ],
-    documents: [
-      { id: 'DOC-1', project_id: 'bench', title: 'Omnibox architecture', status: 'published', kind: 'document', revision: 2 }
-    ],
-    milestones: [
-      { id: 'BENCH-M1', project_id: 'bench', title: 'Omnibox v2', status: 'active' }
-    ]
+    documents: [{ id: 'DOC-1', project_id: 'bench', title: 'Omnibox architecture', status: 'published', kind: 'document', revision: 2 }],
+    milestones: [{ id: 'BENCH-M1', project_id: 'bench', title: 'Omnibox v2', status: 'active' }]
   };
 
   const omnibox = Omnibox.mount({

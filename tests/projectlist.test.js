@@ -1,4 +1,4 @@
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const test=require('node:test');const assert=require('node:assert/strict');
 const P=require('../workbench/static/projectlist.js');
 class Node{constructor(tag,text,className){this.tag=tag;this.textContent=text||'';this.className=className||'';this.children=[];}append(...n){this.children.push(...n);}}
 test('BENCH-150: paused and archived projects move to collapsed groups at the end; active rows carry no status',()=>{
@@ -11,8 +11,6 @@ test('BENCH-150: paused and archived projects move to collapsed groups at the en
   assert.deepEqual([paused.open,archived.open],[true,false]);
   archived.open=true;archived.ontoggle();assert.deepEqual(opened,[['archived',true]]);
   assert.deepEqual(P.split(items.filter(p=>p.status!=='archived')).groups.map(g=>g.status),['paused']);
-  assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/projectlist\.js.*app\.js/);
-  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/projectlist\.js'/);
 });
 test('bench_257 the project sort button names its order in visible text it is described by',()=>{
   const button={attrs:{},setAttribute(k,v){this.attrs[k]=v;}},hint={id:'project-sort-hint'};

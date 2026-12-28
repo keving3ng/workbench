@@ -167,7 +167,12 @@
     return projectChoices[project] === 'stats' ? 'stats' : 'tasks';
   }
 
-  const api = { parse, build, commit, opensAtList, homeTab, pageTab, isMilestone, droppedNote };
+  function unknownProject(project, error, projects) {
+    if (!project || error.status !== 404 || !projects.length) return false;
+    return !projects.some(known => known.id === project);
+  }
+
+  const api = { parse, build, commit, opensAtList, homeTab, pageTab, isMilestone, droppedNote, unknownProject };
   root.WorkbenchNavigation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

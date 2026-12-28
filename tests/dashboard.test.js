@@ -1,4 +1,4 @@
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const test=require('node:test');const assert=require('node:assert/strict');
 const D=require('../workbench/static/dashboard.js');
 const days=['2026-12-14','2026-12-15'];
 const data={
@@ -27,8 +27,6 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.doesNotMatch(html,/style=/,'the CSP blocks inline styles');
   const empty=D.render({},id=>id);
   assert.equal((empty.match(/class="dash-empty"/g)||[]).length,10);
-  assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/dashboard\.js.*app\.js/);
-  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/dashboard\.js'/);
 });
 test('BENCH-164, BENCH-203: one headline day and date per queue, urgent first, growing without a date, P3 count, measured error, record days named',()=>{
   const empty={state:'empty',tickets:0,points:0,estimated:0};

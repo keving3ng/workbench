@@ -26,13 +26,17 @@ test('old backlog bookmarks open the needs_spec list', () => {
   for (const [status, list] of Object.entries(opened)) assert.equal(navigation.parse(`/?status=${status}`).status, list);
 });
 
-test('BENCH-298: a mistyped link filter is dropped and named, and every server work type is kept', () => {
+test('BENCH-264, BENCH-298: a mistyped project or link filter is dropped and named, and every server work type is kept', () => {
   const source = require('node:fs').readFileSync(`${__dirname}/../workbench/work_types.py`, 'utf8');
   for (const [, type] of source.matchAll(/'(\w+)'/g)) assert.equal(navigation.parse(`/?work_type=${type}`).workType, type);
   const { milestone, workType, droppedFilters } = navigation.parse('/?milestone=bogus&work_type=zzz');
   assert.deepEqual([milestone, workType, navigation.homeTab('/?work_type=zzz', 'navigate', 'stats')], ['', '', 'tasks']);
   assert.equal(navigation.parse('/?view=documents&milestone=bogus').droppedFilters, undefined);
   assert.match(navigation.droppedNote(droppedFilters), /milestone called “bogus”.*work type called “zzz”/);
+  const known = [{ id: 'app' }];
+  for (const [project, status, projects, expected] of [
+    ['nosuch', 404, known, true], ['app', 404, known, false], ['nosuch', 500, known, false], ['nosuch', 404, [], false], [null, 404, known, false]
+  ]) assert.equal(navigation.unknownProject(project, { status }, projects), expected, `${project} ${status}`);
 });
 
 test('restores a selected document revision from a copied URL', () => {
@@ -60,10 +64,7 @@ test('keeps existing audit and milestone fragment links compatible', () => {
 
 test('uses push entries for navigation and replace entries for in-place refinements', () => {
   const calls = [];
-  const history = {
-    pushState: (...args) => calls.push(['push', ...args]),
-    replaceState: (...args) => calls.push(['replace', ...args])
-  };
+  const history = { pushState: (...args) => calls.push(['push', ...args]), replaceState: (...args) => calls.push(['replace', ...args]) };
   const state = { view: 'tasks', status: 'review', resource: 'BENCH-19' };
   navigation.commit(history, state, 'push', '/');
   navigation.commit(history, { ...state, resource: '' }, 'replace', '/');

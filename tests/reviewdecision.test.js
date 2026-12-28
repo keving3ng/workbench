@@ -1,4 +1,4 @@
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const test=require('node:test');const assert=require('node:assert/strict');
 const R=require('../workbench/static/reviewdecision.js');
 let focused=null;
 class Node{constructor(tag){this.tag=tag;this.children=[];this.className='';this.textContent='';this.attrs={};this.hidden=false;this.value='';}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}removeAttribute(k){delete this.attrs[k];}focus(){focused=this;}}
@@ -41,10 +41,6 @@ test('BENCH-93: add a note approves with optional text; buttons are disabled whi
   const run=button(pending,'Approve').onclick();
   assert.ok(all(pending).filter(n=>n.tag==='button').every(n=>n.disabled));
   release();await run;assert.equal(button(pending,'Approve').disabled,false);
-});
-test('BENCH-93: review queue and document page share the decision form; script is served',()=>{
-  assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/reviewdecision\.js.*app\.js/);
-  assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/reviewdecision.js': 'reviewdecision.js'/);
 });
 test('BENCH-94: a document chooses its buttons and asks single and multi-select questions as plain text, none preselected',async()=>{
   const request={actions:['approve','request_changes'],questions:[

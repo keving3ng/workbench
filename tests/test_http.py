@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import io
 import json
 import re
@@ -77,6 +79,18 @@ class HTTP(unittest.TestCase):
         self.assertEqual((status, body), (304, b''))
         _status, head, _body = self.call('GET', '/api/projects')
         self.assertIn('Cache-Control: no-store', head)
+
+    def test_bench_264_home_page_carries_its_own_recovery_script_and_says_when_javascript_is_off(self) -> None:
+        _, head, body = self.call('GET', '/', auth=False)
+        page = body.decode()
+        inline = re.findall(r'<script>(.*?)</script>', page, re.DOTALL)
+        self.assertEqual(len(inline), 1)
+        digest = base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode()
+        self.assertIn(f"script-src 'self' 'sha256-{digest}';", head)
+        self.assertLess(page.index('<script>'), page.index('<script src='))
+        self.assertRegex(page, r'<p id="boot-message"[^>]*>[^<]+</p>\s*<noscript><p[^>]*>[^<]*JavaScript')
+        _, head, _body = self.call('GET', '/app.js', auth=False)
+        self.assertIn("script-src 'self';", head)
 
     def test_bench_103_internal_error_log_omits_exception_message_and_traceback(self) -> None:
         secret='wbt_'+'s3cret-value'

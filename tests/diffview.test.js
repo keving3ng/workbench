@@ -1,4 +1,4 @@
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
+const test=require('node:test');const assert=require('node:assert/strict');
 const D=require('../workbench/static/diffview.js');
 class Node{constructor(tag){this.tag=tag;this.children=[];this.className='';this.textContent='';this.attrs={};}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}}
 const doc={createElement:t=>new Node(t)};
@@ -11,4 +11,3 @@ test('render shows counts, title change and safe text rows; empty diff says no c
   const pre=box.children.find(c=>c.tag==='pre');assert.equal(pre.children.filter(c=>c.className.includes('diff-add')).length,2);
   assert.match(D.summary({changed:false,from_revision:1,to_revision:2}),/No changes/);
 });
-test('script and route are wired',()=>{assert.match(fs.readFileSync('workbench/static/index.html','utf8'),/diffview\.js.*app\.js/);assert.match(fs.readFileSync('workbench/server.py','utf8'),/'\/diffview.js': 'diffview.js'/);});

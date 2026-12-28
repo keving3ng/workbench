@@ -1,4 +1,5 @@
 import argparse
+import base64
 import hashlib
 import json
 import logging
@@ -61,6 +62,7 @@ STATIC_FILES = {
     '/asks.css': 'asks.css',
     '/asks.js': 'asks.js',
     '/app.js': 'app.js',
+    '/boot.js': 'boot.js',
     '/milestonesummary.js': 'milestonesummary.js',
     '/dependencytree.js': 'dependencytree.js',
     '/milestonepage.js': 'milestonepage.js',
@@ -99,6 +101,12 @@ STATIC_FILES = {
 }
 STATIC_TYPES = {'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', 'icon.png': 'image/png'}
 
+CONTENT_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+    "frame-ancestors 'none'"
+)
+BOOT_TAG = b'<script src="/boot.js"></script>'
+
 _STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
 
 
@@ -120,6 +128,15 @@ def static_digest(name: str) -> tuple[str, bytes]:
     etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
     _STATIC_DIGESTS[name] = (key, etag, body)
     return etag, body
+
+
+def home_page() -> tuple[str, bytes, str]:
+    page_etag, page = static_digest('index.html')
+    boot_etag, boot = static_digest('boot.js')
+    etag = f'"{page_etag[1:17]}{boot_etag[1:17]}"'
+    digest = base64.b64encode(hashlib.sha256(boot).digest()).decode()
+    policy = CONTENT_POLICY.replace("script-src 'self'", f"script-src 'self' 'sha256-{digest}'")
+    return etag, page.replace(BOOT_TAG, b'<script>' + boot + b'</script>'), policy
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -161,11 +178,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
-        self.send_header(
-            'Content-Security-Policy',
-            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-            "frame-ancestors 'none'",
-        )
+        if 'Content-Security-Policy' not in (headers or {}):
+            self.send_header('Content-Security-Policy', CONTENT_POLICY)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -337,8 +351,12 @@ class Handler(BaseHTTPRequestHandler):
         if name in STATIC_TYPES:
             self.send(200, (STATIC / name).read_bytes(), mime, {'Cache-Control': 'public, max-age=86400'})
             return
-        etag, body = static_digest(name)
-        headers = {'Cache-Control': 'no-cache', 'ETag': etag}
+        headers = {'Cache-Control': 'no-cache'}
+        if name == 'index.html':
+            etag, body, headers['Content-Security-Policy'] = home_page()
+        else:
+            etag, body = static_digest(name)
+        headers['ETag'] = etag
         if etag in [tag.strip() for tag in self.headers.get('If-None-Match', '').split(',')]:
             self.send(304, b'', mime, headers)
             return

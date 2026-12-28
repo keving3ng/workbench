@@ -55,8 +55,7 @@ class WorkCategoryBench236(unittest.TestCase):
             (self.make('overpour', 'Urgent factory fix', priority=0, milestone_id='I-M3'),
              'factory', 'milestone', 'I-M3', []),
             (self.make('loose', 'Unsorted'), 'product', 'fallback', None, ['category_missing']),
-            (self.make('cafe', 'Labelled', labels=['Emergency']), 'product', 'project', 'cafe',
-             ['category_ambiguous']),
+            (self.make('cafe', 'Labelled', labels=['Emergency']), 'product', 'project', 'cafe', ['category_ambiguous']),
         )
         for task, category, source, source_id, issues in cases:
             with self.subTest(task=task['title']):

@@ -77,10 +77,7 @@ function fakePage() {
     page.nodes.push(node);
     return node;
   };
-  const matches = {
-    'details[open]>summary': node => node.parentElement?.open,
-    '[data-place]': node => node.getAttribute('data-place') !== null,
-  };
+  const matches = { 'details[open]>summary': node => node.parentElement?.open, '[data-place]': node => node.getAttribute('data-place') !== null };
   page.querySelectorAll = selector => page.nodes.filter(matches[selector] || (node => node.tagName === selector));
   return { page, add };
 }

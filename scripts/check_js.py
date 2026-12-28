@@ -29,6 +29,7 @@ FETCH_OWNERS = {
     'okr.js': {'api'},
     'switch-labels.js': {'api'},
     'connection.js': {'readWorkbench'},
+    'boot.js': {'requestScript'},
 }
 TIMER_OWNERS = {
     'app.js': {
@@ -39,6 +40,9 @@ TIMER_OWNERS = {
     },
     'omnibox.js': {
         'scheduleRemoteSearch': 'omnibox debounce',
+    },
+    'boot.js': {
+        'scheduleRetry': 'asks again for a script that failed until the server answers',
     },
     'okr.js': {
         'scheduleRetry': 'retries OKR reads that failed until the server answers',
