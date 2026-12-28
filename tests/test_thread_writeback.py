@@ -1,16 +1,13 @@
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_run_metrics
 
 from workbench.boardroom import TELEGRAM_MESSAGE_LIMIT
-from workbench.store import Problem, Store
+from workbench.store import Problem
 
 
 class ThreadWriteBackTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'workbench.db')
+    setUp = test_run_metrics.RunMetricsTests.setUp
 
     def opened(self, thread: str) -> str:
         self.store.open_thread(thread, f'About {thread}', 'chief-of-staff')

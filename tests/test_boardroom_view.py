@@ -1,15 +1,12 @@
-import tempfile
 import unittest
-from pathlib import Path
 
-from workbench.store import Problem, Store
+import test_routine_documents
+
+from workbench.store import Problem
 
 
 class BoardroomViewTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.directory.name) / 'workbench.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def tearDown(self) -> None:
         self.directory.cleanup()

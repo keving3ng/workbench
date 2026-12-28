@@ -82,6 +82,15 @@ class AgentCloseBench375(unittest.TestCase):
                 self.close(key, **stale)
         self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
 
+    def apply(self, key: str, step: object) -> None:
+        if callable(step):
+            step(key)
+            return
+        actor, change = step
+        free = actor == 'human' or change == {'status': 'ready'}
+        token = '' if free else self.store.claim({}, actor, key)['claim_token']
+        self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
+
     def test_bench_390_claims_children_implementers_and_waits_kevin_set_block_but_agent_parks_do_not(self) -> None:
         claimed, own, parent, built = [self.held(labels=[]) for _ in range(4)]
         self.held(title='Child', parent_id=parent), self.go_live(claimed, own, parent, built)
@@ -96,15 +105,21 @@ class AgentCloseBench375(unittest.TestCase):
         park, requeue, lift = ('codex', user), ('codex', {'status': 'ready'}), ('human', {'status': 'ready'})
         closes = {'parked': [park], 'requeued': [park, requeue], 'Kevin lifted': [('human', agent), lift, park]}
         waits = {'Kevin blocked it': [('human', user)], 'Kevin blocked it for an agent': [('human', agent)],
-                 'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park]}
+                 'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park],
+                 'Kevin commented': [park, lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human')],
+                 'Kevin decided no': [park, lambda key: self.store.add_decision(
+                     {'task_id': key, 'what': 'Close it?', 'outcome': 'No'}, 'human', True, None)],
+                 'Kevin results wait': [('human', {'status': 'waiting_for_results', 'waiting': {
+                     'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}}),
+                     lambda key: self.store.return_due_results(3e9)],
+                 'paused over Kevin': [('human', user), lambda key: [self.store.save_project(
+                     {'status': state, 'status_reason': 'x'}, 'human', 'app') for state in ('paused', 'active')]]}
         for name, steps in {**closes, **waits}.items():
             with self.subTest(name):
                 key = self.held(labels=['On Hold'] if name == 'On Hold' else [])
                 early = self.report(key)
-                for actor, change in steps:
-                    free = actor == 'human' or change == requeue[1]
-                    token = '' if free else self.store.claim({}, actor, key)['claim_token']
-                    self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
+                for step in steps:
+                    self.apply(key, step)
                 self.go_live(key)
                 stale = {'outcome': 'wont_do', 'proof': None, 'answer_id': early} if name in closes else {}
                 with self.assertRaises(Problem):

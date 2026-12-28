@@ -4,7 +4,9 @@ import sqlite3
 import time
 
 from workbench.blockers import COMMIT_PATTERN
+from workbench.boardroom import task_decisions
 from workbench.errors import require, require_choice, require_current_version, string
+from workbench.result_waits import RESULTS_DUE
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
 from workbench.statuses import TERMINAL
 from workbench.verified_done import HOLD_LABELS, label_keys
@@ -130,21 +132,55 @@ def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
     return row[0] or 0
 
 
-def kevin_block_at(db: sqlite3.Connection, task_id: str) -> int:
-    blocked = db.execute(
-        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND kind IN ('created','updated','release') "
-        "AND json_valid(body) "
-        "AND (json_extract(body,'$.status')='blocked' OR json_type(body,'$.blocker')='object')",
+def moved_by_kevin_at(db: sqlite3.Connection, task_id: str, condition: str) -> int:
+    row = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
+        "AND coalesce(json_extract(body,'$.reason'),'') NOT IN ('project paused','project resumed') "
+        f"AND ({condition})",
         (task_id, HUMAN_ACTOR),
-    ).fetchone()[0]
-    if blocked is None:
-        return 0
-    lifted = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
-        "OR (kind IN ('updated','release') AND json_valid(body) AND json_extract(body,'$.status')!='blocked'))",
-        (task_id, blocked, HUMAN_ACTOR),
     ).fetchone()
-    return 0 if lifted else blocked
+    return row[0] or 0
+
+
+def lifted_at(db: sqlite3.Connection, task_id: str) -> int:
+    return moved_by_kevin_at(
+        db, task_id,
+        "kind='review_decided' OR (kind IN ('updated','release') AND json_extract(body,'$.status')!='blocked')",
+    )
+
+
+def kevin_block_at(db: sqlite3.Connection, task_id: str) -> int:
+    blocked = moved_by_kevin_at(
+        db, task_id,
+        "kind IN ('created','updated','release') "
+        "AND (json_extract(body,'$.status')='blocked' OR json_type(body,'$.blocker')='object')",
+    )
+    due = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND kind=? AND json_extract(body,'$.owner')=? "
+        "AND json_extract(body,'$.to')='blocked'",
+        (task_id, RESULTS_DUE, HUMAN_ACTOR),
+    ).fetchone()[0] or 0
+    asked = max(blocked, due)
+    return asked if asked > lifted_at(db, task_id) else 0
+
+
+def kevin_answered_park(db: sqlite3.Connection, task_id: str) -> bool:
+    owners = ','.join('?' * len(USER_OWNERS))
+    parked = db.execute(
+        "SELECT id,created_at FROM events WHERE task_id=? AND id>? AND actor!=? AND json_valid(body) "
+        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners}) ORDER BY id LIMIT 1",
+        (task_id, lifted_at(db, task_id), HUMAN_ACTOR, *USER_OWNERS),
+    ).fetchone()
+    if parked is None:
+        return False
+    commented = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND kind='comment' "
+        "AND body NOT LIKE 'Kevin decided:%'",
+        (task_id, parked['id'], HUMAN_ACTOR),
+    ).fetchone()
+    decisions = task_decisions(db, task_id)
+    latest = decisions[-1] if decisions else {'closes': True}
+    return bool(commented) or (not latest['closes'] and latest['created_at'] >= parked['created_at'])
 
 
 def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool) -> int:
@@ -249,7 +285,7 @@ class AgentCloses:
     ) -> dict:
         key = task['id']
         held = bool(label_keys(task['labels']) & HOLD_LABELS)
-        parked_counts = held or outcome != 'done'
+        parked_counts = held or outcome != 'done' or kevin_answered_park(db, key)
         since = max(sent_back_at(db, key), kevin_block_at(db, key), unanswered_wait_at(db, key, parked_counts))
         answer = None
         if data.get('answer_id') is not None:

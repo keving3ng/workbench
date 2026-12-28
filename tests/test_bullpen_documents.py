@@ -1,16 +1,12 @@
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_routine_documents
 
 from workbench.errors import Problem
-from workbench.store import Store
 
 
 class BullpenDocumentOwnership(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.store=Store(Path(self.directory.name)/'workbench.db')
-        self.store.save_project({'id':'app','name':'App'},'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def tearDown(self) -> None:
         self.directory.cleanup()
