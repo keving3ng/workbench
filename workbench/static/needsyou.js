@@ -15,6 +15,13 @@
 		);
 	}
 
+	function effectText(effect) {
+		if (effect === "proceed") {
+			return "Goes ahead: ";
+		}
+		return effect === "refuse" ? "Holds the ticket: " : "";
+	}
+
 	function create(deps) {
 		const { el } = deps;
 
@@ -22,13 +29,23 @@
 			const article = el("article", undefined, "action-card");
 			const ticket = el("button", ask.body.task_id, "text-button");
 			ticket.onclick = () => deps.openTask(ask.body.task_id);
-			const options = ask.body.options.map((option) => option.label);
+			const options = el("ul");
+			options.append(
+				...ask.body.options.map((option) => {
+					const item = el("li");
+					item.append(
+						el("strong", effectText(option.effect)),
+						el("span", option.label),
+					);
+					return item;
+				}),
+			);
 			article.append(
 				ticket,
 				el("h3", ask.body.what),
 				el("p", "Why: " + ask.body.why, "prose"),
 				el("p", "Recommended: " + ask.body.recommendation, "prose"),
-				el("p", "Options: " + options.join(" · "), "prose"),
+				options,
 				el("p", "Answer in Telegram. This page does not take answers.", "muted"),
 			);
 			return article;

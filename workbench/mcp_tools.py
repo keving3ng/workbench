@@ -51,7 +51,10 @@ BLOCKER = {
             'additionalProperties': False,
             'required': ['owner', 'action'],
             'properties': {
-                'owner': {'type': 'string', 'enum': ['agent', 'user', 'dependency_owner', 'external_party', 'shared']},
+                'owner': {
+                    'type': 'string', 'enum': ['agent', 'user', 'dependency_owner', 'external_party', 'shared'],
+                    'description': 'user and shared are refused for agents: ask Kevin with file_question',
+                },
                 'action': TEXT,
                 'user_action': TEXT,
                 'task_id': TEXT,
@@ -596,7 +599,7 @@ TOOLS = [
         'Review is only for human decisions: a submission that does not auto-complete needs review_reason (decision, '
         'with the question and options in reason; security_close for security-labelled tickets; proposal_review when '
         'the ticket\'s document is submitted, which completes research, proposal and "Investigate:" tickets). '
-        'Otherwise use blocked (owner agent while awaiting release; owner user with step-by-step user_action) or done. '
+        'Otherwise use blocked (owner agent while awaiting release; file_question when Kevin is needed) or done. '
         'From review an agent may withdraw to ready or blocked with a required reason, or cancel with cancellation '
         'resolution superseded naming the superseding ticket id in its reason. When a submission stays in review the '
         'response has auto_done false and auto_done_problems. Check a result first with validate_proof. '
@@ -730,7 +733,8 @@ TOOLS = [
     ),
     tool(
         'your_actions',
-        'List blocked tickets waiting on the user\'s own hands (blocker resolution owner user or shared), oldest '
+        'Older tickets only (agents now ask with file_question). List blocked tickets waiting on the user\'s own '
+        'hands (blocker resolution owner user or shared), oldest '
         'first, with user_action as the exact steps and a count. Read-only; only the user marks one done, in the web '
         'UI. Paused and archived projects are left out unless project_id names one or include_paused=true.',
         {'project_id': TEXT, 'include_paused': INCLUDE_PAUSED, 'offset': {'type': 'integer'}},
@@ -739,17 +743,18 @@ TOOLS = [
     tool(
         'file_question',
         'File a question for Kevin about a ticket you hold a claim on. It starts unconfirmed and reaches no one until '
-        'another token confirms it. kind: money_or_player_data, access_or_login, destructive_or_first_publish, '
+        'another token confirms it. This is the only way an agent puts something on Kevin. hands_on needs why to say '
+        'what stops every agent and tool doing it; ask him to paste a command only for the Jonas, Manta and login '
+        'exceptions. kind: money_or_player_data, access_or_login, destructive_or_first_publish, '
         'hands_on or product_direction. Only product_direction has a time limit: unanswered 3 days after Kevin was '
         'shown it on the web, its recommendation (which must be one of the option labels) is '
         'taken. Never use it for anything '
         'involving the other four. options: 2 to 4 objects {label, next, effect}; next is done or agent (the '
-        'default). effect is proceed when choosing that option lets the work go ahead, else refuse; state it on '
-        'every option. With effects stated, a refusing answer puts the ticket on Kevin\'s hold and any other ending '
-        'sends it to needs_spec; a question with no effect returns the ticket to ready, unless the chosen '
-        'label opens with a refusal, which holds '
-        'it. A lapsed recommendation counts as that answer. Check each effect '
-        'matches its label before confirming. claim_token is '
+        'default). effect is proceed when choosing that option lets the work go ahead, else refuse (the default): '
+        'refuse puts the ticket on Kevin\'s hold; proceed, a decline, a withdrawal or expiry send it to needs_spec, '
+        'a lapsed recommendation counts as that answer, '
+        'never straight to ready. Every surface shows the effect beside the label. Check each '
+        'effect matches its label before confirming. claim_token is '
         'the claim on task_id.',
         {
             'task_id': TEXT,

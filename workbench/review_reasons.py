@@ -71,11 +71,18 @@ REVIEW_EXITS = (
     'Choose the exit that fits: '
     '(1) merged but not live yet: stay in_progress, or status blocked with a blocker whose cause is dependency and '
     'resolution owner is agent; '
-    '(2) needs Kevin\'s hands: status blocked with resolution owner user and a step-by-step user_action (exact '
-    'commands and click paths); '
+    '(2) needs Kevin: claim the ticket and call file_question (a second agent checks it before he sees it); '
     '(3) finished: status done with a result holding the Proof; '
     '(4) a human decision: status review with review_reason decision (put the question and options in reason), '
     'security_close (security-labelled tickets) or proposal_review (the ticket\'s document is submitted).'
+)
+KEVIN_BLOCKER_REFUSAL = (
+    'An agent cannot put Kevin on a block (resolution owner user or shared).'
+)
+KEVIN_BLOCKER_ALTERNATIVES = (
+    'to ask Kevin, claim the ticket and call file_question (for hands_on, say in why what stops every agent and tool '
+    'doing it); a second agent checks it, then he gets one question at a time. To wait on anything else, block with '
+    'resolution owner agent, dependency_owner or external_party'
 )
 LEAVE_FOR_KEVIN = 'leave it in review for Kevin; comment on the ticket if something is missing'
 REVIEW_EXIT_ACTIONS = (
@@ -100,6 +107,16 @@ def review_reason_input(data: dict) -> str | None:
         f"Invalid review_reason '{reason}'; use one of: {', '.join(REVIEW_REASONS)}. {REVIEW_EXITS}",
     )
     return reason
+
+
+def refuse_agent_kevin_blocker(blocker: dict | None, actor: str) -> None:
+    owner = blocker['resolution']['owner'] if blocker else None
+    require(
+        actor == HUMAN_ACTOR or owner not in USER_OWNERS,
+        f'{KEVIN_BLOCKER_REFUSAL} Instead: {KEVIN_BLOCKER_ALTERNATIVES}.',
+        403,
+        KEVIN_BLOCKER_ALTERNATIVES,
+    )
 
 
 def refuse_reasonless_submission(problems: list[str]) -> Problem:

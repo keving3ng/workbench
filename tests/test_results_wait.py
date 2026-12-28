@@ -40,7 +40,7 @@ class ResultsWaitBench198(unittest.TestCase):
     def human_wait(self) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Battery soak', 'status': 'blocked', 'blocker': {
             'cause': 'verification', 'reason': 'Soak test', 'resolution': {'owner': 'user', 'action': 'Look later'}}},
-            'agent')
+            'human')
         self.assertIn(task['id'], self.queues()['your_actions'])
         return self.store.update_task(task['id'], {
             'version': task['version'], 'status': 'waiting_for_results',

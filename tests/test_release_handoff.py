@@ -7,7 +7,7 @@ from workbench.store import Problem, Store
 BLOCKER = {
     'cause': 'user_input',
     'reason': 'Needs Kevin to pick a design',
-    'resolution': {'owner': 'user', 'action': 'Choose option A or B'},
+    'resolution': {'owner': 'external_party', 'action': 'Choose option A or B'},
 }
 
 

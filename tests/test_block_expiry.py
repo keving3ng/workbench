@@ -30,8 +30,8 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def blocked(self, **blocker) -> dict:
         return self.store.create_task(
-            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(**blocker)}, 'agent',
-            authenticated=True)
+            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(**blocker)},
+            'human' if blocker.get('owner') == 'user' else 'agent', authenticated=True)
 
     def reblock(self, key: str, blocker: dict) -> dict:
         version = self.store.detail(key)['version']
@@ -62,7 +62,7 @@ class BlockExpiryBench157(unittest.TestCase):
                 given = route(self.blocker(check_after='2027-01-02T03:04:05Z'))
                 self.assertEqual(given['blocker']['check_after'], 1798859045.0)
                 self.assertNotIn('check_after was set', str(given.get('warnings', '')))
-                user = route(self.blocker(owner='user'))
+                user = route(self.blocker(owner='external_party'))
                 self.assertIsNone(user['blocker']['check_after'])
                 self.assertNotIn('warnings', user)
         dep = self.store.create_task({'project_id': 'app', 'title': 'Dependency'}, 'agent')
@@ -253,7 +253,7 @@ class BlockExpiryBench157(unittest.TestCase):
                            'open_check': 'no'}):
             with self.subTest(condition=condition), self.assertRaises(Problem):
                 self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
-        self.assertRaises(Problem, self.blocked, owner='user', resolution={**LIVE_WAIT, 'owner': 'user'})
+        self.assertRaises(Problem, self.blocked, owner='user', resolution={**LIVE_WAIT, 'owner': 'external_party'})
 
     def test_bench_427_finished_wait_closes_on_its_live_commit_or_goes_to_review(self) -> None:
         held, kept, back = ('review', [], False, 'agent'), ('review', [], False, 'human'), ('ready', [], False, '')

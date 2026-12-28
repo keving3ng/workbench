@@ -150,7 +150,7 @@ class CredentialsBench85(unittest.TestCase):
         ticket = {'project_id': 'tst', 'title': 't'}
         steps = {'cause': 'user_input', 'reason': 'DNS',
                  'resolution': {'owner': 'user', 'action': 'Do', 'user_action': '1. Go'}}
-        blocked = store.create_task({**ticket, 'status': 'blocked', 'blocker': steps}, 'a')['id']
+        blocked = store.create_task({**ticket, 'status': 'blocked', 'blocker': steps}, 'human')['id']
         held, reviewed, shipped = (store.create_task({**ticket, 'status': 'ready', 'labels': labels}, 'a')['id']
                                    for labels in (['security'], [], []))
         store.update_task(reviewed, {'version': 1, 'status': 'review', **DECIDE, 'result': 'Evidence'}, 'a', '')

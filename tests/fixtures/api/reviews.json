@@ -23,7 +23,7 @@
         "complexity": null,
         "confidence": null,
         "context": "",
-        "created_at": 1800000000.004,
+        "created_at": 1800000000.005,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -82,7 +82,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Ship the feature",
-        "updated_at": 1800000000.017,
+        "updated_at": 1800000000.018,
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,
@@ -90,7 +90,7 @@
         "work_type": "planned"
       },
       "task_blocked": "",
-      "updated_at": 1800000000.017,
+      "updated_at": 1800000000.018,
       "waiting": false
     },
     {
@@ -107,7 +107,7 @@
           "task_id": "APP-2",
           "task_status": "review",
           "title": "The plan",
-          "updated_at": 1800000000.041,
+          "updated_at": 1800000000.042,
           "version": 2
         }
       ],
@@ -144,7 +144,7 @@
         "complexity": null,
         "confidence": null,
         "context": "",
-        "created_at": 1800000000.022,
+        "created_at": 1800000000.023,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -203,7 +203,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Plan the work",
-        "updated_at": 1800000000.042,
+        "updated_at": 1800000000.043,
         "updated_by": "agent-two",
         "version": 3,
         "waiting": null,
@@ -211,7 +211,7 @@
         "work_type": "planned"
       },
       "task_blocked": "",
-      "updated_at": 1800000000.042,
+      "updated_at": 1800000000.043,
       "waiting": false
     }
   ],
@@ -244,7 +244,7 @@
         "complexity": null,
         "confidence": null,
         "context": "",
-        "created_at": 1800000000.047,
+        "created_at": 1800000000.048,
         "created_by": "human",
         "created_by_authenticated": false,
         "delivery_receipt": null,
@@ -303,7 +303,7 @@
         "text_edited_by": "human",
         "text_edited_by_authenticated": false,
         "title": "Parent with open work",
-        "updated_at": 1800000000.06,
+        "updated_at": 1800000000.061,
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,

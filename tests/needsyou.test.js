@@ -20,7 +20,7 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 	const el = (tag, text) => new Node(tag, text);
 	const view = NeedsYou.create({ el, empty: (title) => el("div", title), openTask: () => {} });
 	const list = new Node("div");
-	const options = [{ label: "Yes" }, { label: "No" }];
+	const options = [{ label: "Yes", effect: "proceed" }, { label: "No", effect: "refuse" }];
 	const question = (what) => ({
 		body: { question: true, task_id: "APP-1", what, why: "w", recommendation: "r", options },
 	});
@@ -29,6 +29,9 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 	assert.equal(list.children.length, 1);
 	const texts = list.children[0].children.map((node) => node.textContent);
 	assert.equal(texts[1], "First?");
+	const shownList = list.children[0].children.find((node) => node.tagName === "ul");
+	const shown = shownList.children.map((item) => item.children.map((part) => part.textContent));
+	assert.deepEqual(shown, [["Goes ahead: ", "Yes"], ["Holds the ticket: ", "No"]]);
 	assert.equal(list.children[0].children.filter((node) => node.tagName === "button").length, 1);
 	view.render(list, NeedsYou.currentQuestion([{ body: {} }]));
 	assert.equal(list.children[0].textContent, "Nothing needs you");

@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import test_http
 import test_okr_rework
@@ -47,6 +48,7 @@ class WaitingOnKevinBench248(unittest.TestCase):
             db.execute("UPDATE events SET body='release' WHERE task_id=? AND kind='release'", (key,))
 
     def test_bench_248_weekly_time_blocked_on_kevin_with_unknown_owners(self) -> None:
+        self.enterContext(mock.patch('workbench.store.refuse_agent_kevin_blocker'))
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
         kevin, leon, legacy, lost = self.ticket(), self.ticket(), self.ticket(), self.ticket()
         self.release_blocked(kevin, 'user')

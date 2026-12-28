@@ -347,14 +347,18 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
     def task(self, title: str, **fields) -> dict:
         return self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, **fields})[2]
 
+    def kevins(self, title: str, blocker: dict, **fields) -> dict:
+        task = {'project_id': 'app', 'title': title, 'status': 'blocked', 'blocker': blocker, **fields}
+        return self.server.store.create_task(task, 'human')
+
     def test_your_actions_lists_user_steps_oldest_first_and_only_the_human_marks_them_done(self) -> None:
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
-        first = self.task('DNS', status='blocked', blocker=USER_BLOCKER)
+        first = self.kevins('DNS', USER_BLOCKER)
         shared = {**USER_BLOCKER, 'resolution': {'owner': 'shared', 'action': 'Rotate', 'user_action': 'Paste key'}}
-        second = self.task('Key', status='blocked', blocker=shared)
+        second = self.kevins('Key', shared)
         self.task('Run', status='blocked', blocker={**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}})
         wait = self.task('Design')
-        self.task('B389', status='blocked', blocker={**shared, 'cause': 'dependency'}, depends_on=[wait['id']])
+        self.kevins('B389', {**shared, 'cause': 'dependency'}, depends_on=[wait['id']])
         listed = self.call('GET', '/api/your-actions')[2]
         self.assertEqual([(item['id'], item['user_action']) for item in listed['items']],
                          [(first['id'], '1. Open Cloudflare\n2. Add CNAME'), (second['id'], 'Paste key')])

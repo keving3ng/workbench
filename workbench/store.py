@@ -129,7 +129,15 @@ from workbench.errors import (
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
-from workbench.kevin_hold import ensure_kevin_hold_column, hold_blocker, hold_record, refuse_held_change
+from workbench.kevin_hold import (
+    CARRY_OVER_MIGRATION,
+    ensure_kevin_hold_column,
+    hold_blocker,
+    hold_record,
+    parked_stops,
+    refuse_held_change,
+    unrecorded_holds,
+)
 from workbench.kevin_list import OFF_KEVIN_LIST, WAIT_LIFTED, left_kevins_list, lifted_body, recorded_reason
 from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
@@ -160,6 +168,7 @@ from workbench.review_reasons import (
     action_item,
     is_investigation,
     proposal_close_problems,
+    refuse_agent_kevin_blocker,
     refuse_reasonless_submission,
     require_reason_fits,
     review_load,
@@ -271,18 +280,13 @@ class QuestionClosure:
     withdraw_reason: str | None = None
 
 
-def question_ending_status(db: sqlite3.Connection, ask_id: str) -> str:
-    row = db.execute('SELECT body FROM boardroom_records WHERE id=?', (ask_id,)).fetchone()
-    return NEEDS_SPEC if states_effects(json.loads(row['body'])) else 'ready'
-
-
-def without_question_block(data: dict, question_id: str, ending_status: str) -> dict:
+def without_question_block(data: dict, question_id: str) -> dict:
     blocker = data.get('blocker')
     if blocker is not None and blocker != {} and not is_settled_question_block(blocker, question_id):
         return data if 'status' in data else {**data, 'status': 'blocked'}
     cleaned = {k: v for k, v in data.items() if k != 'blocker'}
     if cleaned.get('status') == 'blocked':
-        cleaned = {**cleaned, 'status': ending_status}
+        cleaned = {**cleaned, 'status': NEEDS_SPEC}
     return cleaned
 
 
@@ -823,8 +827,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
 
 def require_no_security_label(task: dict, actor: str, security: list[str]) -> None:
     next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
-                 else 'submit_for_review with review_reason security_close, or release it as blocked with resolution '
-                 'owner user')
+                 else 'submit_for_review with review_reason security_close, or ask him with file_question')
     require(
         actor==HUMAN_ACTOR or not security,
         f"Label {', '.join(security)} keeps this ticket with a human: only Kevin closes a security ticket",
@@ -906,9 +909,9 @@ class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
             self.migrate_missing_completion_times(db)
             db.execute(f'PRAGMA user_version={DATABASE_SCHEMA_VERSION}')
             self.schema_version=13
-            self.migrate_reevaluate_reviews(db)
-            self.migrate_major_initiatives(db)
-            backfill_text_authors(db)
+            for migrate in (self.migrate_reevaluate_reviews, self.migrate_major_initiatives, backfill_text_authors,
+                            self.carry_over_kevin_holds):
+                migrate(db)
             require(
                 not db.execute('PRAGMA foreign_key_check').fetchall(), 'Database migration has invalid references', 500
             )
@@ -1461,6 +1464,26 @@ e.kind='completed_at_unknown')""").fetchall():
     def approve_ask_from_telegram(self, request: AskResolution, telegram_user_id: str) -> dict:
         return self.record_ask_resolution(request, telegram_user_id)
 
+    def carry_over_kevin_holds(self, db: sqlite3.Connection) -> None:
+        if db.execute('SELECT 1 FROM one_off_migrations WHERE name=?', (CARRY_OVER_MIGRATION,)).fetchone():
+            return
+        blocked, parked = unrecorded_holds(db), parked_stops(db)
+        for row in blocked:
+            record = hold_record(SWEEP_ACTOR, time.time())
+            db.execute('UPDATE tasks SET kevin_hold=?,version=version+1 WHERE id=?', (record, row['id']))
+            body = json.dumps({'kevin_hold': True, 'via': 'carried over'})
+            self.event(db, row['id'], row['project_id'], 'updated', SWEEP_ACTOR, body)
+
+        for row, blocker in parked:
+            now = time.time()
+            columns = {'blocker': json.dumps(blocker, sort_keys=True), 'kevin_hold': hold_record(SWEEP_ACTOR, now)}
+            self.change_status(db, row['id'], StatusChange('blocked', SWEEP_ACTOR, now, columns))
+            body = json.dumps({'status': 'blocked', 'blocker': blocker, 'kevin_hold': True, 'via': 'carried over'})
+            self.event(db, row['id'], row['project_id'], 'updated', SWEEP_ACTOR, body)
+        detail = json.dumps({'held': [row['id'] for row in blocked] + [row['id'] for row, _ in parked]})
+        db.execute('INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)',
+                   (CARRY_OVER_MIGRATION, time.time(), detail))
+
     def place_kevin_hold(self, data: dict, actor: str) -> dict:
         blocker = hold_blocker(data)
         with self.transaction() as db:
@@ -1562,7 +1585,7 @@ e.kind='completed_at_unknown')""").fetchall():
         self.event(db, task_id, self.project_of(db, task_id), 'comment', closure.actor, closure.comment)
         if self.release_ticket_for_question(db, task_id, ask_id, closure.actor):
             self.event(db, task_id, self.project_of(db, task_id), 'updated', closure.actor,
-                       json.dumps({'status': question_ending_status(db, ask_id)}))
+                       json.dumps({'status': NEEDS_SPEC}))
         return task_id
 
     def settle_open_question(self, db: sqlite3.Connection, task_id: str, actor: str, settle: bool, old: dict) -> dict:
@@ -1628,7 +1651,7 @@ e.kind='completed_at_unknown')""").fetchall():
                                     decline: dict, actor: str) -> None:
         now = time.time()
         if self.blocked_for_question(db, task_id, ask_id):
-            self.change_status(db, task_id, StatusChange(question_ending_status(db, ask_id), actor, now))
+            self.change_status(db, task_id, StatusChange(NEEDS_SPEC, actor, now))
         project = self.project_of(db, task_id)
         self.event(db, task_id, project, 'comment', actor, f"Question {ask_id} declined: {decline['reason']}")
 
@@ -1661,9 +1684,9 @@ e.kind='completed_at_unknown')""").fetchall():
         ).fetchone()
         if ticket is None or not self.blocked_for_question(db, ticket['id'], ask_id):
             return
-        answered = f'Kevin answered: {outcome}'
-        if states_effects(question):
-            answered = answer_line(answer_effect(question, outcome), outcome)
+        stated = states_effects(question)
+        effect = answer_effect(question, outcome)
+        answered = answer_line(effect, outcome) if stated else f'Kevin answered: {outcome}'
         if answer_holds_ticket(question, outcome):
             self.hold_refused_ticket(db, ticket['id'], answered, actor)
         self.close_question(db, ask_id, QuestionClosure(actor, answered))
@@ -1676,10 +1699,11 @@ e.kind='completed_at_unknown')""").fetchall():
         body = json.dumps({'status': 'blocked', 'blocker': blocker, 'kevin_hold': True})
         self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, body)
 
-    def release_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> bool:
+    def release_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str,
+                                    actor: str) -> bool:
         if not ticket_waits_on_question(db, task_id, ask_id):
             return False
-        self.change_status(db, task_id, StatusChange(question_ending_status(db, ask_id), actor, time.time()))
+        self.change_status(db, task_id, StatusChange(NEEDS_SPEC, actor, time.time()))
         return True
 
     def project_of(self, db: sqlite3.Connection, task_id: str) -> str:
@@ -1688,7 +1712,7 @@ e.kind='completed_at_unknown')""").fetchall():
     def return_ticket_to_agent(self, task_id: str, ask_id: str, actor: str) -> None:
         with self.transaction() as db:
             if self.release_ticket_for_question(db, task_id, ask_id, actor):
-                body = json.dumps({'status': question_ending_status(db, ask_id)})
+                body = json.dumps({'status': NEEDS_SPEC})
                 self.event(db, task_id, self.project_of(db, task_id), 'updated', actor, body)
 
     def ask_is_question(self, ask_id: str) -> bool:
@@ -2431,6 +2455,10 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 args.append(filters['milestone_id'].upper())
             return {row['status']: row['total'] for row in db.execute(sql + ' GROUP BY status', args)}
 
+    def validate_filed_task(self, values: dict, actor: str) -> None:
+        self.validate_task(values)
+        refuse_agent_kevin_blocker(values['blocker'], actor)
+
     def validate_task(self, data: dict) -> None:
         data['blocker'] = validate_blocker(data.get('blocker'))
         data['model_selection'] = model_selection(data.get('model_selection'))
@@ -2640,7 +2668,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
                 **data,
             }
             require_choice(values['status'], NEW_TASK_STATES, 'new task status')
-            self.validate_task(values)
+            self.validate_filed_task(values, actor)
             self.require_blocker_to_block(values)
             park_new_task(db, project, values)
             source=data.get('source',{})
@@ -2782,9 +2810,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             entries = []
             for p in prepared:
                 with batch_item(p['idx'], p['raw']):
-                    entries.append(
-                        self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
-                    )
+                    entry = self._batch_validate_item(p, state.ref_map, len(prepared), default_milestone, token)
+                    refuse_agent_kevin_blocker(entry.values['blocker'], actor)
+                    entries.append(entry)
             for entry in entries:
                 with batch_item(entry.prepared['idx'], entry.prepared['raw']):
                     park_new_task(db, entry.prepared['project'], entry.values)
@@ -3088,8 +3116,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer to close it "
             'is recorded',
             403,
-            'ask Kevin (his answer in Telegram records the decision), or release it as blocked with resolution owner '
-            'user',
+            'ask Kevin with file_question (his answer in Telegram records the decision)',
         )
 
     def require_completion_authority(
@@ -3186,7 +3213,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             settled_question = open_question_id(db, key)
             old = self.settle_open_question(db, key, actor, settle, old)
             if settled_question is not None:
-                data = without_question_block(data, settled_question, question_ending_status(db, settled_question))
+                data = without_question_block(data, settled_question)
             values = self._update_values(db, old, data, actor, review_reason)
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)
@@ -3225,6 +3252,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         values['blocker'] = None if stored_blocker else values['blocker']
         self.validate_task(values)
         values['blocker'] = None if values['status'] == WAITING_STATUS else stored_blocker or values['blocker']
+        enters_blocked = values['status'] == 'blocked' and old['status'] != 'blocked'
+        if enters_blocked or values['blocker'] != old['blocker']:
+            refuse_agent_kevin_blocker(values['blocker'], actor)
         if old['kevin_hold'] and (values['status'] != 'blocked' or values['blocker'] != old['blocker']):
             refuse_held_change(actor)
         if not stored_blocker:
@@ -4188,6 +4218,7 @@ d.task_id=t.id AND '''
         )
         if to_status=='blocked':
             blocker=with_wait_author(validate_blocker(req.data.get('blocker')), req.actor, True)
+            refuse_agent_kevin_blocker(blocker, req.actor)
             require(
                 blocker is not None,
                 'Releasing to blocked needs a structured blocker (cause, reason, resolution)',

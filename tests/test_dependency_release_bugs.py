@@ -74,7 +74,8 @@ class BugHunt(unittest.TestCase):
         self.store.claim({}, 'agent', key, self.claim(key), 'release')
 
     def release_blocked(self, key: str) -> None:
-        blocker = {'cause': 'user_input', 'reason': 'Ask', 'resolution': {'owner': 'user', 'action': 'Answer'}}
+        wait = {'owner': 'external_party', 'action': 'Answer'}
+        blocker = {'cause': 'user_input', 'reason': 'Ask', 'resolution': wait}
         self.store.claim({'to_status': 'blocked', 'blocker': blocker}, 'agent', key, self.claim(key), 'release')
 
     def last_update(self, key: str) -> dict:

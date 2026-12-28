@@ -47,7 +47,7 @@ class GateExplainsBench123(unittest.TestCase):
         joined = ' '.join(raised.exception.details['problems'])
         self.assertIn('change:', joined)
         self.assertIn('exit code', joined)
-        for exit_named in ('blocked', 'owner is agent', 'owner user', 'user_action', 'done', 'review_reason'):
+        for exit_named in ('blocked', 'owner is agent', 'file_question', 'done', 'review_reason'):
             self.assertIn(exit_named, raised.exception.message)
         self.assertEqual(self.store.detail(self.claim['id'])['status'], 'in_progress')
 

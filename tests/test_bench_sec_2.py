@@ -6,7 +6,7 @@ from workbench.store import Problem, Store
 
 EXPIRED = 1.0
 WAITING = {'check_after': 4102444800, 'reason': 'measuring', 'metric': 'count'}
-BLOCKER = {'cause': 'user_input', 'reason': 'waiting', 'resolution': {'owner': 'user', 'action': 'answer'}}
+BLOCKER = {'cause': 'user_input', 'reason': 'waiting', 'resolution': {'owner': 'external_party', 'action': 'answer'}}
 
 
 class ExpiredClaimLeavesOnlyThroughRecovery(unittest.TestCase):

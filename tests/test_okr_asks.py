@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import asks_fixture as made
 import test_http
@@ -27,6 +28,7 @@ class AsksOfKevinBench339(unittest.TestCase):
         return key
 
     def test_each_ask_counts_once_and_sources_and_categories_both_add_up_to_the_total(self) -> None:
+        self.enterContext(mock.patch('workbench.store.refuse_agent_kevin_blocker'))
         store = self.server.store
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
         keys = [self.blocked_ticket(resolution) for resolution in made.STEPS]

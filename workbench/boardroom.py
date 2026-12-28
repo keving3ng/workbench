@@ -214,7 +214,6 @@ UNSEEN_CODEPOINTS = frozenset((
     0x34F, 0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0,
     *range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0),
 ))
-REFUSAL_OPENING = re.compile(r"^\W*(no|don['’]?t|do not|stop|drop|cancel|wait|decline|never|not)\b", re.IGNORECASE)
 
 
 def plain_text(value: object) -> str:
@@ -226,18 +225,36 @@ def plain_text(value: object) -> str:
     return ' '.join(''.join(seen).split())
 
 
+def validate_option(option: object) -> dict:
+    require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect'},
+            'question option must be an object')
+    label = plain_text(option.get('label'))
+    require(
+        0 < len(label) <= QUESTION_OPTION_CHARS,
+        f'question option label must be text of up to {QUESTION_OPTION_CHARS} characters',
+    )
+    next_step = option.get('next', QUESTION_DEFAULT_NEXT)
+    require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
+    effect = option.get('effect', DEFAULT_EFFECT)
+    require(effect in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
+    return {'label': label, 'next': next_step, 'effect': effect}
+
+
+REFUSAL_OPENING = re.compile(r"^\W*(no|don['’]?t|do not|stop|drop|cancel|wait|decline|never|not)\b", re.IGNORECASE)
+
+
 def reads_as_refusal(outcome: str) -> bool:
     return REFUSAL_OPENING.search(plain_text(outcome)) is not None
-
-
-def states_effects(question: dict) -> bool:
-    return any('effect' in option for option in question['options'])
 
 
 def answer_effect(question: dict, outcome: str) -> str:
     chosen = (option.get('effect') for option in question['options'] if option['label'] == outcome)
     proceeds = next(chosen, None) == PROCEED and not reads_as_refusal(outcome)
     return PROCEED if proceeds else DEFAULT_EFFECT
+
+
+def states_effects(question: dict) -> bool:
+    return any('effect' in option for option in question['options'])
 
 
 def answer_holds_ticket(question: dict, outcome: str) -> bool:
@@ -251,26 +268,9 @@ def answer_line(effect: str, outcome: str) -> str:
     return f'Kevin answered, {result}: {outcome}'
 
 
-def validate_option(option: object) -> dict:
-    require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect'},
-            'question option must be an object')
-    label = option.get('label')
-    require(
-        isinstance(label, str) and 0 < len(label.strip()) <= QUESTION_OPTION_CHARS,
-        f'question option label must be text of up to {QUESTION_OPTION_CHARS} characters',
-    )
-    next_step = option.get('next', QUESTION_DEFAULT_NEXT)
-    require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
-    checked = {'label': label.strip(), 'next': next_step}
-    if 'effect' not in option:
-        return checked
-    require(option['effect'] in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
-    return {**checked, 'effect': option['effect']}
-
-
 def validate_question(body: dict) -> dict:
     for field in QUESTION_TEXT_FIELDS:
-        value = body.get(field)
+        value = plain_text(body.get(field)) if field == 'recommendation' else body.get(field)
         require(isinstance(value, str) and 0 < len(value.strip()) <= QUESTION_TEXT_CHARS,
                 f'question.{field} must be text of up to {QUESTION_TEXT_CHARS} characters')
     kind = body.get('kind')
@@ -283,15 +283,17 @@ def validate_question(body: dict) -> dict:
         f'question.options must be {QUESTION_OPTIONS_MINIMUM} to {QUESTION_OPTIONS_LIMIT} option objects',
     )
     checked = [validate_option(option) for option in options]
-    require(len({option['label'] for option in checked}) == len(checked), 'question option labels must differ')
+    require(len({option['label'].casefold() for option in checked}) == len(checked),
+            'question option labels must differ')
+    recommendation = plain_text(body['recommendation'])
     require(
-        kind != LAPSING_KIND or body['recommendation'].strip() in [option['label'] for option in checked],
+        kind != LAPSING_KIND or recommendation in [option['label'] for option in checked],
         'a product_direction question must recommend one of its option labels',
     )
     return {
         'what': body['what'].strip(),
         'why': body['why'].strip(),
-        'recommendation': body['recommendation'].strip(),
+        'recommendation': recommendation,
         'kind': kind,
         'task_id': task_id.strip().upper(),
         'options': checked,
@@ -310,8 +312,7 @@ def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str,
     return row['claim_owner'] or ''
 
 
-def file_question(db: sqlite3.Connection, body: dict, actor: str, filer: dict) -> dict:
-    question = validate_question(body)
+def file_question(db: sqlite3.Connection, question: dict, actor: str, filer: dict) -> dict:
     record_id = insert_record(
         db, 'ask', None,
         {**question, 'question': True, 'version': 1, 'deadline': None, 'default_action': ''},

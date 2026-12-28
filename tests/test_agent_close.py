@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from workbench.errors import Problem
 from workbench.store import Store
@@ -88,6 +89,7 @@ class AgentCloseBench375(unittest.TestCase):
         return self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
 
     def test_bench_390_claims_children_implementers_and_waits_kevin_set_block_but_agent_parks_do_not(self) -> None:
+        self.enterContext(mock.patch('workbench.store.refuse_agent_kevin_blocker'))
         claimed, own, parent, built = [self.held(labels=[]) for _ in range(4)]
         self.held(title='Child', parent_id=parent), self.go_live(claimed, own, parent, built)
         self.store.claim({}, 'codex', claimed), self.store.claim({}, MAC, own)

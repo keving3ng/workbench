@@ -20,7 +20,7 @@ class Blockers(unittest.TestCase):
 
     def task(self, **data) -> dict:
         return self.store.create_task(
-            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(), **data}, 'agent')
+            {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(), **data}, 'human')
 
     def blocker(self, cause: str = 'custom', owner: str = 'agent', **resolution) -> dict:
         return {'cause': cause, 'reason': 'Specific cause\n' + 'custom detail ' * 500,
@@ -73,6 +73,26 @@ class Blockers(unittest.TestCase):
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
         self.assertEqual([item['id'] for item in self.store.listing({})],[task['id'],plain['id']])
+    def test_bench_309_agents_cannot_put_kevin_on_a_block(self) -> None:
+        held = self.task(status='ready', blocker=None)
+        claim = self.store.claim({}, 'worker', held['id'])
+        for blocker in (self.blocker(owner='user'), self.blocker(owner='shared', user_action='Click')):
+            item = {'project_id': 'app', 'title': 'New', 'status': 'blocked', 'blocker': blocker}
+            parked = {'to_status': 'blocked', 'blocker': blocker}
+            edit = {'version': claim['version'], 'status': 'blocked', 'blocker': blocker}
+            for write, args in (
+                (self.store.create_task, (item, 'agent')),
+                (self.store.batch_create_tasks, ({'tasks': [item]}, 'agent')),
+                (self.store.update_task, (held['id'], edit, 'worker', claim['claim_token'])),
+                (self.store.claim, (parked, 'worker', held['id'], claim['claim_token'], 'release')),
+            ):
+                with self.subTest(write=write.__name__), self.assertRaisesRegex(Problem, 'file_question') as refused:
+                    write(*args)
+                self.assertEqual(refused.exception.status, 403)
+        self.assertEqual([task['id'] for task in self.store.listing({})], [held['id']])
+        legacy = self.store.create_task(item, 'human')
+        edited = self.store.update_task(legacy['id'], {'version': legacy['version'], 'title': 'Edited'}, 'agent', '')
+        self.assertEqual(edited['blocker'], legacy['blocker'])
     def test_bench_309_blocker_read_back_is_accepted_by_update(self) -> None:
         task=self.task(blocker=self.blocker(owner='user',kind='hands_on',recommendation='Run it',options=['Yes','No']))
         updated=self.store.update_task(task['id'],{'version':task['version'],'blocker':task['blocker']},'agent','')
@@ -89,14 +109,17 @@ class Blockers(unittest.TestCase):
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
-        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
-        self.assertRaises(Problem, self.store.update_task, task['id'], data, 'other', '')
+        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='external_party')}
+        with self.assertRaises(Problem):
+            self.store.update_task(task['id'], data, 'other', '')
         result=self.store.update_task(task['id'],data,'worker',claim['claim_token'])
         self.assertFalse(result['claim_active'])
         self.assertNotIn('claim_token',result)
         event=self.store.detail(task['id'])['events'][-1]
         self.assertEqual(json.loads(event['body'])['blocker'],result['blocker'])
         self.assertRaises(Problem, self.store.update_task, task['id'], data, 'worker', '')
+        asked={'version':result['version'],'blocker':self.blocker(owner='user')}
+        result=self.store.update_task(task['id'],asked,'human','')
         clear={'version':result['version'],'blocker':None,'status':'ready'}
         answer={'message_id':812,'words':'Yes'}
         review={'reviewer':'opus-review','verdict':'pass','reference':'PR 1','commit':'abc1234'}
@@ -133,16 +156,17 @@ class Blockers(unittest.TestCase):
 
     def test_http_create_update_and_static_delivery(self) -> None:
         http = self.http()
-        status,_,task=http.call('POST','/api/tasks',{'project_id':'app','title':'Blocked','status':'blocked','blocker':self.blocker(owner='user')})
-        self.assertEqual((status, task['blocker']['resolution']['owner']), (201, 'user'))
-        status,_,changed=http.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'blocker':self.blocker(owner='external_party'),
-            'off_kevin_list':{'withdrawn':'The vendor answers this'}})
-        self.assertEqual((status, changed['blocker']['resolution']['owner']), (200, 'external_party'))
+        status,_,task=http.call('POST','/api/tasks',{'project_id':'app','title':'Blocked','status':'blocked','blocker':self.blocker(owner='dependency_owner')})
+        self.assertEqual(status,201)
+        self.assertEqual(task['blocker']['resolution']['owner'],'dependency_owner')
+        status,_,changed=http.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'blocker':self.blocker(owner='external_party')})
+        self.assertEqual(status,200)
+        self.assertEqual(changed['blocker']['resolution']['owner'],'external_party')
         status,_headers,body=http.call('GET','/blockers.js',auth=False)
         self.assertEqual((status,b'Why it' in body),(200,True))
         secret,ask='wbt_'+'a1'*20,{'project_id':'app','title':'Ask','status':'blocked','blocker':self.blocker(owner='user')}
         for sent in ({},{'off_kevin_list':{'answer':{'message_id':'chat','words':'Blue '+secret,secret:'x'*20000}}}):
-            key=http.call('POST','/api/tasks',ask)[2]['id']
+            key=http.server.store.create_task(ask,'human')['id']
             clear={'version':1,'status':'ready','blocker':None,**sent}
             status,_,answered=http.call('PATCH','/api/tasks/'+key,clear,extra={'X-Agent':'bullpen'})
             self.assertEqual((status,answered['status'],answered['blocker']),(200,'ready',None))
@@ -151,10 +175,11 @@ class Blockers(unittest.TestCase):
             self.assertEqual((lifted['without_reason'],len(lifted.get('sent','')),secret in json.dumps(lifted)),
                              (True,8000 if sent else 0,False))
 
-    def park(self, owner: str, route: str, reason: str = 'Test line budget exceeded') -> dict:
+    def park(self, owner: str, route: str, reason: str = 'Test line budget exceeded',
+             waits_on: str = 'external_party') -> dict:
         task=self.task(status='ready')
         claim=self.store.claim({},owner,task['id'])
-        blocker = self.blocker(owner='user') | {'reason': reason}
+        blocker = self.blocker(owner=waits_on) | {'reason': reason}
         if route=='release':
             return self.store.claim({'to_status':'blocked','blocker':blocker},owner,task['id'],
                                     claim['claim_token'],'release')
@@ -210,10 +235,11 @@ class Blockers(unittest.TestCase):
                 self.assertEqual((kinds.count('claim'),'completed_retroactively' in kinds),(1,False))
 
     @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
+    @patch('workbench.store.refuse_agent_kevin_blocker',new=lambda *_: None)
     def test_bench_137_blocked_ticket_refuses_claims_beyond_its_parking_owner(self) -> None:
-        other=self.park('worker','release')
+        other=self.park('worker','release',waits_on='user')
         dep=self.task(status='ready')
-        waiting=self.park('worker','update')
+        waiting=self.park('worker','update',waits_on='user')
         self.store.save_project({'id':'idle','name':'Idle','status':'paused','status_reason':'Later'},'human')
         idle=self.task(project_id='idle')['id']
         steps={'owner':'shared','user_action':'Tap'}

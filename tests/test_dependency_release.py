@@ -195,6 +195,7 @@ class DependencyReleaseBench118(unittest.TestCase):
                 route()
 
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
+        self.enterContext(mock.patch('workbench.store.refuse_agent_kevin_blocker'))
         kevins = [('user_input', 'user', ''), ('dependency', 'user', ''), ('dependency', 'shared', 'Go')]
         waits = [self.make('Wait', status='blocked', depends_on=[self.first['id']], blocker={**blocker(cause),
                  'resolution': {'owner': who, 'action': 'Act', 'user_action': go}})['id'] for cause, who, go in kevins]

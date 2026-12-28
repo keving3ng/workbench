@@ -180,13 +180,12 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    - **done**: acceptance criteria met, result with the Proof block.
    - **blocked, owner agent**: merged but not live yet (cause `dependency`),
      or stay `in_progress` until the release lands.
-   - **blocked, owner user**: Kevin's hands are needed; `user_action` gives
-     the exact commands and click paths as numbered steps. It appears in his
-     "Your actions" lane (`your_actions`); when he marks it done the ticket
-     returns to `ready` for you. To take it off his list yourself, send
-     `off_kevin_list` with his answer word for word and its message id
-     (`answer`), the live and reviewed proof (`live`), or why nobody needs to
-     answer any more (`withdrawn`) (BENCH-391).
+   - **ask Kevin**: call `file_question` while you hold the claim. A second
+     agent checks it, then he gets one question at a time. Agents cannot set
+     blocker owner `user` or `shared`. To take a ticket that already waits on
+     him off his list yourself, send `off_kevin_list` with his answer word for
+     word and its message id (`answer`), the live and reviewed proof (`live`),
+     or why nobody needs to answer any more (`withdrawn`) (BENCH-391).
    - **closing for Kevin (BENCH-375):** the Mac coordinator may close held
      tickets with `agent_close` and record his chat answers with
      `report_answer`; list every one in the summary to him (`agent_closes`).

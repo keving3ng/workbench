@@ -594,8 +594,9 @@ class HTTP(unittest.TestCase):
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         self.call('POST','/api/projects',{'id':'ops','name':'Ops'})
         done=self.call('POST','/api/tasks',{'project_id':'app','title':'Ship','status':'ready'})[2]
-        self.call('POST','/api/tasks',{'project_id':'ops','title':'Wait','status':'blocked','blocker':{
-            'cause':'external_system','reason':'Needs a key','resolution':{'owner':'user','action':'Add the key'}}})
+        self.server.store.create_task({'project_id':'ops','title':'Wait','status':'blocked','blocker':{
+            'cause':'external_system','reason':'Needs a key',
+            'resolution':{'owner':'user','action':'Add the key'}}},'human')
         claimed=self.call('POST','/api/tasks/'+done['id']+'/claim',{})[2]
         self.call('PATCH','/api/tasks/'+done['id'],{'version':claimed['version'],'status':'done','result':'Shipped'},
                   extra={'X-Claim-Token':claimed['claim_token']})
