@@ -240,6 +240,12 @@ def answer_effect(question: dict, outcome: str) -> str:
     return PROCEED if proceeds else DEFAULT_EFFECT
 
 
+def answer_holds_ticket(question: dict, outcome: str) -> bool:
+    if states_effects(question):
+        return answer_effect(question, outcome) != PROCEED
+    return reads_as_refusal(outcome)
+
+
 def answer_line(effect: str, outcome: str) -> str:
     result = 'goes ahead' if effect == PROCEED else 'holds the ticket'
     return f'Kevin answered, {result}: {outcome}'

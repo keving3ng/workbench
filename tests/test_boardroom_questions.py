@@ -30,7 +30,7 @@ class BoardroomQuestions(unittest.TestCase):
     def body(self, **overrides) -> dict:
         return {'what': 'Rotate the Cloudflare key', 'why': 'The old key is in a log',
             'recommendation': 'Rotate now',
-            'kind': 'access_or_login', 'task_id': self.ticket['id'], 'options': options('Rotate now', 'Wait'),
+            'kind': 'access_or_login', 'task_id': self.ticket['id'], 'options': options('Rotate now', 'Later'),
             **overrides, }
 
     def file(self, body: dict | None = None, bearer: str = 'tok-a') -> dict:
@@ -66,7 +66,7 @@ class BoardroomQuestions(unittest.TestCase):
         silent = [{'label': 'Go'}, {'label': 'No thanks'}]
         rows = ((stated, 'Go', 'needs_spec', False), (stated, 'Wait', 'blocked', True),
                 (stated, 'No\u200b thanks', 'blocked', True), (stated, None, 'needs_spec', False),
-                (silent, 'Go', 'ready', False), (silent, 'No thanks', 'ready', False), (silent, None, 'ready', False))
+                (silent, 'Go', 'ready', False), (silent, 'No thanks', 'blocked', True), (silent, None, 'ready', False))
         for options_filed, answer, status, held in rows:
             with self.subTest(answer=answer, status=status):
                 ticket_id = self.fresh_ticket()
@@ -79,6 +79,20 @@ class BoardroomQuestions(unittest.TestCase):
                     self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, answer, 'kevin', None), '123')
                 ticket = self.store.detail(ticket_id)
                 self.assertEqual((ticket['status'], bool(ticket['kevin_hold'])), (status, held))
+
+    def test_bench_309_a_lapsed_recommendation_holds_as_the_same_answer_would(self) -> None:
+        rows = (('Ship', {'effect': 'proceed'}, False), ('Ship', {'effect': 'refuse'}, True), ('Ship', {}, False),
+                ('Do not ship', {}, True))
+        for label, effect, held in rows:
+            with self.subTest(label=label, effect=effect):
+                ticket_id = self.fresh_ticket()
+                options_filed = [{'label': label, **effect}, {'label': 'Later'}]
+                ask = self.file(self.body(what=f'Ship {ticket_id}', kind='product_direction', recommendation=label,
+                                          options=options_filed))
+                self.confirm(ask['id'])
+                with self.store.transaction() as db:
+                    self.store.take_recommendation(db, ask['id'], ask['body'])
+                self.assertEqual(bool(self.store.detail(ticket_id)['kevin_hold']), held)
 
     def test_bench_309_filing_blocks_the_ticket_with_the_question_id_in_one_step(self) -> None:
         ask = self.file()
@@ -127,11 +141,11 @@ class BoardroomQuestions(unittest.TestCase):
     def test_bench_309_replaying_an_answer_does_not_repeat_the_ticket_change(self) -> None:
         ask = self.file()
         self.confirm(ask['id'])
-        request = AskResolution(ask['id'], 1, 'Wait', 'kevin', None)
+        request = AskResolution(ask['id'], 1, 'Later', 'kevin', None)
         self.store.approve_ask_from_telegram(request, '123')
         self.store.approve_ask_from_telegram(request, '123')
         comments = [event['body'] for event in self.store.detail(self.ticket['id'])['events']
-                    if event['body'] == 'Kevin answered: Wait']
+                    if event['body'] == 'Kevin answered: Later']
         self.assertEqual(len(comments), 1)
 
     def test_bench_309_declined_question_never_appears_and_is_decided_once(self) -> None:
@@ -156,14 +170,14 @@ class BoardroomQuestions(unittest.TestCase):
     def test_bench_309_telegram_answer_chooses_an_option_and_closes_the_question(self) -> None:
         ask = self.file()
         self.confirm(ask['id'])
-        resolution = self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
-        self.assertEqual((resolution['body']['outcome'], self.open_ids()), ('Wait', []))
-        self.assertEqual([d['outcome'] for d in self.store.detail(self.ticket['id'])['decisions']], ['Wait'])
+        resolution = self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Later', 'kevin', None), '123')
+        self.assertEqual((resolution['body']['outcome'], self.open_ids()), ('Later', []))
+        self.assertEqual([d['outcome'] for d in self.store.detail(self.ticket['id'])['decisions']], ['Later'])
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
         self.assertRaisesRegex(Problem, 'already decided', self.file, self.body())
 
     def test_bench_309_answer_with_next_done_is_recorded_and_completes_or_goes_back(self) -> None:
-        ask = self.file(self.body(options=[{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}]))
+        ask = self.file(self.body(options=[{'label': 'Rotate now', 'next': 'done'}, {'label': 'Later'}]))
         self.confirm(ask['id'])
         self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Rotate now', 'kevin', None), '123')
         ticket = self.store.detail(self.ticket['id'])
@@ -183,7 +197,7 @@ class BoardroomQuestions(unittest.TestCase):
         blocker = {'cause': 'user_input', 'reason': 'Unrelated', 'resolution': {'owner': 'agent', 'action': 'x'}}
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET blocker=? WHERE id=?", (json.dumps(blocker), self.ticket['id']))
-        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Later', 'kevin', None), '123')
         self.assertEqual(self.store.detail(self.ticket['id'])['status'], 'blocked')
 
     def test_bench_309_open_question_ticket_cannot_be_edited_claimed_or_marked_done(self) -> None:
@@ -218,7 +232,7 @@ class BoardroomQuestions(unittest.TestCase):
             self.store.agent_close(ticket['id'], {'version': ticket['version'], 'outcome': 'done'},
                                    'claude-mac', 'claude-mac')
         with self.assertRaises(Problem) as answered:
-            self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+            self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Later', 'kevin', None), '123')
         self.assertEqual(answered.exception.status, 409)
         with self.assertRaises(Problem) as confirmed:
             self.confirm(ask['id'])
@@ -281,7 +295,7 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(ask['id'])
         with self.store.transaction() as db:
             db.execute("UPDATE boardroom_records SET created_at = created_at - ? WHERE id = ?", (8 * 86400, ask['id']))
-        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
+        self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Later', 'kevin', None), '123')
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
         with self.assertRaises(Problem) as repeated:
             self.file(self.body())

@@ -744,7 +744,9 @@ TOOLS = [
         'involving the other four. options: 2 to 4 objects {label, next, effect}; next is done or agent (the '
         'default). effect is proceed when choosing that option lets the work go ahead, else refuse; state it on '
         'every option. With effects stated, a refusing answer puts the ticket on Kevin\'s hold and any other ending '
-        'sends it to needs_spec; a question with no effect returns the ticket to ready as before. Check each effect '
+        'sends it to needs_spec; a question with no effect returns the ticket to ready, unless the chosen '
+        'label opens with a refusal, which holds '
+        'it. A lapsed recommendation counts as that answer. Check each effect '
         'matches its label before confirming. claim_token is '
         'the claim on task_id.',
         {

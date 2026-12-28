@@ -89,7 +89,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         status, _, body = self.call('POST', '/api/boardroom/questions', {
                 'what': 'Rotate the key', 'why': 'In a log', 'recommendation': 'Rotate now',
                 'kind': kind, 'task_id': self.ticket['id'],
-                'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Wait'}], },
+                'options': [{'label': 'Rotate now', 'next': 'done'}, {'label': 'Later'}], },
             extra={**self.as_token(self.filer, 'filer-agent'), 'X-Claim-Token': self.claim['claim_token']}, )
         self.assertEqual(status, 201, body)
         return body['id']
@@ -101,7 +101,7 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.assertEqual(status, 200, body)
 
     def answer(self, ask_id: str, token: dict | None, agent: str, telegram_id: str | None = KEVIN_TELEGRAM_ID) -> int:
-        body = {'version': 1, 'outcome': 'Wait'}
+        body = {'version': 1, 'outcome': 'Later'}
         if telegram_id is not None:
             body['telegram_user_id'] = telegram_id
         status, _, _ = self.call(

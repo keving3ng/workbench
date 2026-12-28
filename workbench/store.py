@@ -44,10 +44,10 @@ from workbench.blockers import (
 )
 from workbench.boardroom import (
     DEDICATED_KINDS,
-    PROCEED,
     AskResolution,
     Confirmer,
     answer_effect,
+    answer_holds_ticket,
     answer_line,
     check_decision_slot,
     confirm_question,
@@ -1537,6 +1537,8 @@ e.kind='completed_at_unknown')""").fetchall():
         payload = {'ask': ask_id, 'version': question['version'], 'outcome': outcome, 'unanswered': True}
         self.event(db, None, None, 'ask_resolved', 'system', json.dumps(payload, sort_keys=True))
         comment = f'No answer in 3 days; taking the recommendation: {outcome}'
+        if answer_holds_ticket(question, outcome) and self.blocked_for_question(db, question['task_id'], ask_id):
+            self.hold_refused_ticket(db, question['task_id'], comment, 'system')
         self.close_question(db, ask_id, QuestionClosure('system', comment))
 
     def close_question(self, db: sqlite3.Connection, ask_id: str, closure: QuestionClosure) -> str:
@@ -1639,10 +1641,9 @@ e.kind='completed_at_unknown')""").fetchall():
             return
         answered = f'Kevin answered: {outcome}'
         if states_effects(question):
-            effect = answer_effect(question, outcome)
-            answered = answer_line(effect, outcome)
-            if effect != PROCEED:
-                self.hold_refused_ticket(db, ticket['id'], answered, actor)
+            answered = answer_line(answer_effect(question, outcome), outcome)
+        if answer_holds_ticket(question, outcome):
+            self.hold_refused_ticket(db, ticket['id'], answered, actor)
         self.close_question(db, ask_id, QuestionClosure(actor, answered))
 
     def hold_refused_ticket(self, db: sqlite3.Connection, task_id: str, reason: str, actor: str) -> None:
