@@ -156,7 +156,7 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    agent asks, when an unfinished dependency still blocks the ticket, or when
    anyone else changed its status after the block (for example a human
    requeued it and blocked it again). When the blocker's owner was `user` or
-   `shared`, the claim also needs `off_kevin_list` (see below).
+   `shared`, the claim should also send `off_kevin_list` (see below).
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.

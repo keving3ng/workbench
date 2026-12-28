@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 
 from workbench.agent_close import (
@@ -10,7 +11,7 @@ from workbench.agent_close import (
     require_live_work,
     required_text,
 )
-from workbench.errors import require
+from workbench.errors import Problem, require
 from workbench.paused import project_is_active
 from workbench.result_waits import HUMAN_OWNER, WAITING_STATUS
 from workbench.review_reasons import USER_OWNERS
@@ -18,9 +19,12 @@ from workbench.review_reasons import USER_OWNERS
 OFF_KEVIN_LIST = 'off_kevin_list'
 WAIT_LIFTED = 'kevin_wait_lifted'
 REASON_KINDS = ('answer', 'live', 'withdrawn')
+REFUSE_WITHOUT_REASON = False
+TELEGRAM_MESSAGE_ID = re.compile(r'[1-9][0-9]{0,18}\Z')
+ANSWER_LIMIT = max(QUOTE_LIMIT, 4096)
 OFF_LIST_SHAPE = (
     'off_kevin_list set to exactly one of: '
-    '{"answer": {"message_id": "cmsg_...", "words": "<what Kevin answered, word for word>"}}; '
+    '{"answer": {"message_id": "cmsg_... or a Telegram message id", "words": "<what Kevin answered, word for word>"}}; '
     '{"live": {"commit": "<sha>", "live": "<evidence it is live>", "review": {"reviewer": "<other agent>", '
     '"verdict": "pass", "reference": "<where the review is>", "commit": "<sha>"}}}; '
     '{"withdrawn": "<why nobody needs to answer any more>"}'
@@ -51,6 +55,26 @@ def left_kevins_list(db: sqlite3.Connection, before: dict, after: dict) -> bool:
 
 
 def recorded_reason(db: sqlite3.Connection, task: dict, value: object, owners: tuple[str, list[str]]) -> dict:
+    try:
+        return checked_reason(db, task, value, owners)
+    except Problem as refusal:
+        if REFUSE_WITHOUT_REASON:
+            raise
+        sent = {} if value is None else {'sent': value, 'rejected': refusal.message}
+        return {'without_reason': True, **sent}
+
+
+def answer_message_id(answer: dict) -> str:
+    value = answer.get('message_id')
+    text = str(value) if type(value) is int else required_text(answer, 'message_id', EVIDENCE_LIMIT)
+    require(
+        MESSAGE_ID.match(text) is not None or TELEGRAM_MESSAGE_ID.match(text) is not None,
+        'message_id must be a project chat message id (cmsg_...) or a Telegram message id',
+    )
+    return text
+
+
+def checked_reason(db: sqlite3.Connection, task: dict, value: object, owners: tuple[str, list[str]]) -> dict:
     require(
         isinstance(value, dict) and len(value) == 1 and next(iter(value)) in REASON_KINDS,
         f"{task['id']} is waiting on Kevin and this would take it off his list. Resend the same call with "
@@ -61,9 +85,8 @@ def recorded_reason(db: sqlite3.Connection, task: dict, value: object, owners: t
     )
     if 'answer' in value:
         answer = only_fields(value['answer'], ('message_id', 'words'), f'{OFF_KEVIN_LIST}.answer')
-        message_id = required_text(answer, 'message_id', EVIDENCE_LIMIT)
-        require(MESSAGE_ID.match(message_id) is not None, 'message_id must be a project chat message id (cmsg_...)')
-        return {'answer': {'message_id': message_id, 'words': required_text(answer, 'words', QUOTE_LIMIT)}}
+        message_id = answer_message_id(answer)
+        return {'answer': {'message_id': message_id, 'words': required_text(answer, 'words', ANSWER_LIMIT)}}
     if 'withdrawn' in value:
         return {'withdrawn': required_text(value, 'withdrawn', QUOTE_LIMIT)}
     actor, claim_owners = owners

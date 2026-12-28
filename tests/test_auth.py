@@ -134,8 +134,7 @@ class CredentialsBench85(unittest.TestCase):
             self.use_mode(mode)
             for name in ('claude-mac', 'agent-a-audit', 'agent-b'):
                 status, _, task = self.create({'X-Agent': name})
-                self.assertEqual(status, 201)
-                self.assertEqual(task['created_by'], name)
+                self.assertEqual((status, task['created_by']), (201, name))
                 self.assertFalse(task['created_by_authenticated'])
                 detail = self.call('GET', '/api/tasks/' + task['id'])[2]
                 self.assertIs(detail['created_by_authenticated'], False)
@@ -194,8 +193,7 @@ class CredentialsBench85(unittest.TestCase):
             self.assertEqual(task['created_by'], 'claude-mac')
             self.assertTrue(task['created_by_authenticated'])
             status, _, task = self.create(self.bearer(token))
-            self.assertEqual(status, 201)
-            self.assertEqual(task['created_by'], 'claude-mac')
+            self.assertEqual((status, task['created_by']), (201, 'claude-mac'))
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
         self.use_mode('off')
         signed_in, unsigned = self.bearer(token, 'claude-mac'), {'X-Agent': 'claude-mac'}
@@ -357,8 +355,7 @@ class CredentialsBench85(unittest.TestCase):
     def test_wrong_passwords_never_lock_out_the_right_one(self) -> None:
         for _ in range(10):
             status, _, body = self.call('POST', '/api/auth/login', {'password': 'wrong password!'}, auth=False)
-            self.assertEqual(status, 401)
-            self.assertEqual(body['code'], 'login_failed')
+            self.assertEqual((status, body['code']), (401, 'login_failed'))
         self.assertEqual(self.call('POST', '/api/auth/login', {'password': 42}, auth=False)[0], 401)
         self.login()
 
@@ -769,8 +766,7 @@ class WriteGrantBench240(unittest.TestCase):
             created = client.request('POST', '/api/tasks', {'project_id': 'tst', 'title': 'cli'})
             mcp_created = mcp.route_request(
                 {'method': 'POST', 'path': '/api/tasks'}, {'project_id': 'tst', 'title': 'mcp'})
-        self.assertEqual(created['created_by'], 'cli-writer')
-        self.assertEqual(mcp_created['created_by'], 'cli-writer')
+        self.assertEqual((created['created_by'], mcp_created['created_by']), ('cli-writer', 'cli-writer'))
 
     def test_bench_240_a_granted_token_reads_ordinary_endpoints(self) -> None:
         writer = self.grant('reader', ['workbench_write'])

@@ -98,8 +98,7 @@ class HeartbeatBench172(unittest.TestCase):
         due = self.store.get_schedule(digest['id'])['next_run_at']
         on_time = self.store.heartbeats(GRACE, now=due + GRACE)
         self.assertEqual([item['name'] for item in on_time['items']], ['schedule:OPS-S1'])
-        self.assertEqual(on_time['items'][0]['beat_at'], digest['next_run_at'])
-        self.assertEqual(on_time['late'], [])
+        self.assertEqual((on_time['items'][0]['beat_at'], on_time['late']), (digest['next_run_at'], []))
         self.assertEqual(self.store.heartbeats(GRACE, now=due + GRACE + 1)['late'], ['schedule:OPS-S1'])
         self.store.record_heartbeat({'name': 'telegram-digest', 'every_seconds': DAY, 'detail': 'sent'}, 'bullpen',
                                     now=now)
@@ -145,8 +144,7 @@ class HeartbeatBench172(unittest.TestCase):
         port = workbench.server_address[1]
         self.assertEqual(self.check(port, telegram), 2)
         self.assertEqual(len(SENT), 1)
-        self.assertEqual(SENT[0]['path'], '/bot123:abc/sendMessage')
-        self.assertEqual(SENT[0]['chat_id'], '42')
+        self.assertEqual((SENT[0]['path'], SENT[0]['chat_id']), ('/bot123:abc/sendMessage', '42'))
         self.assertIn('Morning digest', SENT[0]['text'])
         self.assertEqual(self.check(port, telegram), 2)
         self.assertEqual(len(SENT), 1)

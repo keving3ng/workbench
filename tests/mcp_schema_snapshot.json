@@ -588,7 +588,10 @@
               "additionalProperties": false,
               "properties": {
                 "message_id": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
                 },
                 "words": {
                   "type": "string"
@@ -798,7 +801,10 @@
               "additionalProperties": false,
               "properties": {
                 "message_id": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
                 },
                 "words": {
                   "type": "string"
@@ -2534,7 +2540,10 @@
               "additionalProperties": false,
               "properties": {
                 "message_id": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
                 },
                 "words": {
                   "type": "string"
@@ -3160,7 +3169,10 @@
               "additionalProperties": false,
               "properties": {
                 "message_id": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
                 },
                 "words": {
                   "type": "string"

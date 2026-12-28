@@ -79,16 +79,16 @@ BLOCKER = {
 OFF_KEVIN_LIST = {
     'type': 'object',
     'additionalProperties': False,
-    'description': 'Needed when this call takes a ticket off the list of things waiting on Kevin (blocked with '
-    'resolution.owner user or shared, his results wait, or a review decision). Send exactly one of answer, live or '
-    'withdrawn; it is recorded on the ticket.',
+    'description': 'Send when this call takes a ticket off the list of things waiting on Kevin (blocked with '
+    'resolution.owner user or shared, his results wait, or a review decision): exactly one of answer, live or '
+    'withdrawn. It is recorded on the ticket; a call without it is still accepted and recorded as without reason.',
     'properties': {
         'answer': {
             'type': 'object',
             'additionalProperties': False,
-            'description': "Kevin's answer, word for word, with its chat message id",
+            'description': "Kevin's answer, word for word, with its chat (cmsg_...) or Telegram message id",
             'required': ['message_id', 'words'],
-            'properties': {'message_id': TEXT, 'words': TEXT},
+            'properties': {'message_id': {'type': ['string', 'integer']}, 'words': TEXT},
         },
         'live': {
             'type': 'object',

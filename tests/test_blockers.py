@@ -85,6 +85,7 @@ class Blockers(unittest.TestCase):
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
         self.assertEqual(self.store.listing({}),[])
+    @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
@@ -99,7 +100,7 @@ class Blockers(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.update_task(task['id'], data, 'worker', '')
         clear={'version':result['version'],'blocker':None,'status':'ready'}
-        answer={'message_id':'cmsg_0123456789abcdef','words':'Yes'}
+        answer={'message_id':812,'words':'Yes'}
         review={'reviewer':'opus-review','verdict':'pass','reference':'PR 1','commit':'abc1234'}
         live={'off_kevin_list':{'live':{'commit':'abc1234','live':'200','review':review}}}
         for change in ({},{'blocker':self.blocker()},{'off_kevin_list':{'withdrawn':' '}},live,
@@ -142,6 +143,15 @@ class Blockers(unittest.TestCase):
         status,_headers,body=http.call('GET','/blockers.js',auth=False)
         self.assertEqual(status,200)
         self.assertIn(b'Why it',body)
+        for sent in ({},{'off_kevin_list':{'answer':{'message_id':'chat','words':'Blue'}}}):
+            ask={'project_id':'app','title':'Ask','status':'blocked','blocker':self.blocker(owner='user')}
+            key=http.call('POST','/api/tasks',ask)[2]['id']
+            status,_,answered=http.call('PATCH','/api/tasks/'+key,{'version':1,'status':'ready','blocker':None,**sent},
+                                        extra={'X-Agent':'bullpen'})
+            self.assertEqual((status,answered['status'],answered['blocker']),(200,'ready',None))
+            events=http.server.store.detail(key)['events']
+            lifted=json.loads(next(e['body'] for e in events if e['kind']=='kevin_wait_lifted'))
+            self.assertEqual((lifted['without_reason'],lifted.get('sent')),(True,sent.get('off_kevin_list')))
 
     def park(self, owner: str, route: str, reason: str = 'Test line budget exceeded') -> dict:
         task=self.task(status='ready')
@@ -177,6 +187,7 @@ class Blockers(unittest.TestCase):
         status,_,report=http.call('GET','/api/okr/test-restrictions')
         self.assertEqual((status,report['blocked'],report['observed']),(200,2,3))
 
+    @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
     def test_bench_137_blocked_ticket_refuses_claims_beyond_its_parking_owner(self) -> None:
         other=self.park('worker','release')
         dep=self.task(status='ready')
