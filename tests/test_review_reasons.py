@@ -351,9 +351,9 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
         first = self.task('DNS', status='blocked', blocker=USER_BLOCKER)
         shared = {**USER_BLOCKER, 'resolution': {'owner': 'shared', 'action': 'Rotate', 'user_action': 'Paste key'}}
         second = self.task('Key', status='blocked', blocker=shared)
-        self.task('Release', status='blocked', blocker={**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}})
+        self.task('Run', status='blocked', blocker={**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}})
         wait = self.task('Design')
-        self.task('Later: hidden until Design ends (BENCH-389)', status='blocked', blocker=shared, depends_on=[wait['id']])
+        self.task('B389', status='blocked', blocker={**shared, 'cause': 'dependency'}, depends_on=[wait['id']])
         listed = self.call('GET', '/api/your-actions')[2]
         self.assertEqual([(item['id'], item['user_action']) for item in listed['items']],
                          [(first['id'], '1. Open Cloudflare\n2. Add CNAME'), (second['id'], 'Paste key')])
@@ -362,8 +362,8 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
         status, _, ready = self.call('POST', f"/api/tasks/{first['id']}/user-action-done", done, auth=False,
                                      extra=signed_in(self.server))
         self.assertEqual((status, ready['status'], ready['blocker']), (200, 'ready', None))
-        comments = [e['body'] for e in self.call('GET', f"/api/tasks/{first['id']}")[2]['events'] if e['kind'] == 'comment']
-        self.assertEqual(comments, ['Kevin: done. CNAME added'])
+        said = [e['body'] for e in self.call('GET', f"/api/tasks/{first['id']}")[2]['events'] if e['kind'] == 'comment']
+        self.assertEqual(said, ['Kevin: done. CNAME added'])
         end = {'version': wait['version'], 'status': 'cancelled', 'cancellation': {'resolution': 'wont_do'}}
         self.call('PATCH', f"/api/tasks/{wait['id']}", end)
         self.assertEqual(self.call('GET', '/api/your-actions')[2]['count'], 2)

@@ -95,7 +95,7 @@ class ProjectPausedBench124(unittest.TestCase):
         self.store.update_task(idle[0], {'version': 2, 'status': 'blocked', 'blocker': blocker}, 'human', '')
         self.assertEqual(queues(), expected([self.live['id']], live[:1], live[1:]))
         self.assertEqual(self.store.review_count(), 1)
-        everywhere['actions'] = [live[0], *waits_on_idle, idle[0]]
+        everywhere['actions'] = [live[0], waits_on_idle[0], idle[0]]
         self.assertEqual(queues(include_paused='true'), {**everywhere, 'ready': [self.live['id']]})
         named = queues(project_id='idle')
         self.assertEqual([named['blocked'], named['actions'], named['review']], [idle[:1], idle[:1], idle[1:]])

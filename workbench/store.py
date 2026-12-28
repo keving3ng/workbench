@@ -3649,6 +3649,8 @@ ORDER BY e.id DESC LIMIT ?""",
             waits_on_task=bool(named) and owner!='user'
             if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
                 continue
+            if owner in USER_OWNERS and blocker['resolution'].get('user_action'):
+                continue
             if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, row['id'], blocker):
                 continue
             if db.execute(
