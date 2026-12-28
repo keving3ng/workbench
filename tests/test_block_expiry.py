@@ -274,7 +274,7 @@ class BlockExpiryBench157(unittest.TestCase):
             ('another project goes to review', 'b8b8888', {'project': 'other'}, 'b8b8888', held),
             ('a cancelled prerequisite goes to review', 'c9c9999', {'cancelled_prerequisite': 1}, 'c9c9999', held),
             ('a failing proof goes to review', 'd0d0000', {'failing': True}, 'd0d0000', held),
-            ('bullpen 583: Kevin asked for changes', 'e1e1111', {'kevin': True}, 'e1e1111', held),
+            ('bullpen 583: Kevin asked for changes', 'e1e1111', FINDING | {'kevin': True}, 'e1e1111', held),
             ('bullpen 583: agent wait on a bullpen ticket', 'e2e2222', {'home': 'bullpen'}, 'e2e2222', held),
             ('583: a human wait on one', 'e3e3333', {'home': 'bullpen', 'route': 'human'}, 'e3e3333', kept),
             ('bullpen 583: security label', 'e6e6666', {'labels': ['security-review']}, 'e6e6666', held),
