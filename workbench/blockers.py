@@ -201,7 +201,7 @@ def with_wait_author(blocker: dict | None, actor: str, authority: bool, stored: 
     condition, before = wait_condition(blocker), wait_condition(stored)
     if condition.get('kind') != 'finished_live':
         return blocker
-    if without_author(condition) == without_author(before):
+    if authority and without_author(condition) == without_author(before):
         condition.update({key: before[key] for key in WAIT_AUTHOR_FIELDS if key in before})
     else:
         condition.update(set_by=actor, set_with_authority=authority)
