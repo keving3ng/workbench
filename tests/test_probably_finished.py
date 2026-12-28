@@ -51,11 +51,9 @@ class ProbablyFinishedBench159(unittest.TestCase):
         return task
 
     def test_bench_159_each_rule_lists_a_match_with_its_evidence_and_skips_a_near_miss(self) -> None:
-        cases = {
-            'healthy_delivery': (lambda: self.delivered('healthy'), lambda: self.delivered('unhealthy')),
+        cases = {'healthy_delivery': (lambda: self.delivered('healthy'), lambda: self.delivered('unhealthy')),
             'document_approved': (lambda: self.documented(True), lambda: self.documented(False)),
-            'subtasks_done': (lambda: self.parent(('done', 'cancelled')), lambda: self.parent(('done', 'ready'))),
-        }
+            'subtasks_done': (lambda: self.parent(('done', 'cancelled')), lambda: self.parent(('done', 'ready'))), }
         for rule, (match, miss) in cases.items():
             with self.subTest(rule=rule):
                 hit, other = match(), miss()

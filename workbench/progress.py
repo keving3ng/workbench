@@ -80,7 +80,7 @@ def release_fact(db: sqlite3.Connection, checked: Fact) -> Fact | None:
 
 
 def readable_landed(named: object) -> bool:
-    if not isinstance(named, dict) or named.get('state') not in LANDED_STATES:
+    if not isinstance(named, dict) or named.get('state') not in tuple(LANDED_STATES):
         return False
     commits = named.get('commits')
     return (isinstance(commits, list) and bool(commits)

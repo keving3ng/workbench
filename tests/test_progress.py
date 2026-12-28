@@ -61,7 +61,8 @@ class ProgressBench354(unittest.TestCase):
         key, short, mac = self.delivered(), self.delivered(ONE[:9]), self.delivered(holder='claude-mac')
         self.ship(ONE)
         with sqlite3.connect(self.path) as db:
-            db.execute('ALTER TABLE live_releases DROP COLUMN removed')
+            drop = 'ALTER TABLE live_releases DROP COLUMN '
+            db.executescript(f'{drop}removed;{drop}landed')
         self.store = Store(self.path)
         self.assertEqual([self.stage(item) for item in (key, short)], ['live, not confirmed'] * 2)
         self.assertEqual(self.sources(key), [('merged', 'worker', 'reported'), ('live', RELEASER, 'recorded')])
