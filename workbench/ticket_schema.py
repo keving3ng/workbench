@@ -113,7 +113,7 @@ WRITE_KEYS: dict[str, tuple[str, ...]] = {
     'batch_item': (*TASK_KEYS, 'project_id', 'idempotency_key', 'source', 'claim_token', 'ref_id', 'local_id'),
     'batch_create_tasks': ('project_id', 'milestone_id', 'idempotency_key', 'claim_token', 'tasks'),
     'update_task': (*TASK_KEYS, *NOW_NAMES, 'inferred_dependencies', 'waiting', 'version', 'claim_token',
-                    'retroactive_reason', 'reason', 'review_reason'),
+                    'retroactive_reason', 'reason', 'review_reason', 'off_kevin_list'),
     'release': (*NOW_NAMES, 'claim_token', 'reason', 'to_status', 'blocker', 'lease_seconds'),
     'checkpoint': (*NOW_NAMES, 'claim_token', 'worktree_path', 'git_branch', 'last_commit_sha', 'progress_summary',
                    'step'),

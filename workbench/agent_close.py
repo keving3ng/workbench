@@ -212,6 +212,26 @@ def reported_answer(db: sqlite3.Connection, task_id: str, answer_id: object) -> 
     return {'answer_id': row['id'], **json.loads(row['body'])}
 
 
+def require_live_work(db: sqlite3.Connection, task: dict, proof: dict, claim_owners: list[str]) -> None:
+    key = task['id']
+    require(
+        agent_key(proof['review']['reviewer']) not in {agent_key(owner or '') for owner in claim_owners},
+        f'The reviewer must not have claimed {key}: review by the agent that did the work does not count',
+    )
+    require(
+        ticket_names_commit(db, task, proof['commit']),
+        f"Nothing on {key} names {proof['commit']}: record_delivery or put the commit in its result first",
+        409,
+    )
+    require(
+        recorded_live(db, task, proof['commit']),
+        f"No live release of {task['project_id']} or healthy default-branch delivery on {key} records "
+        f"{proof['commit']}",
+        409,
+        'record_delivery once the commit is live and healthy, then retry',
+    )
+
+
 def close_summary(outcome: str, record: dict) -> str:
     if outcome == 'done':
         review = record['proof']['review']
@@ -302,23 +322,7 @@ class AgentCloses:
         require(not task['blocked_by'], 'Unfinished dependencies block this transition', 409)
         require(not self.unreviewed_documents(db, key), 'Finish document reviews before completing this task', 409)
         proof = close_proof(data.get('proof'), actor)
-        owners = {agent_key(owner or '') for owner in self.claim_owners(db, key, task['claim_owner'])}
-        require(
-            agent_key(proof['review']['reviewer']) not in owners,
-            f'The reviewer must not have claimed {key}: review by the agent that did the work does not count',
-        )
-        require(
-            ticket_names_commit(db, task, proof['commit']),
-            f"Nothing on {key} names {proof['commit']}: record_delivery or put the commit in its result first",
-            409,
-        )
-        require(
-            recorded_live(db, task, proof['commit']),
-            f"No live release of {task['project_id']} or healthy default-branch delivery on {key} records "
-            f"{proof['commit']}",
-            409,
-            'record_delivery once the commit is live and healthy, then retry',
-        )
+        require_live_work(db, task, proof, self.claim_owners(db, key, task['claim_owner']))
         return {'outcome': outcome, 'proof': proof, **({'answer': answer} if answer else {})}
 
     def _write_close(

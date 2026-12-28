@@ -70,11 +70,9 @@ class Delivery(unittest.TestCase):
         claim=self.store.claim({},'agent-one',self.task['id'])
         status,_,event=client.call('POST','/api/tasks/'+self.task['id']+'/delivery',self.receipt,
                                    extra={'X-Claim-Token':claim['claim_token']})
-        self.assertEqual(status,201)
-        self.assertEqual(event['kind'],'task_delivered')
+        self.assertEqual((status, event['kind']), (201, 'task_delivered'))
         status,_,detail=client.call('GET','/api/tasks/'+self.task['id'],auth=False)
-        self.assertEqual(status,200)
-        self.assertEqual(detail['delivery_receipt']['release_id'],'release-1')
+        self.assertEqual((status, detail['delivery_receipt']['release_id']), (200, 'release-1'))
         schema=next(t['inputSchema'] for t in mcp.TOOLS if t['name']=='record_delivery')
         self.assertEqual(schema['properties']['health_status']['enum'],['healthy','unhealthy','unknown'])
         with patch('workbench.mcp.request',return_value={}) as request:

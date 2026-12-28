@@ -83,7 +83,7 @@ class AgentCloseBench375(unittest.TestCase):
         if callable(step):
             return step(key)
         actor, change = step
-        free = actor == 'human' or change == {'status': 'ready'}
+        free = actor == 'human' or change.get('status') == 'ready'
         token = '' if free else self.store.claim({}, actor, key)['claim_token']
         return self.store.update_task(key, {'version': self.store.detail(key)['version'], **change}, actor, token)
 
@@ -98,7 +98,8 @@ class AgentCloseBench375(unittest.TestCase):
         user, agent = [{'status': 'blocked', 'blocker': {'cause': 'custom', 'reason': 'Wait', 'check_after': 2e9,
                         'resolution': {'owner': owner, 'action': 'Wait'}}} for owner in ('user', 'agent')]
         ask = {'status': 'review', 'review_reason': 'decision', 'reason': 'A or B?', 'result': COMMIT}
-        park, requeue, lift = ('codex', user), ('codex', {'status': 'ready'}), ('human', {'status': 'ready'})
+        gone = {'status': 'ready', 'off_kevin_list': {'withdrawn': 'No longer needed'}}
+        park, requeue, lift = ('codex', user), ('codex', gone), ('human', {'status': 'ready'})
         due = {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
         trial = ('human', {'status': 'waiting_for_results', 'waiting': due})
         closes = {'parked': [park], 'requeued': [park, requeue], 'Kevin lifted': [('human', agent), lift, park]}

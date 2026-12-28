@@ -53,8 +53,7 @@ class ActorAttributionBench71(unittest.TestCase):
                 0], 400)
         status, _, approved = self.call(
             'POST', '/api/tasks/' + task['id'] + '/review', decision, auth=False, extra=signed_in(self.server))
-        self.assertEqual(status, 200)
-        self.assertEqual(approved['status'], 'done')
+        self.assertEqual((status, approved['status']), (200, 'done'))
 
 
 class LocalDispatchAttributionBench71(unittest.TestCase):

@@ -32,8 +32,7 @@ class Coordination(unittest.TestCase):
             results=list(pool.map(attempt,range(12)))
         winners=[result for result in results if isinstance(result,dict)]
         self.assertEqual(len(winners),1)
-        self.assertEqual(winners[0]['id'],ticket['id'])
-        self.assertEqual(winners[0]['project']['locations']['mac'],'/code/app')
+        self.assertEqual((winners[0]['id'], winners[0]['project']['locations']['mac']), (ticket['id'], '/code/app'))
         self.assertNotIn('claim_token',self.store.detail(ticket['id']))
         self.assertNotIn(winners[0]['claim_token'],json.dumps(self.store.events(0)))
 
@@ -396,7 +395,8 @@ class Coordination(unittest.TestCase):
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'status': 'blocked', 'blocker': {
                 'cause': 'user_input', 'reason': 'Waiting', 'resolution': {'owner': 'user', 'action': 'Decide'},
             }}, 'kevin', '')),
-            ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready'}, 'agent-b', '')),
+            ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
+                'off_kevin_list': {'withdrawn': 'No decision needed'}}, 'agent-b', '')),
             ('bot', lambda v: self.store.claim({}, 'bot', key)), ]
         for actor,change in steps:
             with self.subTest(actor=actor):
@@ -576,8 +576,7 @@ class Coordination(unittest.TestCase):
             {'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human'
         )
         self.assertIsNone(initiative['project_id'])
-        self.assertEqual(initiative['scope'], 'workspace')
-        self.assertEqual(initiative['id'], 'I-M1')
+        self.assertEqual((initiative['scope'], initiative['id']), ('workspace', 'I-M1'))
         self.assertEqual(initiative['project_ids'], [])
         self.assertEqual(
             self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')[
@@ -608,10 +607,8 @@ class Coordination(unittest.TestCase):
         )
         detail = self.store.milestone_detail(initiative['id'])
         self.assertEqual({t['project_id'] for t in detail['tasks']}, {'app', 'api'})
-        self.assertEqual(detail['progress']['total_tickets'], 4)
-        self.assertEqual(detail['progress']['work_items'], 4)
-        self.assertEqual(detail['progress']['done'], 1)
-        self.assertEqual(detail['progress']['percent'], 25)
+        self.assertEqual((detail['progress']['total_tickets'], detail['progress']['work_items']), (4, 4))
+        self.assertEqual((detail['progress']['done'], detail['progress']['percent']), (1, 25))
         self.assertEqual(set(detail['project_ids']), {'app', 'api'})
         self.assertEqual(self.store.detail(api_task['id'])['effective_milestone_id'], initiative['id'])
         self._assert_milestone_listing(project_milestone['id'])
@@ -658,8 +655,7 @@ class Coordination(unittest.TestCase):
         with sqlite3.connect(path) as db:
             self.assertFalse(any(r[1] == 'project_id' and r[3] for r in db.execute('PRAGMA table_info(milestones)')))
         detail = migrated.milestone_detail(kept['id'])
-        self.assertEqual(detail['project_id'], 'app')
-        self.assertEqual(detail['scope'], 'project')
+        self.assertEqual((detail['project_id'], detail['scope']), ('app', 'project'))
         self.assertEqual([t['id'] for t in detail['tasks']], [task['id']])
         self.assertEqual(migrated.save_milestone({'title': 'Initiative after migration'}, 'human')['id'], 'I-M1')
         self.assertEqual(migrated.save_milestone({'project_id': 'app', 'title': 'Next'}, 'human')['id'], 'APP-M2')

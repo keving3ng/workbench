@@ -179,11 +179,9 @@ class CredentialsBench85(unittest.TestCase):
     def test_enforce_rejects_every_unauthenticated_write_and_keeps_reads_open(self) -> None:
         self.use_mode('enforce')
         status, _, body = self.create({'X-Agent': 'claude-mac'})
-        self.assertEqual(status, 401)
-        self.assertEqual(body['code'], 'token_required')
+        self.assertEqual((status, body['code']), (401, 'token_required'))
         status, _, body = self.create({'X-Agent': 'claude-mac', 'Authorization': 'Bearer wbt_forged'})
-        self.assertEqual(status, 401)
-        self.assertEqual(body['code'], 'invalid_token')
+        self.assertEqual((status, body['code']), (401, 'invalid_token'))
         self.assertEqual(self.call('GET', '/api/tasks', auth=False)[0], 200)
         self.assertEqual(self.call('GET', '/api/projects', extra={'Authorization': 'Bearer legacy-key'})[0], 200)
 
@@ -291,8 +289,7 @@ class CredentialsBench85(unittest.TestCase):
         self.assertFalse(legacy[2]['created_by_authenticated'])
         self.use_mode('enforce')
         status, _, body = self.create(self.bearer(token, 'claude-mac'))
-        self.assertEqual(status, 401)
-        self.assertEqual(body['code'], 'invalid_token')
+        self.assertEqual((status, body['code']), (401, 'invalid_token'))
 
     def test_tokens_cannot_be_issued_for_human(self) -> None:
         with self.assertRaises(Exception):
@@ -347,8 +344,7 @@ class CredentialsBench85(unittest.TestCase):
         self.use_mode('enforce')
         session = self.login()
         status, _, task = self.create({**BROWSER, **session})
-        self.assertEqual(status, 201)
-        self.assertEqual(task['created_by'], 'human')
+        self.assertEqual((status, task['created_by']), (201, 'human'))
         self.assertTrue(task['created_by_authenticated'])
         state = self.call('GET', '/api/auth/session', auth=False, extra=session)[2]
         self.assertEqual(state,
@@ -403,8 +399,7 @@ class CredentialsBench85(unittest.TestCase):
     def test_login_without_configured_password_is_unavailable(self) -> None:
         self.use_mode('off', login=False)
         status, _, body = self.call('POST', '/api/auth/login', {'password': PASSWORD}, auth=False)
-        self.assertEqual(status, 503)
-        self.assertEqual(body['code'], 'login_not_configured')
+        self.assertEqual((status, body['code']), (503, 'login_not_configured'))
 
     def test_session_from_another_server_is_ignored_without_login_configured(self) -> None:
         session = self.login()
@@ -486,8 +481,7 @@ class CredentialsBench85(unittest.TestCase):
         self.create(BROWSER)
         self.assertEqual(self.call('GET', '/api/auth/tokens', auth=False, extra={'X-Agent': 'claude-mac'})[0], 401)
         status, _, listing = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(token, 'claude-mac'))
-        self.assertEqual(status, 200)
-        self.assertEqual(listing['scope'], 'all')
+        self.assertEqual((status, listing['scope']), (200, 'all'))
         self.assertEqual(sorted(item['agent'] for item in listing['items']), ['agent-a', 'agent-b', 'claude-mac'])
         actors = sorted(row['actor'] for row in listing['unauthenticated_writes'])
         self.assertEqual(actors, ['agent-a-leon', 'codex-mac', 'signed-out'])
@@ -500,8 +494,7 @@ class CredentialsBench85(unittest.TestCase):
             set(listing['unauthenticated_writes'][0]), {'actor', 'method', 'route', 'count', 'first_seen', 'last_seen'}
         )
         status, _, own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(prefixed, 'agent-a-leon'))
-        self.assertEqual(status, 200)
-        self.assertEqual(own['scope'], 'own')
+        self.assertEqual((status, own['scope']), (200, 'own'))
         self.assertEqual([item['agent'] for item in own['items']], ['agent-a'])
         self.assertEqual([row['actor'] for row in own['unauthenticated_writes']], ['agent-a-leon'])
         own = self.call('GET', '/api/auth/tokens', auth=False, extra=self.bearer(keg, 'agent-b'))[2]
@@ -717,8 +710,7 @@ class WriteGrantBench240(unittest.TestCase):
         token = AuthStore(self.server.store).mint_token(
             with_default_grant({'agent': 'new-agent', 'scope': 'exact', 'label': 'test'}), 'test')
         status, _, body = self.create(self.bearer(token, 'new-agent'))
-        self.assertEqual(status, 403)
-        self.assertEqual(body['code'], 'write_access_required')
+        self.assertEqual((status, body['code']), (403, 'write_access_required'))
         self.assertIn('Kevin', body['error'])
         self.assertEqual(self.call('GET', '/api/tasks', extra=self.bearer(token, 'new-agent'))[0], 200)
 

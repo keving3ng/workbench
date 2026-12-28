@@ -111,7 +111,8 @@ class BlockExpiryBench157(unittest.TestCase):
         prior = self.blocked(owner='user')['id']
         self.store.update_task(linked, {'version': 1, 'depends_on': [prior]}, 'agent', '')
         self.store.update_task(prior, {'version': 1, 'status': 'cancelled',
-                                       'cancellation': {'resolution': 'wont_do'}}, 'a', '')
+                                       'cancellation': {'resolution': 'wont_do'},
+                                       'off_kevin_list': {'withdrawn': 'Not needed'}}, 'a', '')
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
         self.store.expire_blocks(time.time() + 2 * DAY)
@@ -332,8 +333,7 @@ class BlockExpiryBench157(unittest.TestCase):
         self.assertEqual([item['id'] for item in self.store.report_stale_waits(now + DAY + 60)], [task['id']])
         self.assertIn('stale_wait_reported', self.kinds(task['id']))
         stuck = self.store.detail(task['id'])
-        self.assertEqual(stuck['status'], 'blocked')
-        self.assertEqual(stuck['blocker']['keeps_coming_back'], True)
+        self.assertEqual((stuck['status'], stuck['blocker']['keeps_coming_back']), ('blocked', True))
         self.assertAlmostEqual(stuck['blocker']['check_after'], time.time() + 9 * DAY, delta=3600)
         self.assertEqual([(item['result'], item['to']) for item in self.store.expire_blocks(time.time() + 16 * DAY)],
                          [('stale', 'blocked')])

@@ -51,8 +51,7 @@ class Blockers(unittest.TestCase):
         dep=self.task(status='ready')
         b=self.blocker('dependency','dependency_owner',task_id=dep['id'].lower(),url='https://example.com/check')
         task=self.task(depends_on=[dep['id']],blocker=b)
-        self.assertEqual(task['blocker']['resolution']['task_id'],dep['id'])
-        self.assertEqual(task['blocked_by'],[dep['id']])
+        self.assertEqual((task['blocker']['resolution']['task_id'], task['blocked_by']), (dep['id'], [dep['id']]))
         for owner in ('user','external_party','shared'):
             b=self.blocker(owner=owner,**({'user_action':'Approve the access request'} if owner=='shared' else {}))
             self.assertEqual(self.task(blocker=b)['blocker']['resolution']['owner'],owner)
@@ -99,8 +98,22 @@ class Blockers(unittest.TestCase):
         self.assertEqual(json.loads(event['body'])['blocker'],result['blocker'])
         with self.assertRaises(Problem):
             self.store.update_task(task['id'], data, 'worker', '')
-        cleared=self.store.update_task(task['id'],{'version':result['version'],'blocker':None,'status':'ready'},'worker','')
-        self.assertIsNone(cleared['blocker'])
+        clear={'version':result['version'],'blocker':None,'status':'ready'}
+        answer={'message_id':'cmsg_0123456789abcdef','words':'Yes'}
+        review={'reviewer':'opus-review','verdict':'pass','reference':'PR 1','commit':'abc1234'}
+        live={'off_kevin_list':{'live':{'commit':'abc1234','live':'200','review':review}}}
+        for change in ({},{'blocker':self.blocker()},{'off_kevin_list':{'withdrawn':' '}},live,
+                       {'off_kevin_list':{'answer':{**answer,'message_id':'chat'}}}):
+            with self.subTest(bench_391=change), self.assertRaises(Problem):
+                self.store.update_task(task['id'],{**clear,**change},'worker','')
+        answered={**clear,'off_kevin_list':{'answer':answer}}
+        self.assertIsNone(self.store.update_task(task['id'],answered,'worker','')['blocker'])
+        self.assertIn('kevin_wait_lifted',[event['kind'] for event in self.store.detail(task['id'])['events']])
+        shipped=self.task(blocker=self.blocker(owner='user'),result='abc1234')['id']
+        receipt={'commit_sha':'abc1234','branch':'main','health_status':'healthy'}
+        self.store.record_delivery(shipped,receipt,'human',human=True)
+        self.assertEqual(self.store.update_task(shipped,{'version':1,'status':'ready',**live},'worker','')['status'],
+                         'ready')
     def test_mcp_schema_and_mapping(self) -> None:
         for name in ('create_task','update_task'):
             schema=next(t for t in mcp.TOOLS if t['name']==name)['inputSchema']['properties']['blocker']
@@ -122,11 +135,10 @@ class Blockers(unittest.TestCase):
     def test_http_create_update_and_static_delivery(self) -> None:
         http = self.http()
         status,_,task=http.call('POST','/api/tasks',{'project_id':'app','title':'Blocked','status':'blocked','blocker':self.blocker(owner='user')})
-        self.assertEqual(status,201)
-        self.assertEqual(task['blocker']['resolution']['owner'],'user')
-        status,_,changed=http.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'blocker':self.blocker(owner='external_party')})
-        self.assertEqual(status,200)
-        self.assertEqual(changed['blocker']['resolution']['owner'],'external_party')
+        self.assertEqual((status, task['blocker']['resolution']['owner']), (201, 'user'))
+        status,_,changed=http.call('PATCH','/api/tasks/'+task['id'],{'version':task['version'],'blocker':self.blocker(owner='external_party'),
+            'off_kevin_list':{'withdrawn':'The vendor answers this'}})
+        self.assertEqual((status, changed['blocker']['resolution']['owner']), (200, 'external_party'))
         status,_headers,body=http.call('GET','/blockers.js',auth=False)
         self.assertEqual(status,200)
         self.assertIn(b'Why it',body)
@@ -147,7 +159,8 @@ class Blockers(unittest.TestCase):
         for route in ('release','update'):
             with self.subTest(route=route):
                 parked=self.park('agent-one',route)
-                status,_,claim=http.call('POST',f"/api/tasks/{parked['id']}/claim",{'reason':'keg-stamper tapped'})
+                status,_,claim=http.call('POST',f"/api/tasks/{parked['id']}/claim",{'reason':'keg-stamper tapped',
+                    'off_kevin_list':{'answer':{'message_id':'cmsg_0123456789abcdef','words':'Tapped'}}})
                 self.assertEqual((status,claim['status'],claim['blocker']),(200,'in_progress',None))
                 status,_,done=http.call('PATCH','/api/tasks/'+parked['id'],
                                         {'version':claim['version'],'status':'done','result':'Shipped.'},
@@ -180,3 +193,7 @@ class Blockers(unittest.TestCase):
                 self.store.claim({'reason':'blocker resolved'},actor,task['id'])
             self.assertEqual(refused.exception.status,409)
             self.assertEqual(self.store.detail(task['id'])['status'],'blocked')
+        with self.assertRaises(Problem):
+            self.store.claim({'reason':'bench 391'},'worker',other['id'])
+        reason={'reason':'bench 391','off_kevin_list':{'withdrawn':'Not needed'}}
+        self.assertEqual(self.store.claim(reason,'worker',other['id'])['status'],'in_progress')

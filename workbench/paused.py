@@ -5,6 +5,7 @@ from typing import Protocol
 
 from workbench.boardroom import not_open_question_sql
 from workbench.filters import is_truthy
+from workbench.review_reasons import USER_OWNERS
 from workbench.statuses import NEEDS_SPEC, StatusChange
 
 ACTIVE_PROJECTS = "(SELECT id FROM projects WHERE status='active')"
@@ -45,8 +46,14 @@ def project_is_active(db: sqlite3.Connection, project: str) -> bool:
     return row is None or row[0] == 'active'
 
 
+def waits_for_kevin(status: str, blocker: dict | None) -> bool:
+    return status == 'blocked' and bool(blocker) and blocker['resolution']['owner'] in USER_OWNERS
+
+
 def park_new_task(db: sqlite3.Connection, project: str, values: dict) -> None:
     if values['status'] not in PARKED_STATES or project_is_active(db, project):
+        return
+    if waits_for_kevin(values['status'], values['blocker']):
         return
     values['status'] = NEEDS_SPEC
     values['blocker'] = None
@@ -66,9 +73,12 @@ def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: Tas
         (project,),
     ).fetchall()
     for row in rows:
+        blocker = json.loads(row['blocker']) if row['blocker'] else None
+        if waits_for_kevin(row['status'], blocker):
+            continue
         labels = with_label(json.loads(row['labels']))
         change = {'status': NEEDS_SPEC, 'labels': labels, 'blocker': None, 'previous_status': row['status'],
-                  'previous_blocker': json.loads(row['blocker']) if row['blocker'] else None,
+                  'previous_blocker': blocker,
                   'reason': 'project paused'}
         write(db, row['id'], change, actor, tasks)
         tasks.event(db, row['id'], project, 'updated', actor, json.dumps(change))

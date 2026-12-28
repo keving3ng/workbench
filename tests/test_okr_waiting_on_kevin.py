@@ -8,6 +8,9 @@ WEEK = 7 * 86400
 BULLPEN = {'X-Agent': 'bullpen-coord-app-APP-1'}
 
 
+GONE = {'off_kevin_list': {'withdrawn': 'Answered elsewhere'}}
+
+
 def blocker(owner: str, action: str = 'answer the question') -> dict:
     return {'cause': 'user_input', 'reason': 'needs a decision', 'resolution': {'owner': owner, 'action': action}}
 
@@ -22,7 +25,7 @@ class WaitingOnKevinBench248(unittest.TestCase):
         return self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'change', 'status': 'ready'})[2]['id']
 
     def claim(self, key: str, agent: dict = BULLPEN) -> dict:
-        claim = self.call('POST', f'/api/tasks/{key}/claim', {'reason': 'back to it'}, extra=agent)[2]
+        claim = self.call('POST', f'/api/tasks/{key}/claim', {'reason': 'back to it', **GONE}, extra=agent)[2]
         return {**agent, 'X-Claim-Token': claim['claim_token']}
 
     def release_blocked(self, key: str, owner: str) -> None:
@@ -48,10 +51,10 @@ class WaitingOnKevinBench248(unittest.TestCase):
         kevin, leon, legacy, lost = self.ticket(), self.ticket(), self.ticket(), self.ticket()
         self.release_blocked(kevin, 'user')
         self.wait(kevin, 10)
-        self.patch(kevin, {'status': 'ready'})
+        self.patch(kevin, {'status': 'ready', **GONE})
         self.patch(leon, {'status': 'blocked', 'blocker': blocker('user', 'Leon reviews')}, self.claim(leon))
         self.wait(leon, 3)
-        self.patch(leon, {'status': 'ready'})
+        self.patch(leon, {'status': 'ready', **GONE})
         self.release_blocked(legacy, 'agent')
         self.wait(legacy, 2)
         self.release_blocked(legacy, 'user')
@@ -60,14 +63,14 @@ class WaitingOnKevinBench248(unittest.TestCase):
         self.release_blocked(lost, 'user')
         self.legacy_release(lost)
         self.wait(lost, 6)
-        self.patch(lost, {'status': 'ready'})
+        self.patch(lost, {'status': 'ready', **GONE})
         for key in (kevin, leon, legacy):
             self.ship(key)
         self.ship(lost, weeks_ago=1)
         other, codex = self.ticket(), {'X-Agent': 'codex'}
         self.patch(other, {'status': 'blocked', 'blocker': blocker('user')}, self.claim(other, codex))
         self.wait(other, 50)
-        self.patch(other, {'status': 'ready'})
+        self.patch(other, {'status': 'ready', **GONE})
         self.ship(other, agent=codex)
         status, _, report = self.call('GET', '/api/okr/waiting-on-kevin')
         self.assertEqual(status, 200, report)

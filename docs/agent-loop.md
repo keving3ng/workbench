@@ -155,7 +155,8 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    `retroactive_reason`. The claim is refused with the usual 409 when another
    agent asks, when an unfinished dependency still blocks the ticket, or when
    anyone else changed its status after the block (for example a human
-   requeued it and blocked it again).
+   requeued it and blocked it again). When the blocker's owner was `user` or
+   `shared`, the claim also needs `off_kevin_list` (see below).
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.
@@ -175,7 +176,10 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    - **blocked, owner user**: Kevin's hands are needed; `user_action` gives
      the exact commands and click paths as numbered steps. It appears in his
      "Your actions" lane (`your_actions`); when he marks it done the ticket
-     returns to `ready` for you.
+     returns to `ready` for you. To take it off his list yourself, send
+     `off_kevin_list` with his answer word for word and its message id
+     (`answer`), the live and reviewed proof (`live`), or why nobody needs to
+     answer any more (`withdrawn`) (BENCH-391).
    - **closing for Kevin (BENCH-375):** the Mac coordinator may close held
      tickets with `agent_close` and record his chat answers with
      `report_answer`; list every one in the summary to him (`agent_closes`).

@@ -28,8 +28,7 @@ class Audit(unittest.TestCase):
         self.store.update_task(self.task['id'],{'version':claim['version'],'status':'done','result':'[PR](https://example.com/pr)'},'worker',claim['claim_token'])
         items=self.store.audit({})['items']
         self.assertAlmostEqual(items[0]['elapsed_seconds'],1320,delta=2)
-        self.assertEqual(items[-2]['id'],dispatch['id'])
-        self.assertEqual(items[-2]['metadata']['machine'],'MBP')
+        self.assertEqual((items[-2]['id'], items[-2]['metadata']['machine']), (dispatch['id'], 'MBP'))
         self.assertNotIn(claim['claim_token'],json.dumps(items))
         self.assertNotIn('private',json.dumps(items))
         self.assertNotIn('model',items[1]['metadata'])
@@ -119,8 +118,7 @@ class Audit(unittest.TestCase):
         client = test_http.HTTP()
         client.server = type('Server', (), {'store': self.store})()
         status, _, res = client.call('POST', '/api/slates', {'task_ids': [self.task['id']], 'total_complexity': 3})
-        self.assertEqual(status, 201)
-        self.assertEqual(res['kind'], 'slate')
+        self.assertEqual((status, res['kind']), (201, 'slate'))
 
         with patch('workbench.mcp.request', return_value={}) as request:
             mcp.call('record_slate', {'task_ids': [self.task['id']], 'total_complexity': 3, 'time_budget_hours': 3.0,

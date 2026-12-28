@@ -43,8 +43,7 @@ class ProjectPausedBench124(unittest.TestCase):
         self.assertEqual(self.store.next_task({}, 'agent')['next_task']['id'], self.live['id'])
         with self.assertRaises(Problem) as raised:
             self.store.claim({'project_id': 'idle'}, 'agent')
-        self.assertEqual(raised.exception.status, 409)
-        self.assertEqual(raised.exception.code, 'project_paused')
+        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
 
     def test_direct_claim_of_a_paused_ticket_is_a_409_project_paused_that_names_the_reason(self) -> None:
         self.pause()
@@ -92,7 +91,7 @@ class ProjectPausedBench124(unittest.TestCase):
         everywhere = expected(ready, [live[0], idle[0], *waits_on_idle], [live[1], idle[1]])
         self.pause()
         blocker = {'cause': 'user_input', 'reason': 'sign in', 'resolution': {'owner': 'user', 'action': 'Sign in'}}
-        self.store.update_task(idle[0], {'version': 2, 'status': 'blocked', 'blocker': blocker}, 'human', '')
+        self.store.update_task(idle[0], {'version': 1, 'status': 'blocked', 'blocker': blocker}, 'human', '')
         self.assertEqual(queues(), expected([self.live['id']], live[:1], live[1:]))
         self.assertEqual(self.store.review_count(), 1)
         everywhere['actions'] = [live[0], waits_on_idle[0], idle[0]]
@@ -111,25 +110,26 @@ class ProjectPausedBench124(unittest.TestCase):
         spec = self.store.create_task({'project_id': 'idle', 'title': 'Spec', 'status': 'needs_spec'}, 'human')['id']
         claimed = self.store.create_task({'project_id': 'idle', 'title': 'Busy', 'status': 'ready'}, 'human')['id']
         self.store.claim({}, 'agent', claimed)
-        self.pause()
+        self.store.save_project({'status': 'paused', 'status_reason': REASON}, 'agent', 'idle')
         filed = [self.store.create_task({'project_id': 'idle', 'title': 'Late', 'status': 'blocked',
                                          'blocker': blocker}, 'human')['id'],
                  self.store.batch_create_tasks({'project_id': 'idle', 'tasks': [{'title': 'Batch'}]}, 'agent')[
                      'items'][0]['id']]
         external = self.store.create_task({'project_id': 'idle', 'title': 'Ext', 'status': 'ready',
                                            'labels': ['paused-project'], 'source': {'external': True}}, 'human')['id']
-        parked = [self.idle['id'], blocked, *filed]
+        parked = [self.idle['id'], filed[1]]
+        waits = [blocked, filed[0]]
 
         def state(keys: list) -> list:
             return [(self.store.detail(k)['status'], self.store.detail(k)['labels']) for k in keys]
 
-        self.assertEqual(state(parked), [('needs_spec', ['paused-project'])] * 4)
-        self.assertEqual(self.store.detail(blocked)['blocker'], None)
-        self.assertEqual(self.store.your_actions({'include_paused': 'true'})['items'], [])
-        self.assertEqual(self.store.listing({'project_id': 'idle', 'status': 'blocked'}), [])
+        self.assertEqual(state(parked), [('needs_spec', ['paused-project'])] * 2)
+        self.assertEqual(state(waits), [('blocked', [])] * 2)
+        self.assertEqual(self.store.your_actions()['items'], [])
         self.assertEqual(state([spec, claimed]), [('needs_spec', []), ('in_progress', [])])
         self.store.save_project({'status': 'active'}, 'human', 'idle')
-        self.assertEqual(state(parked), [('ready', [])] * 4)
+        self.assertEqual(state(parked), [('ready', [])] * 2)
+        self.assertEqual(sorted(item['id'] for item in self.store.your_actions()['items']), sorted(waits))
         self.assertEqual(state([spec, external]), [('needs_spec', []), ('needs_spec', ['paused-project'])])
 
     def test_save_project_tool_accepts_the_status_fields(self) -> None:

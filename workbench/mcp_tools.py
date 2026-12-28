@@ -76,6 +76,45 @@ BLOCKER = {
         },
     },
 }
+OFF_KEVIN_LIST = {
+    'type': 'object',
+    'additionalProperties': False,
+    'description': 'Needed when this call takes a ticket off the list of things waiting on Kevin (blocked with '
+    'resolution.owner user or shared, his results wait, or a review decision). Send exactly one of answer, live or '
+    'withdrawn; it is recorded on the ticket.',
+    'properties': {
+        'answer': {
+            'type': 'object',
+            'additionalProperties': False,
+            'description': "Kevin's answer, word for word, with its chat message id",
+            'required': ['message_id', 'words'],
+            'properties': {'message_id': TEXT, 'words': TEXT},
+        },
+        'live': {
+            'type': 'object',
+            'additionalProperties': False,
+            'description': 'The work is live and reviewed by an agent that did not claim the ticket; the ticket must '
+            'name the commit and a live release or healthy delivery must record it',
+            'required': ['commit', 'live', 'review'],
+            'properties': {
+                'commit': TEXT,
+                'live': TEXT,
+                'review': {
+                    'type': 'object',
+                    'additionalProperties': False,
+                    'required': ['reviewer', 'verdict', 'reference', 'commit'],
+                    'properties': {
+                        'reviewer': TEXT,
+                        'verdict': {'type': 'string', 'enum': ['pass']},
+                        'reference': TEXT,
+                        'commit': TEXT,
+                    },
+                },
+            },
+        },
+        'withdrawn': {'type': 'string', 'description': 'Why nobody needs to answer any more'},
+    },
+}
 MODEL_SELECTION = {'type':['object','null'],'additionalProperties':False,'properties':{
     'complexity':{'type':['string','null'],'enum':['bounded','moderate','complex',None]},
     'separate_plan':{'type':['boolean','null']},
@@ -576,6 +615,7 @@ TOOLS = [
             'retroactive_reason': TEXT,
             'reason': TEXT,
             'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
+            'off_kevin_list': OFF_KEVIN_LIST,
         },
         ['id'],
     ),
@@ -593,6 +633,7 @@ TOOLS = [
             'review_reason': {'type': 'string', 'enum': ['decision', 'security_close', 'proposal_review']},
             'reason': TEXT,
             **NOW,
+            'off_kevin_list': OFF_KEVIN_LIST,
         },
         ['id', 'result'],
     ),
@@ -611,6 +652,7 @@ TOOLS = [
             'result': TEXT,
             'retroactive_reason': TEXT,
             **NOW,
+            'off_kevin_list': OFF_KEVIN_LIST,
         },
         ['id'],
     ),
@@ -627,7 +669,8 @@ TOOLS = [
         'claim',
         'Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five '
         'minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. The agent '
-        'that moved its claimed ticket to blocked may claim it back with a reason once the blocker is resolved. '
+        'that moved its claimed ticket to blocked may claim it back with a reason once the blocker is resolved, plus '
+        'off_kevin_list when that blocker waited on Kevin. '
         'Returns claim_token and project checkout context.',
         {
             'id': TEXT,
@@ -635,6 +678,7 @@ TOOLS = [
             'work_type': FIELDS['work_type'],
             'lease_seconds': {'type': 'integer', 'minimum': 60, 'maximum': 86400},
             'reason': TEXT,
+            'off_kevin_list': OFF_KEVIN_LIST,
         },
     ),
     tool(

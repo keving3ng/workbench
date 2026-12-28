@@ -124,6 +124,7 @@ from workbench.errors import (
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
+from workbench.kevin_list import OFF_KEVIN_LIST, WAIT_LIFTED, lifted_body, recorded_reason, waits_on_kevins_list
 from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
@@ -3030,6 +3031,17 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.reroute_held_dependants(db, key, change.actor, cancelled)
             self.release_dependants(db, key, change.actor)
 
+    def keep_on_kevins_list(self, db: sqlite3.Connection, before: dict, actor: str, reason: object) -> None:
+        if actor == HUMAN_ACTOR:
+            return
+        task = self.task(db, before['id'])
+        left = waits_on_kevins_list(before) and not waits_on_kevins_list(task)
+        if before['status'] == 'review' or not left:
+            return
+        claim_owners = self.claim_owners(db, task['id'], task['claim_owner'])
+        recorded = recorded_reason(db, task, reason, (actor, claim_owners))
+        self.event(db, task['id'], task['project_id'], WAIT_LIFTED, actor, lifted_body(recorded, before))
+
     def update_task(self, key: str, data: dict, actor: str, token: str, authenticated: bool = False) -> dict:
         settle = bool(data.get(SETTLE_OPEN_QUESTION, False))
         warnings = self.gate('update_task', key, data, actor)
@@ -3042,6 +3054,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             old = self.task(db,key)
             key = old['id']
             require_current_version(data.get('version'), old['version'])
+            listed = old
             settled_question = open_question_id(db, key)
             old = self.settle_open_question(db, key, actor, settle, old)
             if settled_question is not None:
@@ -3066,6 +3079,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             if 'inferred_dependencies' in data:
                 ticket_format.label_inferred(db, old, data['inferred_dependencies'], actor)
             self._update_events(db, change, actor, now, outcome)
+            if not settle:
+                self.keep_on_kevins_list(db, listed, actor, data.get(OFF_KEVIN_LIST))
             result = self._update_result(db, change, actor, outcome)
             ticket_format.write_now(db, key, data, actor)
             self.record_warnings(db, (key, old['project_id']), actor, ('update_task', warnings))
@@ -3804,6 +3819,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 require(req.new_owner!=actor,'to_owner must differ from the current owner')
             self._claim_write(db, task, req)
             self._claim_record(db, task, req, (reason, resumed))
+            self.keep_on_kevins_list(db, task, actor, data.get(OFF_KEVIN_LIST))
             if action == 'release':
                 ticket_format.write_now(db, key, data, actor)
                 self.record_warnings(db, (key, task['project_id']), actor, ('release', warnings))

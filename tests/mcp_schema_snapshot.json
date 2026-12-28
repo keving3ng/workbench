@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 52,
+  "mcp_schema_version": 53,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
@@ -581,6 +581,75 @@
         "lease_seconds": {
           "type": "integer"
         },
+        "off_kevin_list": {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "additionalProperties": false,
+              "properties": {
+                "message_id": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_id",
+                "words"
+              ],
+              "type": "object"
+            },
+            "live": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "string"
+                },
+                "review": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "reviewer": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "pass"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reviewer",
+                    "verdict",
+                    "reference",
+                    "commit"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "commit",
+                "live",
+                "review"
+              ],
+              "type": "object"
+            },
+            "withdrawn": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "project_id": {
           "type": "string"
         },
@@ -721,6 +790,75 @@
         },
         "next": {
           "type": "string"
+        },
+        "off_kevin_list": {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "additionalProperties": false,
+              "properties": {
+                "message_id": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_id",
+                "words"
+              ],
+              "type": "object"
+            },
+            "live": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "string"
+                },
+                "review": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "reviewer": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "pass"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reviewer",
+                    "verdict",
+                    "reference",
+                    "commit"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "commit",
+                "live",
+                "review"
+              ],
+              "type": "object"
+            },
+            "withdrawn": {
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "result": {
           "type": "string"
@@ -2389,6 +2527,75 @@
         "next": {
           "type": "string"
         },
+        "off_kevin_list": {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "additionalProperties": false,
+              "properties": {
+                "message_id": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_id",
+                "words"
+              ],
+              "type": "object"
+            },
+            "live": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "string"
+                },
+                "review": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "reviewer": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "pass"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reviewer",
+                    "verdict",
+                    "reference",
+                    "commit"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "commit",
+                "live",
+                "review"
+              ],
+              "type": "object"
+            },
+            "withdrawn": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "reason": {
           "type": "string"
         },
@@ -2945,6 +3152,75 @@
         },
         "next": {
           "type": "string"
+        },
+        "off_kevin_list": {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "additionalProperties": false,
+              "properties": {
+                "message_id": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_id",
+                "words"
+              ],
+              "type": "object"
+            },
+            "live": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "string"
+                },
+                "review": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "reviewer": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "pass"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reviewer",
+                    "verdict",
+                    "reference",
+                    "commit"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "commit",
+                "live",
+                "review"
+              ],
+              "type": "object"
+            },
+            "withdrawn": {
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "parent_id": {
           "type": [
