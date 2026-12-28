@@ -327,6 +327,7 @@ TOOLS = [
                 'additionalProperties': False,
             },
             'answer_id': {'type': 'integer'},
+            'claim_token': TEXT,
         },
         ('id', 'version', 'outcome'),
     ),

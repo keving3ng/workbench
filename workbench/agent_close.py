@@ -5,7 +5,7 @@ import time
 
 from workbench.blockers import COMMIT_PATTERN
 from workbench.errors import require, require_choice, require_current_version, string
-from workbench.review_reasons import HUMAN_ACTOR
+from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
 from workbench.statuses import TERMINAL
 
 CLOSER_AGENTS = frozenset({'claude-mac'})
@@ -19,6 +19,9 @@ EVIDENCE_LIMIT = 500
 DEFAULT_LIST_DAYS = 14
 MAX_LIST_DAYS = 90
 LIST_LIMIT = 200
+MAX_EVENT_ID = 2**63 - 1
+AGENT_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{1,63}\Z')
+COMMIT_IN_TEXT = re.compile(r'\b[0-9a-f]{7,40}\b')
 SECONDS_PER_DAY = 86400
 
 
@@ -54,6 +57,10 @@ def same_commit(left: str, right: str) -> bool:
     return left.startswith(right) or right.startswith(left)
 
 
+def agent_key(name: str) -> str:
+    return name.casefold().replace('_', '-')
+
+
 def close_proof(proof: object, actor: str) -> dict:
     proof = only_fields(proof, ('commit', 'live', 'review'), 'proof')
     review = only_fields(proof.get('review'), ('reviewer', 'verdict', 'reference', 'commit'), 'proof.review')
@@ -61,7 +68,8 @@ def close_proof(proof: object, actor: str) -> dict:
     require(same_commit(commit, commit_of(review)), 'proof.review.commit must be the commit being closed')
     require(review.get('verdict') == 'pass', "proof.review.verdict must be 'pass'")
     reviewer = required_text(review, 'reviewer', EVIDENCE_LIMIT)
-    require(reviewer.casefold() != actor.casefold(), 'The reviewer must not be the agent closing the ticket')
+    require(AGENT_NAME.match(reviewer) is not None, "reviewer must be a plain agent name such as 'opus-review'")
+    require(agent_key(reviewer) != agent_key(actor), 'The reviewer must not be the agent closing the ticket')
     return {
         'commit': commit,
         'live': required_text(proof, 'live', EVIDENCE_LIMIT),
@@ -74,6 +82,20 @@ def close_proof(proof: object, actor: str) -> dict:
     }
 
 
+def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
+    rows = db.execute(
+        "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC", (task_id,),
+    ).fetchall()
+    receipts = [json.loads(row['body']) for row in rows]
+    return [item for item in receipts if COMMIT_PATTERN.match(str(item.get('commit_sha')))]
+
+
+def ticket_names_commit(db: sqlite3.Connection, task: dict, commit: str) -> bool:
+    named = [item['commit_sha'] for item in delivery_receipts(db, task['id'])]
+    named += COMMIT_IN_TEXT.findall(task['result'])
+    return any(same_commit(commit, item) for item in named)
+
+
 def recorded_live(db: sqlite3.Connection, task: dict, commit: str) -> bool:
     for row in db.execute(
         'SELECT covers,removed FROM live_releases WHERE project_id=? AND voided_at IS NULL ORDER BY id DESC',
@@ -83,31 +105,38 @@ def recorded_live(db: sqlite3.Connection, task: dict, commit: str) -> bool:
             return False
         if any(same_commit(commit, item) for item in json.loads(row['covers'])):
             return True
-    delivery = db.execute(
-        "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' ORDER BY id DESC LIMIT 1", (task['id'],),
-    ).fetchone()
-    if delivery is None:
-        return False
-    receipt = json.loads(delivery['body'])
-    return (
-        receipt.get('health_status') == 'healthy'
-        and receipt.get('default_branch') is True
-        and same_commit(commit, str(receipt.get('commit_sha')))
+    receipts = delivery_receipts(db, task['id'])
+    return bool(receipts) and (
+        receipts[0].get('health_status') == 'healthy'
+        and receipts[0].get('default_branch') is True
+        and same_commit(commit, receipts[0]['commit_sha'])
     )
 
 
-def kevin_reopened_at(db: sqlite3.Connection, task_id: str) -> int:
+def sent_back_at(db: sqlite3.Connection, task_id: str) -> int:
     row = db.execute(
-        "SELECT max(e.id) FROM events e WHERE e.task_id=? AND e.actor=? AND (e.kind='review_decided' "
-        "OR (e.kind='updated' AND json_valid(e.body) AND json_type(e.body,'$.status') IS NOT NULL)) "
-        'AND EXISTS (SELECT 1 FROM events c WHERE c.task_id=e.task_id AND c.kind=? AND c.id<e.id)',
+        "SELECT max(e.id) FROM events e WHERE e.task_id=? AND e.actor=? AND ("
+        "e.kind IN ('document_reject','document_request_changes') "
+        "OR (e.kind='review_decided' AND json_extract(e.body,'$.to')!='done') "
+        "OR (e.kind='updated' AND json_valid(e.body) AND json_type(e.body,'$.status') IS NOT NULL "
+        "AND EXISTS (SELECT 1 FROM events c WHERE c.task_id=e.task_id AND c.id<e.id AND (c.kind IN (?,'auto_done') "
+        "OR (c.kind='review_decided' AND json_extract(c.body,'$.to')='done') OR (c.kind='updated' "
+        "AND json_valid(c.body) AND json_extract(c.body,'$.status') IN ('done','cancelled'))))))",
         (task_id, HUMAN_ACTOR, AGENT_CLOSED),
     ).fetchone()
     return row[0] or 0
 
 
+def waits_on_kevin(task: dict) -> bool:
+    if task['status'] == 'review':
+        return task['review_reason'] == 'decision'
+    blocker = task['blocker'] if task['status'] == 'blocked' else None
+    return bool(blocker) and blocker['resolution']['owner'] in USER_OWNERS
+
+
 def reported_answer(db: sqlite3.Connection, task_id: str, answer_id: object) -> dict:
-    require(type(answer_id) is int, 'answer_id must be the id report_answer returned')
+    require(type(answer_id) is int and 0 < answer_id <= MAX_EVENT_ID,
+            'answer_id must be the id report_answer returned')
     row = db.execute(
         'SELECT id,body FROM events WHERE id=? AND task_id=? AND kind=?', (answer_id, task_id, ANSWER_REPORTED),
     ).fetchone()
@@ -147,28 +176,30 @@ class AgentCloses:
             )
         return {'answer_id': answer_id, 'task_id': task['id'], 'reported_by': actor, **body}
 
-    def agent_close(self, key: str, data: dict, actor: str, verified_agent: str | None) -> dict:
+    def agent_close(
+        self, key: str, data: dict, actor: str, verified_agent: str | None, token: str = ''
+    ) -> dict:
         require_closer(actor, verified_agent)
         data = only_fields(data, ('version', 'outcome', 'proof', 'answer_id'), 'agent close')
         outcome = data.get('outcome')
         require_choice(outcome, CLOSE_OUTCOMES, 'outcome')
         with self.transaction() as db:
             task = self.task(db, key)
-            self._require_closable(db, task, data.get('version'), actor)
+            self._require_closable(db, task, data.get('version'), actor, token)
             record = self._close_record(db, task, outcome, data, actor)
-            self._write_close(db, task, outcome, record, actor)
-            return self.task(db, task['id'])
+            warning = self._write_close(db, task, outcome, record, actor)
+            closed = self.task(db, task['id'])
+        return {**closed, 'warnings': [warning]} if warning else closed
 
-    def _require_closable(self, db: sqlite3.Connection, task: dict, version: object, actor: str) -> None:
+    def _require_closable(
+        self, db: sqlite3.Connection, task: dict, version: object, actor: str, token: str
+    ) -> None:
         key = task['id']
         require(type(version) is int, 'version must be an integer')
         require_current_version(version, task['version'])
         require(task['status'] not in TERMINAL, f"{key} is already {task['status']}", 409)
-        require(
-            not task['claim_active'] or task['claim_owner'] == actor,
-            f"{task['claim_owner']} holds an active claim on {key}",
-            409,
-        )
+        if task['claim_active']:
+            self.guard_claim(db, key, actor, token, required=True)
         self.refuse_while_question_open(db, key)
         require(not self.gating_children(db, task), 'Finish or cancel all subtickets before closing the parent', 409)
 
@@ -176,23 +207,42 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, data: dict, actor: str
     ) -> dict:
         key = task['id']
-        reopened = kevin_reopened_at(db, key)
+        sent_back = sent_back_at(db, key)
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
         require(
-            not reopened or bool(answer and answer['answer_id'] > reopened),
-            f'Kevin reopened {key} after an agent closed it: closing again needs an answer reported since then',
+            not sent_back or bool(answer and answer['answer_id'] > sent_back),
+            f'Kevin sent {key} back: closing it needs an answer reported since then',
+            403,
+        )
+        require(
+            answer is not None or not waits_on_kevin(task),
+            f'{key} waits on a decision of Kevin: ask him, report_answer, then close with its answer_id',
             403,
         )
         if outcome == 'wont_do':
             require(answer is not None, "Closing as won't do needs answer_id: report Kevin's answer first")
             require(data.get('proof') is None, "Won't do takes no proof")
             return {'outcome': outcome, 'answer': answer}
-        require(task['work_type'] in PROOF_WORK_TYPES, 'Research and proposal tickets close on their documents', 409)
+        require(
+            task['work_type'] in PROOF_WORK_TYPES and not is_investigation(task),
+            'Research, proposal and Investigate: tickets close on their documents',
+            409,
+        )
         require(not task['blocked_by'], 'Unfinished dependencies block this transition', 409)
         require(not self.unreviewed_documents(db, key), 'Finish document reviews before completing this task', 409)
         proof = close_proof(data.get('proof'), actor)
+        owners = {agent_key(owner or '') for owner in self.claim_owners(db, key, task['claim_owner'])}
+        require(
+            agent_key(proof['review']['reviewer']) not in owners,
+            f'The reviewer must not have claimed {key}: review by the agent that did the work does not count',
+        )
+        require(
+            ticket_names_commit(db, task, proof['commit']),
+            f"Nothing on {key} names {proof['commit']}: record_delivery or put the commit in its result first",
+            409,
+        )
         require(
             recorded_live(db, task, proof['commit']),
             f"No live release of {task['project_id']} or healthy default-branch delivery on {key} records "
@@ -204,7 +254,7 @@ class AgentCloses:
 
     def _write_close(
         self, db: sqlite3.Connection, task: dict, outcome: str, record: dict, actor: str
-    ) -> None:
+    ) -> str:
         key, now = task['id'], time.time()
         status = 'done' if outcome == 'done' else 'cancelled'
         result = '\n\n'.join(part for part in (task['result'], close_summary(outcome, record)) if part)
@@ -223,15 +273,20 @@ class AgentCloses:
         self.reindex_task(db, key, now)
         self.reroute_held_dependants(db, key, actor, cancellation)
         self.release_dependants(db, key, actor)
+        return self.cancelled_dependants_warning(db, key) if status == 'cancelled' else ''
 
     def agent_closes(self, days: int = DEFAULT_LIST_DAYS) -> dict:
         require(0 < days <= MAX_LIST_DAYS, f'days must be from 1 to {MAX_LIST_DAYS}')
+        items, truncated = [], False
         with self.connect() as db:
-            rows = db.execute(
-                'SELECT e.id,e.kind,e.actor,e.body,e.created_at,t.id AS task_id,t.title,t.project_id,t.status '
-                'FROM events e JOIN tasks t ON t.id=e.task_id WHERE e.kind IN (?,?) AND e.created_at>=? '
-                'ORDER BY e.id DESC LIMIT ?',
-                (AGENT_CLOSED, ANSWER_REPORTED, time.time() - days * SECONDS_PER_DAY, LIST_LIMIT),
-            ).fetchall()
-        items = [{**dict(row), 'body': json.loads(row['body'])} for row in rows]
-        return {'items': items, 'count': len(items)}
+            for kind in (AGENT_CLOSED, ANSWER_REPORTED):
+                rows = db.execute(
+                    'SELECT e.id,e.kind,e.actor,e.body,e.created_at,t.id AS task_id,t.title,t.project_id,t.status '
+                    'FROM events e JOIN tasks t ON t.id=e.task_id WHERE e.kind=? AND e.created_at>=? '
+                    'ORDER BY e.id DESC LIMIT ?',
+                    (kind, time.time() - days * SECONDS_PER_DAY, LIST_LIMIT + 1),
+                ).fetchall()
+                truncated = truncated or len(rows) > LIST_LIMIT
+                items += [{**dict(row), 'body': json.loads(row['body'])} for row in rows[:LIST_LIMIT]]
+        items.sort(key=lambda item: item['id'], reverse=True)
+        return {'items': items, 'count': len(items), 'truncated': truncated}

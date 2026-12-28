@@ -50,16 +50,14 @@ class CompletionGatesBench74(unittest.TestCase):
         claim = self.store.claim({}, 'agent', self.ticket['id'])
         self.store.save_document(
             {'task_id': self.ticket['id'], 'title': 'Plan', 'content': 'x', 'kind': 'proposal'}, 'agent',
-            token=claim['claim_token'],
-        )
+            token=claim['claim_token'], )
         with self.assertRaises(Problem) as raised:
             self.complete(token=claim['claim_token'])
         self.assertIn('Finish document reviews', raised.exception.message)
 
     def test_bench_129_result_text_with_done_in_one_update_or_error_names_the_sequence(self) -> None:
         claim = self.store.claim({}, 'agent', self.ticket['id'])
-        bad_results = (
-            ({'result': {'summary': 'x'}}, 'result must be text'),
+        bad_results = (({'result': {'summary': 'x'}}, 'result must be text'),
             ({'result': '  '}, 'requires a non-empty text result'),
         )
         for bad, expected in bad_results:

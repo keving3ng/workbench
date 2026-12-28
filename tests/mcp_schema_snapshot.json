@@ -7,6 +7,9 @@
         "answer_id": {
           "type": "integer"
         },
+        "claim_token": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },

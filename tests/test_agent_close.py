@@ -22,7 +22,9 @@ class AgentCloseBench375(unittest.TestCase):
                 **fields}
         return self.store.create_task(task, 'human')['id']
 
-    def go_live(self) -> None:
+    def go_live(self, *keys: str) -> None:
+        for key in keys:
+            self.store.update_task(key, {'version': self.store.detail(key)['version'], 'result': COMMIT}, 'human', '')
         self.store.record_live_release('app', {'commit_sha': COMMIT, 'release_id': 'r1', 'covers': [COMMIT]},
                                        MAC, verified_agent=MAC)
 
@@ -42,11 +44,11 @@ class AgentCloseBench375(unittest.TestCase):
         key = self.held()
         with self.assertRaises(Problem):
             self.close(key)
-        self.go_live()
+        self.go_live(key)
         cases = [('other agent', {'actor': 'bullpen', 'verified': 'bullpen'}), ('no token', {'verified': None}),
                  ('failed review', {'proof': self.proof(verdict='fail')}),
                  ('review of another commit', {'proof': self.proof(commit='fff9999')}),
-                 ('self review', {'proof': self.proof(reviewer=MAC)}), ('no proof', {'proof': None})]
+                 ('self review', {'proof': self.proof(reviewer='claude_mac')}), ('no proof', {'proof': None})]
         for name, change in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.close(key, **change)
@@ -69,7 +71,7 @@ class AgentCloseBench375(unittest.TestCase):
 
     def test_kevin_reopening_needs_an_answer_reported_since(self) -> None:
         key = self.held()
-        self.go_live()
+        self.go_live(key)
         old_answer = self.report(key)
         self.close(key)
         self.store.update_task(key, {'version': self.store.detail(key)['version'], 'status': 'ready'}, 'human', '')
@@ -78,15 +80,19 @@ class AgentCloseBench375(unittest.TestCase):
                 self.close(key, **stale)
         self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
 
-    def test_another_agents_claim_and_open_subtickets_still_block(self) -> None:
-        self.go_live()
-        claimed = self.held(labels=[])
-        self.store.claim({}, 'codex', claimed)
-        parent = self.held()
+    def test_claims_subtickets_implementers_and_pending_decisions_still_block(self) -> None:
+        claimed, own, parent, built = self.held(labels=[]), self.held(labels=[]), self.held(), self.held(labels=[])
+        waiting = self.held(status='blocked', blocker={'cause': 'user_input', 'reason': 'A or B?',
+            'resolution': {'owner': 'user', 'action': 'Choose', 'options': ['A', 'B']}})
         self.held(title='Child', parent_id=parent)
-        for key in (claimed, parent):
+        self.go_live(claimed, own, parent, built, waiting)
+        self.store.claim({}, 'codex', claimed)
+        self.store.claim({}, MAC, own)
+        self.store.claim({}, 'opus-review', built)
+        for key in (claimed, own, parent, built, waiting):
             with self.subTest(key), self.assertRaises(Problem):
                 self.close(key)
+        self.assertEqual(self.close(waiting, answer_id=self.report(waiting))['status'], 'done')
 
 
 if __name__ == '__main__':

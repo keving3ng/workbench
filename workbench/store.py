@@ -795,6 +795,7 @@ def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
 
 class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
     unreviewed_documents = staticmethod(has_unreviewed_review_documents)
+    claim_owners = staticmethod(ticket_claim_owners)
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)

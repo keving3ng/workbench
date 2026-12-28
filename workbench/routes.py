@@ -689,7 +689,7 @@ def report_answer(c: RouteContext) -> Response:
 
 
 def agent_close(c: RouteContext) -> Response:
-    return ok(c.store.agent_close(c.params['id'], c.body(), c.actor, c.verified_agent))
+    return ok(c.store.agent_close(c.params['id'], c.body(), c.actor, c.verified_agent, c.token))
 
 
 def agent_closes(c: RouteContext) -> Response:
