@@ -4,7 +4,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
-from workbench.blockers import QUESTION_KINDS, QUESTION_OPTION_CHARS, QUESTION_OPTIONS_LIMIT
+from workbench.blockers import QUESTION_EFFECTS, QUESTION_KINDS, QUESTION_OPTION_CHARS, QUESTION_OPTIONS_LIMIT
 from workbench.errors import Problem, require
 
 THREAD_KINDS = ('thread_open', 'thread_post', 'thread_close')
@@ -204,10 +204,12 @@ QUESTION_CONFIRM_WINDOW_SECONDS = 24 * 3600
 
 QUESTION_NEXT_STEPS = ('done', 'agent')
 QUESTION_DEFAULT_NEXT = 'agent'
+PROCEED, DEFAULT_EFFECT = QUESTION_EFFECTS
 
 
 def validate_option(option: object) -> dict:
-    require(isinstance(option, dict) and set(option) <= {'label', 'next'}, 'question option must be an object')
+    require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect'},
+            'question option must be an object')
     label = option.get('label')
     require(
         isinstance(label, str) and 0 < len(label.strip()) <= QUESTION_OPTION_CHARS,
@@ -215,7 +217,9 @@ def validate_option(option: object) -> dict:
     )
     next_step = option.get('next', QUESTION_DEFAULT_NEXT)
     require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
-    return {'label': label.strip(), 'next': next_step}
+    effect = option.get('effect', DEFAULT_EFFECT)
+    require(effect in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
+    return {'label': label.strip(), 'next': next_step, 'effect': effect}
 
 
 def validate_question(body: dict) -> dict:

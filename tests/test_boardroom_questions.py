@@ -53,6 +53,13 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.confirm(ask['id'])['body']['decision'], 'confirm')
         self.assertEqual(self.open_ids(), [ask['id']])
 
+    def test_bench_309_an_option_states_its_effect_and_refuses_unless_it_says_proceed(self) -> None:
+        ask = self.file(self.body(options=[{'label': 'Go', 'effect': 'proceed'}, {'label': 'Wait'}]))
+        self.assertEqual([option['effect'] for option in ask['body']['options']], ['proceed', 'refuse'])
+        with self.assertRaisesRegex(Problem, 'proceed or refuse'):
+            bad = [{'label': 'a', 'effect': 'maybe'}, {'label': 'b'}]
+            self.file(self.body(options=bad, task_id=self.fresh_ticket()))
+
     def test_bench_309_filing_blocks_the_ticket_with_the_question_id_in_one_step(self) -> None:
         ask = self.file()
         ticket = self.store.detail(self.ticket['id'])

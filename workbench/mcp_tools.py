@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from workbench import ticket_schema
-from workbench.blockers import BLOCKER_SHAPE, QUESTION_KINDS, QUESTION_OPTIONS_LIMIT
+from workbench.blockers import BLOCKER_SHAPE, QUESTION_EFFECTS, QUESTION_KINDS, QUESTION_OPTIONS_LIMIT
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.result_waits import WAITING_SHAPE, WAITING_STATUS
 from workbench.schema_version import MCP_SCHEMA_VERSION
@@ -759,7 +759,11 @@ TOOLS = [
                     'type': 'object',
                     'additionalProperties': False,
                     'required': ['label'],
-                    'properties': {'label': TEXT, 'next': {'type': 'string', 'enum': ['done', 'agent']}},
+                    'properties': {
+                        'label': TEXT,
+                        'next': {'type': 'string', 'enum': ['done', 'agent']},
+                        'effect': {'type': 'string', 'enum': list(QUESTION_EFFECTS)},
+                    },
                 },
             },
         },

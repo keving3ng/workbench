@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 53,
+  "mcp_schema_version": 54,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
@@ -1437,6 +1437,13 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "effect": {
+                "enum": [
+                  "proceed",
+                  "refuse"
+                ],
+                "type": "string"
+              },
               "label": {
                 "type": "string"
               },

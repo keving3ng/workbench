@@ -12,6 +12,7 @@ OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 QUESTION_KINDS = ('money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'hands_on',
                   'product_direction')
 QUESTION_OPTIONS_LIMIT = 4
+QUESTION_EFFECTS = ('proceed', 'refuse')
 QUESTION_OPTION_CHARS = 200
 CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
