@@ -207,6 +207,10 @@ def add_minutes_by_day(job: dict, days: dict[str, dict]) -> None:
     day[kind] += (parse(completed) - parse(started)).total_seconds() / 60
 
 
+def missing_repos(unreadable: list[str]) -> dict:
+    return {"unreadable_repos": len(unreadable)} if unreadable else {}
+
+
 def jonas_share_by_day(days: dict[str, dict], today: datetime, unreadable: list[str]) -> list[dict]:
     rows = []
     for back in range(WINDOW_DAYS - 1, -1, -1):
@@ -216,7 +220,7 @@ def jonas_share_by_day(days: dict[str, dict], today: datetime, unreadable: list[
         rows.append({
             "day": day,
             "share_pct": round(100 * minutes["jonas"] / total, 1) if total and not unreadable else None,
-            **({"unreadable_repos": len(unreadable)} if unreadable else {}),
+            **missing_repos(unreadable),
             "jonas_minutes": round(minutes["jonas"], 1),
             "github_hosted_minutes": round(minutes["github_hosted"], 1),
             "other_self_hosted_minutes": round(minutes["other_self_hosted"], 1),
@@ -275,7 +279,7 @@ def p90(values: list[float]) -> float:
     return statistics.quantiles(values, n=DECILES, method="inclusive")[8] if len(values) > 1 else values[0]
 
 
-def ci_per_pr_by_day(prs: dict[str, dict], today: datetime) -> list[dict]:
+def ci_per_pr_by_day(prs: dict[str, dict], today: datetime, unreadable: list[str]) -> list[dict]:
     by_day: dict[str, list[float]] = {}
     for heads in prs.values():
         result = push_to_green(heads)
@@ -284,12 +288,13 @@ def ci_per_pr_by_day(prs: dict[str, dict], today: datetime) -> list[dict]:
     rows = []
     for back in range(WINDOW_DAYS - 1, -1, -1):
         day = (today - timedelta(days=back)).strftime("%Y-%m-%d")
-        minutes = by_day.get(day, [])
+        minutes = [] if unreadable else by_day.get(day, [])
         rows.append({
             "day": day,
             "median_minutes": round(statistics.median(minutes), 1) if minutes else None,
             "p90_minutes": round(p90(minutes), 1) if minutes else None,
-            "prs": len(minutes),
+            "prs": len(by_day.get(day, [])),
+            **missing_repos(unreadable),
         })
     return rows
 
@@ -449,6 +454,7 @@ def compute_snapshot() -> dict:
             add_pr_run(repo, run, prs)
     started_pickups, jonas_minutes, all_minutes = tally["pickups"], tally["jonas_minutes"], tally["all_minutes"]
     ci_minutes = [result[1] for result in map(push_to_green, prs.values()) if result]
+    complete_ci_minutes = [] if unreadable else ci_minutes
     return {
         "generated_at": now.isoformat(),
         "window_days": WINDOW_DAYS,
@@ -465,10 +471,11 @@ def compute_snapshot() -> dict:
         "jonas_minutes_share_pct": (
             round(100 * jonas_minutes / all_minutes, 1) if all_minutes and not unreadable else None),
         "jonas_minutes_share_by_day": jonas_share_by_day(minute_days, now, unreadable),
-        "ci_minutes_per_pr_median": round(statistics.median(ci_minutes), 1) if ci_minutes else None,
-        "ci_minutes_per_pr_p90": round(p90(ci_minutes), 1) if ci_minutes else None,
+        "ci_minutes_per_pr_median": (
+            round(statistics.median(complete_ci_minutes), 1) if complete_ci_minutes else None),
+        "ci_minutes_per_pr_p90": round(p90(complete_ci_minutes), 1) if complete_ci_minutes else None,
         "ci_minutes_per_pr_sample": len(ci_minutes),
-        "ci_per_pr_by_day": ci_per_pr_by_day(prs, now),
+        "ci_per_pr_by_day": ci_per_pr_by_day(prs, now, unreadable),
         "ci_per_pr_rule": CI_PER_PR_RULE,
         "runner_success_by_day": runner_success_by_day(runner_days),
         "runner_failure_rule": RUNNER_FAILURE_RULE,

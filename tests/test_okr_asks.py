@@ -75,7 +75,10 @@ class AsksOfKevinBench339(unittest.TestCase):
 
     def test_the_mac_script_counts_thread_asks_and_prompts_that_reached_kevin(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            rows = rows_to_post(made.NOW, *made.write_mac_files(Path(folder)))
+            transcripts, logs = made.write_mac_files(Path(folder))
+            rows = rows_to_post(made.NOW, transcripts, logs)
+            (transcripts / 'one' / 'b.jsonl').write_text(made.message(20, 'x', 'Should I stop?')[:-9] + '\n')
+            self.assertEqual(rows_to_post(made.NOW, transcripts, logs), rows, 'BENCH-379: a bad line is skipped')
         found = {(row['metric'], row['day'][-2:]): row for row in rows if row['value']}
         self.assertEqual({key: row['value'] for key, row in found.items()}, {
             ('asks_raw_threads', '20'): 1, ('asks_raw_threads', '21'): 2, ('asks_raw_threads', '22'): 1,

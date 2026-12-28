@@ -316,9 +316,13 @@ def _verify_task(request: Request, task_id: str, filing: _Filing, original: str)
     return task
 
 
+def _provenance(number: int | str, issue_url: str, key: str) -> str:
+    return f'GitHub issue #{number} ({issue_url}); deduplication key `{key}`.'
+
+
 def _verify_duplicate_provenance(request: Request, task_id: str, project_id: str, key: str, issue_url: str) -> dict:
     task = request('GET', '/api/tasks/' + quote(task_id, safe=''))
-    marker = f'GitHub issue #{key.rsplit("#", 1)[1]} ({issue_url}); deduplication key `{key}`.'
+    marker = _provenance(key.rsplit('#', 1)[1], issue_url, key)
     events = task.get('events', []) if isinstance(task, dict) else []
     if (not isinstance(task, dict) or task.get('id') != task_id or task.get('project_id') != project_id
             or not any(event.get('kind') == 'comment' and marker in (event.get('body') or '') for event in events)):
@@ -418,18 +422,25 @@ def _validation_question(field: str) -> str:
     }[field]
 
 
+def _receipt_names_its_task(task: object, issue: _Issue, receipt: dict) -> bool:
+    if (not isinstance(task, dict) or task.get('id') != receipt['task_id']
+            or _task_url(task) != receipt['url']):
+        return False
+    if receipt['outcome'] == 'reused':
+        marker = _provenance(issue.number, issue.parsed['url'], receipt['key'])
+        return any(event.get('kind') == 'comment' and marker in (event.get('body') or '')
+                   for event in task.get('events', []))
+    source = task.get('source') or {}
+    return (source.get('intake_key') == receipt['key'] and source.get('issue_number') == issue.number
+            and source.get('repository') == REPOSITORY and source.get('issue_url') == issue.parsed['url'])
+
+
 def _refile_receipted_issue(request: Request, github: GitHubCLI, issue: _Issue, existing_receipt: dict) -> dict:
     number = issue.number
     if existing_receipt['key'] != f'github:{REPOSITORY}#{number}':
         raise IntakeError('Existing receipt has a different deduplication key; no issue was changed.')
     task = request('GET', '/api/tasks/' + quote(existing_receipt['task_id'], safe=''))
-    source = task.get('source') or {} if isinstance(task, dict) else {}
-    if (not isinstance(task, dict) or task.get('id') != existing_receipt['task_id']
-            or source.get('intake_key') != existing_receipt['key']
-            or source.get('issue_number') != number
-            or source.get('repository') != REPOSITORY
-            or source.get('issue_url') != issue.parsed['url']
-            or _task_url(task) != existing_receipt['url']):
+    if not _receipt_names_its_task(task, issue, existing_receipt):
         raise IntakeError('Existing receipt could not be reconciled to the verified Workbench task.')
     github.edit_labels(number, remove=[CLARIFICATION_LABEL])
     if _is_open(github.get_issue(number)):
@@ -498,10 +509,7 @@ def _create_task(request: Request, parsed: dict, project_id: str, key: str, numb
 
 
 def _reuse_duplicate(request: Request, task: dict, filing: _Filing) -> dict:
-    provenance = (
-        f'Intake provenance: GitHub issue #{filing.issue_number} ({filing.issue_url}); '
-        f'deduplication key `{filing.key}`.'
-    )
+    provenance = f'Intake provenance: {_provenance(filing.issue_number, filing.issue_url, filing.key)}'
     current = request('GET', '/api/tasks/' + quote(task['id'], safe=''))
     exists = any(event.get('kind') == 'comment' and provenance in (event.get('body') or '')
                  for event in current.get('events', [])) if isinstance(current, dict) else False

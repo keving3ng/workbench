@@ -34,10 +34,18 @@ def parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
+def entry_of_line(line: str) -> dict:
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError:
+        print('skipped an unreadable transcript line', file=sys.stderr)
+        return {}
+
+
 def calls_in_line(line: str) -> list[tuple[datetime, dict]]:
     if '"tool_use"' not in line or (POST_TOOL not in line and QUESTION_TOOL not in line):
         return []
-    entry = json.loads(line)
+    entry = entry_of_line(line)
     content = (entry.get('message') or {}).get('content')
     if not isinstance(content, list) or not entry.get('timestamp'):
         return []
@@ -48,7 +56,7 @@ def calls_in_line(line: str) -> list[tuple[datetime, dict]]:
 def message_for_thread(line: str) -> dict | None:
     if '"enqueue"' not in line or ('<relay from=' not in line and '<wake' not in line):
         return None
-    entry = json.loads(line)
+    entry = entry_of_line(line)
     is_message = entry.get('operation') == 'enqueue' and isinstance(entry.get('content'), str)
     return entry if is_message else None
 

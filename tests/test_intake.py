@@ -99,6 +99,20 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(first['task_id'], second['task_id'])
         self.assertEqual(second['status'], 'filed')
         self.assertEqual(len(self.tasks), 1)
+        self.github = FakeGitHub(idea())
+        self.task['source'], self.task['events'] = {}, []
+
+        def request(method: str, path: str, sent: dict | None = None) -> dict:
+            if path.endswith('/comments'):
+                self.task['events'].append({'kind': 'comment', 'body': sent['do']})
+                return {}
+            return self.request(method, path, sent)
+
+        reuse = {'operation': 'import', 'issue_number': 64, 'project_id': 'app', 'duplicate_task_id': 'APP-12'}
+        failing = patch.object(self.github, 'close', side_effect=IntakeError('GitHub did not close the issue.'))
+        with failing, self.assertRaisesRegex(IntakeError, 'did not close'):
+            process_intake(reuse, request, self.github)
+        self.assertEqual(process_intake(reuse, request, self.github)['status'], 'filed', 'BENCH-379')
 
     def test_secret_is_not_echoed_or_filed(self) -> None:
         secret = 'ghp_' + 'A' * 32
@@ -154,7 +168,3 @@ class IntakeTests(unittest.TestCase):
         process.assert_called_once()
         self.assertEqual(process.call_args.args[0], args)
         github.assert_called_once_with()
-
-
-if __name__ == '__main__':
-    unittest.main()

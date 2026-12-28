@@ -53,3 +53,7 @@ class CiTimePerPrBench214(unittest.TestCase):
                   if row['metric'].startswith('ci_minutes_per_pr')}
         self.assertEqual(posted[(TODAY.isoformat(), 'ci_minutes_per_pr_p90')], 37.0)
         self.assertEqual(len(posted), 14)
+        denied = "if '/workbench/' in path:\n    sys.exit(1)\nif '/jobs' in path:"
+        partial = rows_for(run_snapshot(FAKE_GH.replace("if '/jobs' in path:", denied)))
+        self.assertEqual({(row['value'], row['detail'].get('unreadable_repos')) for row in partial
+                          if row['metric'].startswith('ci_minutes_per_pr')}, {(None, 1)}, 'BENCH-379')

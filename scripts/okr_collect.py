@@ -96,6 +96,8 @@ def rows_for(snapshot: dict) -> list[dict]:
                      'value': entry['share_pct'], 'detail': detail})
     for entry in snapshot['ci_per_pr_by_day']:
         detail = {'prs': entry['prs'], 'rule': snapshot['ci_per_pr_rule'], 'generated_at': generated}
+        if entry.get('unreadable_repos'):
+            detail['unreadable_repos'] = entry['unreadable_repos']
         rows.extend({'sampled_at': f"{entry['day']}T00:00:00Z", 'metric': metric, 'value': entry[field],
                      'detail': detail} for metric, field in CI_PER_PR_METRICS)
     for entry in snapshot['peak_queue_by_day']:
