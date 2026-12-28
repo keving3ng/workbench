@@ -6,12 +6,18 @@
     const b=task.blocker,r=b?.resolution;
     return {cause:b?causes[b.cause]:'Block reason not recorded',reason:b?.reason||'Add a cause and resolution so this ticket can move forward.',owner:r?owners[r.owner]:'Not recorded',action:r?.action||'Next action not recorded.',userAction:r?(r.owner==='user'?`You need to: ${r.user_action||r.action}`:r.owner==='shared'?`You need to: ${r.user_action}`:'No action needed from you.'):'Action required from you has not been recorded.',taskIds:[...new Set([...(task.blocked_by||[]),...(r?.task_id?[r.task_id]:[])])],url:r?.url||'',recorded:Boolean(b)};
   }
-  function panel(doc,task,onEdit,onTask){
+  function panel(doc,task,onEdit,onTask,onDone){
     const model=describe(task);if(!model)return null;
     const node=(tag,text,className)=>{const n=doc.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n;};
     const box=node('section',null,'blocker-panel');box.setAttribute('aria-label','Why it’s blocked');box.append(node('h3','Why it’s blocked'),node('p',model.cause,'blocker-cause'),node('p',model.reason,'prose'),node('p',`Who can unblock: ${model.owner}`),node('p',`Next action: ${model.action}`,'prose'),node('p',model.userAction,'blocker-user-action prose'));
     for(const id of model.taskIds){const link=node('button',id+' · prerequisite','secondary');link.type='button';link.onclick=()=>onTask(id);box.append(link);}
     if(model.url){const link=node('a','Open resolution reference');link.href=model.url;link.target='_blank';link.rel='noopener noreferrer';box.append(link);}
+    if(onDone){
+      const done=node('button','Done: hand back to the agent','primary');
+      done.type='button';
+      done.onclick=()=>onDone(done);
+      box.append(done);
+    }
     const edit=node('button',model.recorded?'Edit block details':'Add block details','secondary');edit.type='button';edit.disabled=Boolean(task.claim_active);edit.onclick=onEdit;box.append(edit);return box;
   }
   function badges(doc,task,onTask,options={}){

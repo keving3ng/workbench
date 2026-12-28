@@ -433,7 +433,7 @@ function viewsFor(base, found) {
     { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])', extra: page => page.evaluate(FILTER_MENU_BOUNDS_CHECK) },
     { name: 'search-link', url: `${base}/?project=${found.project}&q=${SEARCH_TERM}`, expect: '#task-list', extra: page => page.evaluate(SEARCH_BOX_CHECK) },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
-    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Your actions', extra: actionStepsFitCheck },
+    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Needs you', extra: actionStepsFitCheck },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
     { name: 'stats', url: base + '/?view=stats', expect: '#task-list', title: 'Workspace stats' },
   ];

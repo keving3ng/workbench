@@ -13,7 +13,7 @@ const initialRoute=WorkbenchNavigation.parse(location.href);
 const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.type;
 let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,storage.getItem('workbench-home-tab'));
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
-let reviewLoad=null,yourActions={items:[],count:0};
+let reviewLoad=null,currentQuestion=null;
 const projectTabs={};
 let droppedFilters=initialRoute.droppedFilters||[];
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
@@ -112,15 +112,6 @@ function waitingPanel(wait){
   return box;
 }
 function dot(state){const node=el('span','','status-dot '+state);node.title=names[state]||state;return node;}
-async function updateActionsCount(){
-  const count=$('#actions-count');
-  try{
-    const result=await api('/your-actions');
-    count.textContent=String(result.count);
-  }catch{
-    count.textContent='';
-  }
-}
 function hideChromeForActions(){
   ['#new-task','.kind-filter','.toolbar','.list-footer','#tabs'].forEach(selector=>{
     $(selector).hidden=true;
@@ -205,7 +196,6 @@ async function loadView(sequence,reset,optional){
   const seenMarker=(await api('/change-marker')).marker;
   if(reset){page=0;audit.reset();}
   updateReviewBadge();
-  updateActionsCount();
   if(view==='audit'&&!audit.state.items.length){const result=await api('/audit?'+audit.query());if(sequence!==loadSequence)return;audit.receive(result);}
   if(view==='tasks'&&milestoneFilter)await dropMissingMilestone(sequence);
   if(sequence!==loadSequence)return;
@@ -230,7 +220,7 @@ async function loadView(sequence,reset,optional){
   reviewAutoDone=reviews?.recently_auto_done||[];
   reviewWaiting=reviews?.waiting||[];
   reviewLoad=reviews?.review_load||null;
-  if(view==='actions')yourActions=await api('/your-actions'+(selected?'?'+new URLSearchParams({project_id:selected}):''));
+  if(view==='actions')currentQuestion=WorkbenchNeedsYou.currentQuestion((await api('/boardroom/asks')).items);
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   const finishedQuery=selected?'?'+new URLSearchParams({project_id:selected}):'';
   const showFinished=view==='tasks'&&tab==='blocked'&&!search&&!droppedFilters.length;
@@ -456,7 +446,7 @@ function drawPage(){
   $('#breadcrumb-project').textContent=project?.name||'All projects';
   $('#actions-view').classList.toggle('active',view==='actions');
   if(view==='actions')hideChromeForActions();
-  const titleText=view==='reviews'?'Review queue':view==='actions'?'Your actions':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='stats'?'Stats':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
+  const titleText=view==='reviews'?'Review queue':view==='actions'?'Needs you':(project?.name||(view==='milestones'?'Milestones':view==='schedules'?'Schedules':view==='stats'?'Stats':view==='artifacts'?'Artifacts':view==='documents'?(docKind==='memory'?'Project memories':'Documents & reviews'):'Dashboard'));
   $('#page-title')?.replaceChildren(document.createTextNode(titleText),el('span','.','title-dot'));
   $('#page-eyebrow')?.remove();
   $('#page-description')?.remove();
@@ -506,7 +496,7 @@ function drawPage(){
   if(view==='tokens'){renderTokenStatus();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='actions'){
-    renderYourActions();
+    needsYouView.render($('#task-list'),currentQuestion);
     return;
   }
   if(view==='milestones'&&milestonePage){renderMilestonePage();return;}
@@ -645,7 +635,8 @@ function renderDetail(){
     modalRoot.append(decisions);
   }
   const cancelBox=cancellationPanel(task);if(cancelBox)modalRoot.append(cancelBox);
-  const blockedPanel=WorkbenchBlockers.panel(document,task,()=>renderEdit(),id=>openTask(id));if(blockedPanel)modalRoot.append(blockedPanel);
+  const markDone=WorkbenchNeedsYou.canMarkDone(task)?button=>markUserActionDone(task,button):null;
+  const blockedPanel=WorkbenchBlockers.panel(document,task,()=>renderEdit(),id=>openTask(id),markDone);if(blockedPanel)modalRoot.append(blockedPanel);
   if(task.status==='waiting_for_results'&&task.waiting)modalRoot.append(waitingPanel(task.waiting));
   const tabBar=el('div',undefined,'detail-tabs');tabBar.setAttribute('role','tablist');tabBar.setAttribute('aria-label','Task detail sections');
   const overviewTabBtn=el('button','Overview','detail-tab');overviewTabBtn.type='button';overviewTabBtn.id='detail-tab-overview';overviewTabBtn.setAttribute('role','tab');overviewTabBtn.setAttribute('aria-controls','detail-panel-overview');overviewTabBtn.onclick=()=>switchDetailTab('overview');
@@ -1046,16 +1037,14 @@ $('#document-form').onsubmit=async event=>{
 };
 $('#document-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentDocument?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 $('#tasks-view').onclick=()=>navigateView('tasks');
-const yourActionsLane=WorkbenchYourActions.create({el,empty,openTask,markDone:markUserActionDone});
-function renderYourActions(){
-  yourActionsLane.render($('#task-list'),yourActions);
-}
+const needsYouView=WorkbenchNeedsYou.create({el,empty,openTask});
 async function markUserActionDone(item,button){
   button.disabled=true;
   try{
     await api('/tasks/'+encodeURIComponent(item.id)+'/user-action-done','POST',{version:item.version});
     toast(`${item.id} is back with its agent.`);
     await load(true);
+    await openTask(item.id,{writeHistory:false});
   }catch(error){
     toast(error.message);
     button.disabled=false;

@@ -85,7 +85,7 @@ STATIC_FILES = {
     '/reviewtext.js': 'reviewtext.js',
     '/reviewlayout.js': 'reviewlayout.js',
     '/reviewcard.js': 'reviewcard.js',
-    '/youractions.js': 'youractions.js',
+    '/needsyou.js': 'needsyou.js',
     '/taskforms.js': 'taskforms.js',
     '/taskrow.js': 'taskrow.js',
     '/projectlist.js': 'projectlist.js',
