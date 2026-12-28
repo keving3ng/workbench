@@ -334,6 +334,23 @@ def tool(name: str, description: str, properties: dict, required: Sequence[str] 
 
 TOOLS = [
     tool(
+        'check_permission',
+        'Ask before asking Kevin: may this action be done on this exact target? Answers yes, no or ask, with the '
+        'one rule that decides it. ask, or a failed call, means ask Kevin. A yes with conditions holds only when '
+        'they are met. A permission never covers a step only Kevin can do by hand, such as an install.',
+        {'action': TEXT, 'target': TEXT},
+        ('action', 'target'),
+        read=True,
+    ),
+    tool(
+        'draft_permission',
+        'Draft a permission from something Kevin said, with his exact words and the full question. It stays pending '
+        'and answers ask until Kevin confirms it himself.',
+        {'action': TEXT, 'target': TEXT, 'effect': TEXT, 'question': TEXT, 'words': TEXT, 'source': TEXT,
+         'said_at': {'type': 'number'}, 'conditions': TEXT, 'contradicts': TEXT},
+        ('action', 'target', 'effect', 'question', 'words', 'source', 'said_at'),
+    ),
+    tool(
         'report_answer',
         "Record an answer Kevin typed in the project chat, with his exact words, the message id and the question it "
         'answers. It is marked as reported by an agent: it approves no start, release, merge or access change. Only '
@@ -1214,6 +1231,8 @@ def route(method: str, path: str, claim_token: str | None = None, query: dict | 
 
 
 ROUTES = {
+    'check_permission': route('GET', '/api/permissions/check'),
+    'draft_permission': route('POST', '/api/permissions'),
     'agent_close': route('POST', '/api/tasks/{id}/agent-close', 'id'),
     'agent_closes': route('GET', '/api/agent-closes'),
     'report_answer': route('POST', '/api/tasks/{id}/reported-answer', 'id'),
