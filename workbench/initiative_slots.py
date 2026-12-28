@@ -16,8 +16,7 @@ TRIGGER_GUARD = (
     f"BEGIN SELECT RAISE(ABORT,'{LIMIT_CODE}'); END"
 )
 MIGRATION = 'BENCH-235-major-initiatives'
-DECISION_DOCUMENTS = ('DOC-C512F0F6DDB7', 'DOC-97E90CDF5245')
-DECISION_ACTIONS = ('approve', 'reject', 'request_changes', 'answer')
+DECISION_DOCUMENTS = {'DOC-C512F0F6DDB7': 5, 'DOC-97E90CDF5245': 1}
 WIRED_ACTIVE = ('I-M2', 'I-M3')
 WIRED_HELD = ('I-M1', 'I-M4')
 DEFERRED_PRIORITIES = {'JEM-7': 1, 'JEM-11': 2, 'BULLPEN-271': 2}
@@ -162,19 +161,12 @@ def restore_deferrals(db: sqlite3.Connection, key: str, now: float) -> dict:
 
 
 def decision_cutoff(db: sqlite3.Connection) -> float | None:
-    marks = ','.join('?' * len(DECISION_ACTIONS))
-    docs = ','.join('?' * len(DECISION_DOCUMENTS))
-    reviewed = db.execute(
-        f'SELECT max(created_at) FROM document_reviews WHERE document_id IN ({docs}) AND action IN ({marks})',
-        (*DECISION_DOCUMENTS, *DECISION_ACTIONS),
-    ).fetchone()[0]
-    if reviewed is not None:
-        return reviewed
-    return db.execute(
-        'SELECT max(r.created_at) FROM documents d JOIN document_revisions r ON r.document_id=d.id AND '
-        f"r.revision=d.revision WHERE d.id IN ({docs}) AND d.kind='decision' AND d.status='published'",
-        DECISION_DOCUMENTS,
-    ).fetchone()[0]
+    pinned = ' OR '.join('(document_id=? AND revision=?)' for _ in DECISION_DOCUMENTS)
+    found, latest = db.execute(
+        f'SELECT count(*),max(created_at) FROM document_revisions WHERE {pinned}',
+        [value for pin in DECISION_DOCUMENTS.items() for value in pin],
+    ).fetchone()
+    return latest if found == len(DECISION_DOCUMENTS) else None
 
 
 def decided_later(db: sqlite3.Connection, key: str, cutoff: float) -> bool:

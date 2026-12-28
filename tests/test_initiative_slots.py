@@ -97,9 +97,8 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
     def seed_decided_state(self) -> dict:
         for project in ('bullpen', 'infra'):
             self.store.save_project({'id': project, 'name': project.title()}, 'human')
-        ids = [self.save(None, {'title': f'Initiative {n}', 'status': s, 'work_category': 'factory'})['id']
-               for n, s in ((1, 'planned'), (2, 'planned'), (3, 'active'), (4, 'planned'))]
-        self.assertEqual(ids, ['I-M1', 'I-M2', 'I-M3', 'I-M4'])
+        for n, s in ((1, 'planned'), (2, 'planned'), (3, 'active'), (4, 'planned')):
+            self.save(None, {'title': f'Initiative {n}', 'status': s, 'work_category': 'factory'})
         tickets = {
             name: self.store.create_task({'project_id': project, 'title': name, 'priority': 2 + (name != 'second'),
                                           'milestone_id': milestone}, 'human')['id']
@@ -112,15 +111,18 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
         self.store.update_task(tickets['finished'], {'version': 1, 'status': 'done', 'result': 'Shipped'}, 'human', '')
         self.save('I-M4', {'title': 'Initiative 4, kept by Kevin after the decision'})
         self.store.update_task(tickets['second'], {'version': 1, 'priority': 3}, 'human', '')
+        self.store.save_document({'version': doc['version'], 'content': 'Later'}, 'agent', doc['id'])
         return {'doc': doc['id'], **tickets}
 
     def test_bench_235_migration_wires_decisions_and_swap_restores_only_unchanged_priorities(self) -> None:
         seeded = self.seed_decided_state()
         deferred = {seeded['first']: 1, seeded['second']: 2, seeded['third']: 2, seeded['finished']: 2}
-        with patch.multiple(initiative_slots, DECISION_DOCUMENTS=(seeded['doc'],), DEFERRED_PRIORITIES=deferred):
-            store = Store(self.path)
+        for pins in ({seeded['doc']: 3}, {seeded['doc']: 1, 'DOC-ABSENT': 1}):
+            with patch.object(initiative_slots, 'DECISION_DOCUMENTS', pins):
+                self.assertFalse(any(m['major_initiative'] for m in Store(self.path).milestones({})))
+        with patch.multiple(initiative_slots, DECISION_DOCUMENTS={seeded['doc']: 1}, DEFERRED_PRIORITIES=deferred):
+            self.store = store = Store(self.path)
             Store(self.path)
-        self.store = store
         shown = {m['id']: (m['status'], m['dispatch_hold'], m['major_initiative']) for m in store.milestones({})}
         self.assertEqual(shown, {'I-M1': ('planned', True, True), 'I-M2': ('active', False, True),
                                  'I-M3': ('active', False, True), 'I-M4': ('planned', False, False)})
@@ -142,12 +144,10 @@ class MajorInitiativeSlotsBench235(unittest.TestCase):
         self.assertEqual(swapped['initiative_slots']['active'], ['I-M1', 'I-M2'])
         self.assertEqual([r['task_id'] for r in swapped['priorities']['restored']], [seeded['first']])
         self.assertEqual([r['task_id'] for r in swapped['priorities']['kept']], [seeded['third']])
-        priorities = {key: store.detail(key)['priority'] for key in (seeded['first'], seeded['third'],
-                                                                     seeded['fourth'])}
-        self.assertEqual(priorities, {seeded['first']: 1, seeded['third']: 3, seeded['fourth']: 3})
+        priorities = [store.detail(seeded[name])['priority'] for name in ('first', 'third', 'fourth')]
+        self.assertEqual(priorities, [1, 3, 3])
         paused = store.milestone_detail('I-M3')
         self.assertEqual((paused['status'], paused['dispatch_hold_active']), ('planned', True))
         kinds = [(e['kind'], json.loads(e['body']).get('paused_for') or json.loads(e['body']).get('swapped_out'))
                  for e in store.events(0)[-4:]]
-        self.assertIn(('milestone_updated', 'I-M1'), kinds)
-        self.assertIn(('milestone_updated', 'I-M3'), kinds)
+        self.assertLessEqual({('milestone_updated', 'I-M1'), ('milestone_updated', 'I-M3')}, set(kinds))
