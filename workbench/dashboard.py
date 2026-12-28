@@ -195,7 +195,8 @@ def project_activity(db: sqlite3.Connection, project_id: str | None, window: Win
     rows = db.execute(
         """SELECT p.id, p.name,
             (SELECT count(*) FROM tasks t WHERE t.project_id=p.id AND t.status='done' AND t.completed_at>=?) AS done,
-            (SELECT count(*) FROM events e WHERE e.project_id=p.id AND e.created_at>=?) AS events
+            (SELECT count(*) FROM events e WHERE e.project_id=p.id AND e.created_at>=?
+                AND e.kind!='schema_warning') AS events
             FROM projects p WHERE (? IS NULL OR p.id=?)""",
         (since, since, project_id, project_id),
     ).fetchall()

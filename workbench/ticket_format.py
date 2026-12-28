@@ -22,6 +22,8 @@ WARNING_EVENT = 'schema_warning'
 WARNING_CHARS = 300
 WARNING_SCAN_CHARS = 2000
 WARNING_LIMIT = 20
+FIELD_PATH = re.compile(r'[A-Za-z_]\w{0,39}(\[\d{1,4}\])?(\.[A-Za-z_]\w{0,39}(\[\d{1,4}\])?){0,4}', re.ASCII)
+UNNAMED_FIELD = '[unrecognized field]'
 STATE_DONE = ('done', 'cancelled')
 
 
@@ -228,8 +230,13 @@ def save_details(db: sqlite3.Connection, event: tuple[int, str | None], kind: st
         db.execute(statement, (*row, 0))
 
 
+def recorded_field(name: str) -> str:
+    return redact(name) if FIELD_PATH.fullmatch(name) else UNNAMED_FIELD
+
+
 def warning_record(task_id: str | None, operation: str, problems: list[dict]) -> str:
-    kept = [{name: redact(item[name][:WARNING_SCAN_CHARS])[:WARNING_CHARS] for name in ('field', 'expected')}
+    kept = [{'field': recorded_field(item['field']),
+             'expected': redact(item['expected'][:WARNING_SCAN_CHARS])[:WARNING_CHARS]}
             for item in problems[:WARNING_LIMIT]]
     record = {'task_id': task_id, 'operation': operation, 'warnings': kept, 'warning_count': len(problems)}
     return json.dumps(record, ensure_ascii=False)

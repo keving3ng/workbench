@@ -257,8 +257,7 @@ class HttpConflictBodyBench72(unittest.TestCase):
             harness.call('POST', '/api/tasks/' + task['id'] + '/claim', {})
             status, _, body = harness.call(
                 'POST',
-                '/api/tasks/' + task['id'] + '/heartbeat',
-                {},
+                '/api/tasks/' + task['id'] + '/heartbeat', {},
                 auth=False,
                 extra={'X-Agent': 'agent-two', 'X-Claim-Token': 'nope'},
             )
