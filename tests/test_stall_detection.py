@@ -12,15 +12,13 @@ LONG_AGO = time.time() - NO_PROGRESS_SECONDS - 600
 class StallDetectionBench79(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'stall.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task(
             {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'priority': 2}, 'human'
         )
         self.claim = self.store.claim({'lease_seconds': 7200}, 'worker', self.ticket['id'])
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def age_progress(self) -> None:
         with self.store.transaction() as db:
@@ -55,7 +53,3 @@ class StallDetectionBench79(unittest.TestCase):
             self.store, {'project_id': 'app', 'timeout_s': '0'}, clock=lambda: 0.0, sleep=lambda s: None
         )
         self.assertFalse(result['found'])
-
-
-if __name__ == '__main__':
-    unittest.main()

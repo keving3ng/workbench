@@ -10,10 +10,8 @@ from workbench.store import Store
 class RunSummaryRouteTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def context(self, human_session: bool) -> RouteContext:
         return RouteContext(
@@ -34,7 +32,3 @@ class RunSummaryRouteTests(unittest.TestCase):
         with self.assertRaises(Problem) as refused:
             agent_run_summary(self.context(human_session=False))
         self.assertEqual(refused.exception.status, 403)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -29,11 +29,9 @@ def context(store: Store, capabilities: tuple | None, method_body: dict | None =
 class TokenCapabilityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.auth = AuthStore(self.store)
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_a_token_minted_without_capabilities_is_unrestricted(self) -> None:
         minted = self.auth.mint_token({'agent': 'leon'}, 'kevin')
@@ -189,7 +187,3 @@ class TokenCapabilityTests(unittest.TestCase):
     def test_an_unrestricted_caller_keeps_its_access(self) -> None:
         response = handle('GET', ['api', 'boardroom', 'summary'], context(self.store, None, human_session=True))
         self.assertEqual(response.status, 200)
-
-
-if __name__ == '__main__':
-    unittest.main()

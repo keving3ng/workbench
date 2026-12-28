@@ -65,7 +65,3 @@ class RoutineDocuments(unittest.TestCase):
                 submitted=self.submit(task,kind,actor,routine=True)
                 self.assertEqual(submitted['status'],status)
                 self.assertEqual(self.store.detail(task['id'])['status'],'review')
-
-
-if __name__ == '__main__':
-    unittest.main()

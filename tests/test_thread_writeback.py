@@ -9,10 +9,8 @@ from workbench.store import Problem, Store
 class ThreadWriteBackTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def opened(self, thread: str) -> str:
         self.store.open_thread(thread, f'About {thread}', 'chief-of-staff')
@@ -93,7 +91,3 @@ class ThreadWriteBackTests(unittest.TestCase):
                 'thread_close', None, {'thread': 't', 'memory_diff': [], 'no_changes': False, 'flagged': False},
                 'chief-of-staff',
             )
-
-
-if __name__ == '__main__':
-    unittest.main()

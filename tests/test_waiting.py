@@ -24,12 +24,10 @@ class FakeClock:
 class WaitForWorkBench75(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'wait.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.clock = FakeClock()
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def wait(self, **query) -> dict:
         return wait_for_work(self.store, query, clock=self.clock.time, sleep=self.clock.sleep)
@@ -65,7 +63,3 @@ class WaitForWorkBench75(unittest.TestCase):
         self.assertEqual(wait_seconds_from({'timeout_s': '9999'}), MAX_WAIT_SECONDS)
         self.assertEqual(wait_seconds_from({'timeout_s': '-5'}), 0)
         self.assertEqual(wait_seconds_from({'timeout_s': 'soon'}), 60)
-
-
-if __name__ == '__main__':
-    unittest.main()

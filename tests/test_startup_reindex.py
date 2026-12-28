@@ -23,6 +23,7 @@ def records(path: Path) -> list[str]:
 class StartupSearchRepair(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         original = Path(self.directory.name) / 'seed.db'
         store = Store(original)
         store.save_project({'id': 'app', 'name': 'App'}, 'human')
@@ -36,9 +37,6 @@ class StartupSearchRepair(unittest.TestCase):
                 db.execute(statement, (entity_id,))
         self.copy = Path(self.directory.name) / 'copy.db'
         shutil.copy(original, self.copy)
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def found(self, store: Store, query: str) -> list[str]:
         return [item['id'] for item in store.search_content({'q': query})['items']]
@@ -129,7 +127,3 @@ class StartupSearchRepair(unittest.TestCase):
         repair_search_index_at_startup(store)
         self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
 
-
-
-if __name__ == '__main__':
-    unittest.main()

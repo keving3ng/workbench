@@ -37,13 +37,11 @@ class QuietHandler(Handler):
 class SurfaceBugs(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.database = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.database)
         self.store.save_project({'id': 'app', 'name': 'Web App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def over_http(
             self, method: str, path: str, body: dict | None = None, claim_token: str | None = None,
@@ -158,7 +156,3 @@ class SurfaceBugs(unittest.TestCase):
         with self.assertRaises(RuntimeError) as refused:
             self.over_http('GET', '/%61pi/projects')
         self.assertIn('404', str(refused.exception))
-
-
-if __name__ == '__main__':
-    unittest.main()

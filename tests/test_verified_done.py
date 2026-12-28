@@ -27,12 +27,10 @@ def proof(**changes) -> str:
 class VerifiedDoneBench115(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'verified.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', **fields}, 'human')
@@ -240,7 +238,3 @@ class VerifiedDoneBench115(unittest.TestCase):
         reopened = Store(self.path)
         reopened.update_task(key, {'version': reopened.detail(key)['version'], 'status': 'ready'}, 'human', '')
         self.assertEqual(Store(self.path).detail(key)['status'], 'ready')
-
-
-if __name__ == '__main__':
-    unittest.main()

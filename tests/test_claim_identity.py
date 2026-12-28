@@ -19,12 +19,10 @@ EXPIRED = 1.0
 class ClaimIdentityBench72(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def claim(self, agent: str = 'agent-a') -> dict:
         return self.store.claim({}, agent, self.ticket['id'])
@@ -264,13 +262,11 @@ WB = Path(__file__).resolve().parents[1] / 'scripts' / 'wb.py'
 class WbClaimCacheBench139(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.home = self.directory.name
         store = Store(Path(self.home) / 'workbench.db')
         store.save_project({'id': 'app', 'name': 'App'}, 'human')
         store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def wb(self, agent: str, *args: str) -> tuple[dict, str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith('WORKBENCH_')}

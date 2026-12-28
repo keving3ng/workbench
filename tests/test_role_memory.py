@@ -9,11 +9,9 @@ from workbench.store import Store
 class RoleMemoryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.store.save_project({'id': 'bench', 'name': 'Workbench'}, 'kevin')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_a_role_gets_a_profile_and_a_memory_document(self) -> None:
         ids = self.store.role_documents('chief-of-staff', 'kevin')
@@ -56,7 +54,3 @@ class RoleMemoryTests(unittest.TestCase):
         with self.assertRaises(Problem) as refused:
             self.store.write_role_memory('chief-of-staff', 'Too early.', 'chief-of-staff')
         self.assertEqual(refused.exception.status, 409)
-
-
-if __name__ == '__main__':
-    unittest.main()

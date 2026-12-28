@@ -13,12 +13,10 @@ def blocker(cause: str, task_id: str) -> dict:
 class WaitCyclesBench174(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'cycles.db')
         for project in ('bullpen', 'infra'):
             self.store.save_project({'id': project, 'name': project}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, project: str, title: str, **extra) -> str:
         data = {'project_id': project, 'title': title, 'status': 'ready', **extra}
@@ -104,7 +102,3 @@ class WaitCyclesBench174(unittest.TestCase):
         self.assertEqual(sorted(found[ids[83]]['cycle'][1:]), sorted(ids[n] for n in (83, 82, 97, 96)))
         self.assertEqual((found[ids[94]]['reason'], found[ids[94]]['chain']), ('cancelled_resolution', [ids[94], gone]))
         self.assertEqual([i['id'] for i in self.store.stuck_chains({'project_id': 'bullpen'})['items']], [ids[83]])
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -14,15 +14,13 @@ MAX_READ_SECONDS = 2.0
 class Bench270TokenLastUsedTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.path)
         self.auth = AuthStore(self.store)
         self.raw = self.auth.mint_token({'agent': 'leon'}, 'kevin')['token']
         self.token_id = self.auth.list_tokens()[0]['id']
         self.make_last_used_stale()
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make_last_used_stale(self) -> None:
         with self.store.connect() as db:
@@ -64,7 +62,3 @@ class Bench270TokenLastUsedTests(unittest.TestCase):
         before = time.time()
         self.assertIsNotNone(self.auth.lookup_token(self.raw))
         self.assertGreaterEqual(self.stored_last_used_at(), before)
-
-
-if __name__ == '__main__':
-    unittest.main()

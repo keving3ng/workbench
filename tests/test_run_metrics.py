@@ -20,10 +20,8 @@ def run(**changes: object) -> dict:
 class RunMetricsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_bench_329_run_minutes_give_median_and_longest_and_skip_runs_with_no_turns(self) -> None:
         for key, seconds, turns in (('a', 60, 1), ('b', 120, 1), ('c', 600, 1), ('idle', 9000, 0)):
@@ -72,7 +70,3 @@ class RunMetricsTests(unittest.TestCase):
             with self.subTest(report=report), self.assertRaises(Problem) as refused:
                 self.store.record_run(report, 'leon')
             self.assertEqual(refused.exception.status, 400)
-
-
-if __name__ == '__main__':
-    unittest.main()
