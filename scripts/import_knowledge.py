@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,11 +126,17 @@ def task_description(fi: FileImport, doc: dict | None, line_number: int, line: s
     )
 
 
-def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Match[str]) -> dict | None:
+def task_title(item: re.Match[str]) -> str:
+    return re.sub(r'[*`]+', '', item[2]).strip()[:280]
+
+
+def title_hash(title: str) -> str:
+    return hashlib.sha256(title.encode()).hexdigest()[:16]
+
+
+def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Match[str], occurrence: int) -> dict:
     done = item[1].lower() == 'x'
-    title = re.sub(r'[*`]+', '', item[2]).strip()[:280]
-    if not title:
-        return None
+    title = task_title(item)
     task_source = {
         **fi.source,
         'document_id': doc['id'] if doc else None,
@@ -156,9 +163,9 @@ def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Mat
         'idempotency_key': 'repo-task:'
         + fi.source_key
         + ':'
-        + str(line_number)
+        + title_hash(title)
         + ':'
-        + hashlib.sha256(title.encode()).hexdigest()[:16],
+        + str(occurrence),
     }
 
 
@@ -223,15 +230,34 @@ class Importer:
             {**payload, 'version': existing['version']}, 'knowledge-import', existing['id']
         )
 
+    def line_keyed_task_ids(self, fi: FileImport, digest: str) -> list[str]:
+        prefix = f'repo-task:{fi.source_key}:'
+        with self.store.connect() as db:
+            rows = db.execute(
+                'SELECT id,idempotency_key FROM tasks WHERE idempotency_key LIKE ?', (f'{prefix}%:{digest}',)
+            ).fetchall()
+        by_line = sorted((int(row['idempotency_key'][len(prefix) :].split(':')[0]), row['id']) for row in rows)
+        return [task_id for _, task_id in by_line]
+
+    def import_task(self, fi: FileImport, ticket: dict, digest: str, occurrence: int) -> str:
+        line_keyed = self.line_keyed_task_ids(fi, digest)
+        if occurrence < len(line_keyed):
+            return line_keyed[occurrence]
+        return self.store.create_task(ticket, 'knowledge-import')['id']
+
     def import_tasks(self, fi: FileImport, content: str, doc: dict | None) -> None:
+        seen: Counter[str] = Counter()
         for line_number, line in enumerate(content.splitlines(), 1):
             item = re.match(r'^\s*[-*+]\s+\[([ xX])\]\s+(.+)$', line)
-            ticket = task_ticket(fi, doc, line_number, item) if item else None
-            if ticket is None:
+            if not item or not task_title(item):
                 continue
+            digest = title_hash(task_title(item))
+            occurrence = seen[digest]
+            seen[digest] += 1
+            ticket = task_ticket(fi, doc, line_number, item, occurrence)
             entry = {'project_id': fi.project['key'], 'path': fi.name, 'line': line_number, 'status': ticket['status']}
             if self.apply:
-                entry['id'] = self.store.create_task(ticket, 'knowledge-import')['id']
+                entry['id'] = self.import_task(fi, ticket, digest, occurrence)
             self.report['tasks'].append(entry)
 
     def import_text(self, fi: FileImport) -> None:

@@ -184,28 +184,28 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         restored=Store(out/'workbench.db')
         self.assertEqual(restored.save_project({'id':'app','name':'Restored app'},'worker')['name'],'Restored app')
 
-    def test_import_retries_and_cutover_hash_conflicts(self) -> None:
+    def test_bench_376_import_retries_after_lines_move_and_cutover_hash_conflicts(self) -> None:
         module = script('import_knowledge')
         root = self.root / 'app'
         root.mkdir()
-        (root / 'TODO.md').write_text('# TODO\n- [ ] Do the next thing\n- [x] Prior work\n')
+        path_hash = hashlib.sha256(f'{root}:TODO.md'.encode()).hexdigest()
+        key = f'repo-task:{path_hash}:2:9903e39e77f94589'
+        self.store.create_task({'project_id': 'app', 'title': 'Old', 'idempotency_key': key}, 'agent')
         (root / 'README.md').write_text('# App\n')
         inventory = self.root / 'inventory.json'
         inventory.write_text(json.dumps({'projects': [{'key': 'app', 'name': 'App', 'path': str(root)}]}))
         report = self.root / 'report.json'
         argv=['import_knowledge','--apply','--database',str(self.path),'--inventory',str(inventory),'--report',str(report)]
-        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-            module.main()
-        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-            module.main()
-        self.assertEqual(len(self.store.list_documents({})), 2)
-        self.assertEqual(len(self.store.listing({})), 2)
-        self.assertEqual({t['status'] for t in self.store.listing({})},{'needs_spec','done'})
-        cutover = script('cutover_sources')
+        for heading in ('# TODO\n', '# TODO\n\nMoved\n'):
+            (root / 'TODO.md').write_text(heading + '- [ ] Do the next thing\n' * 2 + '- [x] Prior work\n')
+            with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+                module.main()
+        self.assertEqual((len(self.store.list_documents({})), len(self.store.listing({}))), (2, 3))
+        self.assertEqual({t['status'] for t in self.store.listing({})},{'ready','needs_spec','done'})
         (root / 'TODO.md').write_text('New local edit')
         cutover_argv = ['cutover', '--apply', '--url', 'https://workbench.example', '--manifest', str(report)]
         with patch('sys.argv', cutover_argv), self.assertRaises(SystemExit):
-            cutover.main()
+            script('cutover_sources').main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')
 
 if __name__ == '__main__':
