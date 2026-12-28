@@ -9,16 +9,14 @@ from scripts.mac_spend import CLAUDE_TRANSCRIPTS, calls_of_entry, entries, merge
 from workbench.client import request
 from workbench.spend import EARLIEST_DAY, ZONE
 from workbench.spend_prices import usd_for
-from workbench.usage_rows import UNATTRIBUTED
+from workbench.usage_rows import TOKEN_FIELDS, UNATTRIBUTED
 
 WORKBENCH_TOOL = 'mcp__workbench__'
-CLAIMS = ('claim', 'next_task')
 ENDS = ('submit_for_review', 'complete', 'release', 'transfer_claim', 'agent_close')
 OVERLAP = 'overlapping_claims'
 SOURCE = 'mac_claude'
 MACHINE = 'mac'
 DEFAULT_CLOSED_DAYS = 7
-OWNER_KEYS = ('session', 'ticket', 'overlap')
 NOON = clock(12)
 CLAIM_IDLE = timedelta(hours=2)
 
@@ -41,16 +39,24 @@ def result_object(block: dict) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def workbench_change(name: str, given: dict, result: dict) -> tuple[str, str] | None:
-    if name in CLAIMS:
-        task = result.get('task') if isinstance(result.get('task'), dict) else result
-        claimed = 'claim_token' in result or 'claim_token' in task
-        return ('open', task['id']) if claimed and task.get('id') else None
+def next_task_changes(given: dict, result: dict) -> list[tuple[str, str]]:
+    finished = str((given.get('complete_current') or {}).get('id', '')).upper()
+    started = result.get('next_task')
+    closed = [('close', finished)] if finished else []
+    opened = [('open', started['id'])] if isinstance(started, dict) and started.get('id') else []
+    return closed + opened
+
+
+def workbench_changes(name: str, given: dict, result: dict) -> list[tuple[str, str]]:
+    if name == 'next_task':
+        return next_task_changes(given, result)
+    if name == 'claim':
+        return [('open', result['id'])] if 'claim_token' in result and result.get('id') else []
     ticket = str(given.get('id', '')).upper()
     if not ticket:
-        return None
+        return []
     ended = name in ENDS or (name == 'update_task' and given.get('status') not in (None, 'in_progress'))
-    return ('close' if ended else 'touch'), ticket
+    return [('close' if ended else 'touch', ticket)]
 
 
 def workbench_events(path: Path) -> list[tuple[datetime, str, str, Path]]:
@@ -64,9 +70,8 @@ def workbench_events(path: Path) -> list[tuple[datetime, str, str, Path]]:
             call = pending.pop(block.get('tool_use_id'), None)
             if call is None or block.get('is_error') or not entry.get('timestamp'):
                 continue
-            change = workbench_change(*call, result_object(block))
-            if change is not None:
-                events.append((parse_time(entry['timestamp']), *change, path))
+            at = parse_time(entry['timestamp'])
+            events.extend((at, *change, path) for change in workbench_changes(*call, result_object(block)))
     return events
 
 
@@ -108,11 +113,6 @@ def parent_of(root: Path, path: Path) -> Path | None:
     return root.joinpath(*parts[:parts.index('subagents')]).with_suffix('.jsonl')
 
 
-def first_moment(path: Path) -> tuple[str, float, str]:
-    stamp = next((entry['timestamp'] for entry in entries(path, '"timestamp"') if entry.get('timestamp')), '')
-    return str(stamp), path.stat().st_mtime, str(path)
-
-
 def session_spans(root: Path, paths: list[Path]) -> dict[Path, list[tuple]]:
     events: dict[str, list] = {}
     for path in paths:
@@ -124,7 +124,7 @@ def session_spans(root: Path, paths: list[Path]) -> dict[Path, list[tuple]]:
 
 
 def owned_calls(root: Path) -> list[dict]:
-    paths = sorted(root.glob('**/*.jsonl'), key=first_moment)
+    paths = sorted(root.glob('**/*.jsonl'))
     spans = session_spans(root, paths)
     seen: dict[tuple, dict] = {}
     for path in paths:
@@ -137,30 +137,29 @@ def owned_calls(root: Path) -> list[dict]:
             for key, call in found:
                 held = held_at(spans.get(path, []), call['at']) or \
                     held_at(spans.get(parent_of(root, path), []), call['at'])
-                owner = {'session': session_of(root, path), 'ticket': held[-1] if held else None,
-                         'overlap': len(held) > 1}
-                first = {name: seen[key][name] for name in OWNER_KEYS} if key in seen else owner
-                merge_call(seen, key, {**call, **owner})
-                seen[key] = {**seen[key], **first}
+                known = seen.get(key, {'tickets': set(), 'overlap': False})
+                owner = {'tickets': known['tickets'] | set(held[-1:]), 'overlap': known['overlap'] or len(held) > 1}
+                merge_call(seen, key, call)
+                seen[key] = {**seen[key], **owner}
     return list(seen.values())
 
 
-def usage_row(session: str, ticket: str | None, day: str, calls: list[dict]) -> dict:
+def usage_row(ticket: str | None, day: str, calls: list[dict]) -> dict:
     models: dict[str, dict] = {}
     costs = []
     for call in calls:
-        counts = models.setdefault(call['model'], dict.fromkeys(
-            ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'), 0))
+        counts = models.setdefault(call['model'], dict.fromkeys(TOKEN_FIELDS, 0))
         counts['input_tokens'] += call['input_tokens']
         counts['output_tokens'] += call['output_tokens']
         counts['cache_read_input_tokens'] += call['cache_read_tokens']
         counts['cache_creation_input_tokens'] += call['cache_write_5m_tokens'] + call['cache_write_1h_tokens']
         costs.append(usd_for({**call, 'day': day, 'prompt_band': prompt_band(call)}))
+    session = f'{SOURCE}-{day}'
     return {
-        'idempotency_key': f'{session}:{ticket or UNATTRIBUTED}:{day}',
+        'idempotency_key': f'{session}:{ticket or UNATTRIBUTED}',
         'session_id': session, 'task_id': ticket, 'source': SOURCE, 'machine': MACHINE,
         'model': ','.join(sorted(models)), 'model_usage': models,
-        **{field: sum(counts[field] for counts in models.values()) for field in next(iter(models.values()))},
+        **{field: sum(counts[field] for counts in models.values()) for field in TOKEN_FIELDS},
         'estimated_cost_usd': None if None in costs else round(sum(costs), 6),
         'quality_flags': [OVERLAP] if any(call['overlap'] for call in calls) else None,
         'recorded_at': datetime.combine(date.fromisoformat(day), NOON, ZONE).isoformat(),
@@ -172,9 +171,8 @@ def ticket_rows(root: Path, first_day: str, today: str) -> list[dict]:
     for call in owned_calls(root):
         day = toronto(call['at'])
         if first_day <= day < today:
-            groups.setdefault((day, call['session'], call['ticket'] or ''), []).append(call)
-    return [usage_row(session, ticket or None, day, calls)
-            for (day, session, ticket), calls in sorted(groups.items())]
+            groups.setdefault((day, min(call['tickets'], default='')), []).append(call)
+    return [usage_row(ticket or None, day, calls) for (day, ticket), calls in sorted(groups.items())]
 
 
 def post(row: dict) -> str:

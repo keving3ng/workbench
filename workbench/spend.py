@@ -258,12 +258,26 @@ def last_reports(db: sqlite3.Connection) -> dict[str, str]:
     return {source: toronto_day(moment) for source, moment in latest.items() if moment is not None}
 
 
-def spend_report(db: sqlite3.Connection, now: float) -> dict:
+def loaded_usage(db: sqlite3.Connection) -> tuple[list[dict], list[dict]]:
     entries = [*bullpen_entries(db), *mac_entries(db)]
+    reported = last_reports(db)
+    return entries, [source_row(source, entries, reported) for source in SOURCE_LABELS]
+
+
+def recent_periods(db: sqlite3.Connection, now: float, count: int) -> dict:
+    entries, sources = loaded_usage(db)
+    today = datetime.fromtimestamp(now, ZONE).date()
+    return {
+        kind: [period_row(start, end, today, entries, sources)
+               for start, end in period_bounds(kind, today, today - timedelta(days=DAY_PERIODS * count))[:count]]
+        for kind in ('day', 'week', 'month')
+    }
+
+
+def spend_report(db: sqlite3.Connection, now: float) -> dict:
+    entries, sources = loaded_usage(db)
     today = datetime.fromtimestamp(now, ZONE).date()
     first = date.fromisoformat(min((entry['day'] for entry in entries), default=today.isoformat()))
-    reported = last_reports(db)
-    sources = [source_row(source, entries, reported) for source in SOURCE_LABELS]
     periods = {
         kind: [period_row(start, end, today, entries, sources) for start, end in period_bounds(kind, today, first)]
         for kind in ('day', 'week', 'month')

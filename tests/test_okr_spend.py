@@ -118,10 +118,10 @@ class SpendBench366(unittest.TestCase):
             agents = spend_body(*made.write_agents(Path(folder) / 'agents'), today='2026-12-28')
             claims = ticket_rows(made.write_claims(Path(folder) / 'claims'), '2026-12-20', '2026-12-27')
         self.assertEqual([(row['idempotency_key'], row['input_tokens'], row['quality_flags']) for row in claims], [
-            ('main:unattributed:2026-12-20', made.MILLION, None),
-            ('main:ABC-1:2026-12-20', made.MILLION, None),
-            ('main:ABC-2:2026-12-20', 2 * made.MILLION, ['overlapping_claims']),
-            ('main:unattributed:2026-12-21', made.MILLION, None),
+            ('mac_claude-2026-12-20:unattributed', made.MILLION, None),
+            ('mac_claude-2026-12-20:ABC-1', made.MILLION, None),
+            ('mac_claude-2026-12-20:ABC-2', 2 * made.MILLION, ['overlapping_claims']),
+            ('mac_claude-2026-12-21:unattributed', made.MILLION, None),
         ])
         for row in claims:
             self.server.store.record_usage_row(row, 'claude-mac', now=made.NOW)

@@ -1,11 +1,13 @@
 import json
+import logging
 import sqlite3
 from datetime import datetime
 
 from workbench.boardroom import insert_record
 from workbench.errors import require
-from workbench.spend import SOURCE_LABELS, ZONE, spend_report, toronto_day
+from workbench.spend import SOURCE_LABELS, ZONE, recent_periods, toronto_day
 
+LOG = logging.getLogger(__name__)
 CAP_KIND = 'usage_cap'
 METRIC_FIELDS = {'list_price': 'equivalent_usd', 'paid': 'paid_usd'}
 METRIC_LABELS = {'list_price': 'List-price equivalent use', 'paid': 'Money paid'}
@@ -63,9 +65,9 @@ def evaluate_caps(db: sqlite3.Connection, now: float) -> None:
     caps = live_caps(db)
     if not caps:
         return
-    periods = spend_report(db, now)['periods']
+    periods = recent_periods(db, now, PERIODS_CHECKED)
     for cap in caps:
-        for period in periods[cap['period']][:PERIODS_CHECKED]:
+        for period in periods[cap['period']]:
             value = period_figure(cap, period)
             if period['end'] < cap['set_day'] or value is None or value <= cap['limit_usd']:
                 continue
@@ -75,11 +77,20 @@ def evaluate_caps(db: sqlite3.Connection, now: float) -> None:
             insert_record(db, 'ask', breach, ask_body(cap, period, value, now), 'workbench')
 
 
+def evaluate_caps_safely(db: sqlite3.Connection, now: float) -> None:
+    try:
+        evaluate_caps(db, now)
+    except (ArithmeticError, LookupError, TypeError, ValueError, sqlite3.Error):
+        LOG.exception('Usage caps were not checked; the usage itself is saved')
+
+
 def set_cap(db: sqlite3.Connection, data: dict, actor: str, now: float) -> None:
     cap = validate_cap(data)
     key = f'{cap["metric"]}:{cap["period"]}:{cap["source"]}'
     db.execute("UPDATE boardroom_records SET status='superseded' WHERE kind=? AND subject_key=? AND status='live'",
                (CAP_KIND, key))
+    db.execute("UPDATE boardroom_records SET status='superseded' WHERE kind='ask' AND subject_key GLOB ? "
+               "AND status='live'", (f'{CAP_KIND}:{key}:*',))
     if cap['limit_usd'] is not None:
         insert_record(db, CAP_KIND, key, {**cap, 'set_day': toronto_day(now)}, actor)
     evaluate_caps(db, now)
@@ -89,7 +100,7 @@ def cap_report(db: sqlite3.Connection, now: float) -> dict:
     caps = live_caps(db)
     if not caps:
         return {'status': 'not set', 'caps': []}
-    periods = spend_report(db, now)['periods']
+    periods = recent_periods(db, now, 1)
     today = datetime.fromtimestamp(now, ZONE).date().isoformat()
     for cap in caps:
         current = periods[cap['period']][0]

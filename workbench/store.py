@@ -177,7 +177,7 @@ from workbench.sent_back import (
     holds_ticket,
     still_sent_back,
 )
-from workbench.spend import ensure_spend_table, record_spend_rows, spend_report
+from workbench.spend import BULLPEN, ensure_spend_table, record_spend_rows, spend_report
 from workbench.spend_counters import counter_report, ensure_counter_table, record_counters
 from workbench.statuses import (
     LEGACY_NEEDS_SPEC,
@@ -194,7 +194,7 @@ from workbench.statuses import (
 from workbench.sync_feed import changed_task_ids, decode_cursor, encode_cursor, new_events, new_runs, page_limit
 from workbench.text_author import TEXT_AUTHOR_FIELDS, backfill_text_authors
 from workbench.throughput import shipped_per_day_report
-from workbench.usage_caps import cap_report, evaluate_caps, set_cap
+from workbench.usage_caps import cap_report, evaluate_caps_safely, set_cap
 from workbench.usage_daily import daily_usage_report
 from workbench.usage_rows import ensure_usage_rows_table, record_usage_row, usage_report, validate_usage_row
 from workbench.verified_done import (
@@ -1754,16 +1754,17 @@ e.kind='completed_at_unknown')""").fetchall():
         row = validate_usage_row(data, actor, moment)
         with self.transaction() as db:
             result = record_usage_row(db, row, moment)
-            evaluate_caps(db, moment)
-            return result
+        if actor == BULLPEN:
+            self.check_usage_caps(moment)
+        return result
 
     def record_spend_rows(self, body: dict, now: float | None = None) -> int:
         with self.transaction() as db:
             moment = time.time() if now is None else now
             record_counters(db, body.get('counters', []), moment)
             written = record_spend_rows(db, body.get('rows'), moment)
-            evaluate_caps(db, moment)
-            return written
+        self.check_usage_caps(moment)
+        return written
 
     def spend(self, now: float | None = None) -> dict:
         with self.connect() as db:
@@ -1773,6 +1774,10 @@ e.kind='completed_at_unknown')""").fetchall():
     def usage_report(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
         with self.connect() as db:
             return usage_report(db, reporter, query, time.time() if now is None else now)
+
+    def check_usage_caps(self, moment: float) -> None:
+        with self.transaction() as db:
+            evaluate_caps_safely(db, moment)
 
     def daily_usage(self, reporter: str | None, query: dict, now: float | None = None) -> dict:
         with self.connect() as db:

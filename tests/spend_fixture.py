@@ -119,5 +119,5 @@ def write_claims(folder: Path) -> Path:
         said(20, 'silent', 21),
     ])
     write_lines(folder / 'one' / 'main' / 'subagents' / 'agent-a.jsonl', [said(7, 'child')])
-    write_lines(folder / 'two' / 'open.jsonl', [said(1, 'today', 27)])
+    write_lines(folder / 'two' / 'open.jsonl', [said(1, 'today', 27), said(4, 'held')])
     return folder
