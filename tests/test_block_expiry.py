@@ -184,7 +184,7 @@ class BlockExpiryBench157(unittest.TestCase):
         condition = {'kind': 'hold_cleared', 'label': 'human-only'}
         blocker = self.blocker(resolution={'owner': 'agent', 'action': 'Wait', 'condition': condition})
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'blocked',
-                                       'labels': ['human-only'], 'blocker': blocker}, 'agent')
+                                       'labels': ['Human_Only'], 'blocker': blocker}, 'agent')
         self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET labels='[]' WHERE id=?", (task['id'],))

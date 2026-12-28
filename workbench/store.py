@@ -187,6 +187,7 @@ from workbench.verified_done import (
     PROOF_EXEMPT_WORK_TYPES,
     PROOF_FORMAT,
     human_hold_labels,
+    label_key,
     label_keys,
     proof_block_problems,
     proof_lines,
@@ -3646,8 +3647,7 @@ ORDER BY e.id DESC LIMIT ?""",
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
             owner=(blocker or {}).get('resolution',{}).get('owner')
-            waits_on_task=bool(named) and owner!='user'
-            if not blocker or (blocker['cause']!='dependency' and not waits_on_task):
+            if not blocker or owner in USER_OWNERS or (blocker['cause']!='dependency' and not named):
                 continue
             if owner in USER_OWNERS and blocker['resolution'].get('user_action'):
                 continue
@@ -4376,7 +4376,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
     @staticmethod
     def _label_cleared(db: sqlite3.Connection, key: str, label: str) -> bool:
         row = db.execute('SELECT labels FROM tasks WHERE id=?', (key,)).fetchone()
-        return row is not None and label not in json.loads(row[0])
+        return row is not None and label_key(label) not in label_keys(json.loads(row[0]))
 
     @staticmethod
     def _require_live_release_writer(actor: str, human: bool, verified_agent: str | None) -> None:

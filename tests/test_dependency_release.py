@@ -195,16 +195,17 @@ class DependencyReleaseBench118(unittest.TestCase):
                 route()
 
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
-        waiting = self.waiting('user_input', [self.first['id']])
+        kevins = [('user_input', 'user'), ('dependency', 'user'), ('dependency', 'shared')]
+        waits = [self.make('Waiting', status='blocked', depends_on=[self.first['id']], blocker={**blocker(cause),
+                 'resolution': {'owner': owner, 'action': 'Act', 'user_action': 'Go'}}) for cause, owner in kevins]
         self.refuse_claim(self.second, 'user_input', self.first['id'])
         self.assertEqual(self.store.detail(self.second['id'])['depends_on'], [])
-        self.assertFalse(self.store.detail(waiting['id'])['dependencies_resolved'])
+        self.assertFalse(self.store.detail(waits[0]['id'])['dependencies_resolved'])
         self.finish(self.first)
         self.assertEqual(self.store.detail(self.second['id'])['status'], 'blocked')
-        after = self.store.detail(waiting['id'])
-        self.assertEqual(after['status'], 'blocked')
-        self.assertTrue(after['dependencies_resolved'])
-        self.assertEqual([t['id'] for t in self.store.ready_queue({})['dependencies_resolved']], [waiting['id']])
+        now = [self.store.detail(waiting['id']) for waiting in waits]
+        self.assertEqual([(t['status'], t['dependencies_resolved']) for t in now], [('blocked', True)] * len(kevins))
+        self.assertEqual([t['id'] for t in self.store.ready_queue({})['dependencies_resolved']], [t['id'] for t in now])
 
     def test_bench_190_refused_claim_names_blocking_tasks_and_claimable_queue_leaves_them_out(self) -> None:
         busy = self.make('Busy')
