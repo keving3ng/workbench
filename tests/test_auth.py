@@ -89,7 +89,6 @@ class CredentialsBench85(unittest.TestCase):
         self.assertIn('SameSite=Strict', cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
 
-
     def test_bench_96_other_origin_browser_writes_and_upgrades_are_refused(self) -> None:
         agent = {'X-Agent': 'claude-mac'}
         writes = [('/api/auth/login', {'password': PASSWORD}, {}), ('/api/auth/logout', None, {}),
@@ -129,7 +128,6 @@ class CredentialsBench85(unittest.TestCase):
         self.assertNotIn('Domain', header)
         self.assertEqual(self.create({**BROWSER, 'Cookie': cookie})[0], 201)
         self.assertEqual(self.create({**BROWSER, 'Cookie': cookie.removeprefix('__Host-')})[0], 401)
-
 
     def test_spoofed_trusted_agent_is_never_authenticated(self) -> None:
         for mode in ('off', 'warn'):
@@ -189,7 +187,6 @@ class CredentialsBench85(unittest.TestCase):
         self.assertEqual(self.call('GET', '/api/tasks', auth=False)[0], 200)
         self.assertEqual(self.call('GET', '/api/projects', extra={'Authorization': 'Bearer legacy-key'})[0], 200)
 
-
     def test_token_sets_actor_and_authenticated_flag(self) -> None:
         token = self.mint('claude-mac')
         for mode in ('off', 'warn', 'enforce'):
@@ -213,6 +210,11 @@ class CredentialsBench85(unittest.TestCase):
                     claimed = claimed.get('next_task', claimed)
                     read = self.call('GET', '/api/tasks/' + claimed['id'])[2]
                     self.assertIs(read['claim_owner_authenticated'], expected)
+                    renew, held = f"/api/tasks/{claimed['id']}/heartbeat", {'X-Claim-Token': claimed['claim_token']}
+                    beats = [self.call('POST', renew, {}, auth=False, extra={**renewer, **held})[0]
+                             for renewer in (unsigned, signed_in)]
+                    renewed = self.call('GET', '/api/tasks/' + claimed['id'])[2]
+                    self.assertEqual([*beats, renewed['claim_owner_authenticated']], [200, 200, False], 'BULLPEN-341')
                     released = self.call(
                         'POST', f"/api/tasks/{claimed['id']}/release", {}, auth=False,
                         extra={**headers, 'X-Claim-Token': claimed['claim_token']})[2]
@@ -309,7 +311,6 @@ class CredentialsBench85(unittest.TestCase):
         for item in result['items'] if 'items' in result else result['tasks']:
             self.assertFalse(self.call('GET', '/api/tasks/' + item['id'])[2]['created_by_authenticated'])
 
-
     def test_warn_mode_records_unauthenticated_writes_only(self) -> None:
         self.use_mode('warn')
         token = self.mint('claude-mac')
@@ -340,7 +341,6 @@ class CredentialsBench85(unittest.TestCase):
     def test_off_mode_records_nothing(self) -> None:
         self.create({'X-Agent': 'codex-mac'})
         self.assertEqual(AuthStore(self.server.store).unauthenticated_writes(), [])
-
 
     def test_login_session_authenticates_human_and_logout_ends_it(self) -> None:
         self.use_mode('enforce')
@@ -474,7 +474,6 @@ class CredentialsBench85(unittest.TestCase):
                 events = self.call('GET', '/api/tasks/' + key + '?events=full', auth=False, extra=kevin)[2]['events']
                 done = [e for e in events if '"status": "done"' in e['body']]
                 self.assertEqual([e['actor'] for e in done], ['human'])
-
 
     def test_token_status_is_full_for_kevins_identities_and_own_rows_for_others(self) -> None:
         self.use_mode('warn')

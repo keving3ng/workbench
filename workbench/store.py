@@ -3957,7 +3957,8 @@ d.task_id=t.id AND '''
         else:
             req.token = req.token if req.action=='heartbeat' else secrets.token_urlsafe(32)
             version_step = 0 if req.action=='heartbeat' else 1
-            identity = {} if req.action == 'heartbeat' else {'claim_owner_authenticated': int(req.authenticated)}
+            keeps = req.action == 'heartbeat' and req.authenticated
+            identity = {} if keeps else {'claim_owner_authenticated': int(req.authenticated)}
             self._hold_claim(db, key, req, version_step, identity)
 
     def _hold_claim(
