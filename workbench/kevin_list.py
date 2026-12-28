@@ -11,6 +11,7 @@ from workbench.agent_close import (
     required_text,
 )
 from workbench.errors import require
+from workbench.paused import project_is_active
 from workbench.result_waits import HUMAN_OWNER, WAITING_STATUS
 from workbench.review_reasons import USER_OWNERS
 
@@ -34,11 +35,27 @@ def waits_on_kevins_list(task: dict) -> bool:
     return task['status'] == 'review' and task['review_reason'] == 'decision'
 
 
+def names_paused_ticket(db: sqlite3.Connection, task: dict) -> bool:
+    named = ((task['blocker'] or {}).get('resolution') or {}).get('task_id')
+    row = db.execute('SELECT project_id FROM tasks WHERE id=?', (named,)).fetchone() if named else None
+    return row is not None and not project_is_active(db, row['project_id'])
+
+
+def left_kevins_list(db: sqlite3.Connection, before: dict, after: dict) -> bool:
+    if not waits_on_kevins_list(before):
+        return False
+    hidden = bool(set(after['blocked_by']) - set(before['blocked_by'])) or (
+        names_paused_ticket(db, after) and not names_paused_ticket(db, before)
+    )
+    return hidden or not waits_on_kevins_list(after)
+
+
 def recorded_reason(db: sqlite3.Connection, task: dict, value: object, owners: tuple[str, list[str]]) -> dict:
     require(
         isinstance(value, dict) and len(value) == 1 and next(iter(value)) in REASON_KINDS,
         f"{task['id']} is waiting on Kevin and this would take it off his list. Resend the same call with "
-        f'{OFF_LIST_SHAPE}. To keep it on his list, leave it blocked with resolution.owner user',
+        f'{OFF_LIST_SHAPE}. To keep it on his list, leave it blocked with resolution.owner user and '
+        'no new unfinished dependency or ticket in a paused project',
         403,
         f'resend with {OFF_KEVIN_LIST}',
     )

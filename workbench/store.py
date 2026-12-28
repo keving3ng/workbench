@@ -124,7 +124,7 @@ from workbench.errors import (
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
-from workbench.kevin_list import OFF_KEVIN_LIST, WAIT_LIFTED, lifted_body, recorded_reason, waits_on_kevins_list
+from workbench.kevin_list import OFF_KEVIN_LIST, WAIT_LIFTED, left_kevins_list, lifted_body, recorded_reason
 from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table, record_calls
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
@@ -3035,8 +3035,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if actor == HUMAN_ACTOR:
             return
         task = self.task(db, before['id'])
-        left = waits_on_kevins_list(before) and not waits_on_kevins_list(task)
-        if before['status'] == 'review' or not left:
+        if before['status'] == 'review' or not left_kevins_list(db, before, task):
             return
         claim_owners = self.claim_owners(db, task['id'], task['claim_owner'])
         recorded = recorded_reason(db, task, reason, (actor, claim_owners))

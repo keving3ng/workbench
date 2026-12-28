@@ -181,7 +181,22 @@ class Blockers(unittest.TestCase):
         other=self.park('worker','release')
         dep=self.task(status='ready')
         waiting=self.park('worker','update')
-        self.store.update_task(waiting['id'],{'version':waiting['version'],'depends_on':[dep['id']]},'worker','')
+        self.store.save_project({'id':'idle','name':'Idle','status':'paused','status_reason':'Later'},'human')
+        idle=self.task(project_id='idle')['id']
+        steps={'owner':'shared','user_action':'Tap'}
+        linked=({**steps,'task_id':dep['id']},{'owner':'user','task_id':idle})
+        for hidden in ({'depends_on':[dep['id']]},*({'blocker':self.blocker(**link)} for link in linked)):
+            with self.subTest(bench_391_hidden=hidden), self.assertRaises(Problem):
+                self.store.update_task(waiting['id'],{'version':waiting['version'],**hidden},'worker','')
+        paper={'project_id':'app','task_id':waiting['id'],'title':'Notes','content':'Found','kind':'research'}
+        for routine in (True,None):
+            doc=self.store.save_document({**paper,'title':f'Notes {routine}'},'worker')
+            sent={'action':'submit','version':1,'revision':1,'routine':routine}
+            self.store.review_document(doc['id'],sent,'worker','')
+            self.assertEqual(self.store.detail(waiting['id'])['blocker']['resolution']['owner'],'user')
+        move={'version':self.store.detail(waiting['id'])['version'],'depends_on':[dep['id']],
+              'off_kevin_list':{'withdrawn':'It waits on the other ticket first'}}
+        self.store.update_task(waiting['id'],move,'worker','')
         reblocked=self.park('worker','release')
         requeued=self.store.update_task(reblocked['id'],{'version':reblocked['version'],'status':'ready'},'human','')
         self.store.update_task(

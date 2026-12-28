@@ -20,6 +20,7 @@ from workbench.errors import (
     string,
 )
 from workbench.filters import require_known_reference
+from workbench.kevin_list import waits_on_kevins_list
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
@@ -655,7 +656,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor == HUMAN_ACTOR:
             return True
-        if human_hold_labels(task) or task.get('review_reason') == SECURITY_CLOSE:
+        if human_hold_labels(task) or task.get('review_reason') in (SECURITY_CLOSE, 'decision'):
             return False
         return actor == self.review_submitter(db, task['id'])
 
@@ -667,7 +668,9 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         working=task['status']=='in_progress' or task['claim_active']
         if action not in SUBMIT_ACTIONS and (task['status']=='cancelled' or working):
             return
-        if task['status']=='review' and action in SUBMIT_ACTIONS:
+        if action in SUBMIT_ACTIONS and (
+            task['status'] == 'review' or (actor != HUMAN_ACTOR and waits_on_kevins_list(task))
+        ):
             return
         status=task_status_after(action,task['status'])
         now=time.time()

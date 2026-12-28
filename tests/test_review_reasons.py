@@ -332,6 +332,7 @@ class ReviewReasonsBench145(unittest.TestCase):
         self.store.review_document(doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'agent-b')
         with self.store.connect() as db:
             self.assertEqual(self.store.review_submitter(db, key), 'agent')
+        self.store.save_document({'task_id': key, 'title': 'Bench 391', 'content': 'x', 'kind': 'research'}, 'agent')
         self.assertEqual(self.store.detail(key)['review_reason'], 'decision')
         with self.assertRaises(Problem) as raised:
             self.update(key, actor='agent-b', authenticated=True, status='ready', reason='Mine now')
@@ -383,7 +384,3 @@ class YourActionsAndReviewLimitBench145(unittest.TestCase):
         listed = self.call('GET', '/api/reviews?project_id=app', auth=False)[2]
         self.assertEqual([item['key'] for item in listed['items']], keys)
         self.assertIn('6 tickets', listed['review_load']['warning'])
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -133,7 +133,3 @@ class AgentCloseBench375(unittest.TestCase):
             self.apply(key, late)
             self.assertRaises(Problem, self.close, key, answer_id=older)
             self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
-
-
-if __name__ == '__main__':
-    unittest.main()

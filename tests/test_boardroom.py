@@ -71,7 +71,3 @@ class BoardroomRecordTests(unittest.TestCase):
         self.store.create_boardroom_record('decision', 'pricing', {'text': 'v1'}, 'kevin')
         reopened = Store(self.db_path)
         self.assertEqual(len(reopened.search_boardroom_records('decision', 'pricing')), 1)
-
-
-if __name__ == '__main__':
-    unittest.main()

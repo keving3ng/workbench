@@ -84,7 +84,3 @@ class AskApprovalTests(unittest.TestCase):
     def test_expired_asks_are_not_listed(self) -> None:
         self.store.create_ask(ask_body(-1), 'pm')
         self.assertEqual(self.store.list_open_asks(human=True), [])
-
-
-if __name__ == '__main__':
-    unittest.main()

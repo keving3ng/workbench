@@ -361,7 +361,3 @@ class BlockExpiryBench157(unittest.TestCase):
             self.assertIsNone(self.store.detail(key)['blocker'].get('check_after'))
         Store(self.path)
         self.assertEqual(sorted(self.store.detail(key)['blocker']['check_after'] - before for key in keys), dates)
-
-
-if __name__ == '__main__':
-    unittest.main()
