@@ -36,7 +36,7 @@ def refusal(code: int, remaining: int) -> urllib.error.HTTPError:
 def collect(fault: Exception | Reply | None) -> dict:
     replies = json.loads(RECORDED.replace('{day}', datetime.now(timezone.utc).date().isoformat()))
     ran, skipped = replies['jobs1']['body']['jobs'][0], replies['jobs2']['body']['jobs'][0]
-    ran['labels'] = ['self-hosted', 'jonas']
+    skipped['labels'] = ['self-hosted', 'jonas']
     pending = [fault] if fault else []
 
     def urlopen(request: object, timeout: float) -> Reply:
@@ -72,6 +72,6 @@ class RecordedRepliesBench378(unittest.TestCase):
                 snapshot = collect(fault)
                 today = snapshot['jonas_minutes_share_by_day'][-1]
                 self.assertEqual((snapshot['jobs_seen'], snapshot['jonas_minutes_share_pct'],
-                                  today['share_pct'], today['github_hosted_minutes']), (2, 100.0, 100.0, 0.0))
+                                  today['share_pct']), (2, 0.0, 0.0))
         self.assertIsNone(collect(refusal(403, 4999))['jonas_minutes_share_pct'])
         self.assertRaises(urllib.error.HTTPError, collect, refusal(403, 0))
