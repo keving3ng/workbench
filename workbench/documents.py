@@ -26,9 +26,9 @@ from workbench.kevin_list import waits_on_kevins_list
 from workbench.paused import ACTIVE_PROJECT_SQL, TASK_VISIBLE_SQL, visible_document_sql, visible_task_sql
 from workbench.planning import gating
 from workbench.review_reasons import (
+    ASIDE_DRAFTS_SQL,
     AWAITING_DECISION_SQL,
     HUMAN_ACTOR,
-    LATE_DRAFTS_SQL,
     PROPOSAL_REVIEW,
     ROUTINE_DOCUMENT_KINDS,
     SECURITY_CLOSE,
@@ -465,7 +465,7 @@ class Documents:
             by_task={}
             drafts = db.execute(
                 "SELECT id,project_id,task_id,kind,title,revision,version,created_by,"
-                f"(id IN ({LATE_DRAFTS_SQL}) OR id IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL}))) AS aside "
+                f"(id IN ({ASIDE_DRAFTS_SQL}) OR id IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL}))) AS aside "
                 "FROM documents WHERE status='draft' AND task_id IS NOT NULL"
             ).fetchall()
             subtrees = self.subtrees(db, task_ids)
@@ -638,7 +638,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 (key, revision, title, content, actor, now, json.dumps(source)),
             )
             if task:
-                self.touch_task_for_document(db, task, project, actor, now)
+                self.touch_task_for_document(db, task, key, actor, now)
             index_search_item(
                 db, 'documents', key, project, task['id'] if task else '', key, kind,
                 old['created_by'] if old else actor, now, title, content,
@@ -672,15 +672,26 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         )
         return prior
 
-    def touch_task_for_document(self, db: sqlite3.Connection, task: dict, project: str, actor: str, now: float) -> None:
-        if task['status']=='review' and self.may_reopen_review(db,task,actor):
+    def touch_task_for_document(self, db: sqlite3.Connection, task: dict, key: str, actor: str, now: float) -> None:
+        reopens = task['status']=='review' and self.may_reopen_review(db,task,actor)
+        if reopens and not self.revises_shown_proposal(db,task,key,actor):
             cleared = {'review_reason': None, 'review_question': None}
             self.change_status(db, task['id'], StatusChange('ready', actor, now, cleared))
-            self.event(db,task['id'],project,'updated',actor,json.dumps({'status':'ready'}))
+            self.event(db,task['id'],task['project_id'],'updated',actor,json.dumps({'status':'ready'}))
         else:
             db.execute(
                 'UPDATE tasks SET updated_at=?,updated_by=? WHERE id=?', (now, actor, task['id'])
             )
+
+    def revises_shown_proposal(self, db: sqlite3.Connection, task: dict, key: str, actor: str) -> bool:
+        if actor == HUMAN_ACTOR or task.get('review_reason') != PROPOSAL_REVIEW:
+            return False
+        decided = db.execute(
+            'SELECT action FROM document_reviews WHERE document_id=? ORDER BY id DESC LIMIT 1', (key,)
+        ).fetchone()
+        if decided and decided['action'] in ('approve', 'answer'):
+            return True
+        return db.execute(f'SELECT 1 FROM ({SUPERSEDED_SUBMISSIONS_SQL}) WHERE id=?', (key,)).fetchone() is not None
 
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor != HUMAN_ACTOR and task.get('review_reason') == 'decision':

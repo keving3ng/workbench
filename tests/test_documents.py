@@ -13,10 +13,8 @@ class DocumentWorkflow(unittest.TestCase):
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
-        self.task = self.store.create_task(
-            {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'},
-            'human',
-        )
+        planned = {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'}
+        self.task = self.store.create_task(planned, 'human')
 
     def tearDown(self) -> None:self.directory.cleanup()
 
@@ -25,15 +23,12 @@ class DocumentWorkflow(unittest.TestCase):
             'content': '# Recommendation\nUse local storage.', **kwargs}, 'writer')
 
     def decision(self, doc: dict, action: str, **kwargs) -> dict:
-        return self.store.review_document(
-            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': action, **kwargs}, 'human',
-            human=True
-        )
+        decided = {'version': doc['version'], 'revision': doc['revision'], 'action': action, **kwargs}
+        return self.store.review_document(doc['id'], decided, 'human', human=True)
 
     def test_work_types_and_pickup_filter(self) -> None:
-        proposal = self.store.create_task(
-            {'project_id': 'app', 'title': 'Propose', 'status': 'ready', 'work_type': 'proposal'}, 'human'
-        )
+        asked = {'project_id': 'app', 'title': 'Propose', 'status': 'ready', 'work_type': 'proposal'}
+        proposal = self.store.create_task(asked, 'human')
         self.assertEqual(self.task['work_type'],'planned')
         self.assertEqual(self.store.listing({'work_type':'proposal'})[0]['id'],proposal['id'])
         self.assertEqual(self.store.claim({'project_id':'app','work_type':'proposal'},'builder')['id'],proposal['id'])
@@ -42,11 +37,8 @@ class DocumentWorkflow(unittest.TestCase):
 
     def test_agent_submit_human_changes_and_revised_approval(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
-        doc = self.store.save_document(
-            {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First approach'},
-            'writer',
-            token=claim['claim_token'],
-        )
+        first = {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First approach'}
+        doc = self.store.save_document(first, 'writer', token=claim['claim_token'])
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit'},'writer',claim['claim_token'])
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review')
@@ -67,10 +59,8 @@ class DocumentWorkflow(unittest.TestCase):
             self.decision(submitted, 'approve')
         approved=self.decision(submitted2,'approve',feedback='Use this recommendation.')
         self.assertEqual(approved['status'],'approved')
-        self.assertEqual(
-            [r['content'] for r in approved['revisions']],
-            ['## Alternatives\nCompared storage quotas.', 'First approach'],
-        )
+        both = ['## Alternatives\nCompared storage quotas.', 'First approach']
+        self.assertEqual([r['content'] for r in approved['revisions']], both)
         self.assertTrue(any(r['action']=='request_changes' and r['revision']==1 for r in approved['reviews']))
         task=self.store.detail(self.task['id'])
         self.assertEqual(task['status'],'review')
@@ -78,19 +68,24 @@ class DocumentWorkflow(unittest.TestCase):
 
     def test_bench_273_another_agent_cannot_revise_a_document_in_review(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
-        doc = self.store.save_document(
-            {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First'}, 'writer',
-            token=claim['claim_token'],
-        )
-        submitted = self.store.review_document(
-            doc['id'], {'version': doc['version'], 'revision': 1, 'action': 'submit'}, 'writer', claim['claim_token']
-        )
+        proposal = {'task_id': self.task['id'], 'title': 'Cache proposal', 'content': 'First'}
+        doc = self.store.save_document(proposal, 'writer', token=claim['claim_token'])
+        send = {'version': doc['version'], 'revision': 1, 'action': 'submit'}
+        submitted = self.store.review_document(doc['id'], send, 'writer', claim['claim_token'])
         with self.assertRaises(Problem) as refused:
             self.store.save_document({'version': submitted['version'], 'content': 'Other'}, 'other', doc['id'])
         self.assertEqual(refused.exception.status, 409)
         self.assertEqual([len(item['documents']) for item in self.store.review_entries()], [1])
         revised = self.store.save_document({'version': submitted['version'], 'content': 'Second'}, 'writer', doc['id'])
-        self.assertEqual((revised['status'], self.store.detail(self.task['id'])['status']), ('draft', 'ready'))
+        self.assertEqual((revised['status'], self.store.detail(self.task['id'])['status']), ('draft', 'review'))
+        [shown] = self.store.review_entries()[0]['documents']
+        self.assertEqual((shown['revision'], shown['newer_draft']), (1, 2))
+        self.assertEqual(self.decision(shown, 'approve')['status'], 'draft')
+        newest = self.store.document_detail(doc['id'])
+        self.store.save_document({'version': newest['version'], 'content': 'Third'}, 'writer', doc['id'])
+        task = self.store.detail(self.task['id'])
+        closed = self.store.review_task(task['id'], {'version': task['version'], 'action': 'approve'}, 'human', True)
+        self.assertEqual((closed['status'], self.store.document_detail(doc['id'])['status']), ('done', 'draft'))
 
     def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()
@@ -98,11 +93,8 @@ class DocumentWorkflow(unittest.TestCase):
             task=self.store.detail(self.task['id'])
             self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
         approved=self.decision(self.decision(doc,'submit'),'approve')
-        revised = self.store.save_document(
-            {'version': approved['version'], 'title': 'Revised proposal', 'content': 'Different recommendation'},
-            'writer',
-            doc['id'],
-        )
+        change = {'version': approved['version'], 'title': 'Revised proposal', 'content': 'Different recommendation'}
+        revised = self.store.save_document(change, 'writer', doc['id'])
         self.assertEqual(revised['status'],'draft')
         self.assertEqual(self.store.detail(self.task['id'])['status'],'review')
         self.assertEqual(revised['reviews'][-1]['revision'],1)
@@ -133,16 +125,13 @@ class DocumentWorkflow(unittest.TestCase):
         changed=self.decision(submitted,'request_changes',feedback='Needs evidence')
         claim=self.store.claim({'project_id':'app'},'writer')
         with self.assertRaises(Problem):
-            self.store.save_document(
-                {'version': changed['version'], 'title': 'Hijack', 'content': 'Bad'}, 'other', doc['id']
-            )
+            hijack = {'version': changed['version'], 'title': 'Hijack', 'content': 'Bad'}
+            self.store.save_document(hijack, 'other', doc['id'])
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET claim_until=0 WHERE id=?', (self.task['id'],))
         with self.assertRaises(Problem):
-            self.store.save_document(
-                {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'}, 'writer', doc['id'],
-                claim['claim_token']
-            )
+            stale = {'version': changed['version'], 'title': 'Late write', 'content': 'Stale'}
+            self.store.save_document(stale, 'writer', doc['id'], claim['claim_token'])
 
     def test_document_filters(self) -> None:
         doc=self.create()
@@ -152,18 +141,13 @@ class DocumentWorkflow(unittest.TestCase):
         self.assertNotIn('content',listing[0])
 
     def test_bughunt_investigation_closed_by_its_document_is_searchable_by_result(self) -> None:
-        research = self.store.create_task(
-            {'project_id': 'app', 'title': 'Compare queues', 'status': 'ready', 'work_type': 'research'}, 'human'
-        )
+        asked = {'project_id': 'app', 'title': 'Compare queues', 'status': 'ready', 'work_type': 'research'}
+        research = self.store.create_task(asked, 'human')
         claimed = self.store.claim({}, 'writer', research['id'])
-        doc = self.store.save_document(
-            {'task_id': research['id'], 'title': 'Queue notes', 'content': 'Findings', 'kind': 'research'},
-            'writer', token=claimed['claim_token'],
-        )
-        self.store.review_document(
-            doc['id'], {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'},
-            'writer', claimed['claim_token'],
-        )
+        notes = {'task_id': research['id'], 'title': 'Queue notes', 'content': 'Findings', 'kind': 'research'}
+        doc = self.store.save_document(notes, 'writer', token=claimed['claim_token'])
+        send = {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit'}
+        self.store.review_document(doc['id'], send, 'writer', claimed['claim_token'])
         closed = self.store.detail(research['id'])
         self.assertEqual(closed['status'], 'done')
         found = self.store.search_content({'q': closed['result'], 'kind': 'tasks'})['items']

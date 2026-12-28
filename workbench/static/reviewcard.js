@@ -63,7 +63,7 @@
 
     function otherDrafts(drafts, rest) {
       if (!drafts.length) return;
-      rest.push(el('p', 'Added after this question was asked, not part of this approval', 'review-notice'));
+      rest.push(el('p', 'Other drafts, not part of this approval', 'review-notice'));
       drafts.forEach(draft => {
         const link = el('button', `${draft.title} · ${draft.created_by}`, 'task-document');
         link.onclick = () => deps.openDocument(draft);

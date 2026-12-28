@@ -19,10 +19,15 @@ class DraftDocumentReviewBench112(unittest.TestCase):
         lesson = {'task_id': self.task_id, 'kind': 'memory', 'title': 'Lesson', 'content': 'A durable fact.'}
         return self.store.save_document(lesson, 'writer', token=self.token)
 
-    def move_to_review(self) -> dict:
+    def move_to_review(self, review_reason: str = 'decision', actor: str = 'writer') -> dict:
         ask = {'version': self.store.detail(self.task_id)['version'], 'status': 'review', 'result': 'Done. Evidence.',
-               'review_reason': 'decision', 'reason': 'Merge it?'}
-        return self.store.update_task(self.task_id, ask, 'writer', self.token)
+               'review_reason': review_reason, 'reason': 'Merge it?'}
+        return self.store.update_task(self.task_id, ask, actor, self.token if actor == 'writer' else '')
+
+    def security_ticket(self) -> dict:
+        ticket = {'project_id': 'app', 'title': 'Harden', 'status': 'ready', 'labels': ['security']}
+        self.task_id = self.store.create_task(ticket, 'human')['id']
+        return {'task_id': self.task_id, 'title': 'Notes', 'content': 'Spare.'}
 
     def review(self, doc: dict, action: str, actor: str = 'human') -> dict:
         decision = {'version': doc['version'], 'revision': doc['revision'], 'action': action, 'feedback': 'Later'}
@@ -33,19 +38,26 @@ class DraftDocumentReviewBench112(unittest.TestCase):
         approval = {'version': self.store.detail(self.task_id)['version'], 'action': action, 'feedback': 'Ask first'}
         return self.store.review_task(self.task_id, approval, 'human', True)
 
-    def test_review_and_publish_are_refused_while_a_document_is_still_a_draft(self) -> None:
-        doc=self.draft_memory()
-        self.assertRaisesRegex(Problem, f"submit_document on {doc['id']}", self.move_to_review)
-        self.assertRaisesRegex(Problem, 'submit_document', self.review, doc, 'publish', 'writer')
-        self.assertEqual(self.store.detail(self.task_id)['status'],'in_progress')
-
-    def test_review_queue_lists_drafts_and_the_human_can_submit_then_approve(self) -> None:
+    def test_drafts_block_until_submitted_and_spare_ones_stay_listed_outside_approval(self) -> None:
         first, stray = self.draft_memory(), self.draft_memory()
+        self.assertRaisesRegex(Problem, f"submit_document on .*{stray['id']}", self.move_to_review)
+        self.assertRaisesRegex(Problem, 'submit_document', self.review, first, 'publish', 'writer')
+        self.assertEqual(self.store.detail(self.task_id)['status'],'in_progress')
         self.review(self.review(first, 'submit', 'writer'), 'approve')
         self.assertEqual([draft['id'] for draft in self.store.review_queue()[0]['drafts']],[stray['id']])
         self.assertRaises(Problem, self.approve_task)
         self.review(self.review(stray,'submit'),'approve')
         self.assertEqual(self.approve_task()['status'],'done')
+        spare=self.store.save_document(self.security_ticket(), 'other')['id']
+        self.token=self.store.claim({},'writer',self.task_id)['claim_token']
+        self.move_to_review('security_close')
+        self.assertEqual([draft['id'] for draft in self.store.review_queue()[0]['other_drafts']],[spare])
+        self.assertEqual(self.approve_task()['status'],'done')
+        self.assertEqual(self.store.document_detail(spare)['status'],'draft')
+        work=self.security_ticket()
+        self.move_to_review('security_close', 'solo')
+        self.store.save_document(work, 'solo')
+        self.assertRaises(Problem, self.approve_task)
 
     def test_bench_391_drafts_added_after_the_question_neither_hold_nor_join_the_approval(self) -> None:
         def save(actor: str, key: str | None = None, **fields: object) -> dict:
@@ -53,11 +65,12 @@ class DraftDocumentReviewBench112(unittest.TestCase):
             return self.store.save_document({'content': 'Later.', **new, **fields}, actor, key)
         shown = self.review(self.review(self.draft_memory(), 'submit', 'writer'), 'reject')
         self.approve_task('request_changes')
+        early = save('other')['id']
         self.token = self.store.claim({}, 'writer', self.task_id)['claim_token']
         self.move_to_review()
         self.token = ''
         sent = self.review(save('writer'), 'submit', 'writer')
-        late = {save('writer', shown['id'], version=shown['version'])['id'], save('other')['id'], sent['id']}
+        late = {early, save('writer', shown['id'], version=shown['version'])['id'], save('other')['id'], sent['id']}
         self.assertRaises(Problem, self.approve_task)
         edited = save('writer', sent['id'], version=sent['version'], title='Edited')
         self.assertRaises(Problem, self.approve_task)

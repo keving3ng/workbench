@@ -147,11 +147,12 @@ from workbench.progress import LANDED_STATES, readable_landed
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
-    LATE_DRAFTS_SQL,
+    ASIDE_DRAFTS_SQL,
     LEAVE_FOR_KEVIN,
     PROPOSAL_REVIEW,
     REVIEW_EXIT_ACTIONS,
     SECURITY_CLOSE,
+    SPARE_DRAFTS_SQL,
     USER_OWNERS,
     TaskChange,
     action_item,
@@ -3092,10 +3093,14 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 },
             ) from error
 
-    def require_no_draft_documents(self, db: sqlite3.Connection, key: str) -> None:
+    def require_no_draft_documents(self, db: sqlite3.Connection, key: str, actor: str) -> None:
         drafts = [
             row['id']
-            for row in db.execute("SELECT id FROM documents WHERE task_id=? AND status='draft' ORDER BY id", (key,))
+            for row in db.execute(
+                f"SELECT id FROM documents WHERE task_id=? AND status='draft' AND (id NOT IN ({SPARE_DRAFTS_SQL}) "
+                'OR id IN (SELECT document_id FROM document_revisions WHERE actor=?)) ORDER BY id',
+                (key, actor),
+            )
         ]
         require(
             not drafts,
@@ -3216,7 +3221,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'review_reason applies only when a task moves to review',
         )
         if entering_review:
-            self.require_no_draft_documents(db,key)
+            self.require_no_draft_documents(db,key,actor)
         self.require_human_to_loosen_review(old,values,actor)
         require(
             actor==HUMAN_ACTOR or is_investigation(old) or not is_investigation(values),
@@ -3866,7 +3871,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 require(
                     not db.execute(
                         "SELECT 1 FROM documents WHERE task_id=? AND status IN ('draft','in_review',"
-                        f"'changes_requested') AND id NOT IN ({LATE_DRAFTS_SQL})",
+                        f"'changes_requested') AND id NOT IN ({ASIDE_DRAFTS_SQL})",
                         (key,),
                     ).fetchone(),
                     'Review or request changes on every attached document first',
@@ -3882,7 +3887,7 @@ ORDER BY e.id DESC LIMIT ?""",
                 result=old['result']
             left_out=[
                 dict(row) for row in db.execute(
-                    f'SELECT id AS document_id,revision FROM documents WHERE task_id=? AND id IN ({LATE_DRAFTS_SQL})',
+                    f'SELECT id AS document_id,revision FROM documents WHERE task_id=? AND id IN ({ASIDE_DRAFTS_SQL})',
                     (key,),
                 )
             ]

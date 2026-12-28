@@ -20,13 +20,13 @@ ROUTINE_DOCUMENT_KINDS = ('proposal', 'research')
 REVIEW_LIMIT = 5
 STALE_SUBMITTER_SECONDS = 24 * 3600
 UNKNOWN_SUBMITTERS = ('', 'unknown')
-DRAFTS_IN_DECISION_SQL = (
+DRAFTS_IN_QUESTION_SQL = (
     "FROM documents d JOIN tasks t ON t.id=d.task_id LEFT JOIN document_reviews r ON r.id="
     "(SELECT max(id) FROM document_reviews WHERE document_id=d.id) "
-    "WHERE d.status='draft' AND t.status='review' AND t.review_reason='decision' "
+    "WHERE d.status='draft' AND t.status='review' AND t.review_reason IN ('decision','proposal_review') "
 )
 SUPERSEDED_SUBMISSIONS_SQL = (
-    f"SELECT d.id,r.revision {DRAFTS_IN_DECISION_SQL} AND r.action='submit' AND NOT EXISTS ("
+    f"SELECT d.id,r.revision {DRAFTS_IN_QUESTION_SQL} AND r.action='submit' AND NOT EXISTS ("
     "SELECT 1 FROM events w WHERE w.task_id=t.id AND w.kind='document_revised' AND CASE WHEN json_valid(w.body) THEN "
     "json_extract(w.body,'$.document_id')=d.id AND json_extract(w.body,'$.revision')=r.revision+1 "
     "AND json_extract(w.body,'$.revised_from')!='in_review' END)"
@@ -43,13 +43,23 @@ SENT_TO_KEVIN_SQL = (
     "AND coalesce(json_extract(w.body,'$.revised_from'),'in_review')='in_review' END))"
 )
 LATE_DRAFTS_SQL = (
-    f"SELECT d.id {DRAFTS_IN_DECISION_SQL} AND coalesce(r.action,'')!='request_changes' "
+    f"SELECT d.id {DRAFTS_IN_QUESTION_SQL} AND coalesce(r.action,'')!='request_changes' "
+    "AND (t.review_reason='decision' OR r.action IN ('approve','answer')) "
     f"AND d.id NOT IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL})) "
     "AND (SELECT max(asked.id) FROM events asked WHERE asked.task_id=t.id AND asked.kind='updated' "
     "AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END='review') < "
     "(SELECT max(w.id) FROM events w WHERE w.task_id=t.id AND w.kind IN ('document_created','document_revised') "
     "AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id') END=d.id)"
 )
+SPARE_DRAFTS_SQL = (
+    "SELECT u.id FROM documents u WHERE u.status='draft' "
+    'AND NOT EXISTS (SELECT 1 FROM document_reviews x WHERE x.document_id=u.id) '
+    'AND NOT EXISTS (SELECT 1 FROM document_revisions v JOIN events e ON e.task_id=u.task_id '
+    "AND v.actor=CASE e.kind WHEN 'claim_transferred' THEN json_extract(e.body,'$.new_owner') ELSE e.actor END "
+    "WHERE v.document_id=u.id AND (e.kind IN ('claim','claim_recovered','claim_resumed','claim_transferred') "
+    "OR (e.kind='updated' AND CASE WHEN json_valid(e.body) THEN json_extract(e.body,'$.status') END='review')))"
+)
+ASIDE_DRAFTS_SQL = f'{LATE_DRAFTS_SQL} UNION {SPARE_DRAFTS_SQL}'
 TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
 USER_OWNERS = ('user', 'shared')
 REVIEW_EXITS = (
