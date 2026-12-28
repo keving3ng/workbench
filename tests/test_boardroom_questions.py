@@ -53,6 +53,13 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(self.confirm(ask['id'])['body']['decision'], 'confirm')
         self.assertEqual(self.open_ids(), [ask['id']])
 
+    def test_bench_309_filing_drops_the_pending_label_since_no_agent_can_write_after_it(self) -> None:
+        self.new_ticket()
+        labelled = {'version': self.claim['version'], 'labels': ['ui', 'question-pending']}
+        self.store.update_task(self.ticket['id'], labelled, 'worker', self.claim['claim_token'])
+        self.file(self.body())
+        self.assertEqual(self.store.detail(self.ticket['id'])['labels'], ['ui'])
+
     def test_bench_309_an_option_keeps_only_the_effect_it_states(self) -> None:
         ask = self.file(self.body(options=[{'label': 'Go', 'effect': 'proceed'}, {'label': 'Wait'}]))
         self.assertEqual([option.get('effect') for option in ask['body']['options']], ['proceed', None])

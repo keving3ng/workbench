@@ -376,6 +376,7 @@ def interruption_reason(task: dict, last_activity: float, last_progress: float, 
     return 'no_progress'
 RELEASE_STATUSES = ('ready', 'blocked')
 CLAIM_EXPIRED_REQUEUED = 'claim_expired_requeued'
+QUESTION_PENDING_LABEL = 'question-pending'
 SWEEP_ACTOR = 'lease-sweep'
 LEASE_REQUEUE_GRACE_SECONDS = 2 * 3600
 BLOCK_EXPIRED = 'block_expired'
@@ -1472,9 +1473,9 @@ e.kind='completed_at_unknown')""").fetchall():
     def lift_kevin_hold(self, data: dict, actor: str) -> dict:
         with self.transaction() as db:
             task = self.task(db, string(data, 'task_id', required=True, limit=100).upper())
+            require_current_version(data.get('version'), task['version'])
             if not task['kevin_hold']:
                 return task
-            require_current_version(data.get('version'), task['version'])
             now = time.time()
             db.execute(
                 'UPDATE tasks SET kevin_hold=NULL,version=version+1,updated_at=?,updated_by=? WHERE id=?',
@@ -1614,6 +1615,9 @@ e.kind='completed_at_unknown')""").fetchall():
         self.event(db, task_id, project, 'comment', actor, f"Question {ask_id} declined: {decline['reason']}")
 
     def block_ticket_for_question(self, db: sqlite3.Connection, task_id: str, ask_id: str, actor: str) -> None:
+        labels = self.task(db, task_id)['labels']
+        kept = [label for label in labels if label != QUESTION_PENDING_LABEL]
+        db.execute('UPDATE tasks SET labels=? WHERE id=?', (json.dumps(kept), task_id))
         self.set_question_blocker(
             db, task_id, ask_id, ('agent', f'Waiting for a second agent to confirm question {ask_id}'), actor,
         )

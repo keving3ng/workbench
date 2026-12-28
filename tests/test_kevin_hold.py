@@ -50,6 +50,13 @@ class KevinHoldEnforcement(unittest.TestCase):
         self.update(task, title='Renamed', kevin_hold=None)
         self.assert_held(task)
 
+    def test_bench_309_a_lift_from_a_stale_read_is_refused_even_on_a_ticket_never_held(self) -> None:
+        task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'human')
+        for stale in (self.held(), task):
+            with self.subTest(stale['id']), self.assertRaises(Problem) as refused:
+                self.store.lift_kevin_hold({'task_id': stale['id'], 'version': stale['version'] - 1}, 'bullpen')
+            self.assertEqual(refused.exception.status, 409)
+
     def test_bench_309_sweeps_leave_a_held_ticket_alone(self) -> None:
         prerequisite = self.store.create_task({'project_id': 'app', 'title': 'First'}, 'human')
         task = self.held(depends_on=[prerequisite['id']])
