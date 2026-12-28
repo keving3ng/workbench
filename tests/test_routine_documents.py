@@ -118,8 +118,10 @@ class DocumentsSentToKevin(unittest.TestCase):
     def test_bench_392_publish_cannot_replace_a_document_sent_to_kevin(self) -> None:
         doc=self.store.save_document({'project_id':'app','title':'Notes','content':'v1','kind':'document'},'writer')
         sent=self.act(self.revise(doc,'v2'),'submit')
+        draft=self.revise(sent,'v3')
         with self.assertRaisesRegex(Problem,'without routine'):
-            self.act(self.revise(sent,'v3'),'publish')
+            self.act(draft,'publish')
+        self.assertEqual(self.act(draft,'publish','human')['status'],'published')
 
     def test_bench_392_a_routine_document_can_be_revised_and_published_again(self) -> None:
         doc=self.store.save_document({'project_id':'app','title':'Findings','content':'v1','kind':'research'},'writer')

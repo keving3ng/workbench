@@ -794,9 +794,11 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         require_current_revision(data, doc)
         return doc
 
-    def refuse_publishing_what_kevin_was_sent(self, db: sqlite3.Connection, key: str, status: str) -> None:
+    def refuse_agent_publishing_what_kevin_was_sent(
+            self, db: sqlite3.Connection, key: str, status: str, human: bool
+    ) -> None:
         require(
-            status != 'published' or not db.execute(SENT_TO_KEVIN_SQL, (key,)).fetchone(),
+            human or status != 'published' or not db.execute(SENT_TO_KEVIN_SQL, (key,)).fetchone(),
             'Kevin was already asked to review this document, so no revision of it can be published '
             'without them. Call submit_document without routine to send this revision to Kevin',
             409,
@@ -843,7 +845,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
                 )
                 answers=review_answers(asked,data.get('answers'),complete=action in ('approve','answer'))
                 status={'approve':'approved','answer':'answered','request_changes':'changes_requested','reject':'rejected'}[action]
-            self.refuse_publishing_what_kevin_was_sent(db, doc['id'], status)
+            self.refuse_agent_publishing_what_kevin_was_sent(db, doc['id'], status, human)
             now=time.time()
             db.execute(
                 'UPDATE documents SET status=CASE WHEN revision>? THEN status ELSE ? END,version=version+1,'
