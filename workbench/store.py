@@ -2423,7 +2423,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if owner not in ('agent', 'dependency_owner') or (owner == 'agent' and blocker.get('check_after')):
             return
         dep = self.task(db, named)
-        require(dep['status'] not in TERMINAL,
+        never_ends = dep['status'] == 'done' or (dep['status'] == 'cancelled' and blocker['cause'] == 'dependency')
+        require(not never_ends,
                 f"Cannot block {key} on {dep['id']}: it is already {dep['status']}, so nothing would end the wait. "
                 'Continue the work, or name what is still open.', 409)
 
