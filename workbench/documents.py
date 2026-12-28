@@ -241,6 +241,12 @@ def without_revision_text(document: dict) -> dict:
     return {**document, 'revisions': summaries, 'revision_count': len(summaries)}
 
 
+def routine_keeps_wait(task: dict, action: str) -> bool:
+    if action != ROUTINE_SUBMIT:
+        return False
+    return task['status'] == 'needs_spec' or waits_on_kevin(task, parked_counts=True)
+
+
 class Documents:
     def document(self, db: sqlite3.Connection, key: str, history: bool = False) -> dict:
         found = self.documents_by_id(db, [key.upper()], history)
@@ -691,12 +697,10 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
     def move_task_with_document(self, db: sqlite3.Connection, task: dict, doc: dict, action: str, actor: str) -> None:
         if task['status']=='done' and action!='request_changes':
             return
-        if is_held(db, task['id']):
+        if is_held(db, task['id']) or routine_keeps_wait(task, action):
             return
         if task['status']=='done':
             self._require_reopen_allowed(db, task)
-        if action==ROUTINE_SUBMIT and (task['status']=='needs_spec' or waits_on_kevin(task, parked_counts=True)):
-            return
         working=task['status']=='in_progress' or task['claim_active']
         if action not in SUBMIT_ACTIONS and (task['status']=='cancelled' or working):
             return
