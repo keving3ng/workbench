@@ -122,12 +122,12 @@ class DocumentsSentToKevin(unittest.TestCase):
         with self.assertRaisesRegex(Problem,'without routine'):
             self.act(draft,'publish')
         self.assertEqual(self.act(draft,'publish','human')['status'],'published')
+        self.assertEqual(self.revise(draft,'v4',kind='memory')['status'],'draft')
 
     def test_bench_392_a_routine_document_can_be_revised_and_published_again(self) -> None:
         doc=self.store.save_document({'project_id':'app','title':'Findings','content':'v1','kind':'research'},'writer')
         published=self.act(doc,'submit',routine=True)
-        again=self.act(self.revise(published,'v2'),'submit',routine=True)
-        self.assertEqual(again['status'],'published')
+        self.assertEqual(self.act(self.revise(published,'v2'),'submit',routine=True)['status'],'published')
 
     def test_bench_392_the_review_card_keeps_the_kind_kevin_was_sent(self) -> None:
         _,sent=self.asked_about('proposal')

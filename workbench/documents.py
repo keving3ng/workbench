@@ -593,6 +593,7 @@ class Documents:
                 or (old and old['status'] == 'published' and kind not in ('memory', incidents.KIND))
                 else 'published'
             )
+            status = self.draft_if_kevin_was_sent_it(db, key, status, actor)
             if old:
                 require(
                     any(values.get(k) != old[k] for k in ('title', 'content', 'kind', 'source')),
@@ -794,11 +795,20 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
         require_current_revision(data, doc)
         return doc
 
+    def draft_if_kevin_was_sent_it(self, db: sqlite3.Connection, key: str, status: str, actor: str) -> str:
+        if actor != HUMAN_ACTOR and self.publishes_what_kevin_was_sent(db, key, status):
+            return 'draft'
+        return status
+
+    @staticmethod
+    def publishes_what_kevin_was_sent(db: sqlite3.Connection, key: str, status: str) -> bool:
+        return status == 'published' and db.execute(SENT_TO_KEVIN_SQL, (key,)).fetchone() is not None
+
     def refuse_agent_publishing_what_kevin_was_sent(
             self, db: sqlite3.Connection, key: str, status: str, human: bool
     ) -> None:
         require(
-            human or status != 'published' or not db.execute(SENT_TO_KEVIN_SQL, (key,)).fetchone(),
+            human or not self.publishes_what_kevin_was_sent(db, key, status),
             'Kevin was already asked to review this document, so no revision of it can be published '
             'without them. Call submit_document without routine to send this revision to Kevin',
             409,

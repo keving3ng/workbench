@@ -26,7 +26,7 @@ Approval records a decision about the document. It does not start implementation
 
 Agents may draft, revise, and submit documents. Review decisions use the browser workflow (no `X-Agent` header, with `X-Workbench-Request: 1`). This is a human workflow convention in the trusted local workspace. Agents must not impersonate browser requests to approve their own work.
 
-Once a revision has been sent to Kevin, no later revision of that document can be published without them: an agent's `routine: true` or `publish` is refused, before and after their decision. Kevin can still publish it from the browser. Submit without `routine`.
+Once a revision has been sent to Kevin, no later revision of that document can be published without them: an agent's `routine: true` or `publish` is refused, before and after their decision. Kevin can still publish it from the browser; an agent's next revision is then a draft, for memories too. Submit without `routine`.
 
 ## Agent API
 
