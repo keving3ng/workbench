@@ -202,6 +202,23 @@ class CredentialsBench85(unittest.TestCase):
             self.assertEqual(status, 201)
             self.assertEqual(task['created_by'], 'claude-mac')
             self.assertTrue(self.call('GET', '/api/tasks/' + task['id'])[2]['created_by_authenticated'])
+        self.use_mode('off')
+        signed_in, unsigned = self.bearer(token, 'claude-mac'), {'X-Agent': 'claude-mac'}
+        for headers, expected in ((signed_in, True), (unsigned, False)):
+            claims = ('/api/tasks/{}/claim', '/api/claim-next', '/api/tasks/next')
+            for path, body in zip(claims, ({}, {'project_id': 'tst'}, {'project_id': 'tst'}), strict=True):
+                with self.subTest(path=path, signed_in=expected):
+                    task_id = self.create(signed_in)[2]['id']
+                    claimed = self.call('POST', path.format(task_id), body, auth=False, extra=headers)[2]
+                    claimed = claimed.get('next_task', claimed)
+                    read = self.call('GET', '/api/tasks/' + claimed['id'])[2]
+                    self.assertIs(read['claim_owner_authenticated'], expected)
+                    released = self.call(
+                        'POST', f"/api/tasks/{claimed['id']}/release", {}, auth=False,
+                        extra={**headers, 'X-Claim-Token': claimed['claim_token']})[2]
+                    self.assertIs(released['claim_owner_authenticated'], False)
+                    self.call('PATCH', '/api/tasks/' + claimed['id'],
+                              {'version': released['version'], 'status': 'cancelled'}, auth=False, extra=signed_in)
 
     def run_wb(self, home: str, credential: str, argv: list[str]) -> tuple[str, str]:
         def forward(req: object, _timeout: float) -> io.BytesIO:

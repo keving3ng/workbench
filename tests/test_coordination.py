@@ -410,7 +410,9 @@ class Coordination(unittest.TestCase):
         ticket=self.task()
         with sqlite3.connect(self.store.path) as db:
             db.execute('ALTER TABLE tasks DROP COLUMN updated_by')
+            db.execute('ALTER TABLE tasks DROP COLUMN claim_owner_authenticated')
         migrated=Store(self.store.path)
+        self.assertIs(migrated.detail(ticket['id'])['claim_owner_authenticated'], False)
         self.assertIsNone(migrated.detail(ticket['id'])['updated_by'])
         migrated.update_task(ticket['id'],{'version':ticket['version'],'title':'Renamed'},'kevin','')
         self.assertEqual(migrated.detail(ticket['id'])['updated_by'],'kevin')

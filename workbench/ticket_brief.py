@@ -245,6 +245,7 @@ def metadata(view: View, state: str) -> dict:
         'labels': task['labels'],
         'work_category': task.get('work_category'),
         'claim_owner': task['claim_owner'] if task.get('claim_active') else None,
+        'claim_owner_authenticated': task['claim_owner_authenticated'] if task.get('claim_active') else None,
         'parent_id': task.get('parent_id'),
         'milestone_id': task.get('effective_milestone_id'),
         'open_subtickets': [child['id'] for child in task['children'] if child['status'] not in FINISHED],

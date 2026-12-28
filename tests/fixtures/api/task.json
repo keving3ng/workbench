@@ -9,6 +9,7 @@
   "children": [],
   "claim_active": false,
   "claim_owner": null,
+  "claim_owner_authenticated": false,
   "claim_until": null,
   "completed_at": null,
   "complexity": null,

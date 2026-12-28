@@ -234,6 +234,7 @@ MODEL_SELECTION_FIELDS = ('complexity', 'separate_plan', 'planning_model', 'impl
 CANCELLATION_RESOLUTIONS = ('wont_do', 'cancelled', 'duplicate', 'superseded', 'requester_withdrew')
 
 SETTLE_OPEN_QUESTION = 'settle_open_question'
+CLAIM_AUTHENTICATED = 'claim_authenticated'
 
 
 @dataclass(frozen=True)
@@ -400,6 +401,7 @@ TASK_SUMMARY_FIELDS = (
     'created_by',
     'created_at',
     'created_by_authenticated',
+    'claim_owner_authenticated',
     'text_edited_by',
     'text_edited_by_authenticated',
 )
@@ -712,6 +714,7 @@ class ClaimRequest:
     ttl: int
     new_owner: str = ''
     skipped_claim: str = ''
+    authenticated: bool = False
 
 
 class Connection(sqlite3.Connection):
@@ -750,11 +753,16 @@ def ticket_score(item: dict) -> float | None:
     return round(impact * confidence / 100 / complexity, 4)
 
 
+def signed_in_claim(task: dict) -> bool:
+    return bool(task.get('claim_owner') and task.get('claim_owner_authenticated'))
+
+
 def decoded_task(row: sqlite3.Row) -> dict:
     item = dict(row)
     item.pop('idempotency_key')
     item.pop('claim_token')
     item['created_by_authenticated'] = bool(item.get('created_by_authenticated'))
+    item['claim_owner_authenticated'] = signed_in_claim(item)
     flag = item.get('text_edited_by_authenticated')
     item['text_edited_by_authenticated'] = None if flag is None else bool(flag)
     item.setdefault('completed_at',None)
@@ -1255,6 +1263,8 @@ e.kind='completed_at_unknown')""").fetchall():
     def migrate_credentials(self, db: sqlite3.Connection) -> None:
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
+        if 'claim_owner_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
+            db.execute('ALTER TABLE tasks ADD COLUMN claim_owner_authenticated INTEGER')
         if 'updated_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN updated_by TEXT')
         if 'text_edited_by' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
@@ -2194,6 +2204,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             task['labels'] = json.loads(task['labels'])
             task['score'] = ticket_score(task)
             task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
+            task['claim_owner_authenticated'] = signed_in_claim(task)
             flag = task.get('text_edited_by_authenticated')
             task['text_edited_by_authenticated'] = None if flag is None else bool(flag)
             for field in ('blocker', 'cancellation', 'waiting'):
@@ -3705,11 +3716,14 @@ ORDER BY e.id DESC LIMIT ?""",
     ) -> dict:
         work_type = data.get('work_type')
         require_optional_choice(work_type, WORK_TYPES, 'work_type')
+        authenticated = data.get(CLAIM_AUTHENTICATED) is True
+        data = {name: value for name, value in data.items() if name != CLAIM_AUTHENTICATED}
         ttl = data.get('lease_seconds',1800)
         require(type(ttl) is int and MIN_LEASE_SECONDS <= ttl <= MAX_LEASE_SECONDS, 'lease_seconds must be 60–86400')
         warnings = self.gate('release', key, data, actor) if action == 'release' else []
         with self.transaction() as db:
             req = ClaimRequest(data, actor, token, action, time.time(), ttl)
+            req.authenticated = authenticated
             if not key:
                 key = self._claim_next_key(db, req, work_type)
             task = self.task(db,key)
@@ -3902,14 +3916,17 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
                 wait_graph.refuse_cycle(db, [key], f'Cannot block {key}: ')
         elif req.action=='transfer':
             req.token = secrets.token_urlsafe(32)
-            self._hold_claim(db, key, req, 1)
+            self._hold_claim(db, key, req, 1, {'claim_owner_authenticated': 0})
         else:
             req.token = req.token if req.action=='heartbeat' else secrets.token_urlsafe(32)
             version_step = 0 if req.action=='heartbeat' else 1
-            self._hold_claim(db, key, req, version_step)
+            identity = {} if req.action == 'heartbeat' else {'claim_owner_authenticated': int(req.authenticated)}
+            self._hold_claim(db, key, req, version_step, identity)
 
-    def _hold_claim(self, db: sqlite3.Connection, key: str, req: ClaimRequest, version_step: int) -> None:
-        claim = {'claim_owner': req.new_owner, 'claim_token': req.token, 'claim_until': req.now + req.ttl}
+    def _hold_claim(
+        self, db: sqlite3.Connection, key: str, req: ClaimRequest, version_step: int, identity: dict[str, int]
+    ) -> None:
+        claim = {'claim_owner': req.new_owner, 'claim_token': req.token, 'claim_until': req.now + req.ttl, **identity}
         self.change_status(db, key, StatusChange('in_progress', req.actor, req.now, claim, version_step))
 
     def _claim_release(self, db: sqlite3.Connection, key: str, req: ClaimRequest) -> None:
@@ -3993,7 +4010,7 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))'''
 
             next_task_result = None
             if row is not None:
-                next_task_result = self._next_start(db, row[0], actor, now, ttl)
+                next_task_result = self._next_start(db, row[0], ClaimRequest(data, actor, None, 'claim', now, ttl))
 
         if data.get('view') == 'brief':
             completed_task = completed_task and {k: completed_task[k] for k in ('id', 'status', 'version')}
@@ -4087,17 +4104,20 @@ d.task_id=t.id AND dep.status NOT IN ('done','cancelled'))
         sql += f' ORDER BY priority, {SCORE_ORDER_SQL}, created_at, id LIMIT 1'
         return sql, args
 
-    def _next_start(self, db: sqlite3.Connection, next_id: str, actor: str, now: float, ttl: int) -> dict:
+    def _next_start(self, db: sqlite3.Connection, next_id: str, req: ClaimRequest) -> dict:
         self.refuse_while_question_open(db, next_id)
         previous = self.task(db, next_id)
         token = secrets.token_urlsafe(32)
-        claim = {'claim_owner': actor, 'claim_token': token, 'claim_until': now + ttl}
-        self.change_status(db, next_id, StatusChange('in_progress', actor, now, claim))
+        until = req.now + req.ttl
+        signed_in = int(req.data.get(CLAIM_AUTHENTICATED) is True)
+        claim = {'claim_owner': req.actor, 'claim_token': token, 'claim_until': until,
+                 'claim_owner_authenticated': signed_in}
+        self.change_status(db, next_id, StatusChange('in_progress', req.actor, req.now, claim))
         task = self.task(db, next_id)
-        self.record_next_task_claim(db, previous, actor)
+        self.record_next_task_claim(db, previous, req.actor)
         task['claim_token'] = token
-        task['claim_until'] = now + ttl
-        task['lease_seconds'] = ttl
+        task['claim_until'] = until
+        task['lease_seconds'] = req.ttl
         task['documents'] = self.document_summaries(db, next_id)
         task['project'] = self.project(db, task['project_id'])
         return task

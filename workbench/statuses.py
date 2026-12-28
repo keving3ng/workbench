@@ -30,7 +30,7 @@ def released_claim(status: str) -> tuple[str, ...]:
         return ()
     if status == 'done':
         return ('claim_token', 'claim_until')
-    return ('claim_owner', 'claim_token', 'claim_until')
+    return ('claim_owner', 'claim_owner_authenticated', 'claim_token', 'claim_until')
 
 def status_columns(old_status: str, old_completed_at: float | None, change: StatusChange) -> dict[str, object]:
     voided = list(released_claim(change.status))

@@ -29,7 +29,7 @@ from workbench.restarts import days_of
 from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.spend import SPEND_REPORTER
 from workbench.statuses import STATES
-from workbench.store import CANCELLATION_RESOLUTIONS, SETTLE_OPEN_QUESTION
+from workbench.store import CANCELLATION_RESOLUTIONS, CLAIM_AUTHENTICATED, SETTLE_OPEN_QUESTION
 from workbench.ticket_brief import ReadOptions
 from workbench.usage_rows import BODY_LIMIT as USAGE_BODY_LIMIT
 from workbench.waiting import wait_for_work
@@ -501,12 +501,16 @@ def batch_create_tasks(c: RouteContext) -> Response:
     return created(c.store.batch_create_tasks(c.body(), c.actor, c.token, authenticated=c.authenticated))
 
 
+def claim_body(c: RouteContext) -> dict:
+    return {**c.body(), CLAIM_AUTHENTICATED: c.authenticated}
+
+
 def claim_next(c: RouteContext) -> Response:
-    return ok(c.store.claim(c.body(), c.actor))
+    return ok(c.store.claim(claim_body(c), c.actor))
 
 
 def next_task(c: RouteContext) -> Response:
-    return ok(c.store.next_task(c.body(), c.actor))
+    return ok(c.store.next_task(claim_body(c), c.actor))
 
 
 def wait_for_tasks(c: RouteContext) -> Response:
@@ -767,7 +771,7 @@ def comment(c: RouteContext) -> Response:
 
 def claim_action(action: str) -> Callable[[RouteContext], Response]:
     def handler(c: RouteContext) -> Response:
-        return ok(c.store.claim(c.body(), c.actor, c.params['id'], c.token, action))
+        return ok(c.store.claim(claim_body(c), c.actor, c.params['id'], c.token, action))
     handler.__name__ = f'{action}_task'
     return handler
 
