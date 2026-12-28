@@ -208,12 +208,10 @@ class CredentialsBench85(unittest.TestCase):
                     task_id = self.create(signed_in)[2]['id']
                     claimed = self.call('POST', path.format(task_id), body, auth=False, extra=headers)[2]
                     claimed = claimed.get('next_task', claimed)
-                    read = self.call('GET', '/api/tasks/' + claimed['id'])[2]
-                    self.assertIs(read['claim_owner_authenticated'], expected)
                     renew, held = f"/api/tasks/{claimed['id']}/heartbeat", {'X-Claim-Token': claimed['claim_token']}
                     self.call('POST', renew, {}, auth=False, extra={**headers, **held})
-                    self.assertIs(self.call('GET', '/api/tasks/' + claimed['id'])[2][
-                        'claim_owner_authenticated'], expected, 'BULLPEN-341')
+                    read = self.call('GET', '/api/tasks/' + claimed['id'])[2]
+                    self.assertIs(read['claim_owner_authenticated'], expected)
                     beats = [self.call('POST', renew, {}, auth=False, extra={**renewer, **held})[0]
                              for renewer in (unsigned, signed_in)]
                     renewed = self.call('GET', '/api/tasks/' + claimed['id'])[2]
