@@ -152,7 +152,7 @@ class UsageRowsBench237(unittest.TestCase):
 
     def test_bench_237_bullpen_219_migrations_and_run_detail_filling_a_row_an_old_sender_wrote(self) -> None:
         counts = {field: usage()[field] for field in TOKEN_FIELDS} | {'output_tokens': None}
-        detail = {'run_id': 'run-1', 'attempt': 2, 'model_usage': {'claude-opus-5-5': counts}}
+        detail = {'run_id': 'run-1', 'attempt': 2, 'chosen_model': 'opus', 'model_usage': {'claude-opus-5-5': counts}}
         columns = [f'ALTER TABLE usage_rows DROP COLUMN {name}' for name in detail]
         for before in (['DROP TABLE usage_rows'], ['DELETE FROM usage_rows', *columns]):
             with self.subTest(before=before):
@@ -161,7 +161,7 @@ class UsageRowsBench237(unittest.TestCase):
                 self.store = Store(self.path)
                 self.assertEqual(self.post(usage())[0], 201)
                 status, filled = self.post(usage(**detail))
-                self.assertEqual((status, filled['reconciled']), (200, ['attempt', 'model_usage', 'run_id']))
+                self.assertEqual((status, filled['reconciled']), (200, sorted(detail)))
                 [stored] = self.read()['items']
                 self.assertEqual({name: stored[name] for name in detail}, detail)
 

@@ -8,7 +8,8 @@ from workbench.errors import Problem, require
 TABLE = 'usage_rows'
 UNATTRIBUTED = 'unattributed'
 TOKEN_FIELDS = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
-ADDED_COLUMNS = {'run_id': 'TEXT', 'attempt': 'INTEGER', 'model_usage': 'TEXT'}
+ADDED_COLUMNS = {'run_id': 'TEXT', 'attempt': 'INTEGER', 'model_usage': 'TEXT',
+                 'chosen_model': 'TEXT'}
 DETAIL_FIELDS = ('machine', 'model', *TOKEN_FIELDS, 'estimated_cost_usd', 'quality_flags', *ADDED_COLUMNS)
 SLUG = re.compile(r'[a-z][a-z0-9_-]{0,39}')
 KEY_LIMIT = 300
@@ -151,6 +152,7 @@ def validate_usage_row(data: dict, actor: str, now: float) -> dict:
         'run_id': text_field(data, 'run_id', SESSION_LIMIT, optional=True),
         'attempt': count_or_unknown(data, 'attempt'),
         'model_usage': model_usage_or_unknown(data),
+        'chosen_model': text_field(data, 'chosen_model', MODEL_LIMIT, optional=True),
         'recorded_at': recorded_field(data, now),
     }
 
