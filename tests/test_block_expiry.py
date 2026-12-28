@@ -1,11 +1,10 @@
 import json
 import sqlite3
-import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
+import test_blockers
 from proof_fixture import FINDING, close_record, finished_wait, finished_wait_then_released, release_and_reevaluate
 
 from workbench.auth import exact_token_agent
@@ -20,11 +19,7 @@ OTHER_WAIT = {**LIVE_WAIT, 'condition': {**LIVE_WAIT['condition'], 'commit': 'ff
 
 
 class BlockExpiryBench157(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_blockers.Blockers.setUp
 
     def tearDown(self) -> None:
         self.directory.cleanup()

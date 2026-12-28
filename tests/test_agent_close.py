@@ -106,9 +106,9 @@ class AgentCloseBench375(unittest.TestCase):
         closes = {'parked': [park], 'requeued': [park, requeue], 'Kevin lifted': [('human', agent), lift, park]}
         waits = {'Kevin blocked it': [('human', user)], 'Kevin blocked it for an agent': [('human', agent)],
                  'parked over Kevin': [('human', agent), requeue, park], 'asked': [('codex', ask)], 'On Hold': [park],
-                 'Kevin commented': [park, lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human')],
-                 'Kevin decided no': [park, lambda key: self.store.add_decision(
-                     {'task_id': key, 'what': 'Close it?', 'outcome': 'No'}, 'human', True, None)],
+                 'Kevin commented': [lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'), park],
+                 'Kevin decided no': [lambda key: self.store.add_decision(
+                     {'task_id': key, 'what': 'Close it?', 'outcome': 'No'}, 'human', True, None), park],
                  'Kevin results wait': [('human', {'status': 'waiting_for_results', 'waiting': {
                      'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}}),
                      lambda key: self.store.return_due_results(3e9)],
@@ -126,6 +126,12 @@ class AgentCloseBench375(unittest.TestCase):
                     self.close(key, **stale)
                 said = {'answer_id': self.report(key)} if name in waits else {}
                 self.assertEqual(self.close(key, **said)['status'], 'done')
+        key = self.held(labels=[])
+        self.apply(key, park)
+        older = self.report(key)
+        self.store.comment(key, {'body': 'Not yet'}, 'human'), self.go_live(key)
+        with self.assertRaises(Problem):
+            self.close(key, answer_id=older)
 
 
 if __name__ == '__main__':

@@ -164,23 +164,26 @@ def kevin_block_at(db: sqlite3.Connection, task_id: str) -> int:
     return asked if asked > lifted_at(db, task_id) else 0
 
 
-def kevin_answered_park(db: sqlite3.Connection, task_id: str) -> bool:
+def kevin_said_at(db: sqlite3.Connection, task_id: str) -> int:
+    lifted = lifted_at(db, task_id)
     owners = ','.join('?' * len(USER_OWNERS))
     parked = db.execute(
-        "SELECT id,created_at FROM events WHERE task_id=? AND id>? AND actor!=? AND json_valid(body) "
-        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners}) ORDER BY id LIMIT 1",
-        (task_id, lifted_at(db, task_id), HUMAN_ACTOR, *USER_OWNERS),
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor!=? AND json_valid(body) "
+        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})",
+        (task_id, lifted, HUMAN_ACTOR, *USER_OWNERS),
     ).fetchone()
     if parked is None:
-        return False
+        return 0
     commented = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND kind='comment' "
-        "AND body NOT LIKE 'Kevin decided:%'",
-        (task_id, parked['id'], HUMAN_ACTOR),
-    ).fetchone()
+        "SELECT max(id) FROM events WHERE task_id=? AND id>? AND actor=? AND kind='comment' "
+        "AND body NOT LIKE 'Kevin decided:%' AND body NOT LIKE 'Kevin: done%'",
+        (task_id, lifted, HUMAN_ACTOR),
+    ).fetchone()[0] or 0
     decisions = task_decisions(db, task_id)
-    latest = decisions[-1] if decisions else {'closes': True}
-    return bool(commented) or (not latest['closes'] and latest['created_at'] >= parked['created_at'])
+    if not decisions or decisions[-1]['closes']:
+        return commented
+    decided = db.execute('SELECT max(id) FROM events WHERE created_at<=?', (decisions[-1]['created_at'],)).fetchone()[0]
+    return max(commented, decided if decided > lifted else 0)
 
 
 def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool) -> int:
@@ -194,14 +197,7 @@ def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool
         f"SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) AND ({' OR '.join(asks)})",
         (task_id, *values),
     ).fetchone()[0]
-    if asked is None:
-        return 0
-    acted = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
-        "OR (kind='updated' AND json_valid(body) AND json_type(body,'$.status') IS NOT NULL))",
-        (task_id, asked, HUMAN_ACTOR),
-    ).fetchone()
-    return 0 if acted else asked
+    return asked if asked is not None and asked > lifted_at(db, task_id) else 0
 
 
 def waits_on_kevin(task: dict, parked_counts: bool) -> bool:
@@ -285,8 +281,9 @@ class AgentCloses:
     ) -> dict:
         key = task['id']
         held = bool(label_keys(task['labels']) & HOLD_LABELS)
-        parked_counts = held or outcome != 'done' or kevin_answered_park(db, key)
-        since = max(sent_back_at(db, key), kevin_block_at(db, key), unanswered_wait_at(db, key, parked_counts))
+        said = kevin_said_at(db, key)
+        parked_counts = held or said > 0 or outcome != 'done'
+        since = max(said, sent_back_at(db, key), kevin_block_at(db, key), unanswered_wait_at(db, key, parked_counts))
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
