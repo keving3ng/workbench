@@ -14,7 +14,8 @@
     const owner = edited.resolution.owner;
     if (owner !== 'agent') delete kept.condition;
     if (!OWNERS_WITH_USER_ACTION.includes(owner)) QUESTION_FIELDS.forEach(name => delete kept[name]);
-    return { ...edited, check_after: stored.check_after ?? null, resolution: { ...kept, ...edited.resolution } };
+    const checkAfter = stored.check_after_default ? null : stored.check_after ?? null;
+    return { ...edited, check_after: checkAfter, resolution: { ...kept, ...edited.resolution } };
   }
 
   function create({ el, labels, blockers }) {

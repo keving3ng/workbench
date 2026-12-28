@@ -3051,7 +3051,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         values['blocker'] = None if values['status'] == WAITING_STATUS else stored_blocker or values['blocker']
         if not stored_blocker:
             claim_holder = old['claim_owner'] == actor and old['claim_active']
-            with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR or claim_holder)
+            waiting_as = old['blocker'] if old['status'] == 'blocked' else None
+            with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR or claim_holder, waiting_as)
         values['waiting'] = waiting_for_update(old, data, values['status'], actor)
         self.require_blocker_to_block(values,old)
         require(

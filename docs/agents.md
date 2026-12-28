@@ -403,9 +403,11 @@ source of truth for task prerequisites. Blocking (update or release to `blocked`
 with cause `dependency` and a `task_id` also adds that ticket to `depends_on`
 once, with a `dependency_added` event, so the ticket is not offered again before
 it finishes; a cycle or parent/subticket order conflict is refused (409) and
-nothing is saved. A new `agent` or
-`dependency_owner` wait with no `check_after` on a ticket that is already `done`
-(or `cancelled`, when the cause is `dependency`) is refused (409). When the last dependency finishes, a ticket blocked with cause
+nothing is saved. Newly naming a ticket
+that is already `done` (or `cancelled`, when the cause is `dependency`) is
+refused (409) in a `dependency_owner` wait, whatever its `check_after`, and in an
+`agent` wait that has none; `user`, `shared` and `external_party` waits are not
+checked. When the last dependency finishes, a ticket blocked with cause
 `dependency` returns to `ready` with a `dependencies_released` event. Blocks with
 any other cause never add an edge and stay blocked.
 

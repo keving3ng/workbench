@@ -29,9 +29,9 @@ test('browser blocker form guides structured/custom causes, shared user actions 
   const data={status:'blocked',blocker_cause:'custom'};context.readBlocker(form,data);assert.equal(data.blocker.resolution.user_action,'Approve the access request');assert.equal(data.blocker.reason,'Anything can be written here');assert.equal('blocker_cause' in data,false);
   form.elements.blocker_owner.value='agent';form.elements.blocker_owner.onchange();assert.equal(form.elements.blocker_user_action.disabled,true);const next={status:'blocked'};context.readBlocker(form,next);assert.equal(next.blocker.resolution.user_action,'');
 
-  const sentAfter=(resolution,edits)=>{
+  const sentAfter=(resolution,edits,extra={})=>{
     const edit=new Node('form'),to=new Node('select');to.value='blocked';
-    edit.append(context.blockerFields(edit,to,{status:'blocked',blocker:{cause:'custom',reason:'Waiting',check_after:1800000000,resolution}}));
+    edit.append(context.blockerFields(edit,to,{status:'blocked',blocker:{cause:'custom',reason:'Waiting',check_after:1800000000,resolution,...extra}}));
     Object.defineProperty(edit,'elements',{get(){return Object.fromEntries(edit.querySelectorAll().map(n=>[n.name,n]));}});
     Object.entries(edits).forEach(([name,value])=>{edit.elements[name].value=value;});
     const sent={status:'blocked'};context.readBlocker(edit,sent);return sent.blocker;
@@ -45,6 +45,7 @@ test('browser blocker form guides structured/custom causes, shared user actions 
   }
   assert.equal('condition' in sentAfter(waiting,{blocker_owner:'user'}).resolution,false);
   assert.equal('options' in sentAfter(asking,{blocker_owner:'agent'}).resolution,false);
+  assert.equal(sentAfter(waiting,{blocker_reason:'Still'},{check_after_default:true}).check_after,null,'BENCH-379: an undated wait stays undated');
 });
 
 test('BENCH-38: compact and detail dependency badges render clickable prerequisite links and overflow count without inventing badges',()=>{

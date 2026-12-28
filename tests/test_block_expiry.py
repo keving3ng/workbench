@@ -282,6 +282,11 @@ class BlockExpiryBench157(unittest.TestCase):
         for name, commit, options, proof_sha, expected in cases:
             task = finished_wait_then_released(self, commit, proof_sha, **options)
             self.assertEqual(close_record(self.store, task['id'], options.get('home', 'app')), expected, name)
+        wait = self.blocked(resolution={'owner': 'agent', 'action': 'Wait', 'condition': {
+            'kind': 'finished_live', 'project': 'app', 'commit': 'f0f0000', 'proof': 'Pass', 'open_check': False}})
+        edit = {'version': wait['version'], 'blocker': {**wait['blocker'], 'reason': 'Typo fixed'}}
+        edited = self.store.update_task(wait['id'], edit, 'human', '')['blocker']['resolution']['condition']
+        self.assertEqual(edited, wait['blocker']['resolution']['condition'], 'BENCH-379: an edit keeps who set it')
 
     def test_bench_316_a_closing_wait_releases_its_dependants_once_in_either_sweep(self) -> None:
         for release_first, sha in ((True, 'f1f1111'), (False, 'f2f2222')):

@@ -189,9 +189,21 @@ def validate_finished_live(value: dict) -> dict:
 WAIT_AUTHOR_FIELDS = ('set_by', 'set_with_authority')
 
 
-def with_wait_author(blocker: dict | None, actor: str, authority: bool) -> dict | None:
-    condition = ((blocker or {}).get('resolution') or {}).get('condition') or {}
-    if condition.get('kind') == 'finished_live':
+def wait_condition(blocker: dict | None) -> dict:
+    return ((blocker or {}).get('resolution') or {}).get('condition') or {}
+
+
+def without_author(condition: dict) -> dict:
+    return {key: value for key, value in condition.items() if key not in WAIT_AUTHOR_FIELDS}
+
+
+def with_wait_author(blocker: dict | None, actor: str, authority: bool, stored: dict | None = None) -> dict | None:
+    condition, before = wait_condition(blocker), wait_condition(stored)
+    if condition.get('kind') != 'finished_live':
+        return blocker
+    if without_author(condition) == without_author(before):
+        condition.update({key: before[key] for key in WAIT_AUTHOR_FIELDS if key in before})
+    else:
         condition.update(set_by=actor, set_with_authority=authority)
     return blocker
 

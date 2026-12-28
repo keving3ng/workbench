@@ -15,11 +15,9 @@ WAIT = {'reason': 'Seven-day cache trial running', 'metric': 'cache hit rate on 
 class ResultsWaitBench198(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def ids(self, items: list[dict]) -> set[str]:
         return {item['id'] for item in items}
@@ -106,7 +104,3 @@ class ResultsWaitBench198(unittest.TestCase):
         migrated = Store(self.store.path)
         self.assertIsNone(migrated.detail(task['id'])['waiting'])
         self.assertEqual(self.ids(migrated.listing({'status': 'ready'})), {task['id']})
-
-
-if __name__ == '__main__':
-    unittest.main()
