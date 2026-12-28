@@ -1,5 +1,3 @@
-// SLOP004 keg/import-boundary: a file may only import its own layer and the layers its layer lists in may_import.
-
 import { importVerdict, layerOf, layerOfImport, resolveImport } from "./boundaries.js";
 import { importSourceVisitors } from "./import-sources.js";
 import { fileInRepo, kegSettings } from "./keg-settings.js";

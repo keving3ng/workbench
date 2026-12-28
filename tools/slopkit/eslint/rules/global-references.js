@@ -1,5 +1,3 @@
-// References to names the file does not declare: undeclared globals and globals the ESLint config declares.
-
 function isDeclaredInFile(variable) {
   return variable.defs.length > 0;
 }

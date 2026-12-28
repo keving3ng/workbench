@@ -1,5 +1,3 @@
-"""Read and validate the repo-owned slop.config.json."""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +20,7 @@ BAD_TEST_ENTRY = "proof.tests entries need a command and a name made of letters,
 
 
 class ConfigError(Exception):
-    """slop.config.json is missing or wrong; the message says what to change."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -57,7 +55,6 @@ def _language_paths(raw: dict[str, Any], language: str, root: Path) -> tuple[str
 
 
 def _require_repo_path(root: Path, path: str, where: str) -> None:
-    """A configured path is handed to eslint and ruff, so it must be a real location inside the repo."""
     if path.startswith(OPTION_PREFIX):
         raise ConfigError(f"{CONFIG_NAME}: {where} entry {path} must not start with '-' (it would read as an option)")
     resolved = (root / path).resolve()
@@ -89,7 +86,6 @@ def _guidance(raw: dict[str, Any]) -> dict[str, str]:
 
 
 def _test_commands(raw: dict[str, Any]) -> tuple[tuple[str, str], ...]:
-    """The repo's test commands for `slop.py proof`: proof.tests is a list of {name, command}."""
     tests = (raw.get("proof") or {}).get("tests", [])
     if not isinstance(tests, list) or not all(isinstance(test, dict) for test in tests):
         raise ConfigError(f"{CONFIG_NAME}: proof.tests must be a list of objects with name and command")
@@ -145,7 +141,6 @@ LANGUAGES = ("ts", "py")
 
 @dataclass(frozen=True)
 class LintScope:
-    """What a slop.config.json puts under lint: the paths per language and the tsconfig that is checked."""
 
     paths: dict[str, tuple[str, ...]]
     tsconfig: str | None
@@ -158,7 +153,6 @@ def scope_of(config: RepoConfig) -> LintScope:
 
 
 def scope_of_text(text: str) -> LintScope | None:
-    """The scope of a slop.config.json from another commit; None when that text is unreadable."""
     try:
         raw = json.loads(text)
     except json.JSONDecodeError:
@@ -174,7 +168,6 @@ def scope_of_text(text: str) -> LintScope | None:
 
 
 def is_retired_text(text: str) -> bool:
-    """Whether a slop.config.json text (for example from another commit) has the retired marker."""
     try:
         raw = json.loads(text)
     except json.JSONDecodeError:
@@ -183,7 +176,6 @@ def is_retired_text(text: str) -> bool:
 
 
 def mark_baseline_retired(root: Path) -> None:
-    """Record in slop.config.json that the baseline reached zero, so no later baseline is accepted."""
     path = root / CONFIG_NAME
     raw = json.loads(path.read_text(encoding="utf-8"))
     raw[BASELINE_KEY] = BASELINE_RETIRED

@@ -1,5 +1,3 @@
-// SLOP001 keg/comment-ticket: a comment that admits a shortcut must carry a ticket id.
-
 import { kegSettings } from "./keg-settings.js";
 import { findMarker } from "./markers.js";
 import { hasTicket } from "./ticket.js";

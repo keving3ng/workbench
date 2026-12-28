@@ -1,8 +1,3 @@
-// The one glob dialect of slop.config.json (timers.allow, layers, only_in), shared with the Python checkers:
-//   **/  any number of directories (also none)     **  anything, across directories
-//   *    anything inside one path segment          ?   one character inside a segment
-// Paths are relative to the repo root with forward slashes. slopkit/tests/fixtures/glob-cases.json is the contract.
-
 import path from "node:path";
 
 const REGEXP_SPECIAL = /[.+^${}()|[\]\\]/g;

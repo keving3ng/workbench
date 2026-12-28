@@ -1,5 +1,3 @@
-// keg/no-swallowed-catch: a catch block must use the caught error or throw.
-
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 function childNodes(node, visitorKeys) {
@@ -7,7 +5,6 @@ function childNodes(node, visitorKeys) {
   return keys.flatMap((key) => node[key]).filter((child) => child !== null && typeof child === "object");
 }
 
-// A throw inside a nested function does not run as part of this catch, so it does not count.
 function containsThrow(node, visitorKeys) {
   if (node.type === "ThrowStatement") {
     return true;

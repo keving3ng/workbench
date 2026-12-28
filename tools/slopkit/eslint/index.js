@@ -1,9 +1,3 @@
-// @keg/eslint-config: conventions.md as an ESLint flat config.
-//
-// In a repo that vendors the kit, eslint.config.js is:
-//   import { kegConfig } from "./tools/slopkit/eslint/index.js";
-//   export default kegConfig({ root: import.meta.dirname });
-
 import path from "node:path";
 
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
@@ -22,7 +16,6 @@ function sourceGlobs(tsPaths) {
   return tsPaths.map((tsPath) => `${tsPath}/**/*.${TS_EXTENSIONS}`);
 }
 
-// Only files inside ts.paths, so this block never makes ESLint pick up files the TypeScript block does not parse.
 function testGlobsUnder(tsPath) {
   const globs = [
     `${tsPath}/**/*.test.${TS_EXTENSIONS}`,

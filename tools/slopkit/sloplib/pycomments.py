@@ -1,5 +1,3 @@
-"""Comments and docstrings of a Python file, and the suppression comments among them (SLOP001, SLOP002)."""
-
 from __future__ import annotations
 
 import ast
@@ -19,7 +17,6 @@ UNREADABLE = (tokenize.TokenError, SyntaxError)
 
 
 def comments(source: str) -> list[Text]:
-    """(line, text) of every # comment. A file that stops tokenizing gives the comments before that point."""
     found: list[Text] = []
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -42,6 +39,5 @@ def docstrings(tree: ast.AST) -> list[Text]:
 
 
 def suppression_kind(comment: str) -> str | None:
-    """`noqa`, `type: ignore`, ... when the comment switches a check off; None for an ordinary comment."""
     found = SUPPRESSION.search(comment)
     return None if found is None else WHITESPACE.sub(" ", found.group(1).lower())

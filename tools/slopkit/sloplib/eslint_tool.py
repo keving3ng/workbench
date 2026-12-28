@@ -1,12 +1,11 @@
-"""ESLint adapter: findings, the list of enabled rules, and autofix."""
-
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sloplib.findings import Finding, relative_path
+from sloplib.repofiles import is_under, repo_files
 from sloplib.toolrun import ToolError, run_for_json, run_tool
 
 NAME = "eslint"
@@ -16,11 +15,10 @@ IGNORED_INLINE_CONFIG_RULE = "eslint/ignored-inline-config"
 RUNNER_RULES = (PARSE_ERROR_RULE, IGNORED_INLINE_CONFIG_RULE)
 PROBE_FILE_NAME = "__slop_probe__.ts"
 SEVERITY_OFF = (0, "off")
-# eslint-disable comments must not hide a finding from the ratchet: legacy findings live in the baseline instead.
+TYPESCRIPT_SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts"})
+UNLINTED_DIRECTORY_NAMES = frozenset({"dist", "build", "coverage", "node_modules"})
 LINT_FLAGS = ("--format", "json", "--no-inline-config")
-# Everything after this is a path, even if a path in slop.config.json were to look like an option.
 END_OF_OPTIONS = "--"
-# Node's message when eslint.config.js imports a package that node_modules does not have.
 MISSING_PACKAGE = re.compile(r"Cannot find (?:package|module) '([^']+)'")
 
 
@@ -37,7 +35,6 @@ def binary(root: Path, versions: dict[str, Any]) -> str:
 
 
 def _run_for_json(arguments: list[str], root: Path, versions: dict[str, Any]) -> object:
-    """Run eslint. A config that cannot import one of the kit's packages becomes the command that installs them."""
     try:
         return run_for_json([binary(root, versions), *arguments], root, NAME)
     except ToolError as error:
@@ -61,7 +58,23 @@ def _file_findings(root: Path, result: dict[str, Any]) -> list[Finding]:
     ]
 
 
+def _is_never_linted(path: str) -> bool:
+    candidate = PurePosixPath(path)
+    return candidate.suffix in TYPESCRIPT_SUFFIXES and not UNLINTED_DIRECTORY_NAMES.isdisjoint(candidate.parts[:-1])
+
+
+def _refuse_never_linted(root: Path, paths: tuple[str, ...]) -> None:
+    hidden = [path for path in repo_files(root) if is_under(path, paths) and _is_never_linted(path)]
+    if hidden:
+        directories = ", ".join(sorted(UNLINTED_DIRECTORY_NAMES))
+        raise ToolError(
+            f"eslint never lints TypeScript under a directory named {directories}: {', '.join(hidden)}. "
+            "Rename the directory, or if this is build output remove it from git and add it to .gitignore"
+        )
+
+
 def lint(root: Path, paths: tuple[str, ...], versions: dict[str, Any]) -> list[Finding]:
+    _refuse_never_linted(root, paths)
     results = _run_for_json([*LINT_FLAGS, END_OF_OPTIONS, *paths], root, versions)
     if not isinstance(results, list):
         raise ToolError("eslint printed JSON that is not a list of file results")
@@ -74,7 +87,6 @@ def _is_enabled(setting: object) -> bool:
 
 
 def enabled_rules(root: Path, paths: tuple[str, ...], versions: dict[str, Any]) -> set[str]:
-    """Rules switched on for a .ts file directly under each configured path, plus the runner's own ids."""
     enabled = set(RUNNER_RULES)
     for path in paths:
         probe = str(Path(path) / PROBE_FILE_NAME)

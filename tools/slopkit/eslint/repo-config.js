@@ -1,5 +1,3 @@
-// Reads the repo-owned slop.config.json, the same file slop.py reads.
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -21,8 +19,6 @@ function toRepoPath(root, absolutePath) {
   return path.relative(root, absolutePath).split(path.sep).join("/");
 }
 
-// tsconfig `paths` (following `extends`) as [{ pattern: "@lib/*", target: "src/lib/*" }], targets relative to the repo root.
-// Only the first target of each alias counts. A missing or unreadable tsconfig gives no aliases; SLOP010 reports it.
 function readAliases(root, tsconfigPath) {
   const parsed = ts.getParsedCommandLineOfConfigFile(tsconfigPath, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
   const paths = parsed?.options.paths ?? {};

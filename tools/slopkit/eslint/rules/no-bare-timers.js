@@ -1,5 +1,3 @@
-// SLOP003 keg/no-bare-timers: timers and sleeps hide ordering problems. Only the paths in timers.allow may use them.
-
 import { matchesAnyGlob, repoRelativePath } from "./glob.js";
 import { globalReferences } from "./global-references.js";
 import { kegSettings, timerAdvice } from "./keg-settings.js";

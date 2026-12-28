@@ -1,6 +1,3 @@
-// Every way a file names another module, as one list of visitors: import, export from, import(), require().
-// onComputedImport is called for an import() whose argument is not a string literal.
-
 export function isStringLiteral(node) {
   return node?.type === "Literal" && typeof node.value === "string";
 }

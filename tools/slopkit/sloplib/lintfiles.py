@@ -1,10 +1,3 @@
-"""`check --base`: nothing that configures the linters may change, and there is one config per tool, at the root.
-
-A lint config can switch a rule off or exclude files for part of the repo (an override block, per-file-ignores,
-extend-exclude), and the vendored kit decides what is checked at all. Their content is code or free-form config,
-so it cannot be compared for "looser": any change counts, and is merged on its own after a human looked at it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -16,9 +9,6 @@ from sloplib.findings import VENDORED_KIT_PREFIX
 from sloplib.gitread import changed_paths, file_at, present_paths
 
 LINT_CONFIG_NAME = re.compile(r"(eslint\.config\.(js|mjs|cjs|ts|mts|cts)|\.eslintignore|\.?ruff\.toml)", re.IGNORECASE)
-# Ignore files decide which files ruff and eslint see (ruff's walker honours .gitignore and .ignore; .rgignore is
-# the same family), so a change to one (root or nested) is a lint-scope change. They are only lint config for
-# change detection: a nested ignore file is normal and never "a nested lint config".
 LINT_SCOPE_NAMES = frozenset({".gitignore", ".ignore", ".rgignore"})
 PYPROJECT_NAME = "pyproject.toml"
 UNREADABLE = "unreadable"
@@ -26,7 +16,6 @@ ROOT = PurePosixPath(".")
 
 
 def _ruff_table(text: str | None) -> object:
-    """The [tool.ruff] part of a pyproject.toml text; the rest of that file is free to change."""
     if text is None:
         return None
     try:

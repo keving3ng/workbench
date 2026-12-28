@@ -1,5 +1,3 @@
-"""One lint finding, and the per-file per-rule counts the baseline is built from."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,7 +17,6 @@ class Finding:
 
 
 def relative_path(root: Path, filename: str) -> str:
-    """Posix path relative to the repo root; files outside the root keep their absolute path."""
     resolved = (root / filename).resolve()
     try:
         return resolved.relative_to(root).as_posix()

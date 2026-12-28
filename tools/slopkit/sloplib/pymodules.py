@@ -1,5 +1,3 @@
-"""Resolve the modules a Python file imports to files in the repo (SLOP004). A package outside the repo is None."""
-
 from __future__ import annotations
 
 import ast
@@ -12,7 +10,6 @@ PACKAGE_FILE = "__init__.py"
 
 
 def search_roots(py_paths: tuple[str, ...]) -> list[str]:
-    """Directories an absolute import may start from: the repo root, each py path and each of their parents."""
     roots = [PurePosixPath(".")]
     for path in py_paths:
         configured = PurePosixPath(path)
@@ -39,7 +36,6 @@ def _relative_base(file: str, node: ast.ImportFrom) -> PurePosixPath | None:
 
 
 class ModuleResolver:
-    """Finds the repo file behind an import. Disk lookups go through `root`."""
 
     def __init__(self, root: Path, py_paths: tuple[str, ...]) -> None:
         self.root = root
@@ -54,7 +50,6 @@ class ModuleResolver:
         return None
 
     def _from_import(self, file: str, node: ast.ImportFrom) -> list[str]:
-        """`from a import b` means module a.b when that exists, otherwise module a."""
         targets = []
         for alias in node.names:
             if node.level > 0:
@@ -68,7 +63,6 @@ class ModuleResolver:
         return [target for target in targets if target is not None]
 
     def targets(self, file: str, node: ast.AST) -> list[str]:
-        """Repo files that an Import or ImportFrom statement in `file` loads."""
         if isinstance(node, ast.Import):
             found = [self._absolute(alias.name) for alias in node.names]
             return [target for target in found if target is not None]

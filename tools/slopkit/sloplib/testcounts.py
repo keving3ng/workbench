@@ -1,5 +1,3 @@
-"""Read passed / failed / skipped counts out of a test runner's own output, so nobody types them by hand."""
-
 from __future__ import annotations
 
 import re
@@ -44,7 +42,6 @@ def _node_test_counts(output: str) -> TestCounts | None:
 
 
 def _summary_line_counts(output: str) -> TestCounts | None:
-    """pytest, jest and vitest all end with one line such as '3 passed, 1 failed in 0.2s' or 'Tests  3 passed'."""
     for line in reversed(SUMMARY_LINE.findall(output)):
         numbers: dict[str, int] = {}
         for value, name in SUMMARY_COUNT.findall(line):
@@ -56,7 +53,6 @@ def _summary_line_counts(output: str) -> TestCounts | None:
 
 
 def parse_counts(output: str) -> TestCounts | None:
-    """Counts from unittest, node:test, pytest, jest or vitest output; None when the format is not recognised."""
     for parser in (_unittest_counts, _node_test_counts, _summary_line_counts):
         counts = parser(output)
         if counts is not None:

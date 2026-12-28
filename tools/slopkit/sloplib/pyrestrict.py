@@ -1,10 +1,3 @@
-"""Find where a Python file reaches a dotted name such as `subprocess` or `time.sleep` (SLOP003, SLOP005).
-
-An import that binds the name or something inside it is reported once, and uses through that import are not
-reported again. Otherwise each use is reported, unless it provably reads another member (`time.monotonic` when
-the name is `time.sleep`). A bare `time` passed around can still reach `sleep`, so it is reported.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -41,7 +34,6 @@ def _use_reaches(qualified: str, target: str) -> bool:
 
 
 def reaching_nodes(tree: ast.AST, target: str) -> list[ast.AST]:
-    """Import statements and uses in the file that reach the dotted name."""
     nodes: list[ast.AST] = []
     bound_by_import: set[str] = set()
     for node in ast.walk(tree):

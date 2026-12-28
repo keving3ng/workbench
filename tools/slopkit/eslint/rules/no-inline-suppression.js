@@ -1,6 +1,3 @@
-// SLOP002 keg/no-inline-suppression: no eslint-disable, eslint-enable or inline config comment, with or without a reason.
-// kegConfig sets noInlineConfig, so these comments have no effect and cannot switch this rule off either.
-
 const DIRECTIVE = /^\s*(eslint-disable-next-line|eslint-disable-line|eslint-disable|eslint-enable)\b/;
 const BLOCK_CONFIG = /^\s*(eslint|globals|global|exported)\s/;
 

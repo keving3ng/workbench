@@ -1,5 +1,3 @@
-"""SLOP001 outside the linted languages: shortcut markers in the # comments of shell, YAML and Dockerfiles."""
-
 from __future__ import annotations
 
 import re
@@ -20,7 +18,6 @@ def is_line_checked(path: str) -> bool:
 
 
 def unticketed_markers(text: str, prefixes: tuple[str, ...]) -> list[tuple[int, str]]:
-    """(line, marker) for each # comment that admits a shortcut without a ticket id."""
     found = []
     for number, line in enumerate(text.splitlines(), start=1):
         comment = None if line.startswith(SHEBANG) else COMMENT.search(line)
