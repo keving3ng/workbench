@@ -98,6 +98,7 @@
           "created_by": "agent-two",
           "id": "DOC-000000000003",
           "kind": "proposal",
+          "newer_draft": null,
           "project_id": "app",
           "review_request": null,
           "revision": 1,

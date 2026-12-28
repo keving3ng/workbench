@@ -105,6 +105,10 @@
       header.push(el('p', `Submitted by ${doc.created_by} · ${deps.time(doc.updated_at)}`, 'review-who'));
       header.push(el('p', `${doc.id} · revision ${doc.revision}${item.task ? ` · task ${item.task.id}` : ''}`, 'review-meta'));
       const rest = [];
+      if (doc.newer_draft) {
+        const notice = `An agent has since written revision ${doc.newer_draft}. This decision covers revision ${doc.revision} only.`;
+        rest.push(el('p', notice, 'review-notice'));
+      }
       if (item.task) {
         const taskLink = el('button', `Part of ${item.task.id}: ${item.task.title}`, 'text-button');
         taskLink.onclick = () => deps.openTask(item.task.id);

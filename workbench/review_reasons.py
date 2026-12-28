@@ -20,14 +20,26 @@ ROUTINE_DOCUMENT_KINDS = ('proposal', 'research')
 REVIEW_LIMIT = 5
 STALE_SUBMITTER_SECONDS = 24 * 3600
 UNKNOWN_SUBMITTERS = ('', 'unknown')
+DRAFTS_IN_DECISION_SQL = (
+    "FROM documents d JOIN tasks t ON t.id=d.task_id LEFT JOIN document_reviews r ON r.id="
+    "(SELECT max(id) FROM document_reviews WHERE document_id=d.id) "
+    "WHERE d.status='draft' AND t.status='review' AND t.review_reason='decision' "
+)
+SUPERSEDED_SUBMISSIONS_SQL = (
+    f"SELECT d.id,r.revision {DRAFTS_IN_DECISION_SQL} AND r.action='submit' AND NOT EXISTS ("
+    "SELECT 1 FROM events w WHERE w.task_id=t.id AND w.kind='document_revised' AND CASE WHEN json_valid(w.body) THEN "
+    "json_extract(w.body,'$.document_id')=d.id AND json_extract(w.body,'$.revision')=r.revision+1 "
+    "AND json_extract(w.body,'$.revised_from')!='in_review' END)"
+)
+AWAITING_DECISION_SQL = (
+    f"SELECT id,revision FROM documents WHERE status='in_review' UNION ALL {SUPERSEDED_SUBMISSIONS_SQL}"
+)
 LATE_DRAFTS_SQL = (
-    "SELECT d.id FROM documents d JOIN tasks t ON t.id=d.task_id WHERE d.status='draft' AND t.status='review' "
-    "AND t.review_reason='decision' AND (SELECT max(asked.id) FROM events asked WHERE asked.task_id=t.id "
-    "AND asked.kind='updated' AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END"
-    "='review') < (SELECT CASE coalesce((SELECT r.action FROM document_reviews r WHERE r.document_id=d.id "
-    "ORDER BY r.id DESC LIMIT 1),'') WHEN '' THEN min(w.id) WHEN 'approve' THEN max(w.id) "
-    "WHEN 'answer' THEN max(w.id) END FROM events w WHERE w.task_id=t.id "
-    "AND w.kind IN ('document_created','document_revised') "
+    f"SELECT d.id {DRAFTS_IN_DECISION_SQL} AND coalesce(r.action,'')!='request_changes' "
+    f"AND d.id NOT IN (SELECT id FROM ({SUPERSEDED_SUBMISSIONS_SQL})) "
+    "AND (SELECT max(asked.id) FROM events asked WHERE asked.task_id=t.id AND asked.kind='updated' "
+    "AND CASE WHEN json_valid(asked.body) THEN json_extract(asked.body,'$.status') END='review') < "
+    "(SELECT max(w.id) FROM events w WHERE w.task_id=t.id AND w.kind IN ('document_created','document_revised') "
     "AND CASE WHEN json_valid(w.body) THEN json_extract(w.body,'$.document_id') END=d.id)"
 )
 TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
