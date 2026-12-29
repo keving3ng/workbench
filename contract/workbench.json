@@ -202,6 +202,9 @@
     "kevin_wait_lifted",
     "milestone_created",
     "milestone_updated",
+    "permission_confirmed",
+    "permission_drafted",
+    "permission_revoked",
     "prerequisite_held",
     "prerequisite_repointed",
     "priority_migrated",
@@ -228,7 +231,7 @@
     "updated",
     "usage_cap_set"
   ],
-  "hash": "466caa45db8ddab9a3d674c71e10446da37fc233f5eb31cbff9b78c279e87f19",
+  "hash": "11cce40938573cfa362b4114f610c847bbd63b0831b21cfcdc5f4d45929a2a11",
   "held_labels": {
     "contains": [
       "security"
