@@ -12,14 +12,18 @@ HUMAN_ONLY_LABELS = frozenset(
 SECURITY_LABELS = frozenset({'security', 'security-core'})
 FIX_LABELS = frozenset({'bug', 'fix'})
 INVISIBLE_CATEGORY = 'Cf'
+LABEL_UNICODE_FORM = 'NFKC'
 LABEL_JOINERS = re.compile(r'[\s_\u2010-\u2015\u2212-]+')
+LABEL_JOINED_WITH = '-'
 HOLD_LABELS = frozenset({'hold', 'on-hold'})
+HELD_LABEL_PREFIX = 'needs-kevin'
+SECURITY_MARK = 'security'
 
 
 def label_key(label: str) -> str:
-    text = unicodedata.normalize('NFKC', label)
+    text = unicodedata.normalize(LABEL_UNICODE_FORM, label)
     visible = ''.join(ch for ch in text if unicodedata.category(ch) != INVISIBLE_CATEGORY)
-    return LABEL_JOINERS.sub('-', visible.strip().casefold())
+    return LABEL_JOINERS.sub(LABEL_JOINED_WITH, visible.strip().casefold())
 
 
 def label_keys(labels: list[str]) -> set[str]:
@@ -27,12 +31,12 @@ def label_keys(labels: list[str]) -> set[str]:
 
 
 def security_marked(labels: list[str]) -> set[str]:
-    return {key for key in label_keys(labels) if 'security' in key}
+    return {key for key in label_keys(labels) if SECURITY_MARK in key}
 
 
 def human_hold_labels(task: dict) -> list[str]:
     held = {key for key in label_keys(task['labels'])
-            if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith('needs-kevin')}
+            if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith(HELD_LABEL_PREFIX)}
     return sorted(held | security_marked(task['labels']))
 
 

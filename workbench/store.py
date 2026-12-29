@@ -126,6 +126,7 @@ from workbench.errors import (
     require_sqlite_integer,
     string,
 )
+from workbench.event_kinds import require_event_kind
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
@@ -1891,6 +1892,7 @@ e.kind='completed_at_unknown')""").fetchall():
             self, db: sqlite3.Connection, task: str | None, project: str | None, kind: str, *details: str,
             reply: int | None = None
     ) -> int:
+        require_event_kind(kind)
         actor, body = details
         now = time.time()
         event_id = db.execute(
