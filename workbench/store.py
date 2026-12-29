@@ -151,6 +151,8 @@ from workbench.restarts import ensure_restart_table, restart_report, restart_sta
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
     ASIDE_DRAFTS_SQL,
+    DECISION,
+    DECISION_PENDING_PROBLEM,
     LEAVE_FOR_KEVIN,
     PROPOSAL_REVIEW,
     REVIEW_EXIT_ACTIONS,
@@ -854,6 +856,18 @@ def require_not_sent_back(db: sqlite3.Connection, task_id: str) -> None:
         SENT_BACK_PROBLEM,
         403,
         SENT_BACK_NEXT_ACTION,
+    )
+
+
+def require_decision_answered(db: sqlite3.Connection, task: dict) -> None:
+    if task['review_reason'] != DECISION:
+        return
+    decisions = task_decisions(db, task['id'])
+    require(
+        bool(decisions) and decisions[-1]['closes'] and not decision_spent(db, decisions[-1]),
+        DECISION_PENDING_PROBLEM,
+        403,
+        LEAVE_FOR_KEVIN,
     )
 
 
@@ -3532,6 +3546,7 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             )
             return 'withdrawn'
         if target=='done':
+            require_decision_answered(db,old)
             return self.review_completion(db,old,values)
         raise Problem(
             403,
@@ -3784,7 +3799,7 @@ ORDER BY e.id DESC LIMIT ?""",
         moved=[]
         for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
             task=self.task(db,row['id'])
-            if task['claim_active'] or verification_problems(db,task):
+            if task['claim_active'] or task['review_reason']==DECISION or verification_problems(db,task):
                 continue
             moved.append(task['id'])
             if dry_run:

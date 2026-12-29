@@ -50,6 +50,12 @@ class VerifiedDoneBench115(unittest.TestCase):
                                 reason='Ship it as is?')
         return submitted['id']
 
+    def legacy_review(self, result: str = 'Done, see PR.', **fields) -> str:
+        key = self.in_review(result, **fields)
+        with sqlite3.connect(self.path) as db:
+            db.execute('UPDATE tasks SET review_reason=NULL WHERE id=?', (key,))
+        return key
+
     def refused_submit(self, result: str, **fields) -> str:
         key, token = self.start(**fields)
         with self.assertRaises(Problem) as raised:
@@ -76,12 +82,18 @@ class VerifiedDoneBench115(unittest.TestCase):
         self.assertIn('auto-done: verified', events['auto_done'])
         self.assertEqual(self.store.recently_auto_done()[0]['task_id'], task['id'])
 
-    def test_agent_moves_a_reviewed_task_to_done_once_the_proof_is_valid(self) -> None:
-        key = self.in_review()
+    def test_bench_409_an_agent_finishes_a_verified_review_unless_it_waits_for_kevins_decision(self) -> None:
+        key = self.legacy_review()
         self.assertIn('no `## Proof` block', self.refused(key, 'Done, see PR.'))
         self.update(key, status='review', result=proof())
         self.assertEqual(self.update(key, status='done')['status'], 'done')
         self.assertIn('auto_done', self.kinds(key))
+        asked = self.in_review(proof())
+        self.assertIn("Kevin's decision", self.refused(asked, proof()))
+        self.assertEqual(self.store.reevaluate_reviews('admin'), [])
+        self.assertEqual(self.store.detail(asked)['status'], 'review')
+        approval = {'action': 'approve', 'version': self.store.detail(asked)['version']}
+        self.assertEqual(self.store.review_task(asked, approval, 'human', human=True)['status'], 'done')
 
     def test_invalid_proofs_are_refused_and_name_the_problem(self) -> None:
         cases = {
@@ -116,7 +128,7 @@ class VerifiedDoneBench115(unittest.TestCase):
         for work_type in ('proposal', 'research'):
             with self.subTest(work_type):
                 self.assertIn(work_type, self.refused_submit(proof(), work_type=work_type))
-                self.assertIn(work_type, self.refused(self.in_review(proof(), work_type=work_type), proof()))
+                self.assertIn(work_type, self.refused(self.legacy_review(proof(), work_type=work_type), proof()))
 
     def test_a_pending_document_keeps_the_task_in_review(self) -> None:
         key, token = self.start()
@@ -216,10 +228,10 @@ class VerifiedDoneBench115(unittest.TestCase):
         self.assertEqual(self.update(key, actor='human', status='ready', reason='looking again')['status'], 'ready')
 
     def test_reevaluation_closes_only_verified_reviews_and_is_idempotent(self) -> None:
-        verified = self.in_review()
+        verified = self.legacy_review()
         self.update(verified, result=proof(), status='review')
-        unverified = self.in_review()
-        proposal = self.in_review(work_type='proposal')
+        unverified = self.legacy_review()
+        proposal = self.legacy_review(work_type='proposal')
         self.update(proposal, result=proof(), status='review')
         self.assertEqual(self.store.reevaluate_reviews('admin', dry_run=True), [verified])
         self.assertEqual(self.store.detail(verified)['status'], 'review')
@@ -230,7 +242,7 @@ class VerifiedDoneBench115(unittest.TestCase):
         self.assertIn('auto_done', self.kinds(verified))
 
     def test_startup_migration_runs_once_so_a_reopened_task_stays_open(self) -> None:
-        key = self.in_review()
+        key = self.legacy_review()
         self.update(key, result=proof(), status='review')
         with sqlite3.connect(self.path) as db:
             db.execute('DELETE FROM one_off_migrations')
