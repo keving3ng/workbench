@@ -502,6 +502,18 @@ A filed question never returns its ticket straight to Ready. A question filed be
 
 Once, on the first start with this rule, two kinds of earlier stop or denial (a user-owned blocker with one of the "Move the ticket back to Ready ..." actions) get a hold: a `blocked` ticket whose current blocker is one, unless a later lift stands, and a ticket a project pause parked on one with nothing newer since (no other status or blocker change, claim or release). Tickets restarted since, and tickets with a newer blocker, are left alone. An agent also cannot put a ticket back to `blocked` on a user or shared blocker that is already stored on it.
 
+## Permissions (BENCH-361)
+
+A permission is Kevin's standing yes or no for one action on one exact target. Before asking him, call `check_permission` (`GET /api/permissions/check?action=&target=`). It answers `yes`, `no` or `ask`, with the one rule that decides it. An unknown action, a target with no confirmed rule, a pending rule or a failed call all mean ask. A `yes` with `conditions` holds only when they are met. A permission never covers a step only Kevin can do by hand.
+
+- Actions he can allow: `browse_site`, `merge`, `push`, `release`, `deploy`, `publish_update`, `db_migration`, `copy_live_data`, `read_connected_service`, `factory_fix`.
+- Always asked, so they can only have a deny rule: `jonas_install`, `access_or_secret`, `money_or_player_data`, `delete_data`, `first_publish`, `product_direction`.
+- `draft_permission` (`POST /api/permissions`) saves a pending rule from something Kevin said. It answers `ask` until he confirms it.
+- Only Kevin makes, confirms or removes a rule: the "Needs you" page while signed in, or `POST /api/permissions/{id}/confirm` and `/revoke` with a `boardroom_approve` token and his Telegram id. No ordinary agent token can.
+- When two rules disagree, the one he said later wins, except that a deny he confirms always replaces an allow.
+
+`file_question` takes `action` and `target`. A question a confirmed rule without conditions already answers is refused with 409 and the rule, except `money_or_player_data`, `destructive_or_first_publish`, `hands_on` and `product_direction` questions, which are always asked and cannot state a rule. An option may state `rule` `allow` (only with effect `proceed`, beside a second option that proceeds with no rule) or `deny` (only with `refuse`). The server replaces that button's label with "Always allow" or "Never allow" and says in `why` what it covers, and Kevin tapping it in Telegram makes the rule. Tag a question about a login or secret `access_or_secret`, never another action. Silence never makes one. No option label may start with either phrase, and no allow button is accepted over a rule that has conditions. Agents still cannot set a blocker owner `user` or `shared`.
+
 ## Usage rows (BENCH-237)
 
 Bullpen reports one Claude usage row per attempt (session) and ticket, or per SDK turn with no ticket, to

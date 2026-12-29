@@ -772,9 +772,13 @@ TOOLS = [
         'a lapsed recommendation counts as that answer, '
         'never straight to ready. Every surface shows the effect beside the label. Check each '
         'effect matches its label before confirming. claim_token is '
-        'the claim on task_id.',
+        'the claim on task_id. Send action and target (as in check_permission) with every question they fit; one a '
+        'confirmed permission already answers is refused. An option may state rule allow or deny so that Kevin '
+        'tapping it also sets that standing permission; the button and why then say so.',
         {
             'task_id': TEXT,
+            'action': TEXT,
+            'target': TEXT,
             'claim_token': TEXT,
             'what': TEXT,
             'why': TEXT,
@@ -791,6 +795,7 @@ TOOLS = [
                         'label': TEXT,
                         'next': {'type': 'string', 'enum': ['done', 'agent']},
                         'effect': {'type': 'string', 'enum': list(QUESTION_EFFECTS)},
+                        'rule': {'type': 'string', 'enum': ['allow', 'deny']},
                     },
                 },
             },

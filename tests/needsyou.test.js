@@ -28,6 +28,7 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 	const server = (signedIn, items, actions) => async (path) => {
 		if (path === "/auth/session") return { signed_in: signedIn };
 		assert.ok(signedIn, `signed out must not read ${path}`);
+		if (path.startsWith("/permissions")) return { items: [] };
 		return { items: path === "/your-actions" ? actions : items };
 	};
 	const older = [{ reason: "DNS" }];
@@ -51,6 +52,13 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 		await show(signedIn, [{ body: {} }], actions);
 		assert.deepEqual([list.children.length, list.children[0].textContent], [1, title]);
 	}
+	const taps = [];
+	const deciding = NeedsYou.create({ el, decideRule: (id, verb) => taps.push(`${verb} ${id}`) });
+	const rule = (id, status) => ({ id, status, effect: "allow", action: "push", target: "app", said_at: 1 });
+	deciding.render(list, { signedIn: true, rules: [rule("P1", "pending"), rule("P2", "active")] });
+	for (const card of list.children)
+		for (const node of card.children) if (node.tagName === "button") node.onclick();
+	assert.deepEqual(taps, ["confirm P1", "revoke P1", "revoke P2"]);
 });
 
 test("BENCH-309: an older Kevin blocker can still be marked done, a pending question cannot", () => {

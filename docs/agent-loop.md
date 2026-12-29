@@ -180,8 +180,11 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    - **done**: acceptance criteria met, result with the Proof block.
    - **blocked, owner agent**: merged but not live yet (cause `dependency`),
      or stay `in_progress` until the release lands.
-   - **ask Kevin**: call `file_question` while you hold the claim. A second
-     agent checks it, then he gets one question at a time. Agents cannot set
+   - **ask Kevin**: first call `check_permission`; act on a `yes` or `no`
+     whose conditions you meet (see `docs/agents.md`). Otherwise call
+     `file_question` while you hold the claim, with `action` and `target`
+     when they fit. A second agent checks it, then he gets one question at a
+     time. Agents cannot set
      blocker owner `user` or `shared`. To take a ticket that already waits on
      him off his list yourself, send `off_kevin_list` with his answer word for
      word and its message id (`answer`), the live and reviewed proof (`live`),
