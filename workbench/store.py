@@ -820,6 +820,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
     item.setdefault('review_reason',None)
     item.setdefault('review_question',None)
     item['labels'] = json.loads(item['labels'])
+    item['held_for_human'] = human_hold_labels(item)
     item['source'] = json.loads(item['source'])
     item.setdefault('context', '')
     item['links'] = json.loads(item.get('links') or '[]')

@@ -238,6 +238,11 @@ class ReviewReasonsBench145(unittest.TestCase):
             self.submitted_document(investigation, token)
             with self.subTest(f'{label}: document submit'):
                 self.assertEqual(self.store.detail(investigation)['status'], 'review')
+        shown = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signoff'],
+                 'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
+        for label, held in shown.items():
+            with self.subTest(f'bench_418 {label}'):
+                self.assertEqual(self.store.detail(self.held(label, 'ready')[0])['held_for_human'], held)
             for actor, expected in (('agent', 'review'), ('human', 'ready')):
                 key, _ = self.held(label, 'review')
                 self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, actor)

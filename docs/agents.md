@@ -490,6 +490,8 @@ coordinator claims it and reads `waiting.metric`), or to `blocked` with a user-o
 
 ### Kevin's hold (BENCH-309)
 
+Every ticket read returns `held_for_human`: the labels, in folded form, that keep the ticket with a human (empty when none). Workbench owns this rule; callers that decide whether a ticket may start read the field instead of matching labels themselves (BENCH-418).
+
 A run Kevin stops, or a start he denies, is a hold on the ticket: it is `blocked`, `kevin_hold` names who recorded it, and no agent write or sweep moves it or rewrites its blocker. Placing or lifting one needs Kevin: his web sign-in, or a `boardroom_approve` token with his Telegram id.
 
 - `POST /api/boardroom/holds` `{task_id, reason, action?, telegram_user_id}`: blocks the ticket, ends any claim, and records the hold. Repeating it changes nothing.
