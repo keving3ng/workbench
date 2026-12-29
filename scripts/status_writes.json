@@ -68,7 +68,7 @@
     "writes": 1,
     "never": "writes ready"
   },
-  "store.py:Store.create_task": {
+  "store.py:Store._create_task": {
     "writes": 1,
     "finishes": "create_task"
   },

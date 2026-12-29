@@ -599,6 +599,14 @@ class BatchState:
     existing_hits: int = 0
 
 
+@dataclass(frozen=True)
+class TaskAuthor:
+    actor: str
+    token: str = ''
+    authenticated: bool = False
+    historical: bool = False
+
+
 @dataclass
 class BatchEntry:
     prepared: dict
@@ -2627,6 +2635,26 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
              f'{dep} is finished'}))
 
     def create_task(self, data: dict, actor: str, token: str = '', authenticated: bool = False) -> dict:
+        return self._create_task(data, TaskAuthor(actor, token, authenticated))
+
+    def import_historical_task(self, data: dict, actor: str) -> dict:
+        return self._create_task(data, TaskAuthor(actor, historical=True))
+
+    def require_new_task_finished(self, db: sqlite3.Connection, key: str, values: dict) -> None:
+        if values['status'] != 'done':
+            return
+        task = self.task(db, key)
+        self.require_proof_block(
+            db, {'status': '', 'work_type': task['work_type'], 'project_id': task['project_id']}, values
+        )
+        require(
+            not task['blocked_by'],
+            f"Cannot create this task as done: waiting on unfinished dependencies: {listed_ids(task['blocked_by'])}",
+            409,
+        )
+
+    def _create_task(self, data: dict, author: TaskAuthor) -> dict:
+        actor, token, authenticated = author.actor, author.token, author.authenticated
         warnings = self.gate('create_task', None, data, actor)
         data = status_input(priority_input(data))
         idem = string(data, 'idempotency_key', limit=200) or None
@@ -2729,6 +2757,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             if values['blocker'] and values['blocker']['resolution']['task_id']:
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
+            if not author.historical:
+                self.require_new_task_finished(db, key, values)
             if values['status'] == 'blocked':
                 self.record_blocking_dependency(db, key, values['blocker'], actor)
             body_text = '\n'.join(
@@ -3012,6 +3042,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if values['blocker'] and values['blocker']['resolution']['task_id']:
             self.task(db, values['blocker']['resolution']['task_id'])
         self.dependencies(db, key, project, entry.deps, validate_graph=False)
+        self.require_new_task_finished(db, key, values)
         if values['status'] == 'blocked':
             self.record_blocking_dependency(db, key, values['blocker'], actor)
         body_text = '\n'.join(
