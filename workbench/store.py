@@ -3575,8 +3575,9 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             )
             return 'withdrawn'
         if target=='done':
+            completion = self.review_completion(db,old,values)
             require_decision_answered(db,old)
-            return self.review_completion(db,old,values)
+            return completion
         raise Problem(
             403,
             'From review an agent can only withdraw to ready or blocked (with a reason), complete a verified task, '
