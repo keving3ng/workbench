@@ -87,8 +87,8 @@ def checked_reason(db: sqlite3.Connection, task: dict, value: object, owners: tu
     require(
         isinstance(value, dict) and len(value) == 1 and next(iter(value)) in REASON_KINDS,
         f"{task['id']} is waiting on Kevin and this would take it off his list. Resend the same call with "
-        f'{OFF_LIST_SHAPE}. To keep it on his list, leave it blocked with resolution.owner user and '
-        'no new unfinished dependency or ticket in a paused project',
+        f'{OFF_LIST_SHAPE}. To keep it on his list, leave its status and blocker as they are '
+        'and add no new unfinished dependency or ticket in a paused project',
         403,
         f'resend with {OFF_KEVIN_LIST}',
     )

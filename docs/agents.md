@@ -388,17 +388,18 @@ new schema in existing agent sessions.
 When setting a task to `blocked`, send `blocker` through create/update HTTP or MCP:
 
 ```json
-{"blocker":{"cause":"access_environment","reason":"The preview cannot reach the service.","resolution":{"owner":"user","action":"Grant the preview agent access to the service.","url":"https://example.com/access"}}}
+{"blocker":{"cause":"access_environment","reason":"The preview cannot reach the service.","resolution":{"owner":"external_party","action":"Grant the preview agent access to the service.","url":"https://example.com/access"}}}
 ```
 
 Causes: `dependency`, `external_system`, `access_environment`, `user_input`,
 `verification`, `missing_information`, `resource`, or `custom`. The custom reason
 is free text and can describe any blocker. Prefer a structured cause when it fits.
 Resolution owners: `agent`, `user`, `dependency_owner`, `external_party`, `shared`.
+Agents cannot set `user` or `shared`; they ask Kevin with `file_question`.
 Always give a specific `action`; for `shared`, also give a separate `user_action`
 so the human knows their part. For `user`, `user_action` may refine the overall
 action. `user_action` holds the exact commands and click paths as numbered steps,
-not a summary; the "Your actions" lane renders it step by step. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
+not a summary. Optional `task_id` links an existing ticket; optional `url` must be HTTP(S)
 without embedded credentials. Existing `depends_on`/`blocked_by` links remain the
 source of truth for task prerequisites. Blocking (update or release to `blocked`)
 with cause `dependency` and a `task_id` also adds that ticket to `depends_on`

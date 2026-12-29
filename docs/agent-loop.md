@@ -192,7 +192,7 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      See `docs/agents.md`. The Mac coordinator never submits `security_close`
      (BENCH-380): keep the ticket in progress or blocked until it is live and
      reviewed, then `agent_close` it. A question for Kevin goes to him in the
-     chat (`report_answer`) or to blocked, owner user.
+     chat (`report_answer`) or through `file_question` (BENCH-309).
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or
      `proposal_review` (the ticket's document is submitted).

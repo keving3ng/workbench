@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -27,6 +28,7 @@ const PHONE_FIELD_PX = 16;
 const ACTION_WIDTHS = [320, 390, 480, 721, 768, 820, 1024, 1440];
 const LONG_COMMAND = 'export MADE_UP_SETTING=' + 'very_long_made_up_name_'.repeat(12);
 const LONG_LINK = 'https://example.test/' + 'made_up_segment_'.repeat(16);
+const SMOKE_PASSWORD = randomBytes(24).toString('base64url');
 const SIGNED_IN_WIDTHS = [320, 721, 768, 845, 1050, 1051, 1180, 1250, 1251, 1440];
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -73,16 +75,25 @@ function seedLocalDatabase(directory) {
     `store.save_project({'id': '${LONG_NAME_PROJECT}', 'name': 'Sample application with a fairly long name', 'locations': {'mac': '/code/longname'}}, 'human')`,
     `store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up task with a long title', 'status': 'ready'}, 'human')`,
     `store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up step for Kevin', 'status': 'blocked', 'blocker': {'cause': 'access_environment', 'reason': ${JSON.stringify(LONG_LINK)}, 'resolution': {'owner': 'user', 'action': 'Run it', 'user_action': ${JSON.stringify(`1. ${LONG_COMMAND}\n2. Open the page`)}, 'url': ${JSON.stringify(LONG_LINK)}}}}, 'human')`,
+    `asked = store.create_task({'project_id': '${LONG_NAME_PROJECT}', 'title': 'Made-up question for Kevin', 'status': 'ready'}, 'human')`,
+    "held = store.claim({}, 'agent-four', asked['id'])",
+    `question = store.file_question({'task_id': asked['id'], 'kind': 'hands_on', 'what': ${JSON.stringify(LONG_COMMAND)}, 'why': ${JSON.stringify(LONG_LINK)}, 'recommendation': 'Run it', 'options': [{'label': ${JSON.stringify(LONG_LINK.slice(0, 180))}, 'effect': 'proceed'}, {'label': 'Wait'}]}, 'agent-four', 'token-four', 'claude-smoke', held['claim_token'])`,
+    "store.confirm_question(question['id'], {'version': 1, 'decision': 'confirm', 'reason': 'made up'}, 'token-five', 'codex-smoke', 'codex-smoke')",
     `for number in range(${LONG_LIST_TASKS}): store.create_task({'project_id': '${LONG_LIST_PROJECT}', 'title': f'Long list task {number}', 'status': 'ready'}, 'human')`,
   ].join('\n');
   execFileSync('python3', ['-c', script], { stdio: 'inherit' });
+}
+
+function smokePasswordHash() {
+  const script = `import sys; sys.path.insert(0, ${JSON.stringify(REPO)}); from workbench.auth import hash_password; print(hash_password(sys.argv[1]))`;
+  return execFileSync('python3', ['-c', script, SMOKE_PASSWORD], { encoding: 'utf8' }).trim();
 }
 
 async function startLocalServer() {
   const directory = mkdtempSync(join(tmpdir(), 'workbench-smoke-'));
   seedLocalDatabase(directory);
   const server = spawn('python3', ['-m', 'workbench'], {
-    cwd: REPO, env: { ...process.env, DATA_DIR: directory, PORT: String(LOCAL_PORT) }, stdio: 'ignore',
+    cwd: REPO, env: { ...process.env, DATA_DIR: directory, PORT: String(LOCAL_PORT), WORKBENCH_ADMIN_PASSWORD_HASH: smokePasswordHash() }, stdio: 'ignore',
   });
   const base = `http://127.0.0.1:${LOCAL_PORT}`;
   await waitFor(async () => (await fetch(base + '/readyz')).ok, 'the local server');
@@ -228,6 +239,19 @@ async function fitsAtWidths(page, widths) {
 async function signedInHeaderCheck(page) {
   await page.evaluate(SHOW_SIGNED_IN_HEADER);
   return fitsAtWidths(page, SIGNED_IN_WIDTHS);
+}
+
+const postJson = (page, path, body) => page.evaluate(`fetch(${JSON.stringify(path)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(response => response.status)`);
+
+function signedInLocally(base) {
+  return {
+    setUp: async page => {
+      await visit(page, base);
+      const status = await postJson(page, '/api/auth/login', { password: SMOKE_PASSWORD });
+      if (status !== 200) throw new Error(`Local sign-in answered ${status}`);
+    },
+    tearDown: page => postJson(page, '/api/auth/logout', {}),
+  };
 }
 
 async function actionStepsFitCheck(page) {
@@ -415,7 +439,7 @@ function recoveryViews(base, found) {
     { name: 'tablet-long-project-fits', url: `${base}/?project=${LONG_NAME_PROJECT}`, width: TABLET_WIDTH, expect: '#project-context:not([hidden])', extra: page => page.evaluate(pageFitsCheck(TABLET_WIDTH)) },
     { name: 'signed-in-header-fits', url: `${base}/?project=${LONG_NAME_PROJECT}`, width: TABLET_WIDTH, expect: '#project-context:not([hidden])', extra: signedInHeaderCheck },
     { name: 'phone-document-fields', url: project, width: PHONE_WIDTH, expect: '#project-context:not([hidden])', extra: page => page.evaluate(PHONE_FIELDS_CHECK) },
-    { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK) },
+    { name: 'load-more-stays-on-list', url: `${base}/?project=${LONG_LIST_PROJECT}`, expect: '#load-more:not([hidden])', extra: page => page.evaluate(LOAD_MORE_LEAK_CHECK), ...signedInLocally(base) },
   ];
 }
 
@@ -427,13 +451,13 @@ async function discover(base) {
   return { project: project.id, task: listing.items[0]?.id || '' };
 }
 
-function viewsFor(base, found) {
+function viewsFor(base, found, local) {
   const views = [
     { name: 'dashboard', url: base + '/', expect: ".stat, .task-row, .empty" },
     { name: 'project', url: `${base}/?project=${found.project}`, expect: '#project-context:not([hidden])', extra: page => page.evaluate(FILTER_MENU_BOUNDS_CHECK) },
     { name: 'search-link', url: `${base}/?project=${found.project}&q=${SEARCH_TERM}`, expect: '#task-list', extra: page => page.evaluate(SEARCH_BOX_CHECK) },
     { name: 'review-queue', url: base + '/?view=reviews', expect: '.review-progress', title: 'Review queue', extra: reviewChecks },
-    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Needs you', extra: actionStepsFitCheck },
+    { name: 'your-actions', url: base + '/?view=actions', expect: '.action-card, .empty', title: 'Needs you', extra: actionStepsFitCheck, ...(local ? signedInLocally(base) : {}) },
     { name: 'audit', url: base + '/?view=audit', expect: '#task-list', title: 'Audit log' },
     { name: 'stats', url: base + '/?view=stats', expect: '#task-list', title: 'Workspace stats' },
   ];
@@ -483,7 +507,7 @@ async function main() {
   try {
     const page = await connect(chrome.websocketUrl);
     const found = await discover(base);
-    const views = [...viewsFor(base, found), ...(local ? recoveryViews(base, found) : [])].filter(view => new RegExp(options.only).test(view.name));
+    const views = [...viewsFor(base, found, Boolean(local)), ...(local ? recoveryViews(base, found) : [])].filter(view => new RegExp(options.only).test(view.name));
     if (!views.length) throw new Error(`No view matches ${options.only}`);
     for (const [index, view] of views.entries()) results.push(await runView(page, view, outDirectory, index));
     page.close();
