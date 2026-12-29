@@ -198,14 +198,18 @@ def proof_commit(values: dict[str, list[str]]) -> str:
     return match['sha'] if match else ''
 
 
+def names_another_commit(receipt: dict, commit: str) -> bool:
+    named = str(receipt.get('commit_sha'))
+    return COMMIT_PATTERN.match(named) is not None and not same_commit(named, commit)
+
+
 def delivered_healthy(receipts: list[dict], commit: str) -> bool:
     if not COMMIT_PATTERN.match(commit):
         return False
-    named = [r for r in receipts if COMMIT_PATTERN.match(str(r.get('commit_sha')))]
-    matching = [r for r in named if same_commit(r['commit_sha'], commit)]
-    if not matching:
+    judged = [r for r in receipts if not names_another_commit(r, commit)]
+    if not judged or not COMMIT_PATTERN.match(str(judged[-1].get('commit_sha'))):
         return False
-    return matching[-1].get('health_status') == 'healthy' and bool(matching[-1].get('default_branch'))
+    return judged[-1].get('health_status') == 'healthy' and bool(judged[-1].get('default_branch'))
 
 
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:

@@ -155,6 +155,7 @@ class VerifiedDoneBench115(unittest.TestCase):
         refused = {
             'another commit': [{**RECEIPT, 'commit_sha': 'fff9999'}],
             'unhealthy after healthy': [RECEIPT, {**RECEIPT, 'health_status': 'unhealthy'}],
+            'unhealthy, unreadable commit': [RECEIPT, {**RECEIPT, 'commit_sha': 'HEAD', 'health_status': 'unhealthy'}],
         }
         for name, receipts in refused.items():
             with self.subTest(name):
