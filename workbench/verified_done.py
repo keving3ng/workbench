@@ -3,6 +3,7 @@ import re
 import sqlite3
 import unicodedata
 
+from workbench.commits import KEY_CHARS, same_commit
 from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
@@ -191,16 +192,28 @@ def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
     ]
 
 
+def proof_commit(values: dict[str, list[str]]) -> str:
+    match = CHANGE_LINE.match(values['change'][0]) if applies(values['change']) else None
+    return match['sha'] if match else ''
+
+
+def delivered_healthy(receipts: list[dict], commit: str) -> bool:
+    if len(commit) < KEY_CHARS:
+        return False
+    matching = [r for r in receipts if same_commit(str(r.get('commit_sha') or ' '), commit)]
+    return bool(matching) and matching[-1].get('health_status') == 'healthy' and bool(matching[-1].get('default_branch'))
+
+
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
     if receipts and not applies(values['live']):
         return ['With a delivery recorded, Proof line `live:` may not be n/a; give the release and its health']
     if not (applies(values['live']) or receipts):
         return []
-    healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
-    if not healthy:
+    if not delivered_healthy(receipts, proof_commit(values)):
         return [
-            'A runtime change needs a delivery record (record_delivery) with health_status healthy from the default '
-            'branch'
+            'A runtime change needs its newest delivery record (record_delivery) for the commit on the Proof '
+            '`change:` line to have health_status healthy from the default branch; record that delivery, or '
+            'regenerate the Proof at the delivered commit'
         ]
     return []
 
@@ -238,7 +251,7 @@ def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
         return problems
     labels = label_keys(task['labels'])
     receipts = delivery_receipts(db, task['id'])
-    delivered_default = any(r.get('default_branch') and r.get('health_status') == 'healthy' for r in receipts)
+    delivered_default = delivered_healthy(receipts, proof_commit(values))
     return (
         problems
         + check_problems(values, labels)

@@ -149,9 +149,21 @@ class VerifiedDoneBench115(unittest.TestCase):
             self.update(key, token=token, status='review', result=proof())
         self.assertIn('document', raised.exception.message)
 
-    def test_runtime_change_needs_a_healthy_default_branch_delivery(self) -> None:
+    def test_bench_410_runtime_change_needs_its_newest_delivery_for_the_proof_commit_healthy(self) -> None:
         live = proof(live='https://workbench.example/readyz returned 200 on release rel-1')
         self.assertIn('delivery record', self.refused_submit(live))
+        refused = {
+            'another commit': [{**RECEIPT, 'commit_sha': 'fff9999'}],
+            'unhealthy after healthy': [RECEIPT, {**RECEIPT, 'health_status': 'unhealthy'}],
+        }
+        for name, receipts in refused.items():
+            with self.subTest(name):
+                key, token = self.start()
+                for receipt in receipts:
+                    self.store.record_delivery(key, receipt, 'agent', token)
+                with self.assertRaises(Problem) as raised:
+                    self.update(key, token=token, status='review', result=live)
+                self.assertIn('delivery record', raised.exception.message)
         key, token = self.start()
         self.store.record_delivery(key, RECEIPT, 'agent', token)
         self.assertEqual(self.update(key, token=token, status='review', result=live)['status'], 'done')

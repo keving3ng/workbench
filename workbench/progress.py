@@ -3,11 +3,11 @@ import sqlite3
 from dataclasses import dataclass
 
 from workbench.blockers import COMMIT_PATTERN
+from workbench.commits import KEY_CHARS, same_commit
 from workbench.dashboard import CLAIM_KINDS
 from workbench.review_reasons import HUMAN_ACTOR
 
 CONFIRMED_VIA = 'confirmed_release'
-KEY_CHARS = 7
 SHOWN_COMMIT_CHARS = 12
 NOT_RECORDED = 'not recorded'
 LIVE = 'live'
@@ -31,10 +31,6 @@ class Fact:
     source: str
     commits: tuple[str, ...] = ()
     project: str = ''
-
-
-def same_commit(one: str, other: str) -> bool:
-    return one.startswith(other) or other.startswith(one)
 
 
 def names_commit(listed: str, commit: str) -> bool:
@@ -65,6 +61,11 @@ def release_state(rows: list[sqlite3.Row], commit: str) -> tuple[str, sqlite3.Ro
     if state is None and any(names_commit(row['covers'], commit) for row in rows):
         return GONE, rows[-1]
     return state
+
+
+def commit_is_live(db: sqlite3.Connection, project: str, commit: str) -> bool:
+    state = release_state(db.execute(RELEASES, (project,)).fetchall(), commit)
+    return state is not None and state[0] == LIVE
 
 
 def release_fact(db: sqlite3.Connection, checked: Fact) -> Fact | None:

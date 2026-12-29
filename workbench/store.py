@@ -145,7 +145,7 @@ from workbench.paused import (
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
-from workbench.progress import LANDED_STATES, readable_landed
+from workbench.progress import LANDED_STATES, commit_is_live, readable_landed
 from workbench.report_cache import ReportCache
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
@@ -4626,14 +4626,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             return False
         if condition['kind'] == 'hold_cleared':
             return self._label_cleared(db, key, condition['label'])
-        wanted = condition['commit']
-        rows = db.execute(
-            'SELECT covers FROM live_releases WHERE project_id=? AND voided_at IS NULL', (condition['project'],),
-        ).fetchall()
-        return any(
-            commit.startswith(wanted) or wanted.startswith(commit)
-            for row in rows for commit in json.loads(row[0])
-        )
+        return commit_is_live(db, condition['project'], condition['commit'])
 
     @staticmethod
     def _label_cleared(db: sqlite3.Connection, key: str, label: str) -> bool:
