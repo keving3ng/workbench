@@ -119,7 +119,3 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(refused.exception.status,409)
                 event=self.store.record_delivery(task['id'],self.receipt,'agent-b')
                 self.assertEqual(event['actor'],'agent-b')
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -3,6 +3,8 @@ import re
 import sqlite3
 import unicodedata
 
+from workbench.blockers import COMMIT_PATTERN
+from workbench.commits import same_commit
 from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
@@ -12,14 +14,18 @@ HUMAN_ONLY_LABELS = frozenset(
 SECURITY_LABELS = frozenset({'security', 'security-core'})
 FIX_LABELS = frozenset({'bug', 'fix'})
 INVISIBLE_CATEGORY = 'Cf'
+LABEL_UNICODE_FORM = 'NFKC'
 LABEL_JOINERS = re.compile(r'[\s_\u2010-\u2015\u2212-]+')
+LABEL_JOINED_WITH = '-'
 HOLD_LABELS = frozenset({'hold', 'on-hold'})
+HELD_LABEL_PREFIX = 'needs-kevin'
+SECURITY_MARK = 'security'
 
 
 def label_key(label: str) -> str:
-    text = unicodedata.normalize('NFKC', label)
+    text = unicodedata.normalize(LABEL_UNICODE_FORM, label)
     visible = ''.join(ch for ch in text if unicodedata.category(ch) != INVISIBLE_CATEGORY)
-    return LABEL_JOINERS.sub('-', visible.strip().casefold())
+    return LABEL_JOINERS.sub(LABEL_JOINED_WITH, visible.strip().casefold())
 
 
 def label_keys(labels: list[str]) -> set[str]:
@@ -27,12 +33,12 @@ def label_keys(labels: list[str]) -> set[str]:
 
 
 def security_marked(labels: list[str]) -> set[str]:
-    return {key for key in label_keys(labels) if 'security' in key}
+    return {key for key in label_keys(labels) if SECURITY_MARK in key}
 
 
 def human_hold_labels(task: dict) -> list[str]:
     held = {key for key in label_keys(task['labels'])
-            if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith('needs-kevin')}
+            if key in HUMAN_ONLY_LABELS or key in HOLD_LABELS or key.startswith(HELD_LABEL_PREFIX)}
     return sorted(held | security_marked(task['labels']))
 
 
@@ -173,7 +179,7 @@ def change_problems(values: dict[str, list[str]], delivered_default_branch: bool
     if not on_default and not delivered_default_branch:
         problems.append(
             f"Proof names branch '{match['branch']}', not the default branch ({' or '.join(DEFAULT_BRANCH_NAMES)}); "
-            'merge it, then regenerate the Proof or record a delivery from the default branch'
+            'merge it, then regenerate the Proof at the commit that was delivered from the default branch'
         )
     return problems
 
@@ -187,16 +193,35 @@ def delivery_receipts(db: sqlite3.Connection, task_id: str) -> list[dict]:
     ]
 
 
+def proof_commit(values: dict[str, list[str]]) -> str:
+    match = CHANGE_LINE.match(values['change'][0]) if applies(values['change']) else None
+    return match['sha'] if match else ''
+
+
+def names_another_commit(receipt: dict, commit: str) -> bool:
+    named = str(receipt.get('commit_sha'))
+    return COMMIT_PATTERN.match(named) is not None and not same_commit(named, commit)
+
+
+def delivered_healthy(receipts: list[dict], commit: str) -> bool:
+    if not COMMIT_PATTERN.match(commit):
+        return False
+    judged = [r for r in receipts if not names_another_commit(r, commit)]
+    if not judged or not COMMIT_PATTERN.match(str(judged[-1].get('commit_sha'))):
+        return False
+    return judged[-1].get('health_status') == 'healthy' and bool(judged[-1].get('default_branch'))
+
+
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
     if receipts and not applies(values['live']):
         return ['With a delivery recorded, Proof line `live:` may not be n/a; give the release and its health']
     if not (applies(values['live']) or receipts):
         return []
-    healthy = [r for r in receipts if r.get('health_status') == 'healthy' and r.get('default_branch')]
-    if not healthy:
+    if not delivered_healthy(receipts, proof_commit(values)):
         return [
-            'A runtime change needs a delivery record (record_delivery) with health_status healthy from the default '
-            'branch'
+            'A runtime change needs its newest delivery record (record_delivery) for the commit on the Proof '
+            '`change:` line to have health_status healthy from the default branch; record that delivery, or '
+            'regenerate the Proof at the delivered commit'
         ]
     return []
 
@@ -234,7 +259,7 @@ def verification_problems(db: sqlite3.Connection, task: dict) -> list[str]:
         return problems
     labels = label_keys(task['labels'])
     receipts = delivery_receipts(db, task['id'])
-    delivered_default = any(r.get('default_branch') and r.get('health_status') == 'healthy' for r in receipts)
+    delivered_default = delivered_healthy(receipts, proof_commit(values))
     return (
         problems
         + check_problems(values, labels)

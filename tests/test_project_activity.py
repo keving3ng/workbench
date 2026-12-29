@@ -47,7 +47,3 @@ class ProjectActivityBench113(unittest.TestCase):
             db.execute('UPDATE events SET created_at=?', (LONG_AGO,))
             db.execute('UPDATE documents SET updated_at=? WHERE id=?', (LONG_AGO + 5, document['id']))
         self.assertEqual(self.activity()['newer'], LONG_AGO + 5)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -136,7 +136,3 @@ class ProjectPausedBench124(unittest.TestCase):
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']
         self.assertEqual(properties['status']['enum'], ['active', 'paused', 'archived'])
         self.assertIn('status_reason', properties)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -369,7 +369,3 @@ class DocumentWorkflow(unittest.TestCase):
             return
         current=self.store.milestone_detail(container['id'])
         self.store.save_milestone({'version': current['version'], 'status': 'done'}, 'human', container['id'], True)
-
-
-if __name__ == '__main__':
-    unittest.main()

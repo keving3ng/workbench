@@ -50,6 +50,7 @@ class ToolUseAuditTest(unittest.TestCase):
 
             run('--since', '2026-12-01T00:00:00Z', '--until', '2026-12-12T00:00:00Z')
             first = json.loads(state.read_text())
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
             self.assertEqual(first['counts']['calls'], 1)
             report = run('--until', '2026-12-19T00:00:00Z')
             second = json.loads(state.read_text())
@@ -63,7 +64,3 @@ class ToolUseAuditTest(unittest.TestCase):
         for key in ('retry: create_task', 'oversized: tasks', 'workaround: curl-api'):
             self.assertIn(key, new_section)
         self.assertRegex(report, r'errors\D+1\D+1\D+333\.3\D+1000\.0')
-
-
-if __name__ == '__main__':
-    unittest.main()

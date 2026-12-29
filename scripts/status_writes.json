@@ -1,0 +1,127 @@
+{
+  "agent_close.py:AgentCloses._write_close": {
+    "writes": 1,
+    "finishes": "agent_close",
+    "note": "own write, until BENCH-393"
+  },
+  "documents.py:Documents.close_investigation_on_submit": {
+    "writes": 1,
+    "finishes": "submit_document"
+  },
+  "documents.py:Documents.move_task_with_document": {
+    "writes": 1,
+    "never": "writes ready, review or the status the ticket already has; a done ticket returns early"
+  },
+  "documents.py:Documents.touch_task_for_document": {
+    "writes": 1,
+    "never": "writes ready"
+  },
+  "paused.py:write": {
+    "writes": 1,
+    "never": "writes needs_spec or ready when a project pauses or resumes"
+  },
+  "schedules.py:Schedules._spawn_scheduled_task": {
+    "writes": 1,
+    "never": "inserts a ready ticket"
+  },
+  "store.py:Store.carry_over_kevin_holds": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
+  "store.py:Store._batch_insert": {
+    "writes": 1,
+    "finishes": "batch_create_tasks"
+  },
+  "store.py:Store._claim_release": {
+    "writes": 2,
+    "never": "writes blocked or ready"
+  },
+  "store.py:Store._close_confirmed": {
+    "writes": 1,
+    "finishes": "confirmed_release"
+  },
+  "store.py:Store._close_on_release": {
+    "writes": 3,
+    "finishes": "release_wait"
+  },
+  "store.py:Store._create_task": {
+    "writes": 1,
+    "finishes": "create_task"
+  },
+  "store.py:Store._hold_claim": {
+    "writes": 1,
+    "never": "writes in_progress"
+  },
+  "store.py:Store._next_complete_current": {
+    "writes": 1,
+    "finishes": "next_task"
+  },
+  "store.py:Store._next_start": {
+    "writes": 1,
+    "never": "writes in_progress"
+  },
+  "store.py:Store._reassess_expired_block": {
+    "writes": 1,
+    "never": "writes ready"
+  },
+  "store.py:Store._update_write_columns": {
+    "writes": 1,
+    "finishes": "update_task"
+  },
+  "store.py:Store.change_status": {
+    "writes": 1,
+    "never": "the one writer the other sites call"
+  },
+  "store.py:Store.complete_user_action": {
+    "writes": 1,
+    "never": "writes ready"
+  },
+  "store.py:Store.hand_back_declined_question": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
+  "store.py:Store.hold_refused_ticket": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
+  "store.py:Store.migrate_backlog_status": {
+    "writes": 1,
+    "never": "renames a legacy status to needs_spec"
+  },
+  "store.py:Store.place_kevin_hold": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
+  "store.py:Store.reevaluate_reviews_in": {
+    "writes": 1,
+    "finishes": "reevaluate_reviews"
+  },
+  "store.py:Store.release_dependants": {
+    "writes": 1,
+    "never": "writes ready"
+  },
+  "store.py:Store.release_ticket_for_question": {
+    "writes": 1,
+    "never": "writes needs_spec or ready"
+  },
+  "store.py:Store.requeue_expired_claims": {
+    "writes": 1,
+    "never": "writes ready"
+  },
+  "store.py:Store.return_due_results": {
+    "writes": 1,
+    "never": "writes ready or blocked"
+  },
+  "store.py:Store.review_task": {
+    "writes": 1,
+    "finishes": "review_task"
+  },
+  "store.py:Store.set_question_blocker": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
+  "usage_rows.py:reconcile": {
+    "writes": 1,
+    "never": "updates the usage table named by TABLE, not tickets"
+  }
+}

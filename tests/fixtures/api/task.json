@@ -69,6 +69,7 @@
       "task_id": "APP-1"
     }
   ],
+  "held_for_human": [],
   "id": "APP-1",
   "impact": null,
   "inferred_depends_on": [],

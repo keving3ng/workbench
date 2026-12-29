@@ -10,6 +10,7 @@ from workbench import redispatches
 from workbench.artifacts import picture_type
 from workbench.auth import AuthStore
 from workbench.boardroom import AskResolution
+from workbench.contract import contract_document
 from workbench.documents import DOCUMENT_STATES, KINDS, without_revision_text
 from workbench.errors import Problem, page_numbers, require, unencodable_text
 from workbench.filters import is_truthy
@@ -233,6 +234,7 @@ def api_meta(c: RouteContext) -> Response:
             'document_states': list(DOCUMENT_STATES),
             'claim_lease_seconds': 1800,
             'auth_mode': c.auth_mode,
+            'contract': contract_document(),
         }
     )
 

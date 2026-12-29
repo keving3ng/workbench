@@ -78,7 +78,3 @@ class ReleaseMatchesOnlyTheNamedTask(StoreCase):
                 'result': 'Finished with evidence', 'retroactive_reason': 'test'}
         self.store.update_task(finished['id'], done, 'human', '')
         self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
-
-
-if __name__ == '__main__':
-    unittest.main()

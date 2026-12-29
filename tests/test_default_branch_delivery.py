@@ -49,7 +49,3 @@ class DefaultBranchDeliveryBench82(unittest.TestCase):
             self.deliver(image='sha256:x')
         self.assertIn('image', raised.exception.message)
         self.assertIn('Accepted:', raised.exception.message)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -67,7 +67,3 @@ class BoardroomSyncTestsBench222(unittest.TestCase):
             with self.subTest(cursor=cursor, limit=limit), self.assertRaises(Problem) as refused:
                 pull(self.store, cursor, limit=limit)
             self.assertEqual(refused.exception.status, 400)
-
-
-if __name__ == '__main__':
-    unittest.main()

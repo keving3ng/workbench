@@ -151,10 +151,11 @@ class MilestoneSummaryBench241(unittest.TestCase):
         looped = self.make('Elsewhere looped', milestone_id='I-M2', depends_on=[shared['id']])
         partner = self.make('Elsewhere partner', milestone_id='I-M2', depends_on=[looped['id']])
         sibling = self.make('Held only by the outside blocker', milestone_id='I-M3', depends_on=[outside['id']])
-        self.make('Finished elsewhere', milestone_id='I-M2', status='done', result='shipped', depends_on=[member['id']])
+        finished = self.make('Finished elsewhere', milestone_id='I-M2', status='done', result='shipped')
         with sqlite3.connect(self.path) as db:
             db.execute('PRAGMA foreign_keys=OFF')
-            db.execute('INSERT INTO dependencies(task_id,depends_on) VALUES(?,?)', (looped['id'], partner['id']))
+            db.executemany('INSERT INTO dependencies(task_id,depends_on) VALUES(?,?)',
+                           [(looped['id'], partner['id']), (finished['id'], member['id'])])
         summary = self.summary('I-M1')
         self.assertEqual(summary['successors'], {
             outside['id']: sorted([member['id'], sibling['id']]),

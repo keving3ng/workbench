@@ -47,7 +47,3 @@ class BoardroomViewTests(unittest.TestCase):
         for name, ticket_ids in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.store.create_boardroom_record('initiative', None, {'ticket_ids': ticket_ids}, 'pm')
-
-
-if __name__ == '__main__':
-    unittest.main()

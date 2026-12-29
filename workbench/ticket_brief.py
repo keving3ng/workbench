@@ -243,6 +243,7 @@ def metadata(view: View, state: str) -> dict:
         'priority': task['priority'],
         'work_type': task['work_type'] if task['work_type'] != 'planned' else None,
         'labels': task['labels'],
+        'held_for_human': task['held_for_human'],
         'work_category': task.get('work_category'),
         'claim_owner': task['claim_owner'] if task.get('claim_active') else None,
         'claim_owner_authenticated': task['claim_owner_authenticated'] if task.get('claim_active') else None,

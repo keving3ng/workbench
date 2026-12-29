@@ -9,6 +9,10 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from workbench.claim_cache import write_private
+
 DESCRIPTION = (
     'Check Workbench heartbeats from outside the server and alert Kevin through Telegram and a push channel '
     'outside Telegram when a scheduled run is missed or Workbench does not answer. Run it every few minutes '
@@ -71,8 +75,7 @@ def load_state(path: Path) -> dict[str, set[str]]:
 
 
 def save_state(path: Path, state: dict[str, set[str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({channel: sorted(names) for channel, names in state.items()}), encoding='utf-8')
+    write_private(path, {channel: sorted(names) for channel, names in state.items()})
 
 
 def send_telegram(args: argparse.Namespace, text: str) -> None:

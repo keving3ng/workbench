@@ -161,6 +161,3 @@ class MCP(unittest.TestCase):
         problem=surface_problem(load_snapshot(),live_surface(),MCP_SCHEMA_VERSION)
         if problem:
             self.fail(problem)
-
-if __name__ == '__main__':
-    unittest.main()

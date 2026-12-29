@@ -54,7 +54,3 @@ class RejectFromBoardroomTests(unittest.TestCase):
         with self.assertRaises(Problem) as conflict:
             self.resolve({'version': 1, 'outcome': 'rejected', 'telegram_user_id': KEVIN_ID})
         self.assertEqual(conflict.exception.status, 409)
-
-
-if __name__ == '__main__':
-    unittest.main()

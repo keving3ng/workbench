@@ -17,6 +17,8 @@ from unittest.mock import patch
 from session_fixture import BROWSER, signed_in
 
 from workbench import mcp, store
+from workbench.contract import contract_document, contract_problem, load_contract
+from workbench.schema_version import MCP_SCHEMA_VERSION
 from workbench.server import Handler
 from workbench.store import Store
 
@@ -363,9 +365,18 @@ class HTTP(unittest.TestCase):
         meta=self.call('GET','/api/meta')[2]
         self.assertIn('proposal',meta['work_types'])
         self.assertIn('wont_do',meta['cancellation_resolutions'])
+        self.assertEqual(meta['mcp_schema_version'],MCP_SCHEMA_VERSION)
         self.assertEqual(self.call('GET','/api/tasks?limit=oops')[0],400)
         self.assertEqual(self.call('POST','/api/tasks',[])[0],400)
         self.assertEqual(self.call('POST','/api/session',{'token':'wrong'},auth=False,extra=BROWSER)[0],404)
+
+    def test_bench_423_contract_file_matches_the_code_and_meta_carries_its_hash(self) -> None:
+        committed = load_contract()
+        self.assertIsNone(contract_problem(committed, contract_document()))
+        self.assertEqual(self.call('GET', '/api/meta')[2]['contract'], committed)
+        tickets = self.server.store
+        with tickets.transaction() as db, self.assertRaisesRegex(ValueError, 'Unknown event kind'):
+            tickets.event(db, None, None, 'unlisted_kind', 'agent', '{}')
 
     def test_bench_281_286_lists_refuse_a_limit_below_one_or_an_offset_outside_sqlite_range(self) -> None:
         lists = (

@@ -212,7 +212,3 @@ class BugHunt(unittest.TestCase):
             claimed = self.store.claim({'project_id': 'app'}, 'agent-2')
         self.assertIn(claimed['id'], (expired['id'], ready['id']))
         self.assertEqual(claimed['claim_owner'], 'agent-2')
-
-
-if __name__ == '__main__':
-    unittest.main()

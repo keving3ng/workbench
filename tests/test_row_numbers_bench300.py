@@ -28,7 +28,3 @@ class RowNumbersBench300(unittest.TestCase):
             with self.subTest(store=name), self.assertRaisesRegex(Problem, '64-bit|must be at most') as refusal:
                 read()
             self.assertEqual(refusal.exception.status, 400)
-
-
-if __name__ == '__main__':
-    unittest.main()

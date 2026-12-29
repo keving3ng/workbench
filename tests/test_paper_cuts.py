@@ -83,7 +83,3 @@ class PaperCutsBench120(unittest.TestCase):
         kinds = [event['kind'] for event in detail['events']]
         self.assertEqual(kinds.count('completed_at_unknown'), 1)
         self.assertIsNone(detail['completed_at'])
-
-
-if __name__ == '__main__':
-    unittest.main()

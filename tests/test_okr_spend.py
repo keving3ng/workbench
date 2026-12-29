@@ -164,7 +164,3 @@ class SpendBench366(unittest.TestCase):
         self.assertEqual(self.record(made.row('2026-12-20', 'claude-sonnet-5-6')), 1)
         report = self.server.store.spend(made.NOW)
         self.assertEqual((report['counters']['days'], report['tool_weeks']), ([], []))
-
-
-if __name__ == '__main__':
-    unittest.main()
