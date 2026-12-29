@@ -162,8 +162,8 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    start building, never to reserve a ticket. When the only thing left is a
    release, record the delivery and park the ticket once, outside `bullpen`
    with a `finished_live` wait so it closes itself; Bullpen tickets are closed
-   by the release job. Do not claim again only to close: `agent_close` needs
-   no claim.
+   by the release job. Do not claim again only to close: the Mac
+   coordinator's `agent_close` needs no claim.
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.
