@@ -50,6 +50,7 @@ class ToolUseAuditTest(unittest.TestCase):
 
             run('--since', '2026-12-01T00:00:00Z', '--until', '2026-12-12T00:00:00Z')
             first = json.loads(state.read_text())
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
             self.assertEqual(first['counts']['calls'], 1)
             report = run('--until', '2026-12-19T00:00:00Z')
             second = json.loads(state.read_text())
