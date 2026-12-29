@@ -862,9 +862,15 @@ def require_not_sent_back(db: sqlite3.Connection, task_id: str) -> None:
 def require_decision_answered(db: sqlite3.Connection, task: dict) -> None:
     if task['review_reason'] != DECISION:
         return
+    asked_at = db.execute(
+        "SELECT max(created_at) FROM events WHERE task_id=? AND kind='updated' AND json_valid(body) "
+        "AND json_extract(body,'$.status')='review'",
+        (task['id'],),
+    ).fetchone()[0] or 0
     decisions = task_decisions(db, task['id'])
+    answered = bool(decisions) and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
     require(
-        bool(decisions) and decisions[-1]['closes'] and not decision_spent(db, decisions[-1]),
+        answered and not decision_spent(db, decisions[-1]),
         DECISION_PENDING_PROBLEM,
         403,
         LEAVE_FOR_KEVIN,

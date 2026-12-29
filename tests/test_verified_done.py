@@ -88,7 +88,11 @@ class VerifiedDoneBench115(unittest.TestCase):
         self.update(key, status='review', result=proof())
         self.assertEqual(self.update(key, status='done')['status'], 'done')
         self.assertIn('auto_done', self.kinds(key))
-        asked = self.in_review(proof())
+        key, token = self.start()
+        closing = {'task_id': key, 'what': 'Close?', 'outcome': 'Yes', 'closes': True}
+        self.store.add_decision(closing, 'human', True, None)
+        asked = self.update(key, token=token, status='review', result=proof(), review_reason='decision',
+                            reason='Ship it as is?')['id']
         self.assertIn("Kevin's decision", self.refused(asked, proof()))
         self.assertEqual(self.store.reevaluate_reviews('admin'), [])
         self.assertEqual(self.store.detail(asked)['status'], 'review')
