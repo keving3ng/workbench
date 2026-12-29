@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -23,6 +23,7 @@ from workbench import (
     finished,
     follow_ups,
     incidents,
+    permissions,
     project_page,
     restrictions,
     roadmap,
@@ -933,8 +934,8 @@ class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
             ticket_format.ensure_format_schema(db)
             for ensure_table in (ensure_role_table, ensure_boardroom_table, ensure_run_metrics_table,
                                  ensure_usage_rows_table, ensure_mcp_calls_table,
-                                 ensure_spend_table, ensure_counter_table, ensure_tool_week_table,
-                                 follow_ups.ensure_follow_up_table):
+                                  ensure_spend_table, ensure_counter_table, ensure_tool_week_table,
+                                  follow_ups.ensure_follow_up_table, permissions.ensure_permissions_table):
                 ensure_table(db)
             self.migrate_backlog_status(db)
             self.migrate_overwritten_review_results(db)
@@ -1441,6 +1442,40 @@ e.kind='completed_at_unknown')""").fetchall():
         with self.connect() as db:
             return claude_usage_report(db, time.time() if now is None else now)
 
+    def check_permission(self, action: str, target: str) -> dict:
+        with self.connect() as db:
+            return permissions.lookup(db, action, target)
+
+    def list_permissions(self, status: str) -> list[dict]:
+        with self.connect() as db:
+            return permissions.listed(db, status)
+
+    def draft_permission(self, data: dict, actor: str) -> dict:
+        return self.write_permission('permission_drafted', actor, lambda db: permissions.add_pending(db, data, actor))
+
+    def confirm_permission(self, rule_id: str, actor: str) -> dict:
+        return self.write_permission(
+            'permission_confirmed', actor, lambda db: permissions.confirm_rule(db, rule_id, actor))
+
+    def revoke_permission(self, rule_id: str, actor: str) -> dict:
+        return self.write_permission(
+            'permission_revoked', actor, lambda db: permissions.revoke_rule(db, rule_id, actor))
+
+    def note_answered_rule(self, db: sqlite3.Connection, question: dict, request: AskResolution) -> None:
+        rule = permissions.add_answered(db, request.ask_id, question, request.outcome, request.actor)
+        if rule is not None:
+            self.permission_event(db, 'permission_confirmed', request.actor, rule)
+
+    def permission_event(self, db: sqlite3.Connection, kind: str, actor: str, rule: dict) -> None:
+        self.event(db, None, None, kind, actor, json.dumps({'id': rule['id'], 'status': rule['status']},
+                                                           sort_keys=True))
+
+    def write_permission(self, kind: str, actor: str, change: Callable[[sqlite3.Connection], dict]) -> dict:
+        with self.transaction() as db:
+            rule = change(db)
+            self.permission_event(db, kind, actor, rule)
+            return rule
+
     def create_boardroom_record(
             self, kind: str, subject_key: str | None, body: dict, actor: str, supersedes: str | None = None,
     ) -> dict:
@@ -1559,6 +1594,7 @@ e.kind='completed_at_unknown')""").fetchall():
             require(decided is None, f'Kevin already decided this: {decided and decided["outcome"]}', 409)
             require(not recently_withdrawn_same_question(db, question_body, time.time()),
                     'This question was withdrawn within the last 7 days; file it with a new reason', 409)
+            permissions.refuse_covered(db, question_body)
             owners = ticket_claim_owners(db, question_body['task_id'], claim_owner)
             require(all(usable_agent_name(name) for name in [bearer_agent, *owners]),
                     'Filing a question needs agent names that identify the agent', 403)
@@ -1770,6 +1806,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
                     record_decision(db, decision, request.actor, request.ask_id)
                     self.note_answer(db, decision, request.actor)
+                    self.note_answered_rule(db, question, request)
                 self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 

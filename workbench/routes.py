@@ -811,6 +811,38 @@ def confirm_boardroom_question(c: RouteContext) -> Response:
     return ok(c.store.confirm_question(c.params['id'], c.body(), c.bearer_id, c.bearer_agent, c.actor))
 
 
+def check_permission(c: RouteContext) -> Response:
+    return ok(c.store.check_permission(c.query.get('action', ''), c.query.get('target', '')))
+
+
+def draft_permission(c: RouteContext) -> Response:
+    return created(c.store.draft_permission(c.body(), c.actor))
+
+
+def require_kevin_for_permissions(c: RouteContext, body: dict) -> None:
+    if c.human_session:
+        return
+    telegram_user_id = telegram_user_of(body) if can_approve_asks(c) else None
+    require(
+        telegram_user_id is not None and is_kevin_telegram(telegram_user_id) and not can_confirm_questions(c),
+        'Permissions change only for Kevin: his web sign-in, or the approve token with his Telegram id', 403)
+
+
+def list_permissions(c: RouteContext) -> Response:
+    require(c.human_session or can_approve_asks(c), 'Only Kevin can list permissions', 403)
+    return ok({'items': c.store.list_permissions(c.query.get('status', 'pending'))})
+
+
+def confirm_permission(c: RouteContext) -> Response:
+    require_kevin_for_permissions(c, c.body())
+    return ok(c.store.confirm_permission(c.params['id'], c.actor))
+
+
+def revoke_permission(c: RouteContext) -> Response:
+    require_kevin_for_permissions(c, c.body())
+    return ok(c.store.revoke_permission(c.params['id'], c.actor))
+
+
 def record_dispatch(c: RouteContext) -> Response:
     return created(c.store.record_dispatch(c.params['id'], c.body(), c.actor))
 
@@ -919,6 +951,17 @@ ROUTES = (
     route('GET', '/api/artifacts/{id}', artifact_detail),
     route('GET', '/api/artifacts/{id}/download', download_artifact, server_only=True),
     route('GET', '/api/artifacts/{id}/view', view_artifact, server_only=True),
+    route('GET', '/api/permissions/check', check_permission),
+    route('POST', '/api/permissions', draft_permission),
+    route('GET', '/api/permissions', list_permissions, server_only=True, capability='boardroom_approve'),
+    route(
+        'POST', '/api/permissions/{id}/confirm', confirm_permission,
+        server_only=True, capability='boardroom_approve',
+    ),
+    route(
+        'POST', '/api/permissions/{id}/revoke', revoke_permission,
+        server_only=True, capability='boardroom_approve',
+    ),
     route('GET', '/api/milestones', list_milestones),
     route('POST', '/api/milestones', create_milestone),
     route('GET', '/api/milestones/{id}', milestone_detail),

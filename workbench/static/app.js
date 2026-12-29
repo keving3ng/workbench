@@ -1037,7 +1037,7 @@ $('#document-form').onsubmit=async event=>{
 };
 $('#document-dialog').addEventListener('close',()=>{if(!restoringLocation&&resource&&resource===currentDocument?.id)leaveResourceRoute();if(!restoringLocation)refreshWorkspace();});
 $('#tasks-view').onclick=()=>navigateView('tasks');
-const needsYouView=WorkbenchNeedsYou.create({el,empty,openTask});
+const needsYouView=WorkbenchNeedsYou.create({el,empty,openTask,decideRule:decidePermission});
 async function markUserActionDone(item,button){
   button.disabled=true;
   try{
@@ -1045,6 +1045,17 @@ async function markUserActionDone(item,button){
     toast(`${item.id} is back with its agent.`);
     await load(true);
     await openTask(item.id,{writeHistory:false});
+  }catch(error){
+    toast(error.message);
+    button.disabled=false;
+  }
+}
+async function decidePermission(id,verb,button){
+  button.disabled=true;
+  try{
+    const rule=await api(`/permissions/${encodeURIComponent(id)}/${verb}`,'POST',{});
+    if(rule.status==='superseded')toast('Not applied: a later rule you gave is still in force.');
+    await load(true);
   }catch(error){
     toast(error.message);
     button.disabled=false;

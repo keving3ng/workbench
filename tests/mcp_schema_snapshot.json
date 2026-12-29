@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 57,
+  "mcp_schema_version": 58,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
@@ -533,6 +533,22 @@
       },
       "required": [
         "tasks"
+      ],
+      "type": "object"
+    },
+    "check_permission": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "target"
       ],
       "type": "object"
     },
@@ -1398,6 +1414,48 @@
       "required": [],
       "type": "object"
     },
+    "draft_permission": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "conditions": {
+          "type": "string"
+        },
+        "contradicts": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "said_at": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "target",
+        "effect",
+        "question",
+        "words",
+        "source",
+        "said_at"
+      ],
+      "type": "object"
+    },
     "events": {
       "additionalProperties": false,
       "properties": {
@@ -1420,6 +1478,9 @@
     "file_question": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "type": "string"
+        },
         "claim_token": {
           "type": "string"
         },
@@ -1453,6 +1514,13 @@
                   "agent"
                 ],
                 "type": "string"
+              },
+              "rule": {
+                "enum": [
+                  "allow",
+                  "deny"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -1464,6 +1532,9 @@
           "type": "array"
         },
         "recommendation": {
+          "type": "string"
+        },
+        "target": {
           "type": "string"
         },
         "task_id": {

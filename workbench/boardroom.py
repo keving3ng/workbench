@@ -7,7 +7,9 @@ import unicodedata
 from dataclasses import dataclass
 
 from workbench.blockers import QUESTION_EFFECTS, QUESTION_KINDS, QUESTION_OPTION_CHARS, QUESTION_OPTIONS_LIMIT
-from workbench.errors import Problem, require
+from workbench.errors import Problem, require, require_choice
+from workbench.permissions import EFFECTS as RULE_EFFECTS
+from workbench.permissions import reads_as_mark, scoped_question
 
 THREAD_KINDS = ('thread_open', 'thread_post', 'thread_close')
 BOARDROOM_KINDS = ('decision', 'initiative', 'key_result', 'change', 'budget', 'role', 'ask', *THREAD_KINDS)
@@ -226,18 +228,28 @@ def plain_text(value: object) -> str:
 
 
 def validate_option(option: object) -> dict:
-    require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect'},
+    require(isinstance(option, dict) and set(option) <= {'label', 'next', 'effect', 'rule'},
             'question option must be an object')
     label = plain_text(option.get('label'))
     require(
         0 < len(label) <= QUESTION_OPTION_CHARS,
         f'question option label must be text of up to {QUESTION_OPTION_CHARS} characters',
     )
+    require(not reads_as_mark(label), 'a question option label cannot start with Always allow or Never allow')
     next_step = option.get('next', QUESTION_DEFAULT_NEXT)
     require(next_step in QUESTION_NEXT_STEPS, 'question option next must be done or agent')
     effect = option.get('effect', DEFAULT_EFFECT)
     require(effect in QUESTION_EFFECTS, 'question option effect must be proceed or refuse')
-    return {'label': label, 'next': next_step, 'effect': effect}
+    checked = {'label': label, 'next': next_step, 'effect': effect}
+    return checked if 'rule' not in option else with_rule(checked, option['rule'])
+
+
+def with_rule(option: dict, rule: object) -> dict:
+    require_choice(rule, RULE_EFFECTS, 'question option rule')
+    proceeds = option['effect'] == PROCEED and not reads_as_refusal(option['label'])
+    require(proceeds if rule == 'allow' else option['effect'] == DEFAULT_EFFECT,
+            'an allow rule goes on an option that proceeds, and a deny rule on one that refuses')
+    return {**option, 'rule': rule}
 
 
 REFUSAL_OPENING = re.compile(r"^\W*(no|don['’]?t|do not|stop|drop|cancel|wait|decline|never|not)\b", re.IGNORECASE)
@@ -268,6 +280,13 @@ def answer_line(effect: str, outcome: str) -> str:
     return f'Kevin answered, {result}: {outcome}'
 
 
+def require_once_beside_allow(options: list[dict]) -> None:
+    once = any('rule' not in option and option['effect'] == PROCEED and not reads_as_refusal(option['label'])
+               for option in options)
+    require(once or all(option.get('rule') != 'allow' for option in options),
+            'an allow rule needs a second option that proceeds once, with no rule')
+
+
 def validate_question(body: dict) -> dict:
     for field in QUESTION_TEXT_FIELDS:
         value = plain_text(body.get(field)) if field == 'recommendation' else body.get(field)
@@ -290,14 +309,15 @@ def validate_question(body: dict) -> dict:
         kind != LAPSING_KIND or recommendation in [option['label'] for option in checked],
         'a product_direction question must recommend one of its option labels',
     )
-    return {
+    require_once_beside_allow(checked)
+    return scoped_question({
         'what': body['what'].strip(),
         'why': body['why'].strip(),
         'recommendation': recommendation,
         'kind': kind,
         'task_id': task_id.strip().upper(),
         'options': checked,
-    }
+    }, body)
 
 
 def require_filing_claim(db: sqlite3.Connection, task_id: str, claim_token: str, now: float) -> str:

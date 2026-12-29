@@ -27,13 +27,16 @@
 		if (!session.signed_in) {
 			return { signedIn: false };
 		}
-		const [asks, actions] = await Promise.all([
+		const [asks, actions, pending, active] = await Promise.all([
 			api("/boardroom/asks"),
 			api("/your-actions"),
+			api("/permissions?status=pending"),
+			api("/permissions?status=active"),
 		]);
 		return {
 			signedIn: true,
 			question: currentQuestion(asks.items),
+			rules: [...pending.items, ...active.items],
 			olderWaiting: actions.items.some(
 				(item) => !String(item.reason).startsWith(QUESTION_WAIT),
 			),
@@ -69,7 +72,51 @@
 			return article;
 		}
 
-		function contents(page) {
+		function ruleButton(rule, verb, label) {
+			const button = el("button", label, "secondary");
+			button.onclick = () => deps.decideRule(rule.id, verb, button);
+			return button;
+		}
+
+		function replaced(current) {
+			const verb = current.effect === "allow" ? "Allow" : "Never allow";
+			const only = current.conditions && ` Only if: ${current.conditions}`;
+			return `Replaces your rule in force: ${verb}. \u201c${current.words}\u201d${only}`;
+		}
+
+		function ruleCard(rule) {
+			const article = el("article", undefined, "action-card");
+			const verb = rule.effect === "allow" ? "Allow" : "Never allow";
+			const what = rule.action.replaceAll("_", " ") + " on " + rule.target;
+			const said = new Date(rule.said_at * 1000).toLocaleDateString();
+			const lines = [
+				"You were asked: " + rule.question,
+				`You said on ${said}: \u201c${rule.words}\u201d (${rule.source})`,
+				rule.conditions && "Only if: " + rule.conditions,
+				rule.contradicts && "Goes against: " + rule.contradicts,
+				rule.current && replaced(rule.current),
+				"Written down by " + rule.proposed_by,
+			];
+			article.append(
+				el("h3", `${verb}: ${what}`),
+				...lines.filter(Boolean).map((line) => el("p", line, "prose")),
+			);
+			const buttons =
+				rule.status === "pending"
+					? [["confirm", "Confirm"], ["revoke", "Reject"]]
+					: [["revoke", "Remove"]];
+			article.append(
+				...buttons.map(([action, label]) => ruleButton(rule, action, label)),
+			);
+			return article;
+		}
+
+		function ruleSection(rules, status, title) {
+			const shown = rules.filter((rule) => rule.status === status);
+			return shown.length ? [el("h2", title), ...shown.map(ruleCard)] : [];
+		}
+
+		function questionContents(page) {
 			if (!page.signedIn) {
 				return [
 					deps.empty(
@@ -86,8 +133,20 @@
 			if (page.olderWaiting) {
 				return [deps.empty("No new question", older)];
 			}
+			if (page.rules?.some((rule) => rule.status === "pending")) {
+				return [];
+			}
 			return [
 				deps.empty("Nothing needs you", "A new question will appear here."),
+			];
+		}
+
+		function contents(page) {
+			const rules = page.rules || [];
+			return [
+				...questionContents(page),
+				...ruleSection(rules, "pending", "Permissions to confirm"),
+				...ruleSection(rules, "active", "Permissions in force"),
 			];
 		}
 
