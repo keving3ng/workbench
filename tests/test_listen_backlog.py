@@ -58,7 +58,3 @@ class ListenBacklogBench141(unittest.TestCase):
         for waited, status_line in self.results:
             self.assertIn(b' 200 ', status_line)
             self.assertLess(waited, MAX_WAIT_SECONDS)
-
-
-if __name__ == '__main__':
-    unittest.main()

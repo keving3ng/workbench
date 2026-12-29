@@ -7,6 +7,10 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from workbench.claim_cache import write_private
+
 DEFAULT_SERVER = 'workbench'
 DEFAULT_OVERSIZE = 10000
 TOP_FINDINGS = 15
@@ -205,8 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     until = parse_time(args.until) if args.until else datetime.now(timezone.utc)
     current = audit(Path(args.transcripts).expanduser(), parse_time(since_text), until, args.server, args.oversize)
     sys.stdout.write(markdown(current, compare(current, previous)))
-    state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text(json.dumps(current, indent=2) + '\n', encoding='utf-8')
+    write_private(state, current)
     return 0
 
 

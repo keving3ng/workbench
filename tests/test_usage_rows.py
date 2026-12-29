@@ -176,7 +176,3 @@ class UsageRowsBench237(unittest.TestCase):
                 self.assertEqual((status, filled['reconciled']), (200, sorted(detail)))
                 [stored] = self.read()['items']
                 self.assertEqual({name: stored[name] for name in detail}, detail)
-
-
-if __name__ == '__main__':
-    unittest.main()

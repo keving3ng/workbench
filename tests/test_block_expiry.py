@@ -172,13 +172,20 @@ class BlockExpiryBench157(unittest.TestCase):
                          ([ids[0], ids[6]], ['done', *['blocked'] * 5, 'done', 'review', *['blocked'] * 3]))
         self.assertEqual(self.store.record_live_release('app', release, 'x', True, 'bullpen-release')['closed'], [])
 
-    def test_bench_252_finishing_the_task_does_not_release_a_commit_wait_whose_commit_is_not_live(self) -> None:
+    def test_bench_411_finishing_the_task_does_not_release_a_wait_on_a_missing_or_rolled_back_commit(self) -> None:
         finishing = self.store.create_task({'project_id': 'app', 'title': 'Finishing', 'status': 'ready'}, 'human')
         waiting = self.blocked(resolution={**LIVE_WAIT, 'task_id': finishing['id']})
+        rolled_back = self.blocked(resolution={**OTHER_WAIT, 'task_id': finishing['id']})
+        release_and_reevaluate(self.store, 'fff9999')
+        undone = {'commit_sha': 'eee8888', 'release_id': 'rel-undo', 'covers': ['eee8888'], 'removed': ['fff9999']}
+        self.store.record_live_release('app', undone, 'claude-mac', human=True)
+        self.blocked(resolution=OTHER_WAIT)
+        self.assertEqual(self.store.expire_blocks(time.time() + DAY)[0]['result'], 'waiting_condition')
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET status='done' WHERE id=?", (finishing['id'],))
-            self.assertNotIn(waiting['id'], self.store.release_dependants(db, finishing['id'], 'agent'))
-        self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
+            released = self.store.release_dependants(db, finishing['id'], 'agent')
+        self.assertFalse({waiting['id'], rolled_back['id']} & set(released))
+        self.assertEqual({self.store.detail(t['id'])['status'] for t in (waiting, rolled_back)}, {'blocked'})
 
     def test_bench_252_hold_cleared_wait_goes_ready_only_once_the_label_is_removed(self) -> None:
         condition = {'kind': 'hold_cleared', 'label': 'human-only'}

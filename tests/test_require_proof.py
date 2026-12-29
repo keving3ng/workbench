@@ -68,9 +68,22 @@ class RequireProofBench110(unittest.TestCase):
             self.assertIn(f'`{name}:`', message)
         self.assertIn('exit code', message)
 
-    def test_done_is_refused_too_and_a_complete_block_is_accepted(self) -> None:
+    def test_bench_415_done_is_refused_too_also_for_a_ticket_created_done(self) -> None:
         self.refused(self.start('strict'), 'Done.', status='done')
         self.assertEqual(self.submit(self.start('strict'), proof())['status'], 'review')
+        open_id = self.store.create_task({'project_id': 'strict', 'title': 'Open'}, 'human')['id']
+        done = {'project_id': 'strict', 'title': 'Born done', 'status': 'done'}
+        routes = {
+            'create': lambda ticket: self.store.create_task(ticket, 'agent'),
+            'batch': lambda ticket: self.store.batch_create_tasks({'tasks': [ticket]}, 'agent')['items'][0],
+        }
+        refused = {'no proof': {'result': 'ok'}, 'open prerequisite': {'result': proof(), 'depends_on': [open_id]}}
+        for route, create in routes.items():
+            for name, fields in refused.items():
+                with self.subTest(route=route, refused=name), self.assertRaises(Problem):
+                    create({**done, **fields})
+            self.assertEqual(create({**done, 'result': proof()})['status'], 'done')
+        self.assertEqual(len(self.store.listing({'project_id': 'strict', 'status': 'done'})), len(routes))
 
     def test_next_task_completion_is_held_to_the_same_rule(self) -> None:
         claim = self.start('strict')

@@ -187,8 +187,8 @@ Submitting a `planned` or `experimental` task to `review` (or an agent moving it
 
 - the result has a `## Proof` block in the `slop.py proof` format (kegclaude `slopkit/`): lines `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`, each filled in or `n/a: <reason>` (an empty `n/a:` is refused). A deploy-only or ops close writes `n/a: <reason>` for `slop:`, `red/green:` and `ui:`, naming the merged PR that carried its own proof (BENCH-132). `live:` may never be `n/a` once a delivery is recorded. A submission that stays in review returns `auto_done: false` and `auto_done_problems`; `validate_proof` dry-runs a result first;
 - `tests:` names each command in backticks with `exit 0`; `slop:` (unless n/a) says `check PASS`. A repo without the slop kit writes `slop: n/a: no slopkit in this repo; \`<lint command>\` exit 0`; once an n/a slop line names a command it must be in backticks with every exit code 0 (BENCH-145); `red/green:` is not `NOT PROVEN` and is required for tickets labelled `bug` or `fix`;
-- `change:` reads `<sha> on <branch>, pushed to <remote>/<branch>` on `main`/`master` (or a healthy default-branch delivery is recorded);
-- a runtime change (a real `live:` line or any delivery record) has a `record_delivery` receipt with `health_status` healthy from the default branch;
+- `change:` reads `<sha> on <branch>, pushed to <remote>/<branch>` on `main`/`master` (or the newest delivery recorded for that commit is healthy and from the default branch);
+- a runtime change (a real `live:` line or any delivery record) has a `record_delivery` receipt for the commit on the `change:` line, and the newest such receipt has `health_status` healthy from the default branch (BENCH-410); a healthy receipt for another commit, or an older healthy one followed by an unhealthy one, does not count;
 - no document is still in draft, in review or awaiting changes, no open subtickets or dependencies;
 - the ticket is not `proposal` or `research` and carries none of the labels `human-step`, `human-only`, `human`, `security`, `security-core`, `design-choice`, `decision`, `hold` or any label starting with `needs-kevin`.
 
@@ -490,6 +490,8 @@ coordinator claims it and reads `waiting.metric`), or to `blocked` with a user-o
 `completed_at` is a read-only Unix timestamp recorded when a task enters done (including human approval), retained through later edits, and cleared if reopened. Schema 6 fills legacy dates only from explicit completion audit events. Null means the completion date is unknown; completed ordering then uses `updated_at` as an honest fallback. The Completed table labels those dates unknown and shows the last update separately. Web sorting is preserved in `task_sort`/`task_order` URL parameters and browser history; entering a status tab restores its default order.
 
 ### Kevin's hold (BENCH-309)
+
+Every ticket read returns `held_for_human`: the labels, in folded form, that keep the ticket with a human (empty when none). Workbench owns this rule; callers that decide whether a ticket may start read the field instead of matching labels themselves (BENCH-418).
 
 A run Kevin stops, or a start he denies, is a hold on the ticket: it is `blocked`, `kevin_hold` names who recorded it, and no agent write or sweep moves it or rewrites its blocker. Placing or lifting one needs Kevin: his web sign-in, or a `boardroom_approve` token with his Telegram id.
 

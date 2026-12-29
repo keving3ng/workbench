@@ -19,7 +19,3 @@ class StaticDigestTests(unittest.TestCase):
                 etag, body = server.static_digest('app.js')
                 self.assertNotEqual(first[0], etag)
                 self.assertEqual(body, b'console.log(2222);')
-
-
-if __name__ == '__main__':
-    unittest.main()

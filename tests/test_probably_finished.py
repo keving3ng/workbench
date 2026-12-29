@@ -80,7 +80,3 @@ class ProbablyFinishedBench159(unittest.TestCase):
         before = {**self.store.export(), 'exported_at': None}
         self.assertEqual(list(self.listed()), [kept['id']])
         self.assertEqual({**self.store.export(), 'exported_at': None}, before)
-
-
-if __name__ == '__main__':
-    unittest.main()

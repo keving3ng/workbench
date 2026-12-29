@@ -243,7 +243,7 @@ class Importer:
         line_keyed = self.line_keyed_task_ids(fi, digest)
         if occurrence < len(line_keyed):
             return line_keyed[occurrence]
-        return self.store.create_task(ticket, 'knowledge-import')['id']
+        return self.store.import_historical_task(ticket, 'knowledge-import')['id']
 
     def import_tasks(self, fi: FileImport, content: str, doc: dict | None) -> None:
         seen: Counter[str] = Counter()

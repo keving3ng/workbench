@@ -47,7 +47,3 @@ class NoCommentRuleBench187(unittest.TestCase):
     def test_clean_files_pass(self) -> None:
         result = check(CLEAN)
         self.assertEqual(result.returncode, 0, result.stderr)
-
-
-if __name__ == '__main__':
-    unittest.main()

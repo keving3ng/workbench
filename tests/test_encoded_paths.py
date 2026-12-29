@@ -47,7 +47,3 @@ class EncodedPathsMatchPlain(unittest.TestCase):
                     plain = self.call(method, path, body, auth=False, extra=self.headers_for(identity))[0]
                     spelled = self.call(method, encoded(path), body, auth=False, extra=self.headers_for(identity))[0]
                     self.assertEqual(spelled, plain)
-
-
-if __name__ == '__main__':
-    unittest.main()

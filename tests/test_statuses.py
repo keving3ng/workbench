@@ -84,7 +84,3 @@ class StatusTestsBench91(unittest.TestCase):
         statuses = create['inputSchema']['properties']['status']['enum']
         self.assertIn('needs_spec', statuses)
         self.assertNotIn('backlog', statuses)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -111,6 +111,3 @@ class CompactResponsesBench76(unittest.TestCase):
         comment = next(e for e in first['items'] if e['kind'] == 'comment')
         self.assertEqual((len(comment['summary']), 'body' in comment), (200, False))
         self.assertEqual(full['items'][0]['description'], 'x' * 5000)
-
-if __name__ == '__main__':
-    unittest.main()

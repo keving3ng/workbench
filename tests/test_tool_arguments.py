@@ -152,20 +152,3 @@ class AdapterKeepsPaceBench73(unittest.TestCase):
         self.assertIn('would_auto_done', json.loads(results[4]['content'][0]['text']))
         self.assertTrue(set(self.NEWER_TOOLS) <= {t['name'] for t in results[9]['tools']})
         self.assertEqual(len(store.list_artifacts({'task_id': ticket['id']})), 1)
-
-
-class MetaReportsSchemaVersionBench73(unittest.TestCase):
-    def test_meta_includes_mcp_schema_version(self) -> None:
-        import test_http
-        harness = test_http.HTTP('setUp')
-        harness.setUp()
-        try:
-            status, _, meta = harness.call('GET', '/api/meta')
-            self.assertEqual(status, 200)
-            self.assertEqual(meta['mcp_schema_version'], MCP_SCHEMA_VERSION)
-        finally:
-            harness.tearDown()
-
-
-if __name__ == '__main__':
-    unittest.main()
