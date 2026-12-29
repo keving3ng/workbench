@@ -23,13 +23,13 @@ class ApiCase(unittest.TestCase):
 
 
 class AgentCompletionBench216(ApiCase):
-    def finish(self, title: str, releases: int = 0, parked: dict | None = None, lapsed: bool = False) -> dict:
+    def finish(self, title: str, releases: int = 0, park: dict | None = None, lapsed: bool = False) -> dict:
         task = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, 'status': 'ready'})[2]
         for attempt in range(releases + 1):
             claim = self.call('POST', f"/api/tasks/{task['id']}/claim", {'reason': 'work'})[2]
             token = {'X-Claim-Token': claim['claim_token']}
             if attempt < releases:
-                self.assertEqual(self.call('POST', f"/api/tasks/{task['id']}/release", parked or {}, extra=token)[0], 200)
+                self.assertEqual(self.call('POST', f"/api/tasks/{task['id']}/release", park or {}, extra=token)[0], 200)
         if lapsed:
             with self.server.store.transaction() as db:
                 db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - HOUR, task['id']))
@@ -52,7 +52,7 @@ class AgentCompletionBench216(ApiCase):
         self.finish('bench_397 renewed own lapsed lease', lapsed=True)
         wait = {'owner': 'agent', 'action': 'ship'}
         blocker = {'cause': 'dependency', 'reason': 'release', 'check_after': time.time() + DAY, 'resolution': wait}
-        self.finish('came back from blocked', releases=1, parked={'to_status': 'blocked', 'blocker': blocker})
+        self.finish('came back from blocked', releases=1, park={'to_status': 'blocked', 'blocker': blocker})
         self.human_edit(self.finish('fixed'))
         old = self.finish('edited long after done')
         with self.server.store.transaction() as db:
