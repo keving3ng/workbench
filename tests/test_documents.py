@@ -110,8 +110,7 @@ class DocumentWorkflow(unittest.TestCase):
         for number, (kind, content, expected, templated) in enumerate(rows):
             with self.subTest(kind=kind, content=content):
                 doc = self.store.save_document(
-                    {'project_id': 'app', 'title': f'General {number}', 'content': content, 'kind': kind}, 'writer',
-                )
+                    {'project_id': 'app', 'title': f'General {number}', 'content': content, 'kind': kind}, 'writer', )
                 self.assertEqual((doc['status'], 'template' in doc), ('published', templated))
                 new = self.store.save_document({'version': doc['version'], 'content': 'v2'}, 'writer', doc['id'])
                 self.assertEqual((new['revision'], new['status'], 'template' in new), (2, expected, kind == 'decision'))
@@ -157,14 +156,10 @@ class DocumentWorkflow(unittest.TestCase):
         doc = self.create()
         artifact = self.store.save_artifact(
             {'project_id': 'app', 'task_id': self.task['id'], 'document_id': doc['id'], 'filename': 'notes.txt',
-             'content_base64': 'aGk='},
-            'human',
-        )
-        lookups = (
-            (self.store.list_documents, 'task_id', self.task['id'], doc['id']),
+             'content_base64': 'aGk='}, 'human', )
+        lookups = ((self.store.list_documents, 'task_id', self.task['id'], doc['id']),
             (self.store.list_artifacts, 'task_id', self.task['id'], artifact['id']),
-            (self.store.list_artifacts, 'document_id', doc['id'], artifact['id']),
-        )
+            (self.store.list_artifacts, 'document_id', doc['id'], artifact['id']), )
         for lookup, key, value, expected in lookups:
             with self.subTest(lookup=lookup.__name__, key=key):
                 listed = lookup({key: value.lower()})
@@ -172,37 +167,29 @@ class DocumentWorkflow(unittest.TestCase):
 
     def ask(self, decision: str, doc: dict | None = None) -> dict:
         doc=doc or self.create()
-        return self.store.review_document(
-            doc['id'],
+        return self.store.review_document(doc['id'],
             {'version': doc['version'], 'revision': doc['revision'], 'action': 'submit', 'decision': decision},
-            'writer',
-        )
+            'writer', )
 
     def test_bench94_decision_validation(self) -> None:
         def option(i: int):
             return {'id':f'o{i}','label':f'Option {i}'}
         def question(**kw):
             return {'id':'q','prompt':'Which?','options':[option(1),option(2)],**kw}
-        invalid = {
-            'not an object': ['approve'],
-            'unknown key': {'buttons': ['approve']},
-            'unknown action': {'actions': ['deny']},
-            'repeated action': {'actions': ['approve', 'approve']},
+        invalid = {'not an object': ['approve'], 'unknown key': {'buttons': ['approve']},
+            'unknown action': {'actions': ['deny']}, 'repeated action': {'actions': ['approve', 'approve']},
             'no way to answer': {'actions': []},
             'too many questions': {'questions': [question(id=f'q{i}') for i in range(11)]},
             'duplicate question ids': {'questions': [question(), question()]},
             'one option': {'questions': [question(options=[option(1)])]},
             'too many options': {'questions': [question(options=[option(i) for i in range(13)])]},
             'duplicate option ids': {'questions': [question(options=[option(1), option(1)])]},
-            'bad id': {'questions': [question(id='Has Space')]},
-            'bad type': {'questions': [question(type='ranked')]},
+            'bad id': {'questions': [question(id='Has Space')]}, 'bad type': {'questions': [question(type='ranked')]},
             'long label': {'questions': [question(options=[option(1), {'id': 'o2', 'label': 'x' * 81}])]},
             'multi-line description': {
                 'questions': [question(options=[option(1), {'id': 'o2', 'label': 'Two', 'description': 'a\nb'}])]
-            },
-            'missing prompt': {'questions': [question(prompt=' ')]},
-            'unknown recommended': {'questions': [question(recommended='o9')]},
-        }
+            }, 'missing prompt': {'questions': [question(prompt=' ')]},
+            'unknown recommended': {'questions': [question(recommended='o9')]}, }
         for name,decision in invalid.items():
             with self.subTest(name), self.assertRaises(Problem):
                 self.ask(decision)
@@ -212,38 +199,23 @@ class DocumentWorkflow(unittest.TestCase):
         with self.assertRaises(Problem):
             self.decision(doc, 'submit', answers=[])
         asked=self.ask({'actions':['approve'],'questions':[question(recommended='o2')]},doc)
-        self.assertEqual(
-            asked['review_request']['actions'],
-            ['approve', 'request_changes'],
-            'request changes is always offered with questions',
-        )
+        self.assertEqual(asked['review_request']['actions'], ['approve', 'request_changes'],
+            'request changes is always offered with questions', )
         self.assertEqual(asked['review_request']['questions'][0]['recommended'],'o2')
 
     def test_bench94_answers_are_human_only_complete_and_bound_to_the_revision(self) -> None:
         claim=self.store.claim({'project_id':'app'},'writer')
-        doc = self.store.save_document(
-            {'task_id': self.task['id'], 'title': 'Bot proposal', 'content': 'Questions'},
-            'writer',
-            token=claim['claim_token'],
-        )
-        decision = {
-            'actions': ['approve'],
-            'questions': [
-                {'id': 'transport', 'prompt': 'Transport?', 'options': [
+        doc = self.store.save_document({'task_id': self.task['id'], 'title': 'Bot proposal', 'content': 'Questions'},
+            'writer', token=claim['claim_token'], )
+        decision = {'actions': ['approve'], 'questions': [{'id': 'transport', 'prompt': 'Transport?', 'options': [
                     {'id': 'poll', 'label': 'Long polling'},
-                    {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'},
-                ], 'recommended': 'poll'},
+                    {'id': 'hook', 'label': 'Webhook', 'description': 'Needs a public URL'}, ], 'recommended': 'poll'},
                 {'id': 'alerts', 'prompt': 'Alerts?', 'type': 'multiple', 'options': [
                     {'id': 'review', 'label': 'Reviews'}, {'id': 'blocked', 'label': 'Blocked'},
-                    {'id': 'done', 'label': 'Done'},
-                ]},
-            ],
-        }
+                    {'id': 'done', 'label': 'Done'}, ]}, ], }
         submitted=self.store.review_document(doc['id'],{'version':doc['version'],'revision':1,'action':'submit','decision':decision},'writer',claim['claim_token'])
-        complete = [
-            {'question_id': 'transport', 'option_ids': ['poll']},
-            {'question_id': 'alerts', 'option_ids': ['done', 'review'], 'note': ' Not blocked '},
-        ]
+        complete = [{'question_id': 'transport', 'option_ids': ['poll']},
+            {'question_id': 'alerts', 'option_ids': ['done', 'review'], 'note': ' Not blocked '}, ]
         with self.assertRaises(Problem) as denied:
             self.store.review_document(doc['id'],{'version':submitted['version'],'revision':1,'action':'approve','answers':complete},'writer')
         self.assertEqual(denied.exception.status,403)
@@ -259,10 +231,8 @@ class DocumentWorkflow(unittest.TestCase):
                 self.decision(submitted, action, feedback='No', answers=complete)
             self.assertEqual(offered.exception.status,409)
         approved=self.decision(submitted,'approve',answers=complete)
-        stored = [
-            {'question_id': 'transport', 'option_ids': ['poll']},
-            {'question_id': 'alerts', 'option_ids': ['review', 'done'], 'note': 'Not blocked'},
-        ]
+        stored = [{'question_id': 'transport', 'option_ids': ['poll']},
+            {'question_id': 'alerts', 'option_ids': ['review', 'done'], 'note': 'Not blocked'}, ]
         self.assertEqual((approved['status'],approved['answers'],approved['reviews'][-1]['answers']),('approved',stored,stored))
         self.assertEqual(self.store.detail(self.task['id'])['documents'][0]['answers'],stored)
         revised = self.store.save_document(

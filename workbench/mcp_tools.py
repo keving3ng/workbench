@@ -640,7 +640,8 @@ TOOLS = [
     tool(
         'complete',
         'BENCH-195: mark a task done. Needs your active claim (the cached claim token is sent for you) and result '
-        'with evidence; for work finished without a claim send retroactive_reason instead. On any ticket but '
+        'with evidence; for work finished without a claim send retroactive_reason instead. A ticket you parked and '
+        'recorded a healthy delivery for needs neither: see record_delivery. On any ticket but '
         'research and proposal work, result needs a `## Proof` block (format in validate_proof). On a task you '
         'submitted that waits in review, omit result: it completes once the server verifies the stored result. '
         'Agents never approve; that is Kevin\'s decision. Without version the 409 names current_version. Every 403 '
@@ -670,7 +671,8 @@ TOOLS = [
         'Atomically claim ready work, or recover an expired claim. A stalled P0/P1 claim can be recovered after five '
         'minutes of inactivity. Recovery requires a reason; the new claim includes any saved checkpoint. The agent '
         'that moved its claimed ticket to blocked may claim it back with a reason once the blocker is resolved, plus '
-        'off_kevin_list when that blocker waited on Kevin. '
+        'off_kevin_list when that blocker waited on Kevin. Do not claim it back only to record its release and '
+        'close it: see record_delivery. '
         'Returns claim_token and project checkout context.',
         {
             'id': TEXT,
@@ -992,7 +994,10 @@ TOOLS = [
     tool(
         'record_delivery',
         'Attach structured commit, release and health evidence to a task. Requires the active claim token; a human '
-        'browser session may also record a receipt. On a done or review task the agent that last held the claim may '
+        'browser session may also record a receipt. If you parked the ticket as blocked with resolution owner '
+        'agent and only recording and closing remain, do not claim it back: record the delivery, then call '
+        'complete with result, both without a token. This does not apply to security or held tickets or waits on '
+        'Kevin. If work remains, claim it. On a done or review task the agent that last held the claim may '
         'send a corrected receipt without a token: it is appended with amends_event_id and earlier receipts stay in '
         'the audit log. Required: id, '
         f"{', '.join(DELIVERY_REQUIRED)}; health_status is one of {', '.join(HEALTH_STATUSES)}.",

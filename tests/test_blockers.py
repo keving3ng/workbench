@@ -185,6 +185,30 @@ class Blockers(unittest.TestCase):
         status,_,report=http.call('GET','/api/okr/test-restrictions')
         self.assertEqual((status,report['blocked'],report['observed']),(200,2,3))
 
+    def test_bench_400_parker_records_and_closes_its_own_agent_wait_without_claiming_again(self) -> None:
+        receipt={'commit_sha':'a'*40,'branch':'main','release_id':'r','health_status':'healthy','summary':'s',
+                 'evidence':'e'}
+        dep=self.task(status='ready')['id']
+        cases=(('agent','agent-one',{},True),('agent','other',{},False),('user','agent-one',{},False),
+               ('shared','agent-one',{},False),('agent','agent-one',{'labels':['security']},False),
+               ('agent','agent-one',{'labels':['needs-kevin']},False),('agent','agent-one',{'labels':['hold']},False),
+               ('agent','agent-one',{'depends_on':[dep]},False))
+        for owner,actor,extra,allowed in cases:
+            with self.subTest(owner=owner,actor=actor,extra=extra):
+                parked=self.park('agent-one','update')
+                wait=self.blocker(owner=owner,**({} if owner=='agent' else {'user_action':'Tap'}))
+                parked=self.store.update_task(parked['id'],{'version':parked['version'],'blocker':wait,**extra},
+                                              'agent-one','')
+                done={'version':parked['version'],'status':'done','result':'Shipped.'}
+                self.assertRaises(Problem,self.store.update_task,parked['id'],done,actor,'')
+                if not allowed:
+                    self.assertRaises(Problem,self.store.record_delivery,parked['id'],receipt,actor)
+                    continue
+                self.store.record_delivery(parked['id'],receipt,actor)
+                self.assertEqual(self.store.update_task(parked['id'],done,actor,'')['status'],'done')
+                kinds=[e['kind'] for e in self.store.detail(parked['id'])['events']]
+                self.assertEqual((kinds.count('claim'),'completed_retroactively' in kinds),(1,False))
+
     @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
     def test_bench_137_blocked_ticket_refuses_claims_beyond_its_parking_owner(self) -> None:
         other=self.park('worker','release')

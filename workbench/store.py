@@ -3095,8 +3095,9 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
-        self.require_no_human_hold(db,self.task(db,key),actor)
-        if actor==HUMAN_ACTOR or retroactive_reason:
+        task = self.task(db,key)
+        self.require_no_human_hold(db,task,actor)
+        if actor==HUMAN_ACTOR or retroactive_reason or (not token and self.parker_delivered(db,task,actor)):
             return
         try:
             self.guard_claim(db,key,actor,token,required=True)
@@ -4050,6 +4051,36 @@ d.task_id=t.id AND '''
         stalled = self._stalled_candidate(db, project, work_type, req)
         return f'; {stalled} {SKIPPED_CLAIM_NOTE}' if stalled else ''
 
+    def require_no_open_subtickets(self, db: sqlite3.Connection, key: str) -> None:
+        require(
+            not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
+            'Work on unfinished subtickets before claiming their parent',
+            409,
+        )
+
+    def parker_may_finish(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
+        if task['status'] != 'blocked' or task['claim_active'] or task['blocked_by'] or task['kevin_hold']:
+            return False
+        if (task['blocker'] or {}).get('resolution', {}).get('owner') != 'agent':
+            return False
+        if security_marked(task['labels']) or human_hold_labels(task):
+            return False
+        if not self.parked_by(db, task['id'], actor):
+            return False
+        self.require_project_open(db, task['project_id'])
+        self.require_no_open_subtickets(db, task['id'])
+        refuse_held(db, task)
+        return True
+
+    def parker_delivered(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
+        if not self.parker_may_finish(db, task, actor):
+            return False
+        receipt = db.execute(
+            "SELECT body FROM events WHERE task_id=? AND kind='task_delivered' AND id>? ORDER BY id DESC LIMIT 1",
+            (task['id'], last_claim_event(db, task['id'])['id']),
+        ).fetchone()
+        return receipt is not None and json.loads(receipt['body'])['health_status'] == 'healthy'
+
     def _claim_authorize(self, db: sqlite3.Connection, task: dict, req: ClaimRequest) -> tuple[str, bool]:
         if req.action in ('heartbeat','release','transfer'):
             resumed=req.action=='heartbeat' and not task['claim_active']
@@ -4060,11 +4091,7 @@ d.task_id=t.id AND '''
             return '', resumed
         key = task['id']
         self.require_project_open(db,task['project_id'])
-        require(
-            not any(child['status'] not in TERMINAL for child in self.descendants(db, key)),
-            'Work on unfinished subtickets before claiming their parent',
-            409,
-        )
+        self.require_no_open_subtickets(db, key)
         unblocking = (
             task['status'] == 'blocked' and not task['blocked_by'] and self.parked_by(db, key, req.actor)
         )
@@ -4995,7 +5022,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             and claim['claim_owner'] == actor
             and secrets.compare_digest((claim['claim_token'] or '').encode(), (token or '').encode())
         )
-        if holds_claim:
+        if holds_claim or self.parker_may_finish(db, task, actor):
             return
         if task['status'] in DELIVERY_AMEND_STATUSES and not active:
             require(
