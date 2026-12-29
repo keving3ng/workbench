@@ -242,7 +242,9 @@ class ReviewReasonsBench145(unittest.TestCase):
                  'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
         for label, held in shown.items():
             with self.subTest(f'bench_418 {label}'):
-                self.assertEqual(self.store.detail(self.held(label, 'ready')[0])['held_for_human'], held)
+                key = self.held(label, 'ready')[0]
+                listed = next(t for t in self.store.listing({'project_id': 'app'}) if t['id'] == key)
+                self.assertEqual((self.store.detail(key)['held_for_human'], listed['held_for_human']), (held, held))
             for actor, expected in (('agent', 'review'), ('human', 'ready')):
                 key, _ = self.held(label, 'review')
                 self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, actor)

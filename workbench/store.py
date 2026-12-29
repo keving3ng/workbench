@@ -430,6 +430,7 @@ TASK_SUMMARY_FIELDS = (
     'score',
     'work_type',
     'labels',
+    'held_for_human',
     'parent_id',
     'milestone_id',
     'claim_owner',
@@ -458,6 +459,7 @@ TASK_LIST_FIELDS = (
     'score',
     'work_type',
     'labels',
+    'held_for_human',
     'parent_id',
     'claim_owner',
     'claim_active',
@@ -2398,6 +2400,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         for key in ids:
             task = rows[key]
             task['labels'] = json.loads(task['labels'])
+            task['held_for_human'] = human_hold_labels(task)
             task['score'] = ticket_score(task)
             task['created_by_authenticated'] = bool(task.get('created_by_authenticated'))
             task['claim_owner_authenticated'] = signed_in_claim(task)
