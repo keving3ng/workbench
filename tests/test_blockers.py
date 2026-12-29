@@ -223,7 +223,7 @@ class Blockers(unittest.TestCase):
                 parked=self.park('agent-one','update')
                 wait=self.blocker(owner=owner,**({} if owner=='agent' else {'user_action':'Tap'}))
                 parked=self.store.update_task(parked['id'],{'version':parked['version'],'blocker':wait,**extra},
-                                              'agent-one','')
+                                              'agent-one' if owner=='agent' else 'human','')
                 done={'version':parked['version'],'status':'done','result':'Shipped.'}
                 self.assertRaises(Problem,self.store.update_task,parked['id'],done,actor,'')
                 if not allowed:
