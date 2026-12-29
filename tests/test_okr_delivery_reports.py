@@ -23,13 +23,18 @@ class ApiCase(unittest.TestCase):
 
 
 class AgentCompletionBench216(ApiCase):
-    def finish(self, title: str, releases: int = 0) -> dict:
+    def finish(self, title: str, releases: int = 0, parked: dict | None = None, lapsed: bool = False) -> dict:
         task = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, 'status': 'ready'})[2]
         for attempt in range(releases + 1):
-            claim = self.call('POST', f"/api/tasks/{task['id']}/claim", {})[2]
+            claim = self.call('POST', f"/api/tasks/{task['id']}/claim", {'reason': 'work'})[2]
             token = {'X-Claim-Token': claim['claim_token']}
             if attempt < releases:
-                self.assertEqual(self.call('POST', f"/api/tasks/{task['id']}/release", {}, extra=token)[0], 200)
+                self.assertEqual(self.call('POST', f"/api/tasks/{task['id']}/release", parked or {}, extra=token)[0], 200)
+        if lapsed:
+            with self.server.store.transaction() as db:
+                db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - HOUR, task['id']))
+            claim = self.call('POST', f"/api/tasks/{task['id']}/claim", {'reason': 'renew'}, extra=token)[2]
+            token = {'X-Claim-Token': claim['claim_token']}
         done = {'version': claim['version'], 'status': 'done', 'result': 'shipped'}
         status, _, body = self.call('PATCH', f"/api/tasks/{task['id']}", done, extra=token)
         self.assertEqual(status, 200, body)
@@ -44,6 +49,10 @@ class AgentCompletionBench216(ApiCase):
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
         self.finish('clean')
         self.finish('retried', releases=1)
+        self.finish('bench_397 renewed own lapsed lease', lapsed=True)
+        wait = {'owner': 'agent', 'action': 'ship'}
+        blocker = {'cause': 'dependency', 'reason': 'release', 'check_after': time.time() + DAY, 'resolution': wait}
+        self.finish('came back from blocked', releases=1, parked={'to_status': 'blocked', 'blocker': blocker})
         self.human_edit(self.finish('fixed'))
         old = self.finish('edited long after done')
         with self.server.store.transaction() as db:
@@ -59,38 +68,11 @@ class AgentCompletionBench216(ApiCase):
         self.assertIn('Manual fix', report['rule'])
         two_days_ago, _, today = report['daily']
         self.assertEqual({key: today[key] for key in ('done', 'clean', 'retried', 'manually_fixed', 'not_agent')},
-                         {'done': 3, 'clean': 1, 'retried': 1, 'manually_fixed': 1, 'not_agent': 1})
-        self.assertEqual((today['rate_pct'], today['provisional']), (33.3, True))
+                         {'done': 5, 'clean': 2, 'retried': 2, 'manually_fixed': 1, 'not_agent': 1})
+        self.assertEqual((today['rate_pct'], today['provisional']), (40.0, True))
         settled = (two_days_ago['done'], two_days_ago['rate_pct'], two_days_ago['provisional'])
         self.assertEqual(settled, (1, 100.0, False))
-        self.assertEqual((report['done'], report['clean'], report['rate_pct']), (4, 2, 50.0))
-
-
-class LapsedLeaseBench397(ApiCase):
-    finish = AgentCompletionBench216.finish
-
-    def test_bench_397_renewing_a_lapsed_lease_is_clean_but_returning_from_blocked_is_not(self) -> None:
-        self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
-        blocker = {'cause': 'dependency', 'reason': 'release', 'check_after': time.time() + DAY,
-                   'resolution': {'owner': 'agent', 'action': 'ship'}}
-        for title, park in (('renewed', False), ('came back', True)):
-            key = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, 'status': 'ready'})[2]['id']
-            claim = self.call('POST', f'/api/tasks/{key}/claim', {})[2]
-            token = {'X-Claim-Token': claim['claim_token']}
-            if park:
-                body = {'to_status': 'blocked', 'blocker': blocker}
-                self.assertEqual(self.call('POST', f'/api/tasks/{key}/release', body, extra=token)[0], 200)
-            else:
-                with self.server.store.transaction() as db:
-                    db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - HOUR, key))
-            status, _, again = self.call('POST', f'/api/tasks/{key}/claim', {'reason': 'finish'}, extra=token)
-            self.assertEqual(status, 200, again)
-            done = {'version': again['version'], 'status': 'done', 'result': 'shipped'}
-            status, _, body = self.call('PATCH', f'/api/tasks/{key}', done,
-                                        extra={'X-Claim-Token': again['claim_token']})
-            self.assertEqual(status, 200, body)
-        report = self.call('GET', '/api/okr/agent-completion?days=1')[2]
-        self.assertEqual((report['done'], report['clean']), (2, 1))
+        self.assertEqual((report['done'], report['clean'], report['rate_pct']), (6, 3, 50.0))
 
 
 class ClaudeUsageBench250(ApiCase):

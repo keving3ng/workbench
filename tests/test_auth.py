@@ -651,11 +651,7 @@ class LiveReleaseWiringBench252(unittest.TestCase):
     def mint(self, agent: str, scope: str) -> dict:
         return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': scope, 'label': 'test'}, 'test')
 
-    def bearer(self, token: dict, agent: str | None) -> dict:
-        headers = {'Authorization': 'Bearer ' + token['token']}
-        if agent is not None:
-            headers['X-Agent'] = agent
-        return headers
+    bearer = CredentialsBench85.bearer
 
     def record(self, headers: dict) -> tuple:
         body = {'project_id': 'tst', 'commit_sha': 'abc1234', 'release_id': 'rel-1', 'covers': ['abc1234']}
@@ -693,8 +689,7 @@ class WriteGrantBench240(unittest.TestCase):
     def mint(self, agent: str) -> dict:
         return AuthStore(self.server.store).mint_token({'agent': agent, 'scope': 'exact', 'label': 'test'}, 'test')
 
-    def bearer(self, token: dict, agent: str) -> dict:
-        return {'Authorization': 'Bearer ' + token['token'], 'X-Agent': agent}
+    bearer = CredentialsBench85.bearer
 
     def create(self, headers: dict) -> tuple:
         return self.call('POST', '/api/tasks', {'project_id': 'tst', 'title': 't'}, auth=False, extra=headers)

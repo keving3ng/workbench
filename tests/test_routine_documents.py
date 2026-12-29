@@ -66,11 +66,7 @@ class RoutineDocuments(unittest.TestCase):
 
 
 class DocumentsSentToKevin(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store=Store(Path(self.directory.name)/'workbench.db')
-        self.store.save_project({'id':'app','name':'App'},'human')
+    setUp = RoutineDocuments.setUp
 
     def asked_about(self, kind: str) -> tuple[str, dict]:
         task=self.store.create_task({'project_id':'app','title':'Spend money','status':'ready'},'human')
