@@ -4,11 +4,14 @@ import time
 DAY_SECONDS = 86400
 FIX_WINDOW_SECONDS = DAY_SECONDS
 CLAIM_STARTS = ('claim', 'claim_resumed')
+TARGET_PCT = 80
 HUMAN_EDITS = ('updated', 'completed_retroactively')
 RULE = (
-    'Proposed, awaiting approval. An agent task completes cleanly when it reaches done with no retry and no manual '
-    'fix. Retry: the task was claimed more than once (a new claim or resumed claim after a release, a block, an '
-    'expired lease, a takeover or changes requested). Manual fix: a human edit to the task or its result (any field, '
+    'An agent task completes cleanly when it reaches done with no retry and no manual fix. Retry: the task was '
+    'claimed more than once (a new claim after a release, an expired ticket returned to the queue, a takeover or '
+    'changes requested, or a claim back from blocked). An agent renewing its own lapsed lease on a ticket still in '
+    'progress is not a retry. '
+    'Manual fix: a human edit to the task or its result (any field, '
     'status included) from the moment it reached done until 24 hours later. Comments and review approvals are not '
     'edits. Rate = clean / agent tasks that reached done that UTC day; an agent task is one an agent claimed at least '
     'once. A day stays provisional until 24 hours after it ends.'
@@ -16,7 +19,8 @@ RULE = (
 
 DONE_TASKS = f'''
 SELECT t.id, t.completed_at,
-  (SELECT count(*) FROM events e WHERE e.task_id=t.id AND e.kind IN {CLAIM_STARTS}) AS claims,
+  (SELECT count(*) FROM events e WHERE e.task_id=t.id AND (e.kind='claim' OR (e.kind='claim_resumed'
+     AND CASE WHEN json_valid(e.body) THEN json_extract(e.body,'$.from') END='blocked'))) AS claims,
   EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.kind IN {CLAIM_STARTS} AND e.actor!=:human) AS agent,
   EXISTS(SELECT 1 FROM events e WHERE e.task_id=t.id AND e.actor=:human AND e.kind IN {HUMAN_EDITS}
          AND e.created_at>=t.completed_at AND e.created_at<=t.completed_at+:window) AS fixed

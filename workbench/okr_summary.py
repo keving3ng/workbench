@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from statistics import median
 
+from workbench.completion_rate import TARGET_PCT
+
 SECONDS_PER_HOUR = 3600.0
 LOWER_IS_BETTER = 'lower'
 HIGHER_IS_BETTER = 'higher'
@@ -92,7 +94,8 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
         ticket='BENCH-326'),
     OkrSpec('Slot-hours idle with work waiting per day', 'Delivery', 'h', 'bullpen_idle_slot_hours', 4,
         LOWER_IS_BETTER, ticket='BENCH-326', fills_in='Fills in after the first full day Bullpen reports'),
-    OkrSpec('Agent tasks finished clean', 'Delivery', '%', 'agent_tasks_clean_pct', ticket='BENCH-216'),
+    OkrSpec('Agent tasks finished clean', 'Delivery', '%', 'agent_tasks_clean_pct', TARGET_PCT, HIGHER_IS_BETTER,
+        ticket='BENCH-216'),
     OkrSpec('Idea to live, median per week', 'Delivery', 'h', 'idea_to_live_hours_median', ticket='BENCH-247'),
     OkrSpec('Waiting on Kevin per change', 'Delivery', 'h', 'waiting_on_kevin_hours_mean', ticket='BENCH-248'),
     OkrSpec('Rework on shipped changes', 'Delivery', '%', 'rework_pct', ticket='BENCH-249'),

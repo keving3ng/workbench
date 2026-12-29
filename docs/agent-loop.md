@@ -157,6 +157,13 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    anyone else changed its status after the block (for example a human
    requeued it and blocked it again). When the blocker's owner was `user` or
    `shared`, the claim should also send `off_kevin_list` (see below).
+   **One claim per ticket (BENCH-397).** A second claim counts against
+   "Agent tasks finished clean" and often costs a whole run. Claim when you
+   start building, never to reserve a ticket. When the only thing left is a
+   release, record the delivery and park the ticket once, outside `bullpen`
+   with a `finished_live` wait so it closes itself; Bullpen tickets are closed
+   by the release job. Do not claim again only to close: `agent_close` needs
+   no claim.
 2. Work in a task-specific Git worktree from the current verified base. Preserve
    unrelated changes; transfer only relevant partial work after inspecting it.
    Never reset, stash, or discard another person's edits to prepare a release.

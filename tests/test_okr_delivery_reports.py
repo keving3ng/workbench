@@ -66,6 +66,33 @@ class AgentCompletionBench216(ApiCase):
         self.assertEqual((report['done'], report['clean'], report['rate_pct']), (4, 2, 50.0))
 
 
+class LapsedLeaseBench397(ApiCase):
+    finish = AgentCompletionBench216.finish
+
+    def test_bench_397_renewing_a_lapsed_lease_is_clean_but_returning_from_blocked_is_not(self) -> None:
+        self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
+        blocker = {'cause': 'dependency', 'reason': 'release', 'check_after': time.time() + DAY,
+                   'resolution': {'owner': 'agent', 'action': 'ship'}}
+        for title, park in (('renewed', False), ('came back', True)):
+            key = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': title, 'status': 'ready'})[2]['id']
+            claim = self.call('POST', f'/api/tasks/{key}/claim', {})[2]
+            token = {'X-Claim-Token': claim['claim_token']}
+            if park:
+                body = {'to_status': 'blocked', 'blocker': blocker}
+                self.assertEqual(self.call('POST', f'/api/tasks/{key}/release', body, extra=token)[0], 200)
+            else:
+                with self.server.store.transaction() as db:
+                    db.execute('UPDATE tasks SET claim_until=? WHERE id=?', (time.time() - HOUR, key))
+            status, _, again = self.call('POST', f'/api/tasks/{key}/claim', {'reason': 'finish'}, extra=token)
+            self.assertEqual(status, 200, again)
+            done = {'version': again['version'], 'status': 'done', 'result': 'shipped'}
+            status, _, body = self.call('PATCH', f'/api/tasks/{key}', done,
+                                        extra={'X-Claim-Token': again['claim_token']})
+            self.assertEqual(status, 200, body)
+        report = self.call('GET', '/api/okr/agent-completion?days=1')[2]
+        self.assertEqual((report['done'], report['clean']), (2, 1))
+
+
 class ClaudeUsageBench250(ApiCase):
     def ship(self, agent: dict = BULLPEN, weeks_ago: int = 0) -> str:
         key = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'change', 'status': 'ready'})[2]['id']

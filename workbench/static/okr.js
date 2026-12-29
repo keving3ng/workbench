@@ -148,10 +148,11 @@ const ROWS = [
     ticket: 'BENCH-216',
     live: '/api/okr/agent-completion',
     value: (report) => (report ? completionDays(report) : 'sign in to Workbench to see it'),
-    note: 'Live from Workbench task events, last 30 days, by UTC day the task reached done. Proposed rule, '
-      + 'awaiting approval. Manual fix: a human edit to the task or its result (any field, status included) from '
+    note: 'Live from Workbench task events, last 30 days, by UTC day the task reached done. Target 80%. '
+      + 'Manual fix: a human edit to the task or its result (any field, status included) from '
       + 'done until 24 hours later; comments and review approvals are not edits. Retry: claimed more than once '
-      + '(after a release, block, expired lease, takeover or changes requested). Rate = clean / tasks an agent '
+      + '(after a release, block, requeue, takeover or changes requested; renewing your own lapsed lease on a '
+      + 'ticket still in progress does not count). Rate = clean / tasks an agent '
       + 'claimed that reached done. Days under 24 hours old are provisional',
   },
   {
