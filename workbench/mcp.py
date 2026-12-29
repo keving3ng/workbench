@@ -4,6 +4,7 @@ import logging
 import os
 import socket
 import sys
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -12,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from workbench.argument_values import refuse_invalid_values
 from workbench.claim_cache import ClaimCache, cache_path_for, hand_over, is_stale_token_error
+from workbench.claim_keeper import ClaimKeeper
 from workbench.client import request
 from workbench.intake import GitHubCLI, process_intake
 from workbench.mcp_calls import TOOL_NAME_LIMIT
@@ -214,6 +216,7 @@ def dispatch_tool(name: str, data: dict, spec: dict | None = None) -> object:
 
 
 CLAIM_CACHE = None
+CLAIM_KEEPER = None
 
 
 DOCUMENT_TOOLS = ('save_document', 'submit_document', 'publish_document')
@@ -273,6 +276,8 @@ def remember_claim_tokens(name: str, data: dict, result: object) -> None:
 
 def call(name: str, data: dict, spec: dict | None = None) -> object:
     spec = spec or ROUTES.get(name)
+    if name == 'claim' and CLAIM_KEEPER is not None:
+        CLAIM_KEEPER.refuse_hoarding(data.get('id'))
     task_id = claimed_task_id(name, data, spec)
     prepared = inject_cached_token(name, data, task_id)
     token_was_injected = prepared is not data
@@ -285,6 +290,8 @@ def call(name: str, data: dict, spec: dict | None = None) -> object:
         prepared = data
         result = dispatch_tool(name, prepared, spec)
     remember_claim_tokens(name, prepared, result)
+    if CLAIM_KEEPER is not None and isinstance(result, dict):
+        CLAIM_KEEPER.note(name, prepared, result)
     return result
 
 
@@ -470,14 +477,18 @@ def log_report_crash(report: Future) -> None:
 
 
 def main() -> None:
-    global CLAIM_CACHE
+    global CLAIM_CACHE, CLAIM_KEEPER
     os.environ.setdefault('WORKBENCH_AGENT', default_agent_name())
     CLAIM_CACHE = ClaimCache(cache_path_for(os.environ['WORKBENCH_AGENT']))
+    CLAIM_KEEPER = ClaimKeeper(request)
+    stop = threading.Event()
+    threading.Thread(target=CLAIM_KEEPER.run, args=(stop,), daemon=True).start()
     reporter = OutcomeReporter(CLAIM_CACHE.path.with_suffix('.outcomes'), request)
     with ThreadPoolExecutor(max_workers=1) as outbox:
         session = Session(lambda *outcome: outbox.submit(reporter.report, *outcome).add_done_callback(log_report_crash))
         for line in sys.stdin:
             session.handle_line(line)
+        stop.set()
 
 
 if __name__=='__main__':

@@ -11,6 +11,7 @@ from unittest import mock
 
 from workbench import mcp
 from workbench.claim_cache import ClaimCache, cache_path_for
+from workbench.claim_keeper import ClaimKeeper, Held
 from workbench.store import Problem, Store
 
 EXPIRED = 1.0
@@ -168,17 +169,31 @@ class AdapterTokenCacheBench72(unittest.TestCase):
         self.assertEqual(self.calls[-1][2], 'secret-1')
         self.assertEqual(self.cache_file.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(self.cache_file.read_text()), {'APP-1': 'secret-1'})
+        mcp.call('heartbeat', {'id': 'APP-1', 'claim_token': 'explicit'})
+        self.assertEqual(self.calls[-1][2], 'explicit')
+
+    def test_bench_399_held_claims_are_renewed_until_idle_or_released_and_hoarding_is_refused(self) -> None:
+        clock = [0.0]
+        keeper = ClaimKeeper(self.fake_request, lambda: clock[0])
+        with mock.patch.object(mcp, 'CLAIM_KEEPER', keeper):
+            mcp.call('claim', {'id': 'APP-1', 'lease_seconds': 7200})
+            keeper.renew_due()
+            self.assertEqual(self.calls[-1], ('POST', '/api/tasks/APP-1/heartbeat', 'secret-1'))
+            for end in (lambda: clock.__setitem__(0, 5 * 3600), lambda: mcp.call('release', {'id': 'APP-1'})):
+                mcp.call('claim', {'id': 'APP-1'})
+                end()
+                sent = len(self.calls)
+                keeper.renew_due()
+                self.assertEqual(len(self.calls), sent, keeper.held)
+            keeper.held = {f'APP-{number}': Held('t', 60, clock[0]) for number in range(2, 6)}
+            with self.assertRaisesRegex(RuntimeError, 'nothing recorded'):
+                mcp.call('claim', {'id': 'APP-9'})
 
     def test_cache_survives_adapter_restart(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
         mcp.CLAIM_CACHE = ClaimCache(self.cache_file)
         mcp.call('update_task', {'id': 'APP-1', 'version': 2, 'title': 'x'})
         self.assertEqual(self.calls[-1][2], 'secret-1')
-
-    def test_explicit_token_wins(self) -> None:
-        mcp.call('claim', {'id': 'APP-1'})
-        mcp.call('heartbeat', {'id': 'APP-1', 'claim_token': 'explicit'})
-        self.assertEqual(self.calls[-1][2], 'explicit')
 
     def test_bench_139_release_and_transfer_forget_token(self) -> None:
         mcp.call('claim', {'id': 'APP-1'})
@@ -196,39 +211,21 @@ class AdapterTokenCacheBench72(unittest.TestCase):
 
     def test_stale_cached_token_is_dropped_and_call_retried(self) -> None:
         mcp.CLAIM_CACHE.remember('APP-1', 'lapsed')
-        sent = []
-
-        def refuse_stale_token(method: str, path: str, data: dict | None = None, claim_token: str | None = None
-        ) -> dict:
-            sent.append(claim_token)
-            if claim_token:
-                raise RuntimeError('HTTP 409: {"error": "this task is not claimed", "code": "not_claimed"}')
-            return {'id': 'APP-1', 'status': 'done'}
-
-        mcp.request = refuse_stale_token
+        refusal = RuntimeError('HTTP 409: {"error": "this task is not claimed", "code": "not_claimed"}')
+        mcp.request = mock.Mock(side_effect=[refusal, {'id': 'APP-1', 'status': 'done'}])
         result = mcp.call('update_task', {'id': 'APP-1', 'version': 4, 'status': 'done'})
         self.assertEqual(result['status'], 'done')
-        self.assertEqual(sent, ['lapsed', None])
+        self.assertEqual([sent.args[3:] for sent in mcp.request.call_args_list], [('lapsed',), (None,)])
         self.assertIsNone(mcp.CLAIM_CACHE.get('APP-1'))
 
-    def test_explicit_stale_token_is_not_retried(self) -> None:
-        def refuse(method: str, path: str, data: dict | None = None, claim_token: str | None = None):
-            raise RuntimeError('HTTP 409: {"error": "x", "code": "not_claimed"}')
-
-        mcp.request = refuse
-        with self.assertRaises(RuntimeError):
-            mcp.call('update_task', {'id': 'APP-1', 'version': 4, 'claim_token': 'mine'})
-
-    def test_other_conflicts_keep_cached_token(self) -> None:
+    def test_explicit_stale_token_and_other_conflicts_are_not_retried(self) -> None:
         mcp.CLAIM_CACHE.remember('APP-1', 'live')
-
-        def refuse(method: str, path: str, data: dict | None = None, claim_token: str | None = None):
-            raise RuntimeError('HTTP 409: {"error": "lease expired", "code": "lease_expired"}')
-
-        mcp.request = refuse
-        with self.assertRaises(RuntimeError):
-            mcp.call('heartbeat', {'id': 'APP-1'})
-        self.assertEqual(mcp.CLAIM_CACHE.get('APP-1'), 'live')
+        for code, explicit in (('not_claimed', {'claim_token': 'mine'}), ('lease_expired', {})):
+            refusal = RuntimeError(f'HTTP 409: {{"error": "x", "code": "{code}"}}')
+            mcp.request = mock.Mock(side_effect=refusal)
+            with self.subTest(code=code), self.assertRaises(RuntimeError):
+                mcp.call('update_task', {'id': 'APP-1', 'version': 4, **explicit})
+            self.assertEqual((mcp.request.call_count, mcp.CLAIM_CACHE.get('APP-1')), (1, 'live'))
 
     def test_default_identity_is_stable_across_processes(self) -> None:
         self.assertNotIn(str(__import__('os').getpid()), mcp.default_agent_name())
