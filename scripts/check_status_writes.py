@@ -9,10 +9,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'workbench'
 LISTED = ROOT / 'scripts' / 'status_writes.json'
-TASKS = r'["`\[]?tasks\b["`\]]?'
+TASKS = r'(?:\w+\.)?["`\[]?tasks\b["`\]]?'
 INSERT = re.compile(r'(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+' + TASKS, re.IGNORECASE)
 UPDATE = re.compile(
-    r'UPDATE\s+(?:OR\s+\w+\s+)?(?:' + TASKS + r'|\{\})(?:\s+AS\s+\w+)?\s+SET\s+(?P<rest>[^;]*)',
+    r'UPDATE\s+(?:OR\s+\w+\s+)?(?:' + TASKS + r'|\{\})(?:\s+AS\s+\w+)?\s+SET\s+(?P<rest>(?:\'[^\']*\'|[^;\'])*)',
     re.IGNORECASE | re.DOTALL,
 )
 BEFORE_WHERE = re.compile(r'^(.*?)(?:\s+WHERE\s|$)', re.IGNORECASE | re.DOTALL)
@@ -67,20 +67,25 @@ def is_status_write(node: ast.AST) -> bool:
     return sql is not None and writes_status(sql)
 
 
+def text_pieces(node: ast.AST) -> list[ast.AST]:
+    if isinstance(node, ast.JoinedStr):
+        return [part for part in node.values if isinstance(part, ast.Constant)]
+    if isinstance(node, ast.BinOp) and sql_text(node) is not None:
+        return [side for side in (node.left, node.right) if sql_text(side) is not None]
+    return []
+
+
 def text_parts(node: ast.AST) -> set[int]:
-    if sql_text(node) is None:
-        return set()
-    return {id(part) for part in ast.walk(node)} - {id(node)}
+    pieces = text_pieces(node)
+    return {id(piece) for piece in pieces}.union(*(text_parts(piece) for piece in pieces))
 
 
 def sites_in(scope: ast.AST, name: str, found: Counter, skipped: set[int]) -> None:
     for child in ast.iter_child_nodes(scope):
-        if id(child) in skipped:
-            continue
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             sites_in(child, f'{name}.{child.name}' if name else child.name, found, skipped)
             continue
-        if is_status_write(child):
+        if id(child) not in skipped and is_status_write(child):
             found[name or '<module>'] += 1
         sites_in(child, name, found, skipped | text_parts(child))
 
