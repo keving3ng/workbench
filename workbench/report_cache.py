@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 FRESH_SECONDS = 600
 WARM_SECONDS = 300
+LOG = logging.getLogger('workbench')
 
 
 class ReportCache:
@@ -41,9 +42,13 @@ class ReportCache:
                 self.entries[key] = (time.monotonic(), value)
         return value
 
-    def refresh(self, key: str, build: Callable[[], object]) -> None:
-        with self.key_lock(key):
-            self.rebuild(key, build)
+    def warm(self, builds: dict[str, Callable[[], object]]) -> None:
+        for key, build in builds.items():
+            try:
+                with self.key_lock(key):
+                    self.rebuild(key, build)
+            except Exception:
+                LOG.exception('Report warming failed: %s', key)
 
     def clear(self) -> None:
         with self.lock:
@@ -55,10 +60,7 @@ def keep_warm(warm: Callable[[], None]) -> threading.Thread:
     def run() -> None:
         pause = threading.Event()
         while True:
-            try:
-                warm()
-            except Exception:
-                logging.getLogger('workbench').exception('Report warming failed')
+            warm()
             pause.wait(WARM_SECONDS)
 
     thread = threading.Thread(target=run, name='report-warmer', daemon=True)

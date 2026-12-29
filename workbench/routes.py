@@ -409,10 +409,14 @@ def cached_report(handler: Callable[[RouteContext], Response]) -> Callable[[Rout
     return answer
 
 
+def cached_live_rows(store: object) -> list[dict]:
+    return store.report_cache.get('live_rows', lambda: all_live_rows(store))
+
+
 def warm_reports(store: object) -> None:
     context = RouteContext(store, actor='', query={}, read_body=dict, has_body=lambda: False)
-    for handler in WARMED_REPORTS:
-        store.report_cache.refresh(handler.__name__, lambda report=handler: report(context))
+    builds = {handler.__name__: lambda report=handler: report(context) for handler in WARMED_REPORTS}
+    store.report_cache.warm({'live_rows': lambda: all_live_rows(store), **builds})
 
 
 def read_okr_history(c: RouteContext) -> Response:
@@ -420,9 +424,8 @@ def read_okr_history(c: RouteContext) -> Response:
     return ok(live_rows(c.store, metric) if metric in LIVE_METRICS else c.store.read_okr_history(metric))
 
 
-@cached_report
 def okr_summary(c: RouteContext) -> Response:
-    rows = c.store.read_okr_history(None) + all_live_rows(c.store)
+    rows = c.store.read_okr_history(None) + cached_live_rows(c.store)
     now = time.time()
     return ok({'okrs': build_summary(OKR_SPECS, rows, now), 'collector': okr_collector_health(rows, now)})
 

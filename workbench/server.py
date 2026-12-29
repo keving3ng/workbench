@@ -145,7 +145,9 @@ def gzipped_static(body: bytes) -> bytes:
 def compressed(body: bytes, content_type: str, accepted: str) -> tuple[bytes, dict]:
     if len(body) < COMPRESS_FROM_BYTES or not content_type.startswith(COMPRESSIBLE_TYPES):
         return body, {}
-    if 'gzip' not in [token.split(';')[0].strip() for token in accepted.split(',')]:
+    choices = {name.strip(): weight.replace(' ', '') for name, _, weight in
+               (token.partition(';') for token in accepted.split(','))}
+    if choices.get('gzip', 'q=0').rstrip('0.') == 'q=':
         return body, {'Vary': 'Accept-Encoding'}
     packed = gzip.compress(body, JSON_LEVEL) if content_type == 'application/json' else gzipped_static(body)
     return packed, {'Vary': 'Accept-Encoding', 'Content-Encoding': 'gzip'}

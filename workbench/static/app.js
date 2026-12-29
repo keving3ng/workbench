@@ -245,12 +245,22 @@ async function loadView(sequence,reset,optional){
   if(view==='tokens')tokenStatus=await WorkbenchTokenStatus.fetchStatus(api);
   if(view==='stats'){const statsQuery=new URLSearchParams();if(selected)statsQuery.set('project_id',selected);statsData=await api('/stats'+(statsQuery.toString()?'?'+statsQuery:''));}
   if(sequence!==loadSequence)return;
-  more=view==='tasks'?t.more:(view==='schedules'||view==='stats'||view==='tokens')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
-  return async()=>{
+  const listFirst=view==='tasks'&&!milestoneFilter&&WorkbenchNavigation.pageTab(selected,homeTab,projectTabs)==='tasks';
+  const takeRest=async()=>{
     const [dash,found]=await settleAll([dashboardRequest,lateMilestones]);
-    if(sequence!==loadSequence)return;
+    if(sequence!==loadSequence)return false;
     dashboardData=dash;
     milestones=found;
+    return true;
+  };
+  if(!listFirst&&!await takeRest())return;
+  more=view==='tasks'?t.more:(view==='schedules'||view==='stats'||view==='tokens')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
+  if(!listFirst){
+    refresher.remember(seenMarker);
+    return;
+  }
+  return async()=>{
+    if(!await takeRest())return;
     render();
     refresher.remember(seenMarker);
   };
