@@ -13,7 +13,7 @@ const initialRoute=WorkbenchNavigation.parse(location.href);
 const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.type;
 let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,storage.getItem('workbench-home-tab'));
 let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
-let reviewLoad=null,currentQuestion=null;
+let reviewLoad=null,needsYouPage=null;
 const projectTabs={};
 let droppedFilters=initialRoute.droppedFilters||[];
 let milestones=[],milestoneFilter=initialRoute.milestone,currentMilestone=null,schedules=[],scheduleTab='all',statsData=null,dashboardData=null;
@@ -220,7 +220,7 @@ async function loadView(sequence,reset,optional){
   reviewAutoDone=reviews?.recently_auto_done||[];
   reviewWaiting=reviews?.waiting||[];
   reviewLoad=reviews?.review_load||null;
-  if(view==='actions')currentQuestion=WorkbenchNeedsYou.currentQuestion((await api('/boardroom/asks')).items);
+  if(view==='actions')needsYouPage=await WorkbenchNeedsYou.read(api);
   reviewTasks=(view==='tasks'&&(tab==='review'||tab==='attention'))?tasks:[];
   const finishedQuery=selected?'?'+new URLSearchParams({project_id:selected}):'';
   const showFinished=view==='tasks'&&tab==='blocked'&&!search&&!droppedFilters.length;
@@ -496,7 +496,7 @@ function drawPage(){
   if(view==='tokens'){renderTokenStatus();return;}
   if(view==='reviews'){renderReviewQueue();return;}
   if(view==='actions'){
-    needsYouView.render($('#task-list'),currentQuestion);
+    needsYouView.render($('#task-list'),needsYouPage);
     return;
   }
   if(view==='milestones'&&milestonePage){renderMilestonePage();return;}

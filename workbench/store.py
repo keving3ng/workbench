@@ -33,7 +33,7 @@ from workbench import (
     wait_graph,
     work_categories,
 )
-from workbench.agent_close import CLOSER_AGENTS, CLOSER_NEXT_ACTION, AgentCloses
+from workbench.agent_close import CLOSER_AGENTS, CLOSER_NEXT_ACTION, HELD_CLOSE_NEXT_ACTION, AgentCloses
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
@@ -827,7 +827,7 @@ def decoded_task(row: sqlite3.Row) -> dict:
 
 def require_no_security_label(task: dict, actor: str, security: list[str]) -> None:
     next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
-                 else 'submit_for_review with review_reason security_close, or ask him with file_question')
+                 else 'submit_for_review with review_reason security_close so Kevin closes it')
     require(
         actor==HUMAN_ACTOR or not security,
         f"Label {', '.join(security)} keeps this ticket with a human: only Kevin closes a security ticket",
@@ -3116,7 +3116,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             f"Label {', '.join(held)} keeps this ticket waiting on Kevin: it closes only once his answer to close it "
             'is recorded',
             403,
-            'ask Kevin with file_question (his answer in Telegram records the decision)',
+            HELD_CLOSE_NEXT_ACTION,
         )
 
     def require_completion_authority(

@@ -15,6 +15,10 @@ from workbench.verified_done import HOLD_LABELS, label_keys
 
 CLOSER_AGENTS = frozenset({'claude-mac'})
 CLOSER_NEXT_ACTION = 'keep it in progress or blocked until live and reviewed, then close it with agent_close'
+HELD_CLOSE_NEXT_ACTION = (
+    'leave it open and comment what is left: Kevin closes it, or claude-mac closes live and reviewed planned or '
+    'experimental work with agent_close (a hold label also needs his reported answer)'
+)
 ANSWER_REPORTED = 'answer_reported'
 CLOSE_OUTCOMES = ('done', 'wont_do')
 PROOF_WORK_TYPES = ('planned', 'experimental')

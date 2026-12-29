@@ -52,6 +52,7 @@ class ReviewReasonsBench145(unittest.TestCase):
         with self.assertRaises(Problem) as raised:
             self.update(key, token=token, **change)
         self.assertIn(before['labels'][0].lower(), raised.exception.message)
+        self.assertNotIn('file_question', str(raised.exception.details))
         after = self.store.detail(key)
         self.assertEqual((after['status'], after['labels']), (before['status'], before['labels']))
 

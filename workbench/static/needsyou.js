@@ -22,6 +22,24 @@
 		return effect === "refuse" ? "Holds the ticket: " : "";
 	}
 
+	async function read(api) {
+		const session = await api("/auth/session");
+		if (!session.signed_in) {
+			return { signedIn: false };
+		}
+		const [asks, actions] = await Promise.all([
+			api("/boardroom/asks"),
+			api("/your-actions"),
+		]);
+		return {
+			signedIn: true,
+			question: currentQuestion(asks.items),
+			olderWaiting: actions.items.some(
+				(item) => !String(item.reason).startsWith(QUESTION_WAIT),
+			),
+		};
+	}
+
 	function create(deps) {
 		const { el } = deps;
 
@@ -51,21 +69,36 @@
 			return article;
 		}
 
-		function render(list, question) {
-			list.replaceChildren(
-				question
-					? card(question)
-					: deps.empty(
-							"Nothing needs you",
-							"Older blocked tickets are under Tasks, in Blocked.",
-						),
-			);
+		function contents(page) {
+			if (!page.signedIn) {
+				return [
+					deps.empty(
+						"Sign in to see your question",
+						"Use Sign in at the top of the page.",
+					),
+				];
+			}
+			const older = "Older tickets still wait on you, under Tasks, in Blocked.";
+			if (page.question) {
+				const note = page.olderWaiting ? [el("p", older, "muted")] : [];
+				return [card(page.question), ...note];
+			}
+			if (page.olderWaiting) {
+				return [deps.empty("No new question", older)];
+			}
+			return [
+				deps.empty("Nothing needs you", "A new question will appear here."),
+			];
+		}
+
+		function render(list, page) {
+			list.replaceChildren(...(page ? contents(page) : []));
 		}
 
 		return { render };
 	}
 
-	const api = { create, currentQuestion, canMarkDone };
+	const api = { create, read, canMarkDone };
 	root.WorkbenchNeedsYou = api;
 	if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window === "undefined" ? globalThis : window);

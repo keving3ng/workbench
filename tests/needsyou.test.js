@@ -16,7 +16,7 @@ class Node {
 	}
 }
 
-test("BENCH-309: the page shows one question with no answer control, or that nothing needs Kevin", () => {
+test("BENCH-309: the page shows one question with no answer control, or that nothing needs Kevin", async () => {
 	const el = (tag, text) => new Node(tag, text);
 	const view = NeedsYou.create({ el, empty: (title) => el("div", title), openTask: () => {} });
 	const list = new Node("div");
@@ -25,7 +25,15 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 		body: { question: true, task_id: "APP-1", what, why: "w", recommendation: "r", options },
 	});
 	const asks = [{ body: {} }, question("First?"), question("Second?")];
-	view.render(list, NeedsYou.currentQuestion(asks));
+	const server = (signedIn, items, actions) => async (path) => {
+		if (path === "/auth/session") return { signed_in: signedIn };
+		assert.ok(signedIn, `signed out must not read ${path}`);
+		return { items: path === "/your-actions" ? actions : items };
+	};
+	const older = [{ reason: "DNS" }];
+	const pending = [{ reason: "Waiting on Kevin: BR-1" }];
+	const show = async (...state) => view.render(list, await NeedsYou.read(server(...state)));
+	await show(true, asks, pending);
 	assert.equal(list.children.length, 1);
 	const texts = list.children[0].children.map((node) => node.textContent);
 	assert.equal(texts[1], "First?");
@@ -33,8 +41,16 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 	const shown = shownList.children.map((item) => item.children.map((part) => part.textContent));
 	assert.deepEqual(shown, [["Goes ahead: ", "Yes"], ["Holds the ticket: ", "No"]]);
 	assert.equal(list.children[0].children.filter((node) => node.tagName === "button").length, 1);
-	view.render(list, NeedsYou.currentQuestion([{ body: {} }]));
-	assert.equal(list.children[0].textContent, "Nothing needs you");
+	await show(true, asks, older);
+	assert.match(list.children[1].textContent, /Older tickets still wait on you/);
+	for (const [signedIn, actions, title] of [
+		[true, pending, "Nothing needs you"],
+		[true, older, "No new question"],
+		[false, older, "Sign in to see your question"],
+	]) {
+		await show(signedIn, [{ body: {} }], actions);
+		assert.deepEqual([list.children.length, list.children[0].textContent], [1, title]);
+	}
 });
 
 test("BENCH-309: an older Kevin blocker can still be marked done, a pending question cannot", () => {
