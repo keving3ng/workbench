@@ -31,6 +31,7 @@ HELD_BY_DESIGN = ("not enforced: it is the route that closes needs-kevin and sec
 DELIVERY_COUNTS = 'not enforced: a healthy default-branch delivery on the ticket stands in for a release record'
 RELEASE_COUNTS = 'not enforced: a live release record is accepted without reading the newer unhealthy delivery'
 LABELS_UNREAD = 'not enforced: a ticket created as done is checked for Proof lines and dependencies, not labels'
+NOT_PARKED = 'cannot arise: a ticket in a decision review is not parked waiting for a release'
 NEW = 'cannot arise: a ticket that does not exist yet has no hold, review, question, history, subticket or delivery'
 BORN_DONE = (E, LINES_ONLY, LABELS_UNREAD, NEW, NEW, NEW, NEW, NEW, E, NOT_COMPARED, NEW)
 TABLE = {
@@ -40,8 +41,8 @@ TABLE = {
     'review_task': (KEVIN, KEVIN, KEVIN, E, HIS_ANSWER, E, KEVIN, E, E, KEVIN, KEVIN),
     'submit_document': (DOCUMENT, DOCUMENT, E, E, E, E, E, E, E, DOCUMENT, DOCUMENT),
     'reevaluate_reviews': (E, E, E, E, E, E, E, E, E, NOT_COMPARED, E),
-    'confirmed_release': (CONFIRMED, CONFIRMED, E, E, E, E, E, E, E, E, CONFIRMED),
-    'release_wait': (E, E, E, E, E, E, E, E, E, E, E),
+    'confirmed_release': (CONFIRMED, CONFIRMED, E, E, NOT_PARKED, E, E, E, E, E, CONFIRMED),
+    'release_wait': (E, E, E, E, NOT_PARKED, E, E, E, E, E, E),
     'agent_close': (OWN_PROOF, OWN_PROOF, HELD_BY_DESIGN, E, E, E, E, E, E, DELIVERY_COUNTS, RELEASE_COUNTS),
     'create_task': BORN_DONE,
     'batch_create_tasks': BORN_DONE,
