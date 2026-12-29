@@ -9,14 +9,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'workbench'
 LISTED = ROOT / 'scripts' / 'status_writes.json'
-INSERT = re.compile(r'INSERT\s+(?:OR\s+\w+\s+)?INTO\s+tasks\b', re.IGNORECASE)
-UPDATE = re.compile(r'UPDATE\s+tasks\s+SET\s+(?P<assignments>.*?)(?:\s+WHERE\s|$)', re.IGNORECASE | re.DOTALL)
-STATUS_COLUMN = re.compile(r'(?:^|,)\s*status\s*=')
-PLACEHOLDER = '{}'
-GUIDANCE = (
-    'list it in scripts/status_writes.json with the route it finishes a ticket through (or null when it never '
-    'writes done), and give a new route a row in tests/test_finishing_routes.py'
+TASKS = r'["`\[]?tasks\b["`\]]?'
+INSERT = re.compile(r'(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+' + TASKS, re.IGNORECASE)
+UPDATE = re.compile(
+    r'UPDATE\s+(?:OR\s+\w+\s+)?(?:' + TASKS + r'|\{\})(?:\s+AS\s+\w+)?\s+SET\s+(?P<rest>[^;]*)',
+    re.IGNORECASE | re.DOTALL,
 )
+BEFORE_WHERE = re.compile(r'^(.*?)(?:\s+WHERE\s|$)', re.IGNORECASE | re.DOTALL)
+STATUS_COLUMN = re.compile(r'(?:^|,)\s*(?:\w+\.)?["`\[]?status["`\]]?\s*=', re.IGNORECASE)
+STATUS_IN_TUPLE = re.compile(r'\([^()=]*\bstatus\b[^()=]*\)\s*=', re.IGNORECASE)
+PLACEHOLDER = '{}'
+PERCENT_PLACEHOLDER = re.compile(r'%\(?\w*\)?[sdr]')
+GUIDANCE = (
+    'list it in scripts/status_writes.json with the route it finishes a ticket through (or "never" with the reason '
+    'it cannot write done)'
+)
+
+
+def joined_text(node: ast.BinOp) -> str | None:
+    left = sql_text(node.left)
+    if left is None:
+        return None
+    if isinstance(node.op, ast.Mod):
+        return PERCENT_PLACEHOLDER.sub(PLACEHOLDER, left)
+    right = sql_text(node.right)
+    return left + (PLACEHOLDER if right is None else right)
 
 
 def sql_text(node: ast.AST) -> str | None:
@@ -26,17 +43,21 @@ def sql_text(node: ast.AST) -> str | None:
         return ''.join(
             part.value if isinstance(part, ast.Constant) else PLACEHOLDER for part in node.values
         )
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return joined_text(node)
     return None
+
+
+def assigns_status(rest: str) -> bool:
+    if PLACEHOLDER in BEFORE_WHERE.match(rest)[1]:
+        return True
+    return STATUS_COLUMN.search(rest) is not None or STATUS_IN_TUPLE.search(rest) is not None
 
 
 def writes_status(sql: str) -> bool:
     if INSERT.search(sql):
         return True
-    found = UPDATE.search(sql)
-    if found is None:
-        return False
-    assignments = found['assignments']
-    return PLACEHOLDER in assignments or STATUS_COLUMN.search(assignments) is not None
+    return any(assigns_status(found['rest']) for found in UPDATE.finditer(sql))
 
 
 def is_status_write(node: ast.AST) -> bool:
@@ -46,10 +67,10 @@ def is_status_write(node: ast.AST) -> bool:
     return sql is not None and writes_status(sql)
 
 
-def literal_parts(node: ast.AST) -> set[int]:
-    if not isinstance(node, ast.JoinedStr):
+def text_parts(node: ast.AST) -> set[int]:
+    if sql_text(node) is None:
         return set()
-    return {id(part) for part in node.values}
+    return {id(part) for part in ast.walk(node)} - {id(node)}
 
 
 def sites_in(scope: ast.AST, name: str, found: Counter, skipped: set[int]) -> None:
@@ -61,7 +82,7 @@ def sites_in(scope: ast.AST, name: str, found: Counter, skipped: set[int]) -> No
             continue
         if is_status_write(child):
             found[name or '<module>'] += 1
-        sites_in(child, name, found, skipped | literal_parts(child))
+        sites_in(child, name, found, skipped | text_parts(child))
 
 
 def status_writes() -> dict[str, int]:

@@ -40,6 +40,10 @@
     "writes": 3,
     "finishes": "release_wait"
   },
+  "store.py:Store._create_task": {
+    "writes": 1,
+    "finishes": "create_task"
+  },
   "store.py:Store._hold_claim": {
     "writes": 1,
     "never": "writes in_progress"
@@ -67,10 +71,6 @@
   "store.py:Store.complete_user_action": {
     "writes": 1,
     "never": "writes ready"
-  },
-  "store.py:Store._create_task": {
-    "writes": 1,
-    "finishes": "create_task"
   },
   "store.py:Store.hand_back_declined_question": {
     "writes": 1,
@@ -115,5 +115,9 @@
   "store.py:Store.set_question_blocker": {
     "writes": 1,
     "never": "writes blocked"
+  },
+  "usage_rows.py:reconcile": {
+    "writes": 1,
+    "never": "updates the usage table named by TABLE, not tickets"
   }
 }

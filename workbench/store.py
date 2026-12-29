@@ -2657,6 +2657,26 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             409,
         )
 
+    @staticmethod
+    def store_new_task_fields(db: sqlite3.Connection, key: str, values: dict, actor: str) -> None:
+        with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR)
+        db.execute(
+            'UPDATE tasks SET blocker=? WHERE id=?',
+            (json.dumps(values['blocker']) if values['blocker'] else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET model_selection=? WHERE id=?',
+            (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET cancellation=? WHERE id=?',
+            (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
+        )
+        db.execute(
+            'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
+            (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
+        )
+
     def _create_task(self, data: dict, author: TaskAuthor) -> dict:
         actor, token, authenticated = author.actor, author.token, author.authenticated
         warnings = self.gate('create_task', None, data, actor)
@@ -2739,23 +2759,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'text_edited_by_authenticated=? WHERE id=?',
                 (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
             )
-            with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR)
-            db.execute(
-                'UPDATE tasks SET blocker=? WHERE id=?',
-                (json.dumps(values['blocker']) if values['blocker'] else None, key),
-            )
-            db.execute(
-                'UPDATE tasks SET model_selection=? WHERE id=?',
-                (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
-            )
-            db.execute(
-                'UPDATE tasks SET cancellation=? WHERE id=?',
-                (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
-            )
-            db.execute(
-                'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
-                (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
-            )
+            self.store_new_task_fields(db, key, values, actor)
             db.execute('UPDATE tasks SET completed_at=? WHERE id=?',(now if values['status']=='done' else None,key))
             self.store_context(db, key, values)
             if values['blocker'] and values['blocker']['resolution']['task_id']:
@@ -3018,23 +3022,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             (1 if authenticated else 0, actor, actor, 1 if authenticated else 0, key),
         )
         self.store_context(db, key, values)
-        with_wait_author(values['blocker'], actor, actor == HUMAN_ACTOR)
-        db.execute(
-            'UPDATE tasks SET blocker=? WHERE id=?',
-            (json.dumps(values['blocker']) if values['blocker'] else None, key),
-        )
-        db.execute(
-            'UPDATE tasks SET model_selection=? WHERE id=?',
-            (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
-        )
-        db.execute(
-            'UPDATE tasks SET cancellation=? WHERE id=?',
-            (json.dumps(values['cancellation']) if values['cancellation'] is not None else None, key),
-        )
-        db.execute(
-            'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
-            (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
-        )
+        self.store_new_task_fields(db, key, values, actor)
         db.execute(
             'UPDATE tasks SET completed_at=? WHERE id=?', (now if values['status'] == 'done' else None, key)
         )

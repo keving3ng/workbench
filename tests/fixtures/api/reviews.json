@@ -43,6 +43,7 @@
           "source_id": null
         },
         "effective_milestone_id": null,
+        "held_for_human": [],
         "id": "APP-1",
         "impact": null,
         "kevin_hold": null,
@@ -164,6 +165,7 @@
           "source_id": null
         },
         "effective_milestone_id": null,
+        "held_for_human": [],
         "id": "APP-2",
         "impact": null,
         "kevin_hold": null,
@@ -264,6 +266,7 @@
           "source_id": null
         },
         "effective_milestone_id": null,
+        "held_for_human": [],
         "id": "APP-3",
         "impact": null,
         "kevin_hold": null,

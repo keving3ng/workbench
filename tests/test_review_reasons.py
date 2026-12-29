@@ -16,6 +16,8 @@ USER_BLOCKER = {
     'resolution': {'owner': 'user', 'action': 'Add the record', 'user_action': '1. Open Cloudflare\n2. Add CNAME'},
 }
 
+SHOWN_AS_HELD = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signoff'],
+                 'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
 
 class ReviewReasonsBench145(unittest.TestCase):
     def setUp(self) -> None:
@@ -37,6 +39,11 @@ class ReviewReasonsBench145(unittest.TestCase):
 
     def submit(self, key: str, token: str, **fields) -> dict:
         return self.update(key, token=token, status='review', result='Findings attached.', **fields)
+
+    def read_as_held(self, label: str) -> tuple[list[str], list[str]]:
+        key = self.held(label, 'ready')[0]
+        listed = next(t for t in self.store.listing({'project_id': 'app'}) if t['id'] == key)
+        return self.store.detail(key)['held_for_human'], listed['held_for_human']
 
     def held(self, label: str, status: str) -> tuple[str, str]:
         if status == 'ready':
@@ -238,13 +245,9 @@ class ReviewReasonsBench145(unittest.TestCase):
             self.submitted_document(investigation, token)
             with self.subTest(f'{label}: document submit'):
                 self.assertEqual(self.store.detail(investigation)['status'], 'review')
-        shown = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signoff'],
-                 'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
-        for label, held in shown.items():
+        for label, held in SHOWN_AS_HELD.items():
             with self.subTest(f'bench_418 {label}'):
-                key = self.held(label, 'ready')[0]
-                listed = next(t for t in self.store.listing({'project_id': 'app'}) if t['id'] == key)
-                self.assertEqual((self.store.detail(key)['held_for_human'], listed['held_for_human']), (held, held))
+                self.assertEqual(self.read_as_held(label), (held, held))
             for actor, expected in (('agent', 'review'), ('human', 'ready')):
                 key, _ = self.held(label, 'review')
                 self.store.save_document({'task_id': key, 'title': 'Notes', 'content': 'x'}, actor)

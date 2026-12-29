@@ -8,7 +8,9 @@ from workbench.statuses import HUMAN_ACTOR
 from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys, security_marked
 
 DECISION = 'decision'
-DECISION_PENDING_PROBLEM = "This ticket is in review for Kevin's decision and his answer is not recorded: only his answer finishes it"
+DECISION_PENDING_PROBLEM = (
+    "This ticket is in review for Kevin's decision and his answer is not recorded: only his answer finishes it"
+)
 SECURITY_CLOSE = 'security_close'
 PROPOSAL_REVIEW = 'proposal_review'
 REVIEW_REASONS = (DECISION, SECURITY_CLOSE, PROPOSAL_REVIEW)

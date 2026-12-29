@@ -3,7 +3,8 @@ import re
 import sqlite3
 import unicodedata
 
-from workbench.commits import KEY_CHARS, same_commit
+from workbench.blockers import COMMIT_PATTERN
+from workbench.commits import same_commit
 from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
 
 AUTO_DONE_WORK_TYPES = ('planned', 'experimental')
@@ -178,7 +179,7 @@ def change_problems(values: dict[str, list[str]], delivered_default_branch: bool
     if not on_default and not delivered_default_branch:
         problems.append(
             f"Proof names branch '{match['branch']}', not the default branch ({' or '.join(DEFAULT_BRANCH_NAMES)}); "
-            'merge it, then regenerate the Proof or record a delivery from the default branch'
+            'merge it, then regenerate the Proof at the commit that was delivered from the default branch'
         )
     return problems
 
@@ -198,10 +199,13 @@ def proof_commit(values: dict[str, list[str]]) -> str:
 
 
 def delivered_healthy(receipts: list[dict], commit: str) -> bool:
-    if len(commit) < KEY_CHARS:
+    if not COMMIT_PATTERN.match(commit):
         return False
-    matching = [r for r in receipts if same_commit(str(r.get('commit_sha') or ' '), commit)]
-    return bool(matching) and matching[-1].get('health_status') == 'healthy' and bool(matching[-1].get('default_branch'))
+    named = [r for r in receipts if COMMIT_PATTERN.match(str(r.get('commit_sha')))]
+    matching = [r for r in named if same_commit(r['commit_sha'], commit)]
+    if not matching:
+        return False
+    return matching[-1].get('health_status') == 'healthy' and bool(matching[-1].get('default_branch'))
 
 
 def runtime_problems(values: dict[str, list[str]], receipts: list[dict]) -> list[str]:
