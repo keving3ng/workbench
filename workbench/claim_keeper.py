@@ -1,4 +1,6 @@
+import http.client
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -51,6 +53,10 @@ class ClaimKeeper:
                 'when you start it. Record progress on one of these or release it, then claim again.'
             )
 
+    def drop(self, key: str) -> None:
+        with self.lock:
+            self.held.pop(key.upper(), None)
+
     def _hold(self, task: dict | None, data: dict, now: float) -> None:
         if not task or not task.get('id') or not task.get('claim_token'):
             return
@@ -73,10 +79,10 @@ class ClaimKeeper:
             self._renew(key, held)
 
     def _renew(self, key: str, held: Held) -> None:
-        body = {'lease_seconds': held.lease_seconds}
+        body = {'lease_seconds': max(held.lease_seconds, DEFAULT_LEASE_SECONDS)}
         try:
             self.request('POST', f'/api/tasks/{key}/heartbeat', body, claim_token=held.token)
-        except (RuntimeError, OSError, ValueError) as error:
+        except (RuntimeError, OSError, ValueError, http.client.HTTPException, sqlite3.Error) as error:
             LOG.warning('could not renew the claim on %s: %s', key, error)
             if str(error).startswith('HTTP 4'):
                 self._forget(key, held.token)

@@ -287,6 +287,8 @@ def call(name: str, data: dict, spec: dict | None = None) -> object:
         if not (token_was_injected and is_stale_token_error(error)):
             raise
         CLAIM_CACHE.forget(task_id)
+        if CLAIM_KEEPER is not None:
+            CLAIM_KEEPER.drop(task_id)
         prepared = data
         result = dispatch_tool(name, prepared, spec)
     remember_claim_tokens(name, prepared, result)

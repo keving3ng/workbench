@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import subprocess
@@ -186,6 +187,8 @@ class AdapterTokenCacheBench72(unittest.TestCase):
                 keeper.renew_due()
                 self.assertEqual(len(self.calls), sent, keeper.held)
             keeper.held = {f'APP-{number}': Held('t', 60, clock[0]) for number in range(2, 6)}
+            keeper.request = mock.Mock(side_effect=http.client.IncompleteRead(b''))
+            keeper.renew_due()
             with self.assertRaisesRegex(RuntimeError, 'nothing recorded'):
                 mcp.call('claim', {'id': 'APP-9'})
 
