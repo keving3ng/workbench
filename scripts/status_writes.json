@@ -24,6 +24,10 @@
     "writes": 1,
     "never": "inserts a ready ticket"
   },
+  "store.py:Store.carry_over_kevin_holds": {
+    "writes": 1,
+    "never": "writes blocked"
+  },
   "store.py:Store._batch_insert": {
     "writes": 1,
     "finishes": "batch_create_tasks"
