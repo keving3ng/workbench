@@ -164,7 +164,12 @@ async function load(reset=false){
   const sequence=++loadSequence;
   const optional=WorkbenchConnection.createOptionalReads();
   try{
-    await loadView(sequence,reset,optional);
+    const drawRest=await loadView(sequence,reset,optional);
+    if(sequence===loadSequence&&drawRest){
+      drawnRoute=drawingRoute();
+      finishStart();
+      await drawRest();
+    }
   }catch(error){
     if(sequence!==loadSequence)return;
     refresher.remember(null);
@@ -216,10 +221,10 @@ async function loadView(sequence,reset,optional){
   const dashboardRequest=view==='tasks'?optional.read(api('/dashboard?'+dashboardQuery),null):Promise.resolve(null);
   const projectsRequest=optional.read(api('/projects').then(found=>{projects=found.items;return found;}),{items:projects});
   const countsRequest=optional.read(api('/task-counts?'+countQuery),{});
-  const [dash,p,t,counts,reviews]=await settleAll([dashboardRequest,projectsRequest,WorkbenchTaskGroups.fetchPage(api,droppedFilters.length?'':view,query,(page+1)*100),countsRequest,view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
+  const [p,t,counts,reviews]=await settleAll([projectsRequest,WorkbenchTaskGroups.fetchPage(api,droppedFilters.length?'':view,query,(page+1)*100),countsRequest,view==='reviews'?api('/reviews'+(selected?'?'+new URLSearchParams({project_id:selected}):'')):Promise.resolve(null)]);
   if(sequence!==loadSequence)return;
   taskCounts=counts.counts||{};
-  dashboardData=dash;
+  if(view!=='tasks'||dashboardData?.project_id!==(selected||null))dashboardData=null;
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
@@ -231,7 +236,8 @@ async function loadView(sequence,reset,optional){
   const showFinished=view==='tasks'&&tab==='blocked'&&!search&&!droppedFilters.length;
   finishedTasks=showFinished?(await api('/tasks/probably-finished'+finishedQuery)).items:[];
   const milestonesRequest=fetchMilestones();
-  milestones=view==='milestones'?await milestonesRequest:await optional.read(milestonesRequest,milestones);
+  const lateMilestones=view==='milestones'?milestonesRequest:optional.read(milestonesRequest,milestones);
+  if(view==='milestones')milestones=await milestonesRequest;
   if(view==='milestones'&&milestonePage)currentMilestone=await fetchMilestonePage(milestonePage);
   if(view==='documents'){if(documentTab!=='all')query.set('status',documentTab);if(docKind)query.set('kind',docKind);documents=droppedFilters.length?[]:(await api('/documents?'+query)).items;}
   if(view==='artifacts')artifacts=(await api('/artifacts?'+query)).items;
@@ -240,7 +246,14 @@ async function loadView(sequence,reset,optional){
   if(view==='stats'){const statsQuery=new URLSearchParams();if(selected)statsQuery.set('project_id',selected);statsData=await api('/stats'+(statsQuery.toString()?'?'+statsQuery:''));}
   if(sequence!==loadSequence)return;
   more=view==='tasks'?t.more:(view==='schedules'||view==='stats'||view==='tokens')?false:(view==='documents'?documents:view==='artifacts'?artifacts:view==='milestones'?milestones:view==='tasks'&&(tab==='review'||tab==='attention')?reviewTasks:tasks).length===(page+1)*100;render();
-  refresher.remember(seenMarker);
+  return async()=>{
+    const [dash,found]=await settleAll([dashboardRequest,lateMilestones]);
+    if(sequence!==loadSequence)return;
+    dashboardData=dash;
+    milestones=found;
+    render();
+    refresher.remember(seenMarker);
+  };
 }
 function taskOrder(){return {column:taskSort||(tab==='done'?'completed':''),direction:taskDirection||(taskSort&& !['updated','completed'].includes(taskSort)?'asc':'desc')};}
 function changeTaskTab(next){tab=next;taskSort='';taskDirection='';resource='';writeRoute('push');closeOpenResource();load(true).catch(e=>toast(e.message));}

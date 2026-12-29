@@ -1,5 +1,7 @@
 import argparse
 import base64
+import functools
+import gzip
 import hashlib
 import json
 import logging
@@ -28,6 +30,7 @@ from workbench.auth import (
     with_default_grant,
 )
 from workbench.errors import Problem, string
+from workbench.report_cache import FRESH_SECONDS, keep_warm
 from workbench.restarts import RestartWatch, host_boot_time
 from workbench.search_repair import repair_search_index_at_startup
 from workbench.store import LEASE_REQUEUE_GRACE_SECONDS, Store
@@ -106,6 +109,10 @@ CONTENT_POLICY = (
     "frame-ancestors 'none'"
 )
 BOOT_TAG = b'<script src="/boot.js"></script>'
+COMPRESSIBLE_TYPES = ('application/json', 'text/', 'image/svg+xml')
+COMPRESS_FROM_BYTES = 1024
+JSON_LEVEL = 1
+STATIC_LEVEL = 9
 
 _STATIC_DIGESTS: dict[str, tuple[tuple[int, int], str, bytes]] = {}
 
@@ -128,6 +135,20 @@ def static_digest(name: str) -> tuple[str, bytes]:
     etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
     _STATIC_DIGESTS[name] = (key, etag, body)
     return etag, body
+
+
+@functools.lru_cache(maxsize=128)
+def gzipped_static(body: bytes) -> bytes:
+    return gzip.compress(body, STATIC_LEVEL)
+
+
+def compressed(body: bytes, content_type: str, accepted: str) -> tuple[bytes, dict]:
+    if len(body) < COMPRESS_FROM_BYTES or not content_type.startswith(COMPRESSIBLE_TYPES):
+        return body, {}
+    if 'gzip' not in [token.split(';')[0].strip() for token in accepted.split(',')]:
+        return body, {'Vary': 'Accept-Encoding'}
+    packed = gzip.compress(body, JSON_LEVEL) if content_type == 'application/json' else gzipped_static(body)
+    return packed, {'Vary': 'Accept-Encoding', 'Content-Encoding': 'gzip'}
 
 
 def home_page() -> tuple[str, bytes, str]:
@@ -171,7 +192,12 @@ class Handler(BaseHTTPRequestHandler):
         self, status: int, data: object, content_type: str = 'application/json', headers: dict | None = None
     ) -> None:
         body = json.dumps(data).encode() if content_type == 'application/json' else data
+        request_headers = getattr(self, 'headers', None)
+        accepted = request_headers.get('Accept-Encoding', '') if request_headers else ''
+        body, encoding = compressed(body, content_type, accepted)
         self.send_response(status)
+        for k, v in encoding.items():
+            self.send_header(k, v)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         if 'Cache-Control' not in (headers or {}):
@@ -513,6 +539,8 @@ def main() -> None:
     server.ticker = start_schedule_ticker(server.store)
     server.lease_sweeper = start_lease_sweeper(server.store)
     server.okr_collector = okr_collector.start(server.store)
+    server.store.report_cache.fresh_seconds = FRESH_SECONDS
+    server.report_warmer = keep_warm(functools.partial(routes.warm_reports, server.store))
     print(
         f'Workbench listening on http://{args.host}:{args.port}; auth mode {server.auth_settings.mode}; '
         f'web login {"configured" if server.auth_settings.login_configured else "not configured"}',

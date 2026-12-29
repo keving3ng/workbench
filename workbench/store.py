@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, date, datetime
 from difflib import SequenceMatcher
+from functools import cached_property
 from pathlib import Path
 
 from workbench import (
@@ -144,6 +145,7 @@ from workbench.paused import (
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
 from workbench.progress import LANDED_STATES, readable_landed
+from workbench.report_cache import ReportCache
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
 from workbench.review_reasons import (
@@ -1845,6 +1847,10 @@ e.kind='completed_at_unknown')""").fetchall():
     ) -> list[dict]:
         with self.connect() as db:
             return search_records(db, kind, subject_key, include_superseded)
+
+    @cached_property
+    def report_cache(self) -> ReportCache:
+        return ReportCache()
 
     def connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15, factory=Connection)

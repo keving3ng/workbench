@@ -1,4 +1,5 @@
 import base64
+import gzip
 import hashlib
 import io
 import json
@@ -70,6 +71,28 @@ class HTTP(unittest.TestCase):
         head,content=bytes(socket.output).split(b'\r\n\r\n',1)
         status=int(head.split()[1])
         return status,head.decode(),json.loads(content) if b'application/json' in head else content
+
+    def test_bench_398_answers_are_compressed_only_for_clients_that_accept_it(self) -> None:
+        for path in ('/app.js', '/api'):
+            _, plain_head, plain = self.call('GET', path)
+            self.assertNotIn('Content-Encoding', plain_head)
+            socket = Socket(
+                f'GET {path} HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: br, gzip\r\n\r\n'.encode())
+            QuietHandler(socket, ('127.0.0.1', 1234), self.server)
+            head, packed = bytes(socket.output).split(b'\r\n\r\n', 1)
+            self.assertIn(b'Content-Encoding: gzip', head)
+            unpacked = gzip.decompress(packed)
+            self.assertEqual(plain, unpacked if isinstance(plain, bytes) else json.loads(unpacked))
+
+    def test_bench_398_reports_are_computed_once_until_report_data_is_posted(self) -> None:
+        self.server.store.report_cache.fresh_seconds = 60
+        with patch.object(self.server.store, 'idea_to_live', return_value={'weekly': []}) as report:
+            for _ in range(2):
+                self.call('GET', '/api/okr/idea-to-live')
+            self.assertEqual(report.call_count, 1)
+            self.call('POST', '/api/okr/history', {'rows': [{'day': '2026-12-01', 'metric': 'm', 'value': 1}]})
+            self.call('GET', '/api/okr/idea-to-live')
+            self.assertEqual(report.call_count, 2)
 
     def test_bench_144_static_files_revalidate_with_etag_and_api_stays_uncached(self) -> None:
         _, head, _body = self.call('GET', '/app.js', auth=False)

@@ -3,6 +3,7 @@ import os
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import wraps
 from urllib.parse import quote
 
 from workbench import redispatches
@@ -178,6 +179,9 @@ class RouteContext:
         broken = unencodable_text(data, '')
         require(not broken, f'{broken} must be valid Unicode text')
         return data
+
+
+WARMED_REPORTS: list = []
 
 
 @dataclass(frozen=True)
@@ -394,37 +398,61 @@ def record_mcp_call(c: RouteContext) -> Response:
     return created(c.store.record_mcp_call(c.body(), c.actor))
 
 
+def cached_report(handler: Callable[[RouteContext], Response]) -> Callable[[RouteContext], Response]:
+    @wraps(handler)
+    def answer(c: RouteContext) -> Response:
+        if c.query:
+            return handler(c)
+        return c.store.report_cache.get(handler.__name__, lambda: handler(c))
+
+    WARMED_REPORTS.append(handler)
+    return answer
+
+
+def warm_reports(store: object) -> None:
+    context = RouteContext(store, actor='', query={}, read_body=dict, has_body=lambda: False)
+    for handler in WARMED_REPORTS:
+        store.report_cache.refresh(handler.__name__, lambda report=handler: report(context))
+
+
 def read_okr_history(c: RouteContext) -> Response:
     metric = c.query.get('metric')
     return ok(live_rows(c.store, metric) if metric in LIVE_METRICS else c.store.read_okr_history(metric))
 
 
+@cached_report
 def okr_summary(c: RouteContext) -> Response:
     rows = c.store.read_okr_history(None) + all_live_rows(c.store)
     now = time.time()
     return ok({'okrs': build_summary(OKR_SPECS, rows, now), 'collector': okr_collector_health(rows, now)})
 
 
+@cached_report
 def agent_completion(c: RouteContext) -> Response:
     return ok(c.store.agent_completion(days_of(c.query)))
 
 
+@cached_report
 def idea_to_live(c: RouteContext) -> Response:
     return ok(c.store.idea_to_live())
 
 
+@cached_report
 def asks_of_kevin(c: RouteContext) -> Response:
     return ok(c.store.asks_of_kevin())
 
 
+@cached_report
 def waiting_on_kevin(c: RouteContext) -> Response:
     return ok(c.store.waiting_on_kevin())
 
 
+@cached_report
 def rework_rate(c: RouteContext) -> Response:
     return ok(c.store.rework_rate())
 
 
+@cached_report
 def claude_usage(c: RouteContext) -> Response:
     return ok(c.store.claude_usage())
 
@@ -448,6 +476,7 @@ def write_tool_times(c: RouteContext) -> Response:
     return created({'weeks': c.store.record_tool_weeks(c.body())})
 
 
+@cached_report
 def read_restarts(c: RouteContext) -> Response:
     return ok(c.store.restarts(days_of(c.query)))
 
@@ -456,15 +485,18 @@ def record_restart(c: RouteContext) -> Response:
     return created(c.store.record_restart(c.body(), c.actor))
 
 
+@cached_report
 def redispatch_report(c: RouteContext) -> Response:
     with c.store.connect() as db:
         return ok(redispatches.report(db))
 
 
+@cached_report
 def test_restrictions(c: RouteContext) -> Response:
     return ok(c.store.test_restriction_report())
 
 
+@cached_report
 def auth_coverage(c: RouteContext) -> Response:
     return ok(AuthStore(c.store).auth_coverage_daily())
 
@@ -1039,7 +1071,10 @@ def handle(method: str, parts: Sequence[str], context: RouteContext, local: bool
     require_capability(selected, context)
     refuse_oversized_numbers(context.query)
     context.params = params
-    return selected.handler(context)
+    response = selected.handler(context)
+    if method != 'GET' and tuple(parts[:2]) == ('api', 'okr'):
+        context.store.report_cache.clear()
+    return response
 
 
 def ordinary_access(selected: Route, capabilities: tuple) -> bool:
