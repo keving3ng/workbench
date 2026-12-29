@@ -60,7 +60,3 @@ class DigestAuthorship(unittest.TestCase):
             digest = update_digest(store, 'bullpen', NOW)
             self.assertEqual(digest['created_by'], 'digest')
             self.assertIn('# Digest: bullpen', store.document_detail(digest['id'])['content'])
-
-
-if __name__ == '__main__':
-    unittest.main()

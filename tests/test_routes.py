@@ -51,7 +51,3 @@ class RouteParityBench104(unittest.TestCase):
                     self.assertIsNotNone(
                         routes.resolve(method, parts, local), f'{method} {path} has no route (local={local})'
                     )
-
-
-if __name__ == '__main__':
-    unittest.main()

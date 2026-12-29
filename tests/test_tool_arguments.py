@@ -152,7 +152,3 @@ class AdapterKeepsPaceBench73(unittest.TestCase):
         self.assertIn('would_auto_done', json.loads(results[4]['content'][0]['text']))
         self.assertTrue(set(self.NEWER_TOOLS) <= {t['name'] for t in results[9]['tools']})
         self.assertEqual(len(store.list_artifacts({'task_id': ticket['id']})), 1)
-
-
-if __name__ == '__main__':
-    unittest.main()

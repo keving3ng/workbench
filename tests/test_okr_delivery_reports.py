@@ -143,7 +143,3 @@ class IdeaToLiveBench247(ApiCase):
         with self.server.store.transaction() as db:
             db.execute('UPDATE tasks SET result=? WHERE id=?', (f'Live in release {"a1" * 16}', missing))
         self.assertEqual(self.call('GET', '/api/okr/idea-to-live')[2]['weekly'][-1]['missing_release'], 0)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -70,7 +70,3 @@ class TransitionToolsBench195(unittest.TestCase):
                 self.assertEqual((status, body.get('code')), (403, code))
                 self.assertIn(action, body['next_action'])
         self.assertEqual(self.store.detail(key)['status'], 'review')
-
-
-if __name__ == '__main__':
-    unittest.main()

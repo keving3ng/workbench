@@ -105,7 +105,3 @@ class RetentionPolicyTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(target.exists())
             self.assertEqual(len(json.loads(output.getvalue())["candidates"]), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

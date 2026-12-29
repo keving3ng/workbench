@@ -207,6 +207,3 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         with patch('sys.argv', cutover_argv), self.assertRaises(SystemExit):
             script('cutover_sources').main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')
-
-if __name__ == '__main__':
-    unittest.main()

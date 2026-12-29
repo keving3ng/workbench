@@ -100,6 +100,3 @@ class Discovery(unittest.TestCase):
         self.assertEqual(len(store.projects()),2)
         self.assertEqual(len(store.listing({})),1)
         self.assertEqual(store.projects()[0]['name'],'My custom project name')
-
-if __name__ == '__main__':
-    unittest.main()

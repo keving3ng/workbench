@@ -56,7 +56,3 @@ class ProofReportTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(line, report)
         self.assertNotIn('OLD-1', report)
-
-
-if __name__ == '__main__':
-    unittest.main()

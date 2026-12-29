@@ -31,7 +31,3 @@ class BoardroomSummaryRouteTests(unittest.TestCase):
         with self.assertRaises(Problem) as refused:
             self.store.boardroom_summary(human=False)
         self.assertEqual(refused.exception.status, 403)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -64,7 +64,3 @@ class ToolUseAuditTest(unittest.TestCase):
         for key in ('retry: create_task', 'oversized: tasks', 'workaround: curl-api'):
             self.assertIn(key, new_section)
         self.assertRegex(report, r'errors\D+1\D+1\D+333\.3\D+1000\.0')
-
-
-if __name__ == '__main__':
-    unittest.main()

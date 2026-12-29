@@ -85,7 +85,3 @@ class CompletionGatesBench74(unittest.TestCase):
             reopen_version = self.store.detail(done_child['id'])['version']
             self.store.update_task(done_child['id'], {'version': reopen_version, 'status': 'ready'}, 'human', '')
         self.assertIn('Reopen the parent', raised.exception.message)
-
-
-if __name__ == '__main__':
-    unittest.main()

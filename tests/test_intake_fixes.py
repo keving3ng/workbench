@@ -70,7 +70,3 @@ class IntakeFixesBench84(unittest.TestCase):
         self.assertEqual(work_type_for('research', ''), 'research')
         self.assertEqual(work_type_for(None, '- works offline'), 'planned')
         self.assertEqual(work_type_for(None, '  '), 'proposal')
-
-
-if __name__ == '__main__':
-    unittest.main()
