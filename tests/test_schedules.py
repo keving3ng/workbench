@@ -57,11 +57,11 @@ class ScheduleTests(unittest.TestCase):
         data = {'project_id': 'app', 'title': 'Clock check', 'recurrence': 'daily at 01:00', **extra}
         return self.store.create_schedule(data, 'human')
 
-    def test_bench_270_bad_clock_values_are_refused_before_anything_is_stored(self) -> None:
+    def test_bench_270_bad_clock_values_and_never_matching_cron_are_refused_before_anything_is_stored(self) -> None:
         cases = (('now', float('nan')), ('now', float('inf')), ('now', float('-inf')),
             ('now', 1e300), ('now', -5), ('now', True), ('now', 'soon'),
             ('next_run_at', float('nan')), ('next_run_at', float('inf')), ('next_run_at', 1e300),
-            ('next_run_at', 'later'))
+            ('next_run_at', 'later'), ('recurrence', {'kind': 'cron', 'cron': '0 0 30 2 *'}))
         for field, value in cases:
             with self.subTest(field=field, value=value):
                 with self.assertRaises(Problem) as caught:
@@ -70,11 +70,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(self.store.list_schedules({}), [])
 
     def test_bench_270_trigger_refuses_a_bad_now_with_a_400(self) -> None:
-        sched = self.create_daily(now=1790000000.0, recurrence={
-            'kind': 'daily', 'time': '09:00', 'timezone': 'America/Toronto'})
-        edited = self.store.update_schedule(sched['id'], {'recurrence': {'kind': 'daily', 'time': '09:00'}})
-        self.assertEqual((edited['recurrence']['timezone'], edited['next_run_at']),
-                         ('America/Toronto', sched['next_run_at']), 'BENCH-379: an edit keeps the zone')
+        sched = self.create_daily(now=1790000000.0)
         for status in ('paused', 'archived'):
             self.store.save_project({'id': status, 'name': status}, 'human')
             held = self.create_daily(project_id=status)
@@ -91,11 +87,19 @@ class ScheduleTests(unittest.TestCase):
                     self.store.trigger_schedule(sched['id'], 'human', now=value)
                 self.assertEqual(caught.exception.status, 400)
 
-    def test_bench_270_cron_that_never_matches_is_refused_at_write_time(self) -> None:
-        with self.assertRaises(Problem) as caught:
-            self.create_daily(recurrence={'kind': 'cron', 'cron': '0 0 30 2 *'})
-        self.assertEqual(caught.exception.status, 400)
-        self.assertEqual(self.store.list_schedules({}), [])
+    def test_bench_403_an_edit_in_any_form_keeps_the_zone_unless_one_is_sent(self) -> None:
+        now = datetime(2026, 1, 5, tzinfo=timezone.utc).timestamp()
+        daily, cron = {'kind': 'daily', 'time': '08:30'}, '30 8 * * *'
+        toronto, utc = ('America/Toronto', now + 13.5 * 3600), (None, now + 8.5 * 3600)
+        cases = (({'recurrence': daily}, toronto), ({'recurrence': 'daily at 08:30'}, toronto),
+            ({'recurrence': cron}, toronto), ({'daily_time': '08:30'}, toronto), ({'cron': cron}, toronto),
+            ({'recurrence': None, 'daily_time': '08:30'}, toronto),
+            ({'recurrence': 'daily at 08:30 UTC'}, utc), ({'recurrence': {**daily, 'timezone': 'UTC'}}, utc))
+        for change, expected in cases:
+            with self.subTest(change=change):
+                sched = self.create_daily(now=now, recurrence={**daily, 'time': '09:00', 'timezone': toronto[0]})
+                edited = self.store.update_schedule(sched['id'], {**change, 'now': now})
+                self.assertEqual((edited['recurrence'].get('timezone'), edited['next_run_at']), expected)
 
     def test_bench_270_missing_or_out_of_range_run_time_is_repaired_on_the_next_tick(self) -> None:
         now = 1790000000.0

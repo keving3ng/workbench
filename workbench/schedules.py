@@ -112,7 +112,7 @@ INTERVAL_KEYS = (
     'seconds',
     'interval_seconds',
 )
-DAILY_RE = re.compile(r'(?:daily(?:\s+at|\s*@)?\s*)(\d{1,2}:\d{2})(?:\s*utc)?')
+DAILY_RE = re.compile(r'(?:daily(?:\s+at|\s*@)?\s*)(\d{1,2}:\d{2})(\s*utc)?')
 INTERVAL_RE = re.compile(
     r'(?:every\s+)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)'
 )
@@ -128,7 +128,8 @@ def _recurrence_from_string(raw: str) -> dict:
     lower = text.lower()
     daily_match = DAILY_RE.fullmatch(lower)
     if daily_match:
-        return {'kind': 'daily', 'time': daily_match.group(1)}
+        daily = {'kind': 'daily', 'time': daily_match.group(1)}
+        return {**daily, 'timezone': 'UTC'} if daily_match.group(2) else daily
     interval_match = INTERVAL_RE.fullmatch(lower)
     if not interval_match:
         return {'kind': 'cron', 'cron': text}
@@ -360,6 +361,13 @@ def _legacy_recurrence(values: dict) -> dict | None:
     return None
 
 
+def _sent_recurrence(values: dict) -> object:
+    raw = values.get('recurrence')
+    if raw is None:
+        return _legacy_recurrence(values)
+    return _recurrence_from_string(raw) if isinstance(raw, str) else raw
+
+
 class Schedules:
     def schedule(self, db: sqlite3.Connection, key: str, include_history: bool = False) -> dict:
         found = self.schedules_by_id(db, [str(key).strip().upper()])
@@ -490,9 +498,7 @@ class Schedules:
             or (type(complexity) is int and not isinstance(complexity, bool) and 1 <= complexity <= MAX_COMPLEXITY),
             'complexity must be an integer from 1 to 10 or null',
         )
-        raw_recurrence = values.get('recurrence')
-        if raw_recurrence is None:
-            raw_recurrence = _legacy_recurrence(values)
+        raw_recurrence = _sent_recurrence(values)
         require(raw_recurrence is not None, 'recurrence is required')
         recurrence = normalize_recurrence(raw_recurrence)
         return {
@@ -574,12 +580,8 @@ class Schedules:
                 'Schedule project_id cannot be changed')
 
         merged = {**old, **data}
-        if 'recurrence' in data:
-            merged['recurrence'] = _keeping_zone(data['recurrence'], old['recurrence'])
-        if 'recurrence' not in data and any(
-            k in data for k in ('interval_hours', 'interval_minutes', 'cron', 'daily_time')
-        ):
-            merged.pop('recurrence', None)
+        if any(field in data for field in ('recurrence', *LEGACY_RECURRENCE_FIELDS)):
+            merged['recurrence'] = _keeping_zone(_sent_recurrence(data), old['recurrence'])
         validated = self._validate_schedule_values(merged)
         self.require_held_labels_kept(old, validated['labels'], actor)
         compute_next_run(validated['recurrence'], now)
