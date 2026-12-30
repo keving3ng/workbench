@@ -324,6 +324,8 @@ class ReviewReasonsBench145(unittest.TestCase):
             with self.subTest(f'bench_433 results wait: {end}'), self.assertRaisesRegex(Problem, 'on hold for'):
                 self.update(key, **end)
         self.assertEqual(self.update(key, status='ready')['status'], 'ready')
+        with self.subTest('bench_433 results wait: requeue, then finish'), self.assertRaises(Problem):
+            self.update(key, **done)
 
     def kevin_says(self, key: str, word: str) -> str:
         if word == 'reported answer':

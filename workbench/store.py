@@ -930,9 +930,13 @@ def blocked_on_user(blocker: str | None) -> bool:
     return bool(blocker) and json.loads(blocker)['resolution']['owner'] in USER_OWNERS
 
 
-def waiting_on_kevin_results(row: sqlite3.Row) -> bool:
-    return (row['status'] == WAITING_STATUS and bool(row['waiting'])
-            and json.loads(row['waiting']).get('owner') == HUMAN_ACTOR)
+def kevin_results_wait_at(db: sqlite3.Connection, key: str) -> int:
+    asked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
+        "AND json_extract(body,'$.waiting.owner')=?",
+        (key, HUMAN_ACTOR, HUMAN_ACTOR),
+    ).fetchone()[0] or 0
+    return asked if asked > lifted_at(db, key) else 0
 
 
 def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3.Row, change: StatusChange) -> None:
@@ -941,9 +945,9 @@ def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3
     parked = old['status'] == 'blocked' and blocked_on_user(old['blocker'])
     if parked and change.status == 'blocked' and blocked_on_user(change.columns.get('blocker', old['blocker'])):
         return
-    if not parked and not (change.status in TERMINAL and waiting_on_kevin_results(old)):
-        return
-    since = kevin_block_at(db, key)
+    since = kevin_block_at(db, key) if parked else 0
+    if change.status in TERMINAL:
+        since = max(since, kevin_results_wait_at(db, key))
     require(
         not since or kevin_answered_since(db, key, since),
         f'Kevin put {key} on hold for himself: it stays there until he moves it or his answer is recorded',
@@ -3275,7 +3279,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
         old = db.execute(
-            'SELECT status,completed_at,cancellation,kevin_hold,blocker,review_reason,waiting '
+            'SELECT status,completed_at,cancellation,kevin_hold,blocker,review_reason '
             'FROM tasks WHERE id=?', (key,),
         ).fetchone()
         require_kevins_block_answered(db, key, old, change)
