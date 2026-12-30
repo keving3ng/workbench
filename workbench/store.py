@@ -48,7 +48,6 @@ from workbench.blockers import (
     only_time_would_retry,
     validate_blocker,
     wait_warnings,
-    waits_only_for_release,
     with_wait_author,
 )
 from workbench.boardroom import (
@@ -154,7 +153,9 @@ from workbench.paused import (
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
+from workbench.prerequisites import HELD_CANCELLATIONS, HELD_PREREQUISITE_SQL, OPEN_PREREQUISITE_SQL
 from workbench.progress import LANDED_STATES, commit_is_live, readable_landed
+from workbench.release_waits import release_wait_ids
 from workbench.report_cache import ReportCache
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
@@ -407,12 +408,6 @@ BLOCK_EDGE_BACKFILL_ENV = 'WORKBENCH_BACKFILL_BLOCK_EDGES'
 BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
-HELD_CANCELLATIONS = ('duplicate', 'superseded')
-HELD_NAMES_SQL = ','.join(f"'{name}'" for name in HELD_CANCELLATIONS)
-HELD_PREREQUISITE_SQL = ("(dep.status='cancelled' AND json_extract(dep.cancellation,'$.resolution') IN "
-                         f"({HELD_NAMES_SQL}))")
-OPEN_PREREQUISITE_SQL = ("(dep.status NOT IN ('done','cancelled') OR "
-                         f"(t.status IN ('needs_spec','ready','blocked') AND {HELD_PREREQUISITE_SQL}))")
 LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
 TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
@@ -2247,13 +2242,13 @@ e.kind='completed_at_unknown')""").fetchall():
             'JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks dep ON dep.id=d.depends_on '
             'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
             dependencies[r['task_id']].append(r)
-        now = time.time()
+        now, shipping = time.time(), release_wait_ids(db, ids)
         for item in items:
             edges = dependencies[item['id']]
             item['depends_on'] = [r['depends_on'] for r in edges]
             item['blocked_by'] = [r['depends_on'] for r in edges if r['unfinished']]
             item['dependencies_resolved'] = item['status'] == 'blocked' and bool(edges) and not item['blocked_by']
-            item['waits_for_release'] = waits_only_for_release(item['status'], item['blocker'], item['kevin_hold'])
+            item['waits_for_release'] = item['id'] in shipping
             item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > now)
         if lean or not items:
             return items
@@ -2521,7 +2516,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def list_rows(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
         wanted = json.dumps(ids)
         present = {r[1] for r in db.execute('PRAGMA table_info(tasks)')}
-        columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS, 'kevin_hold') if c in present)
+        columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS) if c in present)
         rows = {r['id']: dict(r) for r in db.execute(
             f'SELECT {columns} FROM tasks WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
         depends, blocked = {key: [] for key in ids}, {key: [] for key in ids}
@@ -2539,7 +2534,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         prerequisite_rows = {r['id']: {'id': r['id'], 'title': r['title'], 'status': r['status']} for r in db.execute(
             'SELECT id,title,status FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
             (json.dumps(sorted({i for found in linked.values() for i in found})),))}
-        now = time.time()
+        now, shipping = time.time(), release_wait_ids(db, ids)
         items = []
         for key in ids:
             task = rows[key]
@@ -2560,7 +2555,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             done = progress(subtree[key]) if children else None
             task['subtask_progress'] = {'done': done['done'], 'work_items': done['work_items']} if done else None
             blocker = task['blocker']
-            task['waits_for_release'] = waits_only_for_release(task['status'], blocker, task.pop('kevin_hold', None))
+            task['waits_for_release'] = key in shipping
             if blocker:
                 resolution = blocker.get('resolution') or {}
                 extra = {k: blocker[k] for k in ('check_after', 'keeps_coming_back') if blocker.get(k)}

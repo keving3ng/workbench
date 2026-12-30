@@ -81,8 +81,14 @@ class Blockers(unittest.TestCase):
         self.assertEqual(self.store.listing({}),[])
     def test_bench_441_only_a_wait_for_a_release_alone_is_marked_in_lists_and_details(self) -> None:
         ships,live={'action':'ships with next self-deploy'},{'kind':'commit_live','project':'app','commit':'abc1234'}
+        dep=self.task(status='ready')['id']
         cases=[(self.blocker('release'),'',True),(self.blocker('dependency',**ships),'',True),
-               (self.blocker(condition=live),'',True),(self.blocker('dependency'),'',False),
+               (self.blocker('dependency',condition=live),'',True),(self.blocker('dependency'),'',False),
+               (self.blocker('verification',condition={**live,'kind':'finished_live','proof':'x','open_check':True}),
+                '',True),
+               (self.blocker(condition=live),'',False),(self.blocker('verification',condition=live),'',False),
+               (self.blocker('user_input',**ships),'',False),(self.blocker('release',task_id=dep),'',False),
+               (self.blocker('release'),"labels='[\"needs-kevin\"]'",False),
                (self.blocker(condition={'kind':'hold_cleared','label':'hold'}),'',False),
                (self.blocker('release','user',**ships),'',False),
                (self.blocker('release','shared',user_action='Tap'),'',False),
@@ -95,6 +101,13 @@ class Blockers(unittest.TestCase):
                     db.execute(f"UPDATE tasks SET {stored or 'version=version'} WHERE id=?",(key,))
                 row=next(task for task in self.store.listing({'view':'list'}) if task['id']==key)
                 self.assertEqual((self.store.detail(key)['waits_for_release'],row['waits_for_release']),(marked,)*2)
+        named=self.task(blocker=self.blocker('release',task_id=dep))['id']
+        with self.store.transaction() as db:
+            db.execute('DELETE FROM dependencies WHERE task_id=?',(named,))
+        waiting=self.task(blocker=self.blocker('release'),depends_on=[dep])['id']
+        self.assertEqual([self.store.detail(key)['waits_for_release'] for key in (named,waiting)],[False]*2)
+        data,marks=self.store.dashboard({}),sum(marked for _,_,marked in cases)
+        self.assertEqual((data['wip']['blocked_by_owner']['release'],data['burndown']['left_out']['release']),(marks,)*2)
     @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')

@@ -112,6 +112,9 @@ class MilestoneSummaryBench241(unittest.TestCase):
         self.assertEqual(held_summary['next_action']['action'], 'lift_hold')
         self.make('Merged', milestone_id='I-M2', status='blocked', blocker={**AGENT_BLOCKER, 'cause': 'release'})
         merged = self.summary('I-M2')
+        late = self.make('Early', milestone_id='I-M3', status='blocked', depends_on=[stale['id']],
+                         blocker={**AGENT_BLOCKER, 'cause': 'release'})
+        self.assertEqual(self.summary('I-M3')['member_states'][late['id']]['state'], 'waiting_on_dependencies')
         self.assertEqual((merged['states']['awaiting_release'], merged['states']['blocked'], merged['next_action']),
                          (1, 0, None), 'BENCH-441: finished work waiting for a release is not stuck')
 

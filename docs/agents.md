@@ -397,11 +397,13 @@ is free text and can describe any blocker. Prefer a structured cause when it fit
 Use `release` for work that is merged and only waits to go live (BENCH-441). It
 follows every rule below for `dependency` and loosens no approval rule: with
 owner `user` or `shared` the ticket still waits on Kevin. Lists and detail carry
-a read-only `waits_for_release`, true for a blocked ticket whose owner is not
-`user` or `shared`, that is not on Kevin's hold or `keeps_coming_back`, and whose
-cause is `release`, action is `ships with next self-deploy`, or condition is
-`commit_live` or `finished_live`; older `dependency` waits of that kind count
-too. The Blocked page lists these under "Waiting for a release" with no stale
+a read-only `waits_for_release`. It is true for a blocked ticket whose cause is
+`release`, whose action is `ships with next self-deploy`, or whose condition is
+`finished_live` (any cause) or `commit_live` (cause `dependency`), so older
+`dependency` waits count too. It is false when the owner is `user` or `shared`,
+the cause is `user_input`, Kevin holds the ticket, a security, hold or human
+label is on it, it `keeps_coming_back`, or a prerequisite or the ticket named in
+`resolution.task_id` is unfinished. The Blocked page lists these under "Waiting for a release" with no stale
 flag, and the milestone summary, dashboard, forecast, repeat-block and rework
 numbers do not count them as stuck or failed.
 Resolution owners: `agent`, `user`, `dependency_owner`, `external_party`, `shared`.

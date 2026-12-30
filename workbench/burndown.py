@@ -11,8 +11,9 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, count, islice, repeat
 from operator import attrgetter, itemgetter, mul
 
-from workbench.blockers import stored_blocker, waits_only_for_release
+from workbench.blockers import stored_blocker
 from workbench.dashboard import CLAIM_KINDS, DAY, blocked_owner, day_index, day_label
+from workbench.release_waits import release_wait_ids
 
 HISTORY_DAYS = 42
 HALF_LIFE_DAYS = 14
@@ -74,7 +75,7 @@ class Ticket:
     usage: float | None = None
     created_day: int = 0
     done_day: int | None = None
-    kevin_hold: str | None = None
+    waits_for_release: bool = False
 
 
 @dataclass
@@ -203,13 +204,13 @@ def load(db: sqlite3.Connection, project_id: str | None, clock: 'Clock') -> Fact
     clause, params = ('AND t.project_id=?', (project_id,)) if project_id else ('', ())
     rows = db.execute(
         f"""SELECT t.id, t.project_id, t.title, t.status, t.complexity, t.created_at, t.completed_at, t.blocker,
-            coalesce(p.status, 'active') = 'active' OR t.project_id = ? AS active, t.priority, t.work_type,
-            t.kevin_hold
+            coalesce(p.status, 'active') = 'active' OR t.project_id = ? AS active, t.priority, t.work_type
             FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE 1=1 {clause}""",
         (project_id, *params),
     ).fetchall()
-    tickets = {row[0]: Ticket(*row[:8], active=bool(row[8]), priority=row[9], work_type=row[10],
-                              kevin_hold=row[11]) for row in rows}
+    tickets = {row[0]: Ticket(*row[:8], active=bool(row[8]), priority=row[9], work_type=row[10]) for row in rows}
+    for key in release_wait_ids(db) & tickets.keys():
+        tickets[key].waits_for_release = True
     attach_claims(db, tickets)
     attach_usage(db, tickets)
     retroactive = task_ids_with(db, "SELECT task_id FROM events WHERE kind='completed_retroactively'")
@@ -465,10 +466,9 @@ def waiting(ticket: Ticket, now: float) -> str | None:
         return None
     if blocked_owner(ticket.blocker) == 'user':
         return 'person'
-    blocker = stored_blocker(ticket.blocker)
-    if waits_only_for_release(ticket.status, blocker, ticket.kevin_hold):
+    if ticket.waits_for_release:
         return 'release'
-    check = (blocker or {}).get('check_after')
+    check = (stored_blocker(ticket.blocker) or {}).get('check_after')
     return 'date' if isinstance(check, int | float) and check > now else None
 
 

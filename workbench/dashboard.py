@@ -4,8 +4,9 @@ import sqlite3
 import threading
 import time
 
-from workbench.blockers import stored_blocker, waits_only_for_release
+from workbench.blockers import stored_blocker
 from workbench.errors import Problem, require
+from workbench.release_waits import release_wait_ids
 
 DAY = 86400
 THROUGHPUT_DAYS = 30
@@ -182,11 +183,9 @@ def work_in_progress(db: sqlite3.Connection, scope: tuple[str, tuple]) -> dict:
         if status in counts:
             counts[status] = count
     owners = {'user': 0, 'agent': 0, 'other': 0, 'release': 0}
-    for status, blocker, kevin_hold in db.execute(
-        f"SELECT status, blocker, kevin_hold FROM tasks WHERE status='blocked' {clause}", params,
-    ):
-        shipping = waits_only_for_release(status, stored_blocker(blocker), kevin_hold)
-        owners['release' if shipping else blocked_owner(blocker)] += 1
+    shipping = release_wait_ids(db)
+    for key, blocker in db.execute(f"SELECT id, blocker FROM tasks WHERE status='blocked' {clause}", params):
+        owners['release' if key in shipping else blocked_owner(blocker)] += 1
     return {'counts': counts, 'blocked_by_owner': owners}
 
 

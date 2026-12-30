@@ -22,7 +22,6 @@ DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 DEFAULTED = 'check_after_default'
 LEON_REVIEW_ACTION = 'Leon reviews'
 RELEASE_WAIT_ACTION = 'ships with next self-deploy'
-LIVE_CONDITION_KINDS = ('commit_live', 'finished_live')
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
     '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
@@ -153,18 +152,14 @@ def is_release_wait(blocker: dict | None) -> bool:
     resolution = (blocker or {}).get('resolution')
     if not isinstance(resolution, dict):
         return False
-    if resolution.get('owner') in USER_OWNERS or blocker.get('keeps_coming_back'):
+    cause = blocker.get('cause')
+    if cause == 'user_input' or resolution.get('owner') in USER_OWNERS or blocker.get('keeps_coming_back'):
         return False
+    if cause == 'release' or resolution.get('action') == RELEASE_WAIT_ACTION:
+        return True
     condition = resolution.get('condition')
-    return (
-        blocker.get('cause') == 'release'
-        or resolution.get('action') == RELEASE_WAIT_ACTION
-        or (isinstance(condition, dict) and condition.get('kind') in LIVE_CONDITION_KINDS)
-    )
-
-
-def waits_only_for_release(status: str, blocker: dict | None, kevin_hold: object) -> bool:
-    return status == 'blocked' and not kevin_hold and is_release_wait(blocker)
+    kind = condition.get('kind') if isinstance(condition, dict) else None
+    return kind == 'finished_live' or (kind == 'commit_live' and cause == 'dependency')
 
 
 def is_routine_check_back(blocker: dict) -> bool:

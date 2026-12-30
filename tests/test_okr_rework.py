@@ -34,7 +34,9 @@ class ReworkRateBench249(unittest.TestCase):
         self.call('POST', '/api/projects', {'id': 'app', 'name': 'App'})
         clean, reopened, finding, waiting, unreadable, merged = (self.ship() for _ in range(6))
         self.patch(reopened, {'status': 'ready'})
-        self.patch(finding, {'status': 'blocked', 'blocker': blocker('Gauntlet finding: missing migration test')})
+        fix = blocker('Gauntlet finding: missing migration test')
+        fix['resolution']['condition'] = {'kind': 'commit_live', 'project': 'app', 'commit': 'abc1234'}
+        self.patch(finding, {'status': 'blocked', 'blocker': fix})
         self.patch(waiting, {'status': 'blocked', 'blocker': blocker('waiting for the release', 'external_system')})
         self.patch(merged, {'status': 'blocked', 'blocker': blocker('Gauntlet passed, waits to ship', 'release')})
         with (store := self.server.store).transaction() as db:

@@ -5,8 +5,8 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from workbench import preflight
-from workbench.blockers import waits_only_for_release
 from workbench.dispatch_hold import EXPEDITED_PRIORITY, is_holding
+from workbench.release_waits import release_wait_ids
 from workbench.review_reasons import REVIEW_REASONS, USER_OWNERS
 from workbench.statuses import NEEDS_SPEC, STATES, TERMINAL
 
@@ -14,7 +14,7 @@ STATE_ORDER = ('running', 'executable', 'stale_evidence', 'omitted', 'unsupporte
                'blocked', 'awaiting_release', 'awaiting_human', 'unknown')
 DEFAULT_PRIORITY = 2
 TASK_COLUMNS = ('id', 'parent_id', 'milestone_id', 'title', 'status', 'project_id', 'priority', 'claim_until',
-                'blocker', 'kevin_hold', 'review_reason', 'updated_at')
+                'blocker', 'review_reason', 'updated_at')
 ACTION_ORDER = ('decide', 'act', 'break_cycle', 'resolve_external', 'start', 'clear_preflight', 'unblock',
                 'lift_hold', 'spec', 'resume_project', 'start_by_hand', 'confirm', 'check')
 ACTION_OWNER = {'decide': 'kevin', 'act': 'kevin', 'lift_hold': 'kevin', 'resume_project': 'kevin',
@@ -34,6 +34,7 @@ class Snapshot:
     partial_schema: bool
     owners: dict[str, str | None] = field(default_factory=dict)
     waiters: dict[str, set[str]] | None = None
+    release_waits: set[str] = field(default_factory=set)
     evidence: preflight.Evidence = field(default_factory=preflight.Evidence)
 
     def effective(self, key: str) -> str | None:
@@ -81,7 +82,7 @@ def load(db: sqlite3.Connection) -> Snapshot:
         if 'dispatch_hold' in milestone_columns else set()
     now = time.time()
     return Snapshot(tasks, depends, children, project_status, holding, now, len(columns) < len(TASK_COLUMNS),
-                    evidence=preflight.load_evidence(db, now))
+                    release_waits=release_wait_ids(db), evidence=preflight.load_evidence(db, now))
 
 
 def blocker_of(task: dict) -> dict:
@@ -132,7 +133,7 @@ def flags_of(snap: Snapshot, task: dict, wait: tuple[set[str], set[str]], member
     status = task['status']
     owner = resolution_of(task).get('owner')
     claimed = bool(task['claim_until'] and task['claim_until'] > snap.now)
-    shipping = waits_only_for_release(status, blocker_of(task), task['kevin_hold']) and not waits
+    shipping = task['id'] in snap.release_waits and not waits
     candidates = {
         'claimed': claimed,
         'stale_claim': status in ('in_progress', 'waiting_for_results') and not claimed,

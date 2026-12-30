@@ -394,8 +394,7 @@ class Coordination(unittest.TestCase):
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'priority': 1}, 'kevin', '')),
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'status': 'blocked', 'blocker': {
                 'cause': 'user_input', 'reason': 'Waiting', 'resolution': {'owner': 'user', 'action': 'Decide'},
-            }}, 'kevin', '')),
-            ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
+            }}, 'kevin', '')), ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
                 'off_kevin_list': {'withdrawn': 'No decision needed'}}, 'agent-b', '')),
             ('bot', lambda v: self.store.claim({}, 'bot', key)), ]
         for actor,change in steps:
@@ -581,9 +580,7 @@ class Coordination(unittest.TestCase):
         self.assertEqual(
             self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')[
                 'id'
-            ],
-            initiative['id'],
-        )
+            ], initiative['id'])
         self.assertEqual(self.store.save_milestone({'title': 'md to html workflows'}, 'human')['id'], 'I-M2')
         with self.assertRaises(Problem):
             self.store.save_milestone(
@@ -616,17 +613,13 @@ class Coordination(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(Problem):
                 self.store.save_milestone({'version': detail['version'], **change}, 'human', initiative['id'])
         updated = self.store.save_milestone(
-            {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']},
-            'human',
-            initiative['id'],
-        )
+            {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']}, 'human',
+            initiative['id'])
         self.assertIsNone(updated['project_id'])
         self.assertEqual(set(updated['project_ids']), {'app', 'api', 'ops'})
         self.assertEqual(updated['progress']['work_items'], 4)
-        self.assertEqual(
-            {t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
-            {t['id'] for t in detail['tasks']},
-        )
+        self.assertEqual({t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
+            {t['id'] for t in detail['tasks']})
 
     def test_existing_project_milestones_migrate_to_nullable_project(self) -> None:
         import sqlite3
