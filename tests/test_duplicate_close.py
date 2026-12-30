@@ -118,3 +118,21 @@ class OwnDuplicateSecurityTicketBench442(unittest.TestCase):
         with self.subTest('held label that is not security'), self.assertRaisesRegex(Problem, 'waiting on Kevin'):
             self.cancel(self.filed(labels=['human-step']), original)
         self.assertEqual(self.cancel(mine, original, actor='human')['status'], 'cancelled')
+
+    def test_security_scan_rewriting_a_duplicate_does_not_free_the_original(self) -> None:
+        original, elsewhere = self.filed(), self.filed()
+        duplicate = self.filed()
+        self.cancel(duplicate, original)
+        rewritten = {'resolution': 'duplicate', 'reason': f'Duplicate of {elsewhere}'}
+        by_kevin = self.filed()
+        self.update(by_kevin, 'human', status='cancelled', cancellation={'resolution': 'wont_do', 'reason': 'No'})
+        plain = self.filed(labels=[])
+        self.cancel(plain, original)
+        for key, outcome in ((duplicate, rewritten), (duplicate, None), (by_kevin, rewritten), (plain, rewritten)):
+            with self.subTest(key=key, outcome=outcome), self.assertRaisesRegex(Problem, 'Only Kevin changes'):
+                self.update(key, cancellation=outcome)
+        self.update(duplicate, result='Note')
+        self.update(duplicate, status='ready')
+        self.refused(original, elsewhere, 'itself the original')
+        self.update(plain, 'human', cancellation=rewritten)
+        self.refused(original, elsewhere, 'itself the original')

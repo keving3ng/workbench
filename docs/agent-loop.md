@@ -249,11 +249,14 @@ existing ticket. All of these must hold, or the ticket waits for Kevin:
 - Kevin has not filed, edited, moved, commented on or held it, and was never
   asked about it: no question, recorded decision or reported answer, no time
   blocked on him or waiting on him, no review and no document on it.
-- Nothing was cancelled as a duplicate of it.
+- No ticket's history records it as the original of a duplicate, even one since
+  reopened.
 
-The original is not changed. The cancellation and its reason stay in the
-ticket's history, and Kevin can reopen it. If the original is cancelled later,
-the duplicate stays cancelled; reopen it if the problem is still open.
+Only Kevin changes the `cancellation` of a cancelled ticket that has a held label
+or was closed as a duplicate. The original is not changed. The cancellation and
+its reason stay in the ticket's history, and Kevin can reopen it. If the original
+is cancelled later, the duplicate stays cancelled; reopen it if the problem is
+still open.
 
 ## Interrupted-agent sweep and resume
 

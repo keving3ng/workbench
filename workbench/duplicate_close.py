@@ -63,16 +63,27 @@ def named_tickets(db: sqlite3.Connection, key: str, reason: str) -> list[sqlite3
     return [row for row in rows if row is not None]
 
 
+def records_as_original(body: str, key: str) -> bool:
+    try:
+        outcome = json.loads(body).get('cancellation')
+        if not outcome or outcome['resolution'] != 'duplicate':
+            return False
+        return key in TASK_ID_PATTERN.findall(outcome['reason'].upper())
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        return True
+
+
 def is_named_as_an_original(db: sqlite3.Connection, key: str) -> bool:
-    rows = db.execute(
-        "SELECT cancellation FROM tasks WHERE status='cancelled' AND id!=? AND cancellation IS NOT NULL", (key,),
+    events = db.execute(
+        "SELECT body FROM events WHERE kind IN ('created','updated') AND task_id!=? AND instr(upper(body),?)>0",
+        (key, key),
     ).fetchall()
-    cancellations = [json.loads(row['cancellation']) for row in rows]
-    return any(
-        cancellation['resolution'] == 'duplicate'
-        and key in TASK_ID_PATTERN.findall(cancellation['reason'].upper())
-        for cancellation in cancellations
-    )
+    return any(records_as_original(event['body'], key) for event in events)
+
+
+def cancellation_is_kevins(task: dict) -> bool:
+    outcome = task['cancellation'] or {}
+    return bool(human_hold_labels(task)) or outcome.get('resolution') == 'duplicate'
 
 
 def original_problem(db: sqlite3.Connection, task: dict, reason: str) -> str:

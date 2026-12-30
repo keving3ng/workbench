@@ -120,7 +120,7 @@ from workbench.confirmed_close import (
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
-from workbench.duplicate_close import duplicate_close_problem
+from workbench.duplicate_close import cancellation_is_kevins, duplicate_close_problem
 from workbench.errors import (
     SQLITE_MAX_INTEGER,
     SQLITE_MIN_INTEGER,
@@ -3540,6 +3540,13 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] == 'cancelled' and old['status'] != 'cancelled':
             self.require_may_cancel(db, change, actor, authenticated)
+        if values['status'] == old['status'] == 'cancelled' and values['cancellation'] != old['cancellation']:
+            require(
+                actor == HUMAN_ACTOR or not cancellation_is_kevins(old),
+                f'Only Kevin changes the cancellation of {key}: it is held or was closed as a duplicate',
+                403,
+                'leave the cancellation as it is; comment on the ticket if it is wrong',
+            )
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
