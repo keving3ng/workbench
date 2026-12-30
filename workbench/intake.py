@@ -133,12 +133,24 @@ def _is_owner(login: str) -> bool:
     return login.casefold() == OWNER_LOGIN
 
 
+def _posted_by_workbench(comment: dict) -> bool:
+    return _is_owner(_login(comment)) or comment.get('viewerDidAuthor') is True
+
+
+def _is_housekeeping(comment: dict) -> bool:
+    body = comment['body']
+    marked = 'workbench-intake:clarification:' in body or bool(_RECEIPT_KEY.search(body))
+    return marked and _posted_by_workbench(comment)
+
+
+def _quoted(text: str) -> str:
+    return '\n'.join(f'> {line}' for line in text.splitlines())
+
+
 def _clarifications(comments: list[dict], author: str) -> list[str]:
     trusted = {OWNER_LOGIN, author.casefold()} - {''}
-    kept = [(_login(comment), comment['body']) for comment in comments if _login(comment).casefold() in trusted]
-    if _is_owner(author):
-        return [body for _, body in kept]
-    return [f'Comment by GitHub account {login}:\n{body.strip()}' for login, body in kept]
+    return [f'Comment by GitHub account {_login(comment)}:\n{_quoted(comment["body"].strip())}' for comment in comments
+            if _login(comment).casefold() in trusted and comment['body'].strip() and not _is_housekeeping(comment)]
 
 
 def parse_issue(issue: dict) -> dict:
@@ -151,10 +163,14 @@ def parse_issue(issue: dict) -> dict:
     hints, invalid_hints = _hints(context)
     comments = issue.get('comments') or []
     readable = [c for c in comments if isinstance(c, dict) and isinstance(c.get('body'), str)]
-    comment_bodies = [c['body'] for c in readable]
     author = _login(issue)
+    trusted = {OWNER_LOGIN, author.casefold()} - {''}
+    heeded, ignored = [], []
+    for comment in readable:
+        known = _login(comment).casefold() in trusted or _posted_by_workbench(comment)
+        (heeded if known else ignored).append(comment['body'])
     url = issue.get('url') or ''
-    sensitive_text = [issue.get('title', ''), body, url, *comment_bodies]
+    sensitive_text = [issue.get('title', ''), body, url, *heeded]
     sensitive = any(has_secret(item) for item in sensitive_text)
     failures = []
     if not _clean_value(issue.get('title')):
@@ -167,7 +183,6 @@ def parse_issue(issue: dict) -> dict:
         'title': _clean_value(issue.get('title')),
         'url': url,
         'author': author,
-        'external': not _is_owner(author),
         'state': issue.get('state', 'OPEN'),
         'labels': [label.get('name') if isinstance(label, dict) else label for label in (issue.get('labels') or [])],
         'original_request': original,
@@ -175,9 +190,10 @@ def parse_issue(issue: dict) -> dict:
         'context': context,
         'hints': hints,
         'clarifications': _clarifications(readable, author),
-        'comment_bodies': comment_bodies,
+        'workbench_comments': [c['body'] for c in readable if _posted_by_workbench(c)],
         'validation_failures': failures,
         'secret_detected': sensitive,
+        'stranger_secret_detected': any(has_secret(item) for item in ignored),
     }
 
 
@@ -246,7 +262,7 @@ def _clarification_marker(number: int, field: str) -> str:
 def _ask_for_clarification(github: GitHubCLI, issue: dict, field: str, question: str) -> dict:
     number = issue['number']
     marker = _clarification_marker(number, field)
-    if not any(marker in body for body in issue.get('comment_bodies', [])):
+    if not any(marker in body for body in issue.get('workbench_comments', [])):
         github.add_comment(number, question + '\n\n' + marker)
     github.edit_labels(number, add=[CLARIFICATION_LABEL])
     return {
@@ -367,7 +383,7 @@ def _receipt_comment(task: dict, filing_outcome: str, key: str) -> str:
 
 def _read_receipt(issue: dict) -> tuple[str, dict | None]:
     receipts = []
-    for comment in issue.get('comment_bodies', []):
+    for comment in issue.get('workbench_comments', []):
         key = _RECEIPT_KEY.search(comment)
         task_id = _RECEIPT_TASK.search(comment)
         url = _RECEIPT_URL.search(comment)
@@ -400,7 +416,6 @@ def _list_issues(github: GitHubCLI) -> dict:
                 'title': '[withheld: sensitive content detected]' if parsed['secret_detected'] else parsed['title'],
                 'labels': parsed['labels'],
                 'author': parsed['author'],
-                'external': parsed['external'],
                 'secret_detected': parsed['secret_detected'],
             }
         )
@@ -501,12 +516,11 @@ class _Resolved(NamedTuple):
 
 
 def _task_description(parsed: dict, number: int, key: str) -> str:
-    context = parsed['context'].strip()
-    clarifications = [line.strip() for line in parsed['clarifications'] if line.strip()
-                      and 'workbench-intake:clarification:' not in line
-                      and not _RECEIPT_KEY.search(line)]
+    context = _quoted(parsed['context'].strip())
+    clarifications = parsed['clarifications']
     sections = [f'Intake source: GitHub issue #{number} ({parsed["url"]})',
-                f'Intake key: {key}', '', '## Original request (verbatim)', parsed['original_request']]
+                f'Intake key: {key}', f'Opened by GitHub account: {parsed["author"] or "unknown"}', '',
+                '## Original request (verbatim)', _quoted(parsed['original_request'])]
     if context:
         sections.extend(['', '## Context and supporting links (as submitted)', context])
     if clarifications:
@@ -517,12 +531,12 @@ def _task_description(parsed: dict, number: int, key: str) -> str:
 def _create_task(request: Request, parsed: dict, project_id: str, key: str, number: int) -> dict:
     source = {'source': 'github', 'repository': REPOSITORY, 'issue_number': number,
               'issue_url': parsed['url'], 'intake_key': key,
-              'advisory_hints': parsed['hints'], 'author': parsed['author'], 'external': parsed['external']}
+              'advisory_hints': parsed['hints'], 'author': parsed['author'], 'external': True}
     payload = {
         'project_id': project_id,
         'title': parsed['title'],
         'description': _task_description(parsed, number, key),
-        'acceptance': parsed['acceptance_criteria'],
+        'acceptance': _quoted(parsed['acceptance_criteria']),
         'status': 'needs_spec',
         'priority': priority_from_hint(parsed['hints'].get('priority_hint')),
         'work_type': work_type_for(parsed['hints'].get('work_type'), parsed['acceptance_criteria']),
@@ -693,7 +707,7 @@ def _import_issue(
     if not isinstance(task, dict) or not isinstance(task.get('id'), str):
         raise IntakeError('Workbench returned no ticket ID; reconcile the intake key before retrying.')
     if not resolved.duplicate_reuse:
-        task = _verify_task(request, task['id'], filing, parsed['original_request'])
+        task = _verify_task(request, task['id'], filing, _quoted(parsed['original_request']))
     return _file_and_receipt(github, issue, resolved._replace(task=task), filing)
 
 
@@ -712,6 +726,6 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     if issue.parsed['secret_detected']:
         return _secret_detected_response(github, operation, issue)
     if operation == 'inspect':
-        visible = {key: value for key, value in issue.parsed.items() if key != 'comment_bodies'}
+        visible = {key: value for key, value in issue.parsed.items() if key != 'workbench_comments'}
         return {'status': 'ok', **visible}
     return _import_issue(args, request, github, issue, receipt)

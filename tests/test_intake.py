@@ -21,7 +21,7 @@ class FakeGitHub:
 
     def add_comment(self, number: int, body: str) -> None:
         self.calls.append(('comment', number, body))
-        self.issue['comments'].append({'body': body})
+        self.issue['comments'].append({'body': body, 'viewerDidAuthor': True})
 
     def edit_labels(self, number: int, add: Iterable[str] = (), remove: Iterable[str] = ()) -> None:
         self.calls.append(('labels', number, tuple(add), tuple(remove)))
@@ -78,11 +78,10 @@ class IntakeTests(unittest.TestCase):
         result = process_intake({'operation': 'import', 'issue_number': 64, 'project_id': 'app'},
                                 self.request, self.github)
         self.assertEqual((result['status'], result['task_id']), ('filed', 'APP-12'))
-        self.assertEqual(self.task['status'], 'needs_spec')
         self.assertIn('Keep this exact wording.', self.task['description'])
         self.assertEqual(self.task['source']['intake_key'], 'github:keving3ng/workbench-intake#64')
         self.assertEqual(self.task['source']['advisory_hints'], {'work_type': 'planned', 'priority_hint': '1'})
-        self.assertEqual(self.github.issue['state'], 'CLOSED')
+        self.assertEqual((self.task['status'], self.github.issue['state']), ('needs_spec', 'CLOSED'))
         self.assertTrue(any(call[0] == 'comment' and 'Workbench intake receipt' in call[2]
                             for call in self.github.calls))
 
@@ -137,19 +136,18 @@ class IntakeTests(unittest.TestCase):
     def test_receipt_has_structured_utc_timestamp_and_parses_strictly(self) -> None:
         task = {'id': 'APP-12', 'project_id': 'app'}
         comment = _receipt_comment(task, 'created', 'github:keving3ng/workbench-intake#64')
-        parsed = parse_issue(dict(idea(), comments=[{'body': comment}]))
-        state, receipt = _read_receipt(parsed)
-        self.assertEqual(state, 'valid')
-        self.assertEqual(receipt['task_id'], 'APP-12')
+        state, receipt = _read_receipt(parse_issue(dict(idea(), comments=[{'body': comment, 'viewerDidAuthor': True}])))
+        self.assertEqual((state, receipt['task_id']), ('valid', 'APP-12'))
         self.assertTrue(receipt['filed_at'].endswith('Z'))
-        malformed = parse_issue(dict(idea(), comments=[{'body': comment.replace('filed_at:', 'filed:') }]))
+        broken = {'body': comment.replace('filed_at:', 'filed:'), 'viewerDidAuthor': True}
+        malformed = parse_issue(dict(idea(), comments=[broken]))
         self.assertEqual(_read_receipt(malformed)[0], 'invalid')
 
     def test_mcp_exposes_manual_tool_and_routes_through_the_mockable_workflow(self) -> None:
         definition = next(tool for tool in mcp.TOOLS if tool['name'] == 'process_intake')
         self.assertEqual(definition['inputSchema']['required'], ['operation'])
-        self.assertTrue(definition['annotations']['openWorldHint'])
-        self.assertFalse(definition['annotations']['readOnlyHint'])
+        hints = definition['annotations']
+        self.assertEqual((hints['openWorldHint'], hints['readOnlyHint']), (True, False))
         args = {'operation': 'inspect', 'issue_number': 64}
         with patch('workbench.mcp.process_intake', return_value={'status': 'ok'}) as process, \
                 patch('workbench.mcp.GitHubCLI') as github:
