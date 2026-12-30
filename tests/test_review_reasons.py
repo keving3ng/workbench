@@ -1,13 +1,13 @@
+import itertools
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 
 import test_http
+import test_store_regressions
 from proof_fixture import good_proof
 from session_fixture import signed_in
 
-from workbench.store import Problem, Store
+from workbench.store import Problem
 
 DAY = 24 * 3600
 USER_BLOCKER = {
@@ -20,12 +20,7 @@ SHOWN_AS_HELD = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signof
                  'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
 
 class ReviewReasonsBench145(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.path = Path(self.directory.name) / 'reasons.db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_store_regressions.StoreCase.setUp
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready', **fields}, 'human')
@@ -303,8 +298,80 @@ class ReviewReasonsBench145(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, actor=actor, authenticated=authenticated, status='cancelled', cancellation=superseded)
             self.assertEqual(raised.exception.status, 403)
+        with self.subTest('bench_435: Kevin has not answered'), self.assertRaises(Problem) as raised:
+            self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
+        self.assertEqual(raised.exception.status, 403)
+        answer = {'task_id': key, 'what': 'Keep?', 'outcome': 'No', 'closes': True}
+        self.store.add_decision(answer, 'human', True, None)
         cancelled = self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
         self.assertEqual(cancelled['status'], 'cancelled')
+
+    def test_bench_433_a_block_kevin_set_moves_only_on_his_word(self) -> None:
+        theirs = {**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}}
+        done = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
+        words = ('Kevin moves it', 'reported answer', 'closing decision')
+        for change, word in itertools.product((done, {'status': 'ready'}, {'blocker': theirs}), words):
+            key = self.held('bug', 'ready')[0]
+            self.update(key, actor='human', status='blocked', blocker=USER_BLOCKER)
+            with self.subTest(f'bench_433 {change}: {word}'):
+                with self.assertRaisesRegex(Problem, 'on hold for himself'):
+                    self.update(key, **change)
+                self.update(key, actor=self.kevin_says(key, word), **change)
+        key = self.held('bug', 'ready')[0]
+        due = {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
+        self.update(key, actor='human', status='waiting_for_results', waiting=due)
+        for end in (done, {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}):
+            with self.subTest(f'bench_433 results wait: {end}'), self.assertRaisesRegex(Problem, 'on hold for'):
+                self.update(key, **end)
+        self.assertEqual(self.update(key, status='ready')['status'], 'ready')
+
+    def kevin_says(self, key: str, word: str) -> str:
+        if word == 'reported answer':
+            said = {'message_id': 'cmsg_' + 'a' * 12, 'words': 'go', 'question': 'Go?'}
+            self.store.report_answer(key, said, 'claude-mac', 'claude-mac')
+        if word == 'closing decision':
+            answer = {'task_id': key, 'what': 'Go?', 'outcome': 'Yes', 'closes': True}
+            self.store.add_decision(answer, 'human', True, None)
+        return 'human' if word == 'Kevin moves it' else 'agent'
+
+    def test_bench_430_bench_438_an_open_question_to_kevin_keeps_an_agent_from_done(self) -> None:
+        done = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
+        drop = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
+        yes = {'what': 'Close?', 'outcome': 'Yes', 'closes': True}
+        live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
+        superseded = {'resolution': 'superseded', 'reason': f'By {live}'}
+        for name, early in (('bench_430: withdrawn review', False), ('bench_435: yes before the question', True)):
+            key, token = self.start()
+            if early:
+                self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+            self.submit(key, token, review_reason='decision', reason='Ship?')
+            if early:
+                with self.subTest(f'{name}: superseded in review'), self.assertRaises(Problem):
+                    self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
+            self.update(key, status='ready', reason='Later')
+            for end in (done, drop):
+                with self.subTest(f'{name}: {end["status"]}'), self.assertRaises(Problem):
+                    self.update(key, **end)
+            self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+            self.assertEqual(self.update(key, **done)['status'], 'done')
+        key, token = self.start(labels=['needs-kevin'])
+        self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+        self.store.claim({'to_status': 'blocked', 'blocker': USER_BLOCKER}, 'agent', key, token, 'release')
+        with self.subTest('bench_438: yes spent by a new question'), self.assertRaises(Problem):
+            self.update(key, **done)
+
+    def test_bench_437_an_agent_cannot_drop_a_held_label_through_a_schedule(self) -> None:
+        bare = {'labels': []}
+        for label in ('needs-kevin', 'security'):
+            every = {'kind': 'interval', 'hours': 6}
+            data = {'project_id': 'app', 'title': label, 'labels': [label], 'recurrence': every}
+            key = self.store.create_schedule(data, 'human')['id']
+            writes = ((self.store.update_schedule, (bare, 'agent')),
+                      (self.store.trigger_schedule, ('agent', None, bare)))
+            for write, args in writes:
+                with self.subTest(f'{label}: {write.__name__}'), self.assertRaisesRegex(Problem, 'Only a human'):
+                    write(key, *args)
+            self.assertEqual(self.store.update_schedule(key, bare, 'human')['labels'], [])
 
     def test_review_5_superseding_ids_may_hold_digits_and_underscores(self) -> None:
         self.store.save_project({'id': 'app_2', 'name': 'App 2'}, 'human')

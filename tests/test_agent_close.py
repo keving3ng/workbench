@@ -1,11 +1,10 @@
 import itertools
 import json
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_routine_documents
 
 from workbench.errors import Problem
-from workbench.store import Store
 
 COMMIT = 'abc1234def'
 MAC = 'claude-mac'
@@ -13,11 +12,7 @@ MESSAGE = 'cmsg_01FXQRE46CReqFacxfsLHjMZ'
 
 
 class AgentCloseBench375(unittest.TestCase):
-    def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.store = Store(Path(folder.name) / 'db.sqlite')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def held(self, **fields) -> str:
         task = {'project_id': 'app', 'title': 'Held', 'status': 'ready', 'labels': ['security', 'needs-kevin']}
@@ -47,7 +42,8 @@ class AgentCloseBench375(unittest.TestCase):
         cases = [('other agent', {'actor': 'bullpen', 'verified': 'bullpen'}), ('no token', {'verified': None}),
                  ('failed review', {'proof': self.proof(verdict='fail')}),
                  ('review of another commit', {'proof': self.proof(commit='fff9999')}),
-                 ('self review', {'proof': self.proof(reviewer='claude_mac')}), ('no proof', {'proof': None})]
+                 ('self review', {'proof': self.proof(reviewer='claude_mac')}), ('no proof', {'proof': None}),
+                 *((f'bench_438 {name} review', {'proof': self.proof(reviewer=name)}) for name in ('human', 'Kevin'))]
         for name, change in cases:
             with self.subTest(name), self.assertRaises(Problem):
                 self.close(key, **change)
@@ -69,6 +65,18 @@ class AgentCloseBench375(unittest.TestCase):
         token = self.store.claim({}, MAC, mine)['claim_token']
         with self.assertRaisesRegex(Problem, 'closes security tickets itself'):
             self.store.update_task(mine, {**sent, 'version': self.store.detail(mine)['version']}, MAC, token)
+        self.assert_bench_438_an_answer_older_than_a_document_sent_to_kevin_cannot_drop_the_ticket()
+
+    def assert_bench_438_an_answer_older_than_a_document_sent_to_kevin_cannot_drop_the_ticket(self) -> None:
+        key = self.held(labels=[])
+        early = self.report(key)
+        token = self.store.claim({}, 'writer', key)['claim_token']
+        fields = {'task_id': key, 'title': 'Options', 'content': 'A or B?', 'kind': 'proposal'}
+        doc = self.store.save_document(fields, 'writer', token=token)
+        send = {'version': doc['version'], 'revision': 1, 'action': 'submit'}
+        self.store.review_document(doc['id'], send, 'writer', token)
+        self.assertEqual(self.store.detail(key)['status'], 'review')
+        self.assertRaises(Problem, self.close, key, outcome='wont_do', proof=None, answer_id=early)
 
     def test_kevin_reopening_needs_an_answer_reported_since(self) -> None:
         key = self.held()

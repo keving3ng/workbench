@@ -1,8 +1,8 @@
 import sqlite3
-import tempfile
 import time
 import unittest
-from pathlib import Path
+
+import test_routine_documents
 
 from workbench.errors import Problem
 from workbench.store import Store
@@ -13,11 +13,7 @@ WAIT = {'reason': 'Seven-day cache trial running', 'metric': 'cache hit rate on 
 
 
 class ResultsWaitBench198(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def ids(self, items: list[dict]) -> set[str]:
         return {item['id'] for item in items}

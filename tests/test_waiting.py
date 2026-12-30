@@ -1,8 +1,7 @@
-import tempfile
 import unittest
-from pathlib import Path
 
-from workbench.store import Store
+import test_routine_documents
+
 from workbench.waiting import MAX_WAIT_SECONDS, wait_for_work, wait_seconds_from
 
 EXPECTED_SLEEP_COUNT = 2
@@ -23,10 +22,7 @@ class FakeClock:
 
 class WaitForWorkBench75(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'wait.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+        test_routine_documents.RoutineDocuments.setUp(self)
         self.clock = FakeClock()
 
     def wait(self, **query) -> dict:

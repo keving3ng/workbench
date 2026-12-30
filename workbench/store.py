@@ -33,7 +33,14 @@ from workbench import (
     wait_graph,
     work_categories,
 )
-from workbench.agent_close import CLOSER_AGENTS, CLOSER_NEXT_ACTION, AgentCloses
+from workbench.agent_close import (
+    ANSWER_REPORTED,
+    CLOSER_AGENTS,
+    CLOSER_NEXT_ACTION,
+    AgentCloses,
+    kevin_block_at,
+    lifted_at,
+)
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
@@ -310,7 +317,7 @@ SEARCH_KINDS = ('comments', 'documents', 'memory', 'tasks')
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules', 'preflight_results')
-RESERVED_AGENT_NAMES = frozenset({'human', 'digest'})
+RESERVED_AGENT_NAMES = frozenset({'human', 'digest', 'lease-sweep'})
 HUMAN_ACTOR = 'human'
 RESULT_HINT = (
     'send result as one text string (summary and evidence) in the same update that sets status=done, '
@@ -841,6 +848,16 @@ def decoded_task(row: sqlite3.Row) -> dict:
     return item
 
 
+def require_held_labels_kept(before: dict, labels: list, actor: str) -> None:
+    removed = sorted(set(human_hold_labels(before)) - label_keys(labels))
+    require(
+        actor == HUMAN_ACTOR or not removed,
+        f"Only a human can remove the label {', '.join(removed)}",
+        403,
+        'keep the label',
+    )
+
+
 def require_no_security_label(task: dict, actor: str, security: list[str]) -> None:
     next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
                  else 'submit_for_review with review_reason security_close, or release it as blocked with resolution '
@@ -859,8 +876,10 @@ def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
         "'review_withdrawn','document_reject','document_request_changes','changes_decided') "
         "OR (kind='updated' AND json_valid(body) "
         "AND (json_extract(body,'$.status') IN ('done','cancelled') "
-        "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))))",
-        (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
+        "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))) "
+        "OR (kind IN ('updated','release') AND actor!=? AND json_valid(body) "
+        "AND json_extract(body,'$.blocker.resolution.owner') IN ('user','shared')))",
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR, HUMAN_ACTOR),
     ).fetchone() is not None
 
 
@@ -894,9 +913,67 @@ def require_decision_answered(db: sqlite3.Connection, task: dict) -> None:
     )
 
 
+def kevin_answered_since(db: sqlite3.Connection, task_id: str, since: int) -> bool:
+    if db.execute(
+        'SELECT 1 FROM events WHERE task_id=? AND id>? AND kind=?', (task_id, since, ANSWER_REPORTED),
+    ).fetchone():
+        return True
+    decisions = task_decisions(db, task_id)
+    asked_at = db.execute('SELECT created_at FROM events WHERE id=?', (since,)).fetchone()[0]
+    return bool(
+        decisions and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
+        and not decision_spent(db, decisions[-1])
+    )
+
+
+def blocked_on_user(blocker: str | None) -> bool:
+    return bool(blocker) and json.loads(blocker)['resolution']['owner'] in USER_OWNERS
+
+
+def waiting_on_kevin_results(row: sqlite3.Row) -> bool:
+    return (row['status'] == WAITING_STATUS and bool(row['waiting'])
+            and json.loads(row['waiting']).get('owner') == HUMAN_ACTOR)
+
+
+def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3.Row, change: StatusChange) -> None:
+    if change.actor in (HUMAN_ACTOR, SWEEP_ACTOR):
+        return
+    parked = old['status'] == 'blocked' and blocked_on_user(old['blocker'])
+    if parked and change.status == 'blocked' and blocked_on_user(change.columns.get('blocker', old['blocker'])):
+        return
+    if not parked and not (change.status in TERMINAL and waiting_on_kevin_results(old)):
+        return
+    since = kevin_block_at(db, key)
+    require(
+        not since or kevin_answered_since(db, key, since),
+        f'Kevin put {key} on hold for himself: it stays there until he moves it or his answer is recorded',
+        403,
+        LEAVE_FOR_KEVIN,
+    )
+
+
+def require_decision_review_closed(db: sqlite3.Connection, key: str) -> None:
+    asked, asked_at = db.execute(
+        "SELECT max(id),created_at FROM events WHERE task_id=? AND json_valid(body) "
+        "AND json_extract(body,'$.review_reason')=?",
+        (key, DECISION),
+    ).fetchone()
+    if asked is None or asked <= lifted_at(db, key):
+        return
+    decisions = task_decisions(db, key)
+    require(
+        bool(decisions) and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
+        and not decision_spent(db, decisions[-1]),
+        DECISION_PENDING_PROBLEM,
+        403,
+        LEAVE_FOR_KEVIN,
+    )
+
+
 class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
     unreviewed_documents = staticmethod(has_unreviewed_review_documents)
     claim_owners = staticmethod(ticket_claim_owners)
+    require_held_labels_kept = staticmethod(require_held_labels_kept)
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -2652,10 +2729,16 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def import_historical_task(self, data: dict, actor: str) -> dict:
         return self._create_task(data, TaskAuthor(actor, historical=True))
 
-    def require_new_task_finished(self, db: sqlite3.Connection, key: str, values: dict) -> None:
+    def require_new_task_finished(self, db: sqlite3.Connection, key: str, values: dict, actor: str) -> None:
         if values['status'] != 'done':
             return
         task = self.task(db, key)
+        require(
+            actor == HUMAN_ACTOR or not task['held_for_human'],
+            f"Label {', '.join(task['held_for_human'])} keeps a ticket with Kevin: an agent cannot create it as done",
+            403,
+            'create it ready or blocked and leave closing it to Kevin',
+        )
         self.require_proof_block(
             db, {'status': '', 'work_type': task['work_type'], 'project_id': task['project_id']}, values
         )
@@ -2774,7 +2857,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
             if not author.historical:
-                self.require_new_task_finished(db, key, values)
+                self.require_new_task_finished(db, key, values, actor)
             if values['status'] == 'blocked':
                 self.record_blocking_dependency(db, key, values['blocker'], actor)
             body_text = '\n'.join(
@@ -3042,7 +3125,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if values['blocker'] and values['blocker']['resolution']['task_id']:
             self.task(db, values['blocker']['resolution']['task_id'])
         self.dependencies(db, key, project, entry.deps, validate_graph=False)
-        self.require_new_task_finished(db, key, values)
+        self.require_new_task_finished(db, key, values, actor)
         if values['status'] == 'blocked':
             self.record_blocking_dependency(db, key, values['blocker'], actor)
         body_text = '\n'.join(
@@ -3191,7 +3274,11 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
-        old = db.execute('SELECT status,completed_at,cancellation,kevin_hold FROM tasks WHERE id=?', (key,)).fetchone()
+        old = db.execute(
+            'SELECT status,completed_at,cancellation,kevin_hold,blocker,review_reason,waiting '
+            'FROM tasks WHERE id=?', (key,),
+        ).fetchone()
+        require_kevins_block_answered(db, key, old, change)
         columns = status_columns(old['status'], old['completed_at'], change)
         if old['kevin_hold']:
             if change.status != 'blocked' or 'blocker' in change.columns:
@@ -3206,6 +3293,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         moved = old['status'] != change.status
         if moved and change.status in TERMINAL and change.actor != HUMAN_ACTOR:
             require_not_sent_back(db, key)
+            if old['status'] != 'review' or old['review_reason'] is not None:
+                require_decision_review_closed(db, key)
         if moved or 'result' in columns:
             self.reindex_task(db, key, change.now)
         if moved and change.status in TERMINAL:
@@ -3367,7 +3456,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'Finish or cancel all subtickets before closing the parent',409,
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] == 'cancelled' and old['status'] != 'cancelled':
-            require_no_security_label(old, authority[0], sorted(security_marked(old['labels'])))
+            self.require_no_human_hold(db, old, authority[0])
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
@@ -3439,10 +3528,6 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
         if retroactive_reason and values['status']=='done' and old['status']!='done':
             self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
         db.execute(
-            'UPDATE tasks SET blocker=? WHERE id=?',
-            (json.dumps(values['blocker']) if values['blocker'] else None, key),
-        )
-        db.execute(
             'UPDATE tasks SET model_selection=? WHERE id=?',
             (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
         )
@@ -3454,10 +3539,12 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
             (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
         )
-        db.execute(
-            'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
-        )
-        self.change_status(db, key, StatusChange(values['status'], actor, now))
+        rewritten = {
+            name: json.dumps(values[name]) if values[name] else None
+            for name in ('blocker', 'waiting')
+            if values[name] != old[name]
+        }
+        self.change_status(db, key, StatusChange(values['status'], actor, now, rewritten))
 
     def _classify_block(self, db: sqlite3.Connection, task: dict, actor: str, blocker: dict) -> None:
         if actor == HUMAN_ACTOR or task['claim_owner'] != actor:
@@ -3789,9 +3876,7 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
     def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:
         if actor==HUMAN_ACTOR:
             return
-        kept=label_keys(values['labels'])
-        removed=sorted(set(human_hold_labels(old))-kept)
-        require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
+        require_held_labels_kept(old, values['labels'], actor)
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],
             'A task waiting in review cannot be retyped by an agent',

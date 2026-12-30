@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from workbench.errors import Problem, require
 from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
 from workbench.statuses import HUMAN_ACTOR
-from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys, security_marked
+from workbench.verified_done import human_hold_labels, label_keys
 
 DECISION = 'decision'
 DECISION_PENDING_PROBLEM = (
@@ -127,10 +127,6 @@ def is_investigation(task: dict) -> bool:
     if task['work_type'] in PROPOSAL_WORK_TYPES:
         return True
     return task['work_type'] == 'planned' and task['title'].strip().lower().startswith(INVESTIGATE_PREFIX)
-
-
-def held_labels(task: dict) -> list[str]:
-    return sorted((label_keys(task['labels']) & HUMAN_ONLY_LABELS) | security_marked(task['labels']))
 
 
 def require_reason_fits(task: dict, reason: str, question: str) -> None:

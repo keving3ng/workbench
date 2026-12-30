@@ -1,21 +1,15 @@
 import sqlite3
-import tempfile
 import time
 import unittest
 from contextlib import closing
-from pathlib import Path
+
+import test_store_regressions
 
 from workbench.search_repair import repair_search_index_at_startup
-from workbench.store import Store
 
 
 class SearchResultsBench287(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / 'test.db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_store_regressions.StoreCase.setUp
 
     def test_bench_287_literal_bracket_in_body_keeps_the_title_highlight(self) -> None:
         self.store.create_task({'project_id': 'app', 'title': 'walrus title', 'description': '- [ ] box'}, 'human')

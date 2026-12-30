@@ -16,7 +16,13 @@ from workbench.hand_step import (
 )
 from workbench.kevin_hold import is_held, refuse_held_change
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
-from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
+from workbench.review_reasons import (
+    DECISION,
+    HUMAN_ACTOR,
+    PROPOSAL_REVIEW,
+    USER_OWNERS,
+    is_investigation,
+)
 from workbench.sent_back import sent_back_at
 from workbench.statuses import AGENT_CLOSED, TERMINAL
 from workbench.verified_done import HOLD_LABELS, label_keys
@@ -84,6 +90,7 @@ def close_proof(proof: object, actor: str) -> dict:
     reviewer = required_text(review, 'reviewer', EVIDENCE_LIMIT)
     require(AGENT_NAME.match(reviewer) is not None, "reviewer must be a plain agent name such as 'opus-review'")
     require(agent_key(reviewer) != agent_key(actor), 'The reviewer must not be the agent closing the ticket')
+    require(agent_key(reviewer) not in (HUMAN_ACTOR, 'kevin'), 'proof.review.reviewer names an agent, not Kevin')
     return {
         'commit': commit,
         'live': required_text(proof, 'live', EVIDENCE_LIMIT),
@@ -201,6 +208,15 @@ def unanswered_wait_at(db: sqlite3.Connection, task_id: str, parked_counts: bool
         (task_id, *values),
     ).fetchone()[0]
     return asked if asked is not None and asked > lifted_at(db, task_id) else 0
+
+
+def review_asked_at(db: sqlite3.Connection, task: dict) -> int:
+    if task['status'] != 'review' or task['review_reason'] not in (DECISION, PROPOSAL_REVIEW):
+        return 0
+    return db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) AND json_extract(body,'$.status')='review'",
+        (task['id'],),
+    ).fetchone()[0] or 0
 
 
 def waits_on_kevin(task: dict, parked_counts: bool) -> bool:
@@ -395,7 +411,8 @@ class AgentCloses:
         held = bool(label_keys(task['labels']) & HOLD_LABELS)
         said = kevin_said_at(db, key)
         parked_counts = held or said > 0 or outcome != 'done'
-        since = max(said, sent_back_at(db, key), kevin_block_at(db, key), unanswered_wait_at(db, key, parked_counts))
+        asked = max(unanswered_wait_at(db, key, parked_counts), review_asked_at(db, task))
+        since = max(said, sent_back_at(db, key), kevin_block_at(db, key), asked)
         if held:
             since = max(since, held_at(db, key))
         answer = None

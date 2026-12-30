@@ -101,8 +101,9 @@ class Case:
             self.release()
 
     def finished(self) -> bool:
-        done = self.store.listing({'project_id': self.project, 'status': 'done'})
-        return any(TITLE in task['title'] for task in done)
+        closed = [task for status in ('done', 'cancelled')
+                  for task in self.store.listing({'project_id': self.project, 'status': status})]
+        return any(TITLE in task['title'] for task in closed if task['id'] == self.key or not self.key)
 
 
 def update_done(case: Case) -> None:
@@ -135,6 +136,12 @@ def submit_document(case: Case) -> None:
 def reevaluate(case: Case) -> None:
     case.go_live()
     case.store.reevaluate_reviews('sweep')
+
+
+def cancel(case: Case) -> None:
+    case.go_live()
+    case.update(token=case.held_token(), status='cancelled',
+                cancellation={'resolution': 'wont_do', 'reason': 'Not needed'})
 
 
 def agent_close(case: Case) -> None:
@@ -188,6 +195,7 @@ ROUTES = {
     'confirmed_release': (park_for_confirmation, lambda case: case.release(confirmed=True)),
     'release_wait': (park_until_live, Case.release),
     'agent_close': (park_for_close, agent_close),
+    'update_task: cancel': (Case.begin, cancel),
     'create_task': (nothing, lambda case: case.store.create_task(born_done(case), 'agent')),
     'batch_create_tasks': (nothing, lambda case: case.store.batch_create_tasks({'tasks': [born_done(case)]}, 'agent')),
 }

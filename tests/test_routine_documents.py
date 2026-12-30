@@ -57,6 +57,8 @@ class RoutineDocuments(unittest.TestCase):
             ('security ticket', self.ticket('Investigate tokens', ['security']), 'proposal', 'in_review'),
             ('held label', self.ticket('Investigate payouts', ['design-choice']), 'proposal', 'in_review'),
             ('not the author', self.ticket('Investigate authors', []), 'proposal', 'in_review'),
+            *((f'bench_436 {label}', self.ticket(f'Investigate {label}', [label]), 'proposal', 'in_review')
+              for label in ('hold', 'on-hold', 'needs-kevin', 'needs-kevin-x')),
         ]
         for name,task,kind,status in cases:
             with self.subTest(case=name):

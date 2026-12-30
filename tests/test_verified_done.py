@@ -1,7 +1,7 @@
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_store_regressions
 
 from workbench.store import Problem, Store
 
@@ -25,12 +25,7 @@ def proof(**changes) -> str:
 
 
 class VerifiedDoneBench115(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.path = Path(self.directory.name) / 'verified.db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_store_regressions.StoreCase.setUp
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', **fields}, 'human')

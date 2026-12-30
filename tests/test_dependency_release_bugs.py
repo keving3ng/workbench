@@ -1,12 +1,11 @@
 import json
-import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
+import test_routine_documents
+
 from workbench.errors import Problem
-from workbench.store import Store
 
 
 def dependency_blocker(task_id: str) -> dict:
@@ -18,11 +17,7 @@ def dependency_blocker(task_id: str) -> dict:
 
 
 class BugHunt(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'hunt.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def make(self, title: str, **extra: object) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')

@@ -581,6 +581,7 @@ class Schedules:
         ):
             merged.pop('recurrence', None)
         validated = self._validate_schedule_values(merged)
+        self.require_held_labels_kept(old, validated['labels'], actor)
         compute_next_run(validated['recurrence'], now)
         status, enabled_int = self._resolve_schedule_status(data, default_status=old['status'])
 

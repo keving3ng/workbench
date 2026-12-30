@@ -1,19 +1,15 @@
 import itertools
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_store_regressions
 
 from workbench.store import Problem, Store
 
 
 class DocumentWorkflow(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.path=Path(self.directory.name)/'workbench.db'
-        self.store=Store(self.path)
-        self.store.save_project({'id':'app','name':'App'},'human')
+        test_store_regressions.StoreCase.setUp(self)
         planned = {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'}
         self.task = self.store.create_task(planned, 'human')
 
@@ -85,6 +81,12 @@ class DocumentWorkflow(unittest.TestCase):
         task = self.store.detail(self.task['id'])
         closed = self.store.review_task(task['id'], {'version': task['version'], 'action': 'approve'}, 'human', True)
         self.assertEqual((closed['status'], self.store.document_detail(doc['id'])['status']), ('done', 'draft'))
+        loose = self.store.save_document({'project_id': 'app', 'title': 'Loose', 'content': 'A'}, 'writer')
+        send = {'version': loose['version'], 'revision': 1, 'action': 'submit'}
+        change = {'version': self.store.review_document(loose['id'], send, 'writer')['version'], 'content': 'C'}
+        with self.subTest('bench_439: ticketless'), self.assertRaisesRegex(Problem, 'only its submitter'):
+            self.store.save_document(change, 'other', loose['id'])
+        self.assertEqual(self.store.save_document(change, 'writer', loose['id'])['revision'], 2)
 
     def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()

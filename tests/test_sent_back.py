@@ -1,11 +1,10 @@
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_routine_documents
 
 from tests.proof_fixture import good_proof
 from workbench.boardroom import AskResolution
 from workbench.errors import Problem
-from workbench.store import Store
 
 SHA = 'abc1234'
 MAC = 'claude-mac'
@@ -13,11 +12,7 @@ KEVIN_SAYS = {'message_id': 'cmsg_01FXQRE46CReqFacxfsLHjMZ', 'words': 'close it'
 
 
 class SentBackBench369(unittest.TestCase):
-    def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.store = Store(Path(folder.name) / 'db.sqlite')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def update(self, key: str, actor: str = 'agent', token: str = '', **fields) -> dict:
         return self.store.update_task(key, {'version': self.store.detail(key)['version'], **fields}, actor, token)
