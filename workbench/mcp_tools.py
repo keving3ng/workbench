@@ -44,8 +44,8 @@ BLOCKER = {
         'check_after': {
             'type': ['number', 'string', 'null'],
             'description': 'When to check again (epoch seconds or ISO 8601). Send this or one of resolution.task_id, '
-            'condition, user_action, options or url. An agent-owned block with neither this nor task_id is set to '
-            '24 hours later. Unchanged waits back off.',
+            'condition, user_action, options or url; strict mode refuses a blocker with none of them. '
+            'Unchanged waits back off.',
         },
         'resolution': {
             'type': 'object',
@@ -652,11 +652,10 @@ TOOLS = [
         'BENCH-195: mark a task done. Needs your active claim (the cached claim token is sent for you) and result '
         'with evidence; for work finished without a claim send retroactive_reason instead. A ticket you parked and '
         'recorded a healthy delivery for needs neither: see record_delivery. On any ticket but '
-        'research and proposal work, result needs a `## Proof` block (format in validate_proof). On a task you '
+        'research and proposal work, result needs a `## Proof` block. On a task you '
         'submitted that waits in review, omit result: it completes once the server verifies the stored result. '
         'Agents never approve; that is Kevin\'s decision. Without version the 409 names current_version. Every 403 '
-        'or 409 names '
-        'next_action.',
+        'or 409 names next_action. ' + PROOF_FORMAT,
         {
             'id': TEXT,
             'version': FIELDS['version'],

@@ -111,14 +111,19 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   `cited_for` is when the link's writer said the link matters.
 - A comment that does not fit is refused and saved as an activity entry. Other
   writes that do not fit return `schema_warnings`. (`WORKBENCH_STRICT_SCHEMA`:
-  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose a format change with a ticket in project `bench` labelled
-  `schema-change`.
+  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose
+  a format change with a ticket in project `bench` labelled `schema-change`.
+- After a refusal, fix the named fields and send the write again; `example`
+  shows a complete value that fits. Never repeat the same write unchanged.
 - Two rules agents often miss:
   - A blocker needs `check_after` or one of `resolution.task_id`,
     `resolution.condition`, `resolution.user_action`, `resolution.options` or
     `resolution.url`.
   - A `done` result on any ticket that is not `research` or `proposal` work
-    needs a `## Proof` block.
+    needs a `## Proof` block with all seven lines: `change:`, `slop:`,
+    `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`. A line that does
+    not apply is `n/a: <reason>`, never left out or a bare `n/a`. Lines with
+    other names do not count. This also holds for a ticket without code.
 - A saved agent write that returned `schema_warnings` is also recorded as a
   `schema_warning` event (actor, ticket, operation, field and expected value for the
   first 20 warnings, and the full `warning_count`; a field name that is not an identifier is stored as

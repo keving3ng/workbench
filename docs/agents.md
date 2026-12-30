@@ -432,6 +432,7 @@ an ISO 8601 time (UTC without an offset); it is stored as epoch seconds. A block
 whose resolution `owner` is `agent` needs `check_after` or a `task_id`. When it has
 neither, the server sets `check_after` to 24 hours later and the create, update or
 release response carries a `warnings` entry saying so (older clients keep working).
+With `WORKBENCH_STRICT_SCHEMA=1` an agent's block with no clearing condition is refused instead.
 The lease sweep (every `LEASE_SWEEP_SECONDS`) returns an agent-owned blocked ticket
 whose `check_after` has passed to `ready`, clears its blocker and records a
 `block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.

@@ -42,8 +42,6 @@ RAW_INSERTS = (
     "INSERT INTO inferred_dependencies VALUES('APP-1','APP-9','x','a',0)",
     "INSERT INTO ticket_now VALUES(NULL,'APP-9','a','','a',0,0,1)",
 )
-
-
 TOOL_WRITES = dict.fromkeys(('update_task', 'submit_for_review', 'complete'), 'update_task') | {
     name: name for name in ('create_task', 'release', 'checkpoint', 'batch_create_tasks')}
 
@@ -105,6 +103,18 @@ class TicketSchema(unittest.TestCase):
         for name, operation in TOOL_WRITES.items():
             with self.subTest(tool=name):
                 self.assertLessEqual(advertised[name], set(WRITE_KEYS[operation]))
+
+    def test_bench_372_a_write_that_copies_the_example_of_its_refusal_is_accepted(self) -> None:
+        self.store.save_project({'id': 'bench', 'name': 'Bench'}, 'human')
+        self.store.batch_create_tasks({'project_id': 'bench', 'tasks': [{'title': name} for name in 'abc']}, 'agent')
+        vague = {'cause': 'custom', 'reason': 'x', 'resolution': {'owner': 'agent', 'action': 'x'}}
+        for key, sent in (('BENCH-1', {'status': 'blocked', 'blocker': vague}), ('BENCH-3', {'status': 'done'})):
+            with self.subTest(sent=sent), patch.dict(os.environ, {STRICT_ENV: '1'}):
+                write = {'version': 1, 'result': 'x', 'retroactive_reason': 'done before', **sent}
+                with self.assertRaises(Problem) as refused:
+                    self.store.update_task(key, write, 'agent', '')
+                write.update({item['field']: item['example'] for item in refused.exception.details['errors']})
+                self.assertEqual(self.store.update_task(key, write, 'agent', '')['status'], sent['status'])
 
     def test_bench_344_a_saved_refusal_holds_no_secret_at_any_depth(self) -> None:
         secret = 'Zq9' * 14 + 'a'

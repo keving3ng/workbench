@@ -77,6 +77,17 @@ PROOF_LINE_HELP = {
     'live': 'the release and its health, or `n/a: <reason>`',
     'not verified': 'what you did not check, or `n/a: nothing outstanding`',
 }
+PROOF_EXAMPLE = (
+    'What changed and why.\n\n'
+    '## Proof\n'
+    'change: <sha> on main, pushed to origin/main\n'
+    'slop: check PASS, <details>\n'
+    'tests: `<command>` exit 0\n'
+    'red/green: <the test that failed before and passes now>\n'
+    'ui: n/a: <reason>\n'
+    'live: <release id and its health>\n'
+    'not verified: <what you did not check, or n/a: nothing outstanding>'
+)
 PROOF_COMMAND_HINT = 'Run `slop.py proof` and paste its output into the result.'
 PROOF_EXEMPT_WORK_TYPES = ('research', 'proposal')
 
