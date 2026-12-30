@@ -987,8 +987,10 @@ def decision_overtaken(db: sqlite3.Connection, decision: dict) -> bool:
         "'document_request_changes','changes_decided') OR (json_valid(body) AND ("
         "(kind='review_decided' AND json_extract(body,'$.action')!='approve') "
         "OR (kind='updated' AND (json_extract(body,'$.status') IN ('done','cancelled') "
-        "OR json_extract(body,'$.question') IS NOT NULL)))))",
-        (decision['task_id'], decision['created_at']),
+        "OR json_extract(body,'$.question') IS NOT NULL)) "
+        "OR (actor!=? AND kind IN ('updated','release') AND (json_array_length(body,'$.blocker.resolution.options')>0 "
+        "OR coalesce(json_extract(body,'$.blocker.resolution.kind'),'') NOT IN ('','hands_on'))))))",
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
     ).fetchone() is not None
 
 
