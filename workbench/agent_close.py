@@ -404,7 +404,9 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, data: dict, actor: str
     ) -> dict:
         key = task['id']
+        decision_asked = self.unanswered_decision_review_at(db, key)
         if outcome == HAND_STEP_DONE:
+            require(not decision_asked, f'{key} has a decision Kevin has not answered', 403)
             record = hand_step_record(db, task, data)
             require_nothing_pending(db, task, self.unreviewed_documents(db, key))
             return record
@@ -418,6 +420,7 @@ class AgentCloses:
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
+        since = max(since, decision_asked)
         require(
             not (answer and spent_by_hand_step(db, answer['message_id'])),
             'That message already closed a step on a done and cannot be used again',

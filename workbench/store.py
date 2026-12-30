@@ -38,7 +38,6 @@ from workbench.agent_close import (
     CLOSER_AGENTS,
     CLOSER_NEXT_ACTION,
     AgentCloses,
-    kevin_block_at,
     lifted_at,
 )
 from workbench.artifacts import Artifacts, artifact_value
@@ -870,16 +869,18 @@ def require_no_security_label(task: dict, actor: str, security: list[str]) -> No
     )
 
 
-def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
+def decision_spent(db: sqlite3.Connection, decision: dict, withdrawal_spends: bool = True) -> bool:
     return db.execute(
         "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done',"
-        "'review_withdrawn','document_reject','document_request_changes','changes_decided') "
+        "'document_reject','document_request_changes','changes_decided') "
+        "OR (kind='review_withdrawn' AND ?) "
         "OR (kind='updated' AND json_valid(body) "
         "AND (json_extract(body,'$.status') IN ('done','cancelled') "
         "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))) "
         "OR (kind IN ('updated','release') AND actor!=? AND json_valid(body) "
-        "AND json_extract(body,'$.blocker.resolution.owner') IN ('user','shared')))",
-        (decision['task_id'], decision['created_at'], HUMAN_ACTOR, HUMAN_ACTOR),
+        "AND (json_extract(body,'$.blocker.resolution.owner') IN ('user','shared') "
+        "OR json_extract(body,'$.question') IS NOT NULL)))",
+        (decision['task_id'], decision['created_at'], withdrawal_spends, HUMAN_ACTOR, HUMAN_ACTOR),
     ).fetchone() is not None
 
 
@@ -940,13 +941,31 @@ def kevin_results_wait_at(db: sqlite3.Connection, key: str) -> int:
     return asked if asked > lifted_at(db, key) else 0
 
 
+def kevin_standing_block_at(db: sqlite3.Connection, key: str) -> int:
+    owners = ','.join('?' * len(USER_OWNERS))
+    blocked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
+        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})",
+        (key, HUMAN_ACTOR, *USER_OWNERS),
+    ).fetchone()[0]
+    if blocked is None:
+        return 0
+    cleared = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND (kind='kevin_hold_lifted' OR (json_valid(body) "
+        "AND (coalesce(json_extract(body,'$.status'),json_extract(body,'$.to'))!='blocked' "
+        f"OR (actor=? AND json_extract(body,'$.blocker.resolution.owner') NOT IN ({owners})))))",
+        (key, blocked, HUMAN_ACTOR, *USER_OWNERS),
+    ).fetchone()
+    return 0 if cleared else blocked
+
+
 def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3.Row, change: StatusChange) -> None:
     if change.actor in (HUMAN_ACTOR, SWEEP_ACTOR):
         return
     parked = old['status'] == 'blocked' and blocked_on_user(old['blocker'])
     if parked and change.status == 'blocked' and blocked_on_user(change.columns.get('blocker', old['blocker'])):
         return
-    since = kevin_block_at(db, key) if parked else 0
+    since = kevin_standing_block_at(db, key) if parked else 0
     if change.status in TERMINAL:
         since = max(since, kevin_results_wait_at(db, key))
     require(
@@ -957,28 +976,35 @@ def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3
     )
 
 
-def require_decision_review_closed(db: sqlite3.Connection, key: str) -> None:
+def unanswered_decision_review_at(db: sqlite3.Connection, key: str) -> int:
     asked, asked_at = db.execute(
         "SELECT max(id),created_at FROM events WHERE task_id=? AND json_valid(body) "
         "AND json_extract(body,'$.review_reason')=?",
         (key, DECISION),
     ).fetchone()
-    if asked is None or asked <= lifted_at(db, key):
-        return
+    if asked is None or db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
+        "OR (json_valid(body) AND json_extract(body,'$.status') IN ('done','cancelled')))",
+        (key, asked, HUMAN_ACTOR),
+    ).fetchone():
+        return 0
     decisions = task_decisions(db, key)
-    require(
+    answered = (
         bool(decisions) and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
-        and not decision_spent(db, decisions[-1]),
-        DECISION_PENDING_PROBLEM,
-        403,
-        LEAVE_FOR_KEVIN,
+        and not decision_spent(db, decisions[-1], withdrawal_spends=False)
     )
+    return 0 if answered else asked
+
+
+def require_decision_review_closed(db: sqlite3.Connection, key: str) -> None:
+    require(not unanswered_decision_review_at(db, key), DECISION_PENDING_PROBLEM, 403, LEAVE_FOR_KEVIN)
 
 
 class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
     unreviewed_documents = staticmethod(has_unreviewed_review_documents)
     claim_owners = staticmethod(ticket_claim_owners)
     require_held_labels_kept = staticmethod(require_held_labels_kept)
+    unanswered_decision_review_at = staticmethod(unanswered_decision_review_at)
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -1772,6 +1798,12 @@ e.kind='completed_at_unknown')""").fetchall():
         })
         now = time.time()
         columns = {'blocker': json.dumps(blocker, sort_keys=True)}
+        require(
+            not kevin_standing_block_at(db, task_id),
+            f'Kevin put {task_id} on hold for himself, so a question cannot take its place',
+            403,
+            LEAVE_FOR_KEVIN,
+        )
         self.change_status(db, task_id, StatusChange('blocked', actor, now, columns))
         project = db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
         self.event(db, task_id, project, 'updated', actor, json.dumps({'status': 'blocked', 'question': ask_id}))
@@ -3929,7 +3961,9 @@ ORDER BY e.id DESC LIMIT ?""",
         moved=[]
         for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
             task=self.task(db,row['id'])
-            if task['claim_active'] or task['review_reason']==DECISION or verification_problems(db,task):
+            unanswered = task['review_reason'] and unanswered_decision_review_at(db, task['id'])
+            waits = task['review_reason']==DECISION or unanswered
+            if waits or task['claim_active'] or verification_problems(db,task):
                 continue
             moved.append(task['id'])
             if dry_run:
@@ -4868,6 +4902,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         if unfinished:
             problems.append('a prerequisite is not done')
         problems += verification_problems(db, {**task, 'result': condition['proof']})
+        if unanswered_decision_review_at(db, row['id']):
+            problems.append('Kevin has not answered its decision review')
         return problems + self._proof_commit_problems(condition)
 
     @staticmethod

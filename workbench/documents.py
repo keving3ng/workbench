@@ -750,7 +750,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, claimed: bool
     ) -> None:
         task=self.task(db,task_id)
-        if actor==HUMAN_ACTOR or not claimed or proposal_close_problems(db,task):
+        unanswered = self.unanswered_decision_review_at(db, task_id)
+        if actor==HUMAN_ACTOR or not claimed or unanswered or proposal_close_problems(db,task):
             return
         result=task['result'].strip() or (
             f"Document {doc['id']} (revision {doc['revision']}) submitted for review; its review is the human gate."
