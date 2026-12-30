@@ -19,9 +19,9 @@ def fixture_config() -> dict:
 class Discovery(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.root=Path(self.directory.name)/'code'
         self.root.mkdir()
-    def tearDown(self) -> None:self.directory.cleanup()
     def file(self, name: str, body: str = '') -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)

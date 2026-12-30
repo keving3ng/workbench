@@ -346,7 +346,7 @@ class AgentCloses:
         }
         with self.transaction() as db:
             task = self.task(db, key)
-            body['task_version'] = task['version']
+            body |= {'task_version': task['version'], 'task_blocker': task['blocker']}
             answer_id = self.event(
                 db, task['id'], task['project_id'], ANSWER_REPORTED, actor, json.dumps(body, sort_keys=True),
             )

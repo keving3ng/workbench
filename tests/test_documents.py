@@ -10,13 +10,12 @@ from workbench.store import Problem, Store
 class DocumentWorkflow(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path=Path(self.directory.name)/'workbench.db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
         planned = {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'}
         self.task = self.store.create_task(planned, 'human')
-
-    def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self, **kwargs) -> dict:
         return self.store.save_document({'task_id': self.task['id'], 'title': 'Cache proposal',

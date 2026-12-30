@@ -15,14 +15,13 @@ DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
 class Delivery(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store=Store(Path(self.directory.name)/'delivery.db')
         self.store.save_project({'id':'app','name':'App','repo_url':'https://github.com/acme/app'},'human')
         self.task=self.store.create_task({'project_id':'app','title':'Ship feature','status':'ready'},'human')
         self.receipt={'commit_sha':'abc123','branch':'main','worktree':'/tmp/app','keg_job_id':'job-1',
                       'release_id':'release-1','live_url':'https://app.example','health_status':'healthy',
                       'summary':'Deployed the feature','evidence':'/readyz returned 200'}
-
-    def tearDown(self) -> None: self.directory.cleanup()
 
     def test_claim_fencing_atomic_audit_and_task_attachment(self) -> None:
         with self.assertRaises(Problem):

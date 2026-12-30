@@ -14,13 +14,11 @@ BLOCKER = {
 class ReleaseHandoffBench78(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'handoff.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def release(self, **data) -> dict:
         return self.store.claim(data, 'worker', self.ticket['id'], self.claim['claim_token'], 'release')

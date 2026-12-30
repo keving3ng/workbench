@@ -18,6 +18,7 @@ KEVIN_ONLY_LABELS = frozenset({
 OTHER_KINDS = frozenset(QUESTION_KINDS) - {HAND_STEP_KIND}
 HELD_PREFIXES = ('held:', HELD_LABEL_PREFIX)
 OPTIONS_MARK = 'options to choose from'
+PAUSE_REASONS = ('project paused', 'project resumed')
 ASK_WHICH_STEP = 'ask Kevin which step his done answers'
 
 
@@ -61,36 +62,56 @@ def recorded_states(db: sqlite3.Connection, task_id: str) -> list[tuple[str, dic
     return [(actor, body) for actor, body in states if isinstance(body, dict)]
 
 
+def unanswered_question_marks(db: sqlite3.Connection, task_id: str) -> set[str]:
+    rows = db.execute(
+        "SELECT q.body FROM boardroom_records q WHERE q.kind='ask' AND json_extract(q.body,'$.question') "
+        "AND json_extract(q.body,'$.task_id')=? "
+        "AND NOT EXISTS (SELECT 1 FROM boardroom_records w WHERE w.kind='ask_withdrawal' AND w.subject_key=q.id "
+        'AND w.created_by=?) '
+        "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.kind='ask_resolved' AND json_extract(e.body,'$.ask')=q.id "
+        "AND json_extract(e.body,'$.telegram_user_id') IS NOT NULL)",
+        (task_id, HUMAN_ACTOR),
+    ).fetchall()
+    marks = set()
+    for row in rows:
+        question = json.loads(row['body'])
+        marks |= barred_marks({'resolution': {'kind': question.get('kind'), 'options': question.get('options')}})
+    return marks
+
+
+def kevin_removes(actor: str, body: dict) -> bool:
+    return actor == HUMAN_ACTOR and body.get('reason') not in PAUSE_REASONS and not body.get('kevin_hold')
+
+
 def history_problem(db: sqlite3.Connection, task_id: str) -> str:
-    present = {'labels': set(), 'blocker': set()}
-    pinned = set()
+    pinned = unanswered_question_marks(db, task_id)
     for actor, body in recorded_states(db, task_id):
-        for field, read in (('labels', barred_labels), ('blocker', barred_marks)):
-            if field not in body:
-                continue
-            now = read(body[field] or ([] if field == 'labels' else None))
-            if actor == HUMAN_ACTOR:
-                pinned -= present[field] - now
+        for field, read, empty in (('labels', barred_labels, []), ('blocker', barred_marks, {})):
+            before = read(body.get(f'previous_{field}') or empty)
+            now = read(body.get(field) or empty)
+            pinned |= before
+            if field in body and kevin_removes(actor, body):
+                pinned -= before - now
             pinned |= now
-            present[field] = now
     if not pinned:
         return ''
     return f"it once had {', '.join(sorted(pinned))}, and Kevin did not remove that himself"
 
 
-def is_hand_step_elsewhere(row: sqlite3.Row) -> bool:
+def waits_on_kevin_or_hands(row: sqlite3.Row) -> bool:
     if label_keys(json.loads(row['labels'])) & HAND_STEP_LABELS:
         return True
-    resolution = (json.loads(row['blocker'] or 'null') or {}).get('resolution') or {}
-    on_kevin = row['status'] == 'blocked' and resolution.get('owner') in USER_OWNERS
-    return on_kevin and resolution.get('kind') == HAND_STEP_KIND
+    blocker = json.loads(row['blocker'] or 'null')
+    if row['status'] != 'blocked' or not blocker:
+        return False
+    return (blocker.get('resolution') or {}).get('owner', USER_OWNERS[0]) in USER_OWNERS
 
 
-def other_hand_steps(db: sqlite3.Connection, task_id: str) -> bool:
+def other_open_items(db: sqlite3.Connection, task_id: str) -> bool:
     rows = db.execute(
         'SELECT status,labels,blocker FROM tasks WHERE id!=? AND status NOT IN (?,?)', (task_id, *TERMINAL),
     )
-    return any(is_hand_step_elsewhere(row) for row in rows)
+    return any(waits_on_kevin_or_hands(row) for row in rows)
 
 
 def names_ticket(words: str, task_id: str) -> bool:
@@ -103,14 +124,30 @@ def says_done(words: str, task_id: str) -> bool:
     return re.fullmatch(rf'((yes|ok)([,.!]\s*|\s+))?{claim}[.!]*', words, re.IGNORECASE) is not None
 
 
-def recorded_steps(db: sqlite3.Connection, task_id: str, message_id: str, before: int) -> str:
+def recorded_steps(db: sqlite3.Connection, task_id: str, message_id: str, answer: dict) -> str:
     row = db.execute(
         "SELECT json_extract(body,'$.steps_words') FROM events WHERE task_id=? AND kind='answer_reported' "
-        "AND id<? AND json_extract(body,'$.steps_message_id')=? AND json_extract(body,'$.steps_words') IS NOT NULL "
-        'ORDER BY id DESC LIMIT 1',
-        (task_id, before, message_id),
+        "AND id<? AND json_extract(body,'$.message_id')!=? AND json_extract(body,'$.steps_message_id')=? "
+        "AND json_extract(body,'$.steps_words') IS NOT NULL ORDER BY id DESC LIMIT 1",
+        (task_id, answer['answer_id'], answer['message_id'], message_id),
     ).fetchone()
     return row[0] if row else ''
+
+
+def steps_outdated(db: sqlite3.Connection, task_id: str, message_id: str, answer: dict) -> bool:
+    first = db.execute(
+        "SELECT id,body FROM events WHERE task_id=? AND kind='answer_reported' AND id<? "
+        "AND json_extract(body,'$.steps_message_id')=? ORDER BY id LIMIT 1",
+        (task_id, answer['answer_id'], message_id),
+    ).fetchone()
+    if not first:
+        return False
+    moved = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND kind IN ('updated','release') AND json_valid(body) "
+        "AND (json_type(body,'$.blocker') IS NOT NULL OR json_type(body,'$.question') IS NOT NULL)",
+        (task_id, first['id']),
+    ).fetchone()
+    return bool(moved) or json.loads(first['body']).get('task_blocker') != answer.get('task_blocker')
 
 
 def steps_given_elsewhere(db: sqlite3.Connection, task_id: str, message_id: str) -> bool:
@@ -126,19 +163,19 @@ def steps_words_for(db: sqlite3.Connection, task_id: str, answer: dict) -> str:
     reply = answer.get('in_reply_to')
     if not reply:
         return answer.get('steps_words', '')
-    earlier = recorded_steps(db, task_id, reply, answer['answer_id'])
+    earlier = recorded_steps(db, task_id, reply, answer)
     if earlier:
         return earlier
     return answer.get('steps_words', '') if answer.get('steps_message_id') == reply else ''
 
 
-def only_ask(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
+def stated_only_ask(answer: dict) -> bool:
     attested = (
         answer.get('bare_done_only_ask') is True
         and answer.get('steps_message_id')
         and answer.get('steps_words')
     )
-    return bool(attested) and not other_hand_steps(db, task_id)
+    return bool(attested)
 
 
 def tied_to_step(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
@@ -148,11 +185,13 @@ def tied_to_step(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
     if names_ticket(answer['words'], task_id):
         return True
     message_id = reply or answer.get('steps_message_id')
-    if not message_id or steps_given_elsewhere(db, task_id, message_id):
+    if not message_id or steps_outdated(db, task_id, message_id, answer):
         return False
-    if reply and recorded_steps(db, task_id, reply, answer['answer_id']):
+    if steps_given_elsewhere(db, task_id, message_id) or other_open_items(db, task_id):
+        return False
+    if reply and recorded_steps(db, task_id, reply, answer):
         return True
-    return only_ask(db, task_id, answer)
+    return stated_only_ask(answer)
 
 
 def spent_by_hand_step(db: sqlite3.Connection, message_id: str) -> bool:

@@ -22,12 +22,10 @@ SHOWN_AS_HELD = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signof
 class ReviewReasonsBench145(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'reasons.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready', **fields}, 'human')

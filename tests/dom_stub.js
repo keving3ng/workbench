@@ -34,4 +34,6 @@ function flushPromises() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-module.exports = { Node, AttributeNode, flushPromises };
+const doc = { createElement: tag => new AttributeNode(tag) };
+
+module.exports = { Node, doc, flushPromises };

@@ -32,17 +32,13 @@ class RetentionPolicyTests(unittest.TestCase):
             self._write_with_age(exact_boundary, b"d" * 25, 30.0, now)
 
             dry_report = run_cleanup([root], CleanupOptions(30, True, now, brain_root=root))
-            self.assertEqual(len(dry_report.candidates), 3)
-            self.assertEqual(dry_report.candidate_bytes, 175)
-            self.assertEqual(dry_report.deleted_count, 0)
+            dry = (len(dry_report.candidates), dry_report.candidate_bytes, dry_report.deleted_count)
+            self.assertEqual(dry, (3, 175, 0))
             self.assertTrue(old_transcript.exists())
 
             live_report = run_cleanup([root], CleanupOptions(30, False, now, brain_root=root))
-            self.assertEqual(live_report.deleted_count, 3)
-            self.assertEqual(live_report.reclaimed_bytes, 175)
-            self.assertFalse(old_transcript.exists())
-            self.assertFalse(old_scratch.exists())
-            self.assertFalse(exact_boundary.exists())
+            self.assertEqual((live_report.deleted_count, live_report.reclaimed_bytes), (3, 175))
+            self.assertFalse(old_transcript.exists() or old_scratch.exists() or exact_boundary.exists())
             self.assertTrue(fresh_scratch.exists())
 
     def test_exclusion_rules_preserve_docs_databases_and_protected_paths(self) -> None:
@@ -67,15 +63,11 @@ class RetentionPolicyTests(unittest.TestCase):
                 if path == locked:
                     raise PermissionError("file is locked")
                 path.unlink()
-
             options = CleanupOptions(30, False, now, [attached_file], brain_root=root, unlink_fn=flaky_unlink)
             report = run_cleanup([root], options)
             self.assertEqual((report.deleted_count, [error[0] for error in report.errors]), (2, [locked]))
-            self.assertTrue(locked.exists())
+            self.assertTrue(all(path.exists() for path in (locked, artifact_md, db_file, attached_file)))
             self.assertFalse(temp_file.exists() or later.exists())
-            self.assertTrue(artifact_md.exists())
-            self.assertTrue(db_file.exists())
-            self.assertTrue(attached_file.exists())
 
     def test_cli_dry_run_json_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

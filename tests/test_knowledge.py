@@ -26,12 +26,12 @@ def script(name: str) -> ModuleType:
 class Knowledge(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.path = self.root / 'store.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
-    def tearDown(self) -> None:self.temp.cleanup()
 
     def test_standalone_memory_context_versions_and_export(self) -> None:
         doc = self.store.save_document(

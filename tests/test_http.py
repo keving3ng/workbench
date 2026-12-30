@@ -52,9 +52,8 @@ def traced(store: Store, call: Callable[..., object], *args: object) -> list[str
 class HTTP(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.server=SimpleNamespace(store=Store(Path(self.directory.name)/'db.sqlite'))
-    def tearDown(self) -> None:self.directory.cleanup()
-
     def call(
             self, method: str, path: str, body: dict | None = None, auth: bool = True, extra: dict | None = None
     ) -> tuple[int, str, object]:
@@ -78,8 +77,7 @@ class HTTP(unittest.TestCase):
         for path in ('/app.js', '/api'):
             _, plain_head, plain = self.call('GET', path)
             self.assertNotIn('Content-Encoding', plain_head)
-            socket = Socket(
-                f'GET {path} HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: br, gzip\r\n\r\n'.encode())
+            socket = Socket(f'GET {path} HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: br, gzip\r\n\r\n'.encode())
             QuietHandler(socket, ('127.0.0.1', 1234), self.server)
             head, packed = bytes(socket.output).split(b'\r\n\r\n', 1)
             self.assertIn(b'Content-Encoding: gzip', head)

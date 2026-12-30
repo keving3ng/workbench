@@ -13,11 +13,10 @@ from workbench.store import Problem, Store
 class Blockers(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path=Path(self.directory.name)/'db'
         self.store=Store(self.path)
         self.store.save_project({'id':'app','name':'App'},'human')
-    def tearDown(self) -> None:self.directory.cleanup()
-
     def task(self, **data) -> dict:
         return self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(), **data}, 'agent')

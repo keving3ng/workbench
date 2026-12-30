@@ -16,6 +16,7 @@ DISPATCH = {'machine': 'mac', 'coordinator': 'bullpen', 'model': 'm', 'effort': 
 class WorkCategoryBench236(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'category.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'overpour', 'name': 'Overpour', 'work_category': 'product'}, 'human')
@@ -25,9 +26,6 @@ class WorkCategoryBench236(unittest.TestCase):
         self.store.save_milestone({'title': 'Other two'}, 'human')
         factory = {'title': 'Model factory', 'work_category': 'factory'}
         self.factory = self.store.save_milestone(factory, 'human', human=True)
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def make(self, project: str, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': project, 'title': title, 'status': 'ready', **extra}, 'human')

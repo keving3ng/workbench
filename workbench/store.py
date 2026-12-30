@@ -3481,6 +3481,8 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
                 changes[name] = data[name]
         if changes.get('status') == 'review' and data.get('review_reason'):
             changes['review_reason'] = data['review_reason']
+        if actor == HUMAN_ACTOR:
+            changes |= {f'previous_{name}': old[name] for name in ('blocker', 'labels') if name in changes}
         body_text = '\n'.join(
             part
             for part in (values['description'], values['acceptance'], values['result'])

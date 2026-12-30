@@ -146,15 +146,11 @@ class AdapterTokenCacheBench72(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.cache_file = Path(self.directory.name) / 'claims' / 'agent.json'
         self.calls = []
-        self.original_request = mcp.request
-        self.original_cache = mcp.CLAIM_CACHE
+        self.addCleanup(self.directory.cleanup)
+        self.addCleanup(setattr, mcp, 'request', mcp.request)
+        self.addCleanup(setattr, mcp, 'CLAIM_CACHE', mcp.CLAIM_CACHE)
         mcp.CLAIM_CACHE = ClaimCache(self.cache_file)
         mcp.request = self.fake_request
-
-    def tearDown(self) -> None:
-        mcp.request = self.original_request
-        mcp.CLAIM_CACHE = self.original_cache
-        self.directory.cleanup()
 
     def fake_request(self, method: str, path: str, data: dict | None = None, claim_token: str | None = None) -> dict:
         self.calls.append((method, path, claim_token))

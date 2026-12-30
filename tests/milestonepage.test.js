@@ -1,11 +1,10 @@
 'use strict';
 const test = require('node:test');
-const { AttributeNode } = require('./dom_stub.js');
+const { doc } = require('./dom_stub.js');
 const assert = require('node:assert/strict');
 const page = require('../workbench/static/milestonepage.js');
 const dependencyTree = require('../workbench/static/dependencytree.js');
 
-const doc = { createElement: tag => new AttributeNode(tag) };
 const text = node => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(' '));
 
 const tasks = [

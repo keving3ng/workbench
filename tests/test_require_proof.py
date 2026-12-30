@@ -23,12 +23,10 @@ def proof(**changes) -> str:
 class RequireProofBench110(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'proof.db')
         self.store.save_project({'id': 'strict', 'name': 'Strict', 'require_proof': True}, 'human')
         self.store.save_project({'id': 'loose', 'name': 'Loose'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def start(self, project: str, work_type: str = 'planned') -> dict:
         task = self.store.create_task(
