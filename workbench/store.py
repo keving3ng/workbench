@@ -933,8 +933,9 @@ def blocked_on_user(blocker: str | None) -> bool:
 def kevin_results_wait_at(db: sqlite3.Connection, key: str) -> int:
     asked = db.execute(
         "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
-        "AND json_extract(body,'$.waiting.owner')=?",
-        (key, HUMAN_ACTOR, HUMAN_ACTOR),
+        "AND (json_extract(body,'$.waiting.owner')=? "
+        "OR (json_extract(body,'$.status')=? AND json_type(body,'$.waiting') IS NULL))",
+        (key, HUMAN_ACTOR, HUMAN_ACTOR, WAITING_STATUS),
     ).fetchone()[0] or 0
     return asked if asked > lifted_at(db, key) else 0
 
