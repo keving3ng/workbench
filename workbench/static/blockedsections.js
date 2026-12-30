@@ -25,7 +25,7 @@
     if (owner === 'user' || owner === 'shared' || cause === 'user_input') return 'you';
     if (task.waits_for_release) return 'release';
     if (cause === 'verification') return 'check';
-    const waitsOnTicket = cause === 'dependency' || !task.blocker;
+    const waitsOnTicket = cause === 'dependency' || cause === 'release' || !task.blocker;
     if (waitsOnTicket && linkedTickets(task).length) return 'ticket';
     if (cause === 'external_system' || owner === 'external_party' || owner === 'dependency_owner') return 'outside';
     return 'other';
