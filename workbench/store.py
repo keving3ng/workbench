@@ -126,7 +126,7 @@ from workbench.errors import (
     require_sqlite_integer,
     string,
 )
-from workbench.event_kinds import AUTHOR_SIGNED_IN, require_event_kind
+from workbench.event_kinds import AUTHOR_SIGNED_IN, author_signed_in, require_event_kind
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
@@ -773,10 +773,6 @@ class Connection(sqlite3.Connection):
             return super().__exit__(*args)
         finally:
             self.close()
-
-
-def author_signed_in(row: sqlite3.Row) -> bool:
-    return AUTHOR_SIGNED_IN in set(row.keys()) and bool(row[AUTHOR_SIGNED_IN])
 
 
 def event_row(row: sqlite3.Row) -> dict:

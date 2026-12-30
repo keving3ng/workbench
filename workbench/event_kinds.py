@@ -1,4 +1,11 @@
+import sqlite3
+
 AUTHOR_SIGNED_IN = 'actor_authenticated'
+
+
+def author_signed_in(row: sqlite3.Row) -> bool:
+    return AUTHOR_SIGNED_IN in set(row.keys()) and bool(row[AUTHOR_SIGNED_IN])
+
 
 EVENT_KINDS = (
     'activity',

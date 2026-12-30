@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 from workbench.errors import Problem, require_sqlite_integer
-from workbench.event_kinds import AUTHOR_SIGNED_IN
+from workbench.event_kinds import AUTHOR_SIGNED_IN, author_signed_in
 from workbench.run_metrics import TABLE as RUN_TABLE
 
 DEFAULT_LIMIT = 200
@@ -57,7 +57,7 @@ def changed_task_ids(db: sqlite3.Connection, after: list, limit: int) -> list[sq
 
 def new_events(db: sqlite3.Connection, after: int, limit: int) -> list[dict]:
     rows = db.execute('SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?', (after, limit + 1)).fetchall()
-    return [{**dict(row), AUTHOR_SIGNED_IN: bool(row[AUTHOR_SIGNED_IN])} for row in rows]
+    return [{**dict(row), AUTHOR_SIGNED_IN: author_signed_in(row)} for row in rows]
 
 
 def new_runs(db: sqlite3.Connection, after: list, limit: int) -> list[dict]:
