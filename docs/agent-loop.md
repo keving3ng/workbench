@@ -232,6 +232,29 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    guess another path. Agents never approve. A child ticket may finish (`review` or `done`) after its parent is done
    and the parent stays done; only reopening a closed child needs an open parent.
 
+## Your own duplicate security ticket (BENCH-442)
+
+Kevin approved on 30 December 2026 that an agent may close a duplicate security
+ticket it filed itself. Call `update_task` with `id`, `version`,
+`status: "cancelled"` and `cancellation: {"resolution": "duplicate",
+"reason": "Duplicate of <original id>"}`. The reason names exactly one other
+existing ticket. All of these must hold, or the ticket waits for Kevin:
+
+- You filed it with your agent token, you send that token now, and nobody else
+  has edited its text or labels.
+- The original is another ticket that is not done or cancelled, and it carries
+  every held label (`held_for_human`) of the duplicate. Labels that hold nothing,
+  such as `no-bullpen`, may differ.
+- The duplicate has no held label that does not contain `security`.
+- Kevin has not filed, edited, moved, commented on or held it, and was never
+  asked about it: no question, recorded decision or reported answer, no time
+  blocked on him or waiting on him, no review and no document on it.
+- Nothing was cancelled as a duplicate of it.
+
+The original is not changed. The cancellation and its reason stay in the
+ticket's history, and Kevin can reopen it. If the original is cancelled later,
+the duplicate stays cancelled; reopen it if the problem is still open.
+
 ## Interrupted-agent sweep and resume
 
 Run this sweep at the start of every coordinator or worker scan, before

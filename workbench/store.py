@@ -120,6 +120,7 @@ from workbench.confirmed_close import (
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
+from workbench.duplicate_close import duplicate_close_problem
 from workbench.errors import (
     SQLITE_MAX_INTEGER,
     SQLITE_MIN_INTEGER,
@@ -154,7 +155,12 @@ from workbench.paused import (
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
-from workbench.prerequisites import HELD_CANCELLATIONS, HELD_PREREQUISITE_SQL, OPEN_PREREQUISITE_SQL
+from workbench.prerequisites import (
+    HELD_CANCELLATIONS,
+    HELD_PREREQUISITE_SQL,
+    OPEN_PREREQUISITE_SQL,
+    TASK_ID_PATTERN,
+)
 from workbench.progress import LANDED_STATES, commit_is_live, readable_landed
 from workbench.release_waits import release_wait_ids
 from workbench.report_cache import ReportCache
@@ -411,7 +417,6 @@ PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
 LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
-TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
 
 def evidence_of(blocker: dict) -> tuple:
@@ -3286,6 +3291,26 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             'user',
         )
 
+    def require_may_cancel(
+            self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool
+    ) -> None:
+        if actor==HUMAN_ACTOR:
+            return
+        task, outcome = change.old, change.values['cancellation'] or {}
+        if outcome.get('resolution')=='duplicate' and security_marked(task['labels']):
+            problem=duplicate_close_problem(db, task, outcome['reason'], actor, authenticated)
+            if not problem:
+                return
+            require(
+                not security_labels(task),
+                f"Label {', '.join(security_labels(task))} keeps this ticket with a human: only Kevin closes a "
+                f'security ticket, and you cannot cancel it as your own duplicate because {problem}',
+                403,
+                'leave it open for Kevin; the conditions are under "Your own duplicate security ticket" in '
+                'docs/agent-loop.md',
+            )
+        self.require_no_human_hold(db, task, actor)
+
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
@@ -3389,7 +3414,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)
             self._update_guard_claim(db, change, actor, token)
-            self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason))
+            self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason, authenticated))
             now=time.time()
             self._update_write_columns(db, change, actor, now, retroactive_reason)
             self._record_text_author(db, change, actor, authenticated)
@@ -3503,8 +3528,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.task_scope(db,key,old['project_id'],values,actor,token)
 
     def _update_transition_rules(
-        self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome, authority: tuple[str, str, str]
+        self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome,
+        authority: tuple[str, str, str, bool]
     ) -> None:
+        actor, token, retroactive_reason, authenticated = authority
         old, values, data = change.old, change.values, change.data
         key = old['id']
         if values['status'] in TERMINAL:
@@ -3512,7 +3539,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'Finish or cancel all subtickets before closing the parent',409,
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] == 'cancelled' and old['status'] != 'cancelled':
-            self.require_no_human_hold(db, old, authority[0])
+            self.require_may_cancel(db, change, actor, authenticated)
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
@@ -3533,7 +3560,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'submit_for_review with review_reason proposal_review or decision so Kevin decides on the documents',
             )
             if old['status']!='done' and not outcome.auto_done_via:
-                self.require_completion_authority(db,key,*authority)
+                self.require_completion_authority(db,key,actor,token,retroactive_reason)
 
     def _require_reopen_allowed(self, db: sqlite3.Connection, values: dict) -> None:
         ancestor=values.get('parent_id')
