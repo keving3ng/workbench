@@ -12,6 +12,7 @@ BASE_ISSUE_EDIT_ARGS = 4
 REPOSITORY = 'keving3ng/workbench-intake'
 INTAKE_LABEL = 'intake'
 CLARIFICATION_LABEL = 'needs-clarification'
+OWNER_LOGIN = 'keving3ng'
 WORK_TYPES = {'planned', 'experimental', 'research', 'proposal'}
 MAX_ISSUE_NUMBER = 2**31 - 1
 
@@ -123,6 +124,23 @@ def _hints(context: str | None) -> tuple[dict, list[str]]:
     return parsed, invalid
 
 
+def _login(record: dict) -> str:
+    author = record.get('author')
+    return _clean_value(author.get('login')) if isinstance(author, dict) else ''
+
+
+def _is_owner(login: str) -> bool:
+    return login.casefold() == OWNER_LOGIN
+
+
+def _clarifications(comments: list[dict], author: str) -> list[str]:
+    trusted = {OWNER_LOGIN, author.casefold()} - {''}
+    kept = [(_login(comment), comment['body']) for comment in comments if _login(comment).casefold() in trusted]
+    if _is_owner(author):
+        return [body for _, body in kept]
+    return [f'Comment by GitHub account {login}:\n{body.strip()}' for login, body in kept]
+
+
 def parse_issue(issue: dict) -> dict:
     if not isinstance(issue, dict):
         raise IntakeError('GitHub returned an invalid issue record.')
@@ -132,7 +150,9 @@ def parse_issue(issue: dict) -> dict:
     context = _section(body, {'context and supporting links'})
     hints, invalid_hints = _hints(context)
     comments = issue.get('comments') or []
-    comment_bodies = [c.get('body', '') for c in comments if isinstance(c, dict) and isinstance(c.get('body', ''), str)]
+    readable = [c for c in comments if isinstance(c, dict) and isinstance(c.get('body'), str)]
+    comment_bodies = [c['body'] for c in readable]
+    author = _login(issue)
     url = issue.get('url') or ''
     sensitive_text = [issue.get('title', ''), body, url, *comment_bodies]
     sensitive = any(has_secret(item) for item in sensitive_text)
@@ -146,13 +166,16 @@ def parse_issue(issue: dict) -> dict:
         'number': issue.get('number'),
         'title': _clean_value(issue.get('title')),
         'url': url,
+        'author': author,
+        'external': not _is_owner(author),
         'state': issue.get('state', 'OPEN'),
         'labels': [label.get('name') if isinstance(label, dict) else label for label in (issue.get('labels') or [])],
         'original_request': original,
         'acceptance_criteria': acceptance,
         'context': context,
         'hints': hints,
-        'clarifications': comment_bodies,
+        'clarifications': _clarifications(readable, author),
+        'comment_bodies': comment_bodies,
         'validation_failures': failures,
         'secret_detected': sensitive,
     }
@@ -178,14 +201,14 @@ class GitHubCLI:
 
     def list_open(self) -> list:
         issues = self._run(['issue', 'list', '--repo', REPOSITORY, '--state', 'open', '--label', INTAKE_LABEL,
-                            '--limit', '100', '--json', 'number,title,url,body,labels'], True)
+                            '--limit', '100', '--json', 'number,title,url,body,labels,author'], True)
         if not isinstance(issues, list):
             raise IntakeError('GitHub returned an invalid issue list.')
         return issues
 
     def get_issue(self, number: int) -> dict:
         issue = self._run(['issue', 'view', str(number), '--repo', REPOSITORY,
-                           '--json', 'number,title,url,body,state,labels,comments'], True)
+                           '--json', 'number,title,url,body,state,labels,comments,author'], True)
         if not isinstance(issue, dict):
             raise IntakeError('GitHub returned an invalid issue record.')
         return issue
@@ -223,7 +246,7 @@ def _clarification_marker(number: int, field: str) -> str:
 def _ask_for_clarification(github: GitHubCLI, issue: dict, field: str, question: str) -> dict:
     number = issue['number']
     marker = _clarification_marker(number, field)
-    if not any(marker in body for body in issue.get('clarifications', [])):
+    if not any(marker in body for body in issue.get('comment_bodies', [])):
         github.add_comment(number, question + '\n\n' + marker)
     github.edit_labels(number, add=[CLARIFICATION_LABEL])
     return {
@@ -344,7 +367,7 @@ def _receipt_comment(task: dict, filing_outcome: str, key: str) -> str:
 
 def _read_receipt(issue: dict) -> tuple[str, dict | None]:
     receipts = []
-    for comment in issue.get('clarifications', []):
+    for comment in issue.get('comment_bodies', []):
         key = _RECEIPT_KEY.search(comment)
         task_id = _RECEIPT_TASK.search(comment)
         url = _RECEIPT_URL.search(comment)
@@ -376,6 +399,8 @@ def _list_issues(github: GitHubCLI) -> dict:
                 'url': parsed['url'],
                 'title': '[withheld: sensitive content detected]' if parsed['secret_detected'] else parsed['title'],
                 'labels': parsed['labels'],
+                'author': parsed['author'],
+                'external': parsed['external'],
                 'secret_detected': parsed['secret_detected'],
             }
         )
@@ -492,7 +517,7 @@ def _task_description(parsed: dict, number: int, key: str) -> str:
 def _create_task(request: Request, parsed: dict, project_id: str, key: str, number: int) -> dict:
     source = {'source': 'github', 'repository': REPOSITORY, 'issue_number': number,
               'issue_url': parsed['url'], 'intake_key': key,
-              'advisory_hints': parsed['hints']}
+              'advisory_hints': parsed['hints'], 'author': parsed['author'], 'external': parsed['external']}
     payload = {
         'project_id': project_id,
         'title': parsed['title'],
@@ -687,5 +712,6 @@ def process_intake(args: dict, request: Request, github: GitHubCLI | None = None
     if issue.parsed['secret_detected']:
         return _secret_detected_response(github, operation, issue)
     if operation == 'inspect':
-        return {'status': 'ok', **issue.parsed}
+        visible = {key: value for key, value in issue.parsed.items() if key != 'comment_bodies'}
+        return {'status': 'ok', **visible}
     return _import_issue(args, request, github, issue, receipt)

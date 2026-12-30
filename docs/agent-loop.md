@@ -71,7 +71,9 @@ Once per coordinator session, after the interrupted-agent sweep and before
 claiming fresh work: call `process_intake` with `operation=list`, then
 `inspect` each issue and `import` it with an explicit `project_id` you resolved
 yourself (never let the tool ask the submitter). Imports land in `needs_spec`
-because issue text is untrusted and unreviewed.
+because issue text is untrusted and unreviewed. The ticket records the issue
+opener in `source.author`; `source.external` is `false` only when that is
+`keving3ng`. Only comments by the opener or `keving3ng` are copied.
 Leave unclear issues to the tool's single `needs-clarification` question. If
 nothing is pending, do not re-list until the next coordinator session. Import
 only when the user has enabled the inbox for this coordinator; filing is
