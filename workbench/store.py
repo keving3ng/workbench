@@ -869,18 +869,17 @@ def require_no_security_label(task: dict, actor: str, security: list[str]) -> No
     )
 
 
-def decision_spent(db: sqlite3.Connection, decision: dict, withdrawal_spends: bool = True) -> bool:
+def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
     return db.execute(
         "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('review_decided','auto_done',"
-        "'document_reject','document_request_changes','changes_decided') "
-        "OR (kind='review_withdrawn' AND ?) "
+        "'review_withdrawn','document_reject','document_request_changes','changes_decided') "
         "OR (kind='updated' AND json_valid(body) "
         "AND (json_extract(body,'$.status') IN ('done','cancelled') "
         "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))) "
         "OR (kind IN ('updated','release') AND actor!=? AND json_valid(body) "
         "AND (json_extract(body,'$.blocker.resolution.owner') IN ('user','shared') "
         "OR json_extract(body,'$.question') IS NOT NULL)))",
-        (decision['task_id'], decision['created_at'], withdrawal_spends, HUMAN_ACTOR, HUMAN_ACTOR),
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR, HUMAN_ACTOR),
     ).fetchone() is not None
 
 
@@ -944,16 +943,21 @@ def kevin_results_wait_at(db: sqlite3.Connection, key: str) -> int:
 def kevin_standing_block_at(db: sqlite3.Connection, key: str) -> int:
     owners = ','.join('?' * len(USER_OWNERS))
     blocked = db.execute(
-        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
-        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})",
-        (key, HUMAN_ACTOR, *USER_OWNERS),
+        "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) AND ("
+        "(actor=? AND kind IN ('created','updated','release') "
+        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})) "
+        "OR (kind=? AND json_extract(body,'$.owner')=? AND json_extract(body,'$.to')='blocked'))",
+        (key, HUMAN_ACTOR, *USER_OWNERS, RESULTS_DUE, HUMAN_ACTOR),
     ).fetchone()[0]
     if blocked is None:
         return 0
     cleared = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND (kind='kevin_hold_lifted' OR (json_valid(body) "
-        "AND (coalesce(json_extract(body,'$.status'),json_extract(body,'$.to'))!='blocked' "
-        f"OR (actor=? AND json_extract(body,'$.blocker.resolution.owner') NOT IN ({owners})))))",
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND (kind='kevin_hold_lifted' OR (json_valid(body) AND ("
+        "(kind IN ('updated','release') AND json_extract(body,'$.status')!='blocked') "
+        "OR (kind IN ('dependencies_released','block_expired','review_decided') "
+        "AND json_extract(body,'$.to')!='blocked') "
+        "OR (actor=? AND kind IN ('updated','release') "
+        f"AND json_extract(body,'$.blocker.resolution.owner') NOT IN ({owners})))))",
         (key, blocked, HUMAN_ACTOR, *USER_OWNERS),
     ).fetchone()
     return 0 if cleared else blocked
@@ -976,6 +980,17 @@ def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3
     )
 
 
+def decision_overtaken(db: sqlite3.Connection, decision: dict) -> bool:
+    return db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('auto_done','document_reject',"
+        "'document_request_changes','changes_decided') OR (json_valid(body) AND ("
+        "(kind='review_decided' AND json_extract(body,'$.action')!='approve') "
+        "OR (kind='updated' AND (json_extract(body,'$.status') IN ('done','cancelled') "
+        "OR json_extract(body,'$.question') IS NOT NULL)))))",
+        (decision['task_id'], decision['created_at']),
+    ).fetchone() is not None
+
+
 def unanswered_decision_review_at(db: sqlite3.Connection, key: str) -> int:
     asked, asked_at = db.execute(
         "SELECT max(id),created_at FROM events WHERE task_id=? AND json_valid(body) "
@@ -991,7 +1006,7 @@ def unanswered_decision_review_at(db: sqlite3.Connection, key: str) -> int:
     decisions = task_decisions(db, key)
     answered = (
         bool(decisions) and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
-        and not decision_spent(db, decisions[-1], withdrawal_spends=False)
+        and not decision_overtaken(db, decisions[-1])
     )
     return 0 if answered else asked
 

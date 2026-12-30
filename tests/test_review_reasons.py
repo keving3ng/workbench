@@ -314,11 +314,11 @@ class ReviewReasonsBench145(unittest.TestCase):
             key = self.held('bug', 'ready')[0]
             self.update(key, actor='human', status='blocked', blocker=USER_BLOCKER)
             with self.subTest(f'bench_433 {change}: {word}'):
+                self.store.comment(key, {'body': '{"status": "ready", "to": "ready"}'}, 'agent')
                 with self.assertRaisesRegex(Problem, 'on hold for himself'):
                     self.update(key, **change)
                 self.update(key, actor=self.kevin_says(key, word), **change)
-        key = self.held('bug', 'ready')[0]
-        due = {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
+        key, due = self.held('bug', 'ready')[0], {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
         self.update(key, actor='human', status='waiting_for_results', waiting=due)
         for end in (done, {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}):
             with self.subTest(f'bench_433 results wait: {end}'), self.assertRaisesRegex(Problem, 'on hold for'):
@@ -326,6 +326,9 @@ class ReviewReasonsBench145(unittest.TestCase):
         self.assertEqual(self.update(key, status='ready')['status'], 'ready')
         with self.subTest('bench_433 results wait: requeue, then finish'), self.assertRaises(Problem):
             self.update(key, **done)
+        self.update(key, actor='human', status='waiting_for_results', waiting=due), self.store.return_due_results(3e9)
+        with self.subTest('bench_433 results due'), self.assertRaisesRegex(Problem, 'on hold for'):
+            self.update(key, status='ready')
 
     def kevin_says(self, key: str, word: str) -> str:
         if word == 'reported answer':
