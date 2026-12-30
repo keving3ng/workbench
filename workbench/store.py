@@ -47,6 +47,7 @@ from workbench.blockers import (
     PREREQUISITE_CAUSES,
     only_time_would_retry,
     validate_blocker,
+    wait_condition,
     wait_warnings,
     with_wait_author,
 )
@@ -146,7 +147,7 @@ from workbench.paused import (
     COUNT_VISIBLE_SQL,
     hides_paused,
     include_paused,
-    park_new_task,
+    park_filed_task,
     park_open_tasks,
     resume_parked_tasks,
     visible_task_sql,
@@ -2863,7 +2864,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             require_choice(values['status'], NEW_TASK_STATES, 'new task status')
             self.validate_task(values)
             self.require_blocker_to_block(values)
-            park_new_task(db, project, values)
             source=data.get('source',{})
             require(
                 isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
@@ -2959,6 +2959,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     }
                 ),
             )
+            park_filed_task(db, key, actor, self)
             return ticket_format.warned(
                 with_warnings(self.task(db,key), wait_warnings(data.get('blocker'), values['blocker'])),
                 self.record_warnings(db, (key, project), actor, ('create_task', warnings)))
@@ -2994,7 +2995,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     )
             for entry in entries:
                 with batch_item(entry.prepared['idx'], entry.prepared['raw']):
-                    park_new_task(db, entry.prepared['project'], entry.values)
                     self._batch_insert(db, entry, actor, now, authenticated)
             for entry in entries:
                 with batch_item(entry.prepared['idx'], entry.prepared['raw']):
@@ -3011,6 +3011,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
             self.validate_work_graph(db)
             wait_graph.refuse_cycle(db, [p['key'] for p in prepared], 'Cannot create this batch: ')
+            for p in prepared:
+                park_filed_task(db, p['key'], actor, self)
             created_items = [self.task(db, p['key']) for p in prepared]
             self.record_warnings(db, (None, created_items[0]['project_id']), actor, ('batch_create_tasks', warnings))
             return ticket_format.warned({'items': created_items, 'count': len(prepared)}, warnings)
@@ -4004,11 +4006,27 @@ ORDER BY e.id DESC LIMIT ?""",
         )
         LOG.info('BENCH-115: auto-done %d reviewed tasks: %s',len(moved),', '.join(moved))
 
-    def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
+    def settle_restored_wait(self, db: sqlite3.Connection, key: str, parked_at: float, actor: str) -> None:
+        finished = db.execute(
+            "SELECT id FROM tasks WHERE status IN ('done','cancelled') AND coalesce(completed_at,updated_at)>=? "
+            'AND (id IN (SELECT depends_on FROM dependencies WHERE task_id=?) '
+            "OR id=(SELECT json_extract(blocker,'$.resolution.task_id') FROM tasks WHERE id=?)) ORDER BY id",
+            (parked_at, key, key),
+        ).fetchall()
+        for row in finished:
+            self.release_dependants(db, row['id'], actor, key)
+        waiting = self._still_blocked_row(db, key)
+        condition = wait_condition(json.loads(waiting['blocker'] or '{}')) if waiting else {}
+        if condition.get('project'):
+            self._release_waits_on_new_release(db, condition['project'], time.time())
+
+    def release_dependants(
+        self, db: sqlite3.Connection, key: str, actor: str, only: str | None = None,
+    ) -> list[str]:
         rows = db.execute(
             "SELECT id FROM tasks WHERE status='blocked' AND kevin_hold IS NULL AND (id IN (SELECT task_id FROM "
-            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
-            (key, key),
+            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?) AND id=coalesce(?,id)",
+            (key, key, only),
         ).fetchall()
         released=[]
         for candidate in rows:

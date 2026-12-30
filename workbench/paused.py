@@ -39,6 +39,7 @@ def visible_document_sql(filters: dict | None) -> str:
 
 PAUSED_LABEL = 'paused-project'
 PARKED_STATES = ('ready', 'blocked')
+PARK_REASON = 'project paused'
 
 
 def project_is_active(db: sqlite3.Connection, project: str) -> bool:
@@ -50,38 +51,39 @@ def waits_for_kevin(status: str, blocker: dict | None) -> bool:
     return status == 'blocked' and bool(blocker) and blocker['resolution']['owner'] in USER_OWNERS
 
 
-def park_new_task(db: sqlite3.Connection, project: str, values: dict) -> None:
-    if values['status'] not in PARKED_STATES or project_is_active(db, project):
-        return
-    if waits_for_kevin(values['status'], values['blocker']):
-        return
-    values['status'] = NEEDS_SPEC
-    values['blocker'] = None
-    values['labels'] = with_label(values['labels'])
-
-
 class TaskWriter(Protocol):
     def event(self, db: sqlite3.Connection, task: str, project: str, kind: str, *details: str) -> int: ...
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None: ...
 
+    def settle_restored_wait(self, db: sqlite3.Connection, key: str, parked_at: float, actor: str) -> None: ...
+
 
 def park_open_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: TaskWriter) -> None:
     rows = db.execute(
-        "SELECT t.id,t.status,t.labels,t.blocker FROM tasks t WHERE t.project_id=? AND t.status IN ('ready','blocked')"
+        "SELECT t.id FROM tasks t WHERE t.project_id=? AND t.status IN ('ready','blocked')"
         f" AND t.kevin_hold IS NULL AND {not_open_question_sql('t.id')}",
         (project,),
     ).fetchall()
     for row in rows:
-        blocker = json.loads(row['blocker']) if row['blocker'] else None
-        if waits_for_kevin(row['status'], blocker):
-            continue
-        labels = with_label(json.loads(row['labels']))
-        change = {'status': NEEDS_SPEC, 'labels': labels, 'blocker': None, 'previous_status': row['status'],
-                  'previous_blocker': blocker,
-                  'reason': 'project paused'}
-        write(db, row['id'], change, actor, tasks)
-        tasks.event(db, row['id'], project, 'updated', actor, json.dumps(change))
+        park_task(db, row['id'], actor, tasks)
+
+
+def park_filed_task(db: sqlite3.Connection, key: str, actor: str, tasks: TaskWriter) -> None:
+    row = db.execute('SELECT project_id,status FROM tasks WHERE id=?', (key,)).fetchone()
+    if row['status'] in PARKED_STATES and not project_is_active(db, row['project_id']):
+        park_task(db, key, actor, tasks)
+
+
+def park_task(db: sqlite3.Connection, key: str, actor: str, tasks: TaskWriter) -> None:
+    row = db.execute('SELECT project_id,status,labels,blocker FROM tasks WHERE id=?', (key,)).fetchone()
+    blocker = json.loads(row['blocker']) if row['blocker'] else None
+    if waits_for_kevin(row['status'], blocker):
+        return
+    change = {'status': NEEDS_SPEC, 'labels': with_label(json.loads(row['labels'])), 'blocker': None,
+              'previous_status': row['status'], 'previous_blocker': blocker, 'reason': PARK_REASON}
+    write(db, key, change, actor, tasks)
+    tasks.event(db, key, row['project_id'], 'updated', actor, json.dumps(change))
 
 
 def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, tasks: TaskWriter) -> None:
@@ -90,12 +92,31 @@ def resume_parked_tasks(db: sqlite3.Connection, project: str, actor: str, tasks:
         "WHERE value=?) AND coalesce(json_extract(source,'$.external'),0) NOT IN (1,'true')",
         (project, NEEDS_SPEC, PAUSED_LABEL),
     ).fetchall()
+    restored = []
     for row in rows:
         labels = [label for label in json.loads(row['labels']) if label != PAUSED_LABEL]
-        change = {'status': 'ready', 'labels': labels, 'blocker': None, 'previous_status': NEEDS_SPEC,
+        status, blocker, parked_at = state_when_parked(db, row['id'])
+        change = {'status': status, 'labels': labels, 'blocker': blocker, 'previous_status': NEEDS_SPEC,
                   'reason': 'project resumed'}
         write(db, row['id'], change, actor, tasks)
         tasks.event(db, row['id'], project, 'updated', actor, json.dumps(change))
+        if status == 'blocked':
+            restored.append((row['id'], parked_at))
+    for key, parked_at in restored:
+        tasks.settle_restored_wait(db, key, parked_at, actor)
+
+
+def state_when_parked(db: sqlite3.Connection, key: str) -> tuple[str, dict | None, float]:
+    row = db.execute(
+        "SELECT body,created_at FROM events WHERE task_id=? AND kind IN ('created','updated','release') "
+        "AND json_valid(body) AND json_type(body,'$.status')='text' "
+        "AND (json_extract(body,'$.status')!=? OR json_extract(body,'$.reason')=?) ORDER BY id DESC LIMIT 1",
+        (key, NEEDS_SPEC, PARK_REASON),
+    ).fetchone()
+    body = json.loads(row['body']) if row else {}
+    if body.get('reason') != PARK_REASON or body.get('previous_status') != 'blocked':
+        return 'ready', None, 0
+    return 'blocked', body['previous_blocker'], row['created_at']
 
 
 def with_label(labels: list) -> list:
@@ -103,5 +124,6 @@ def with_label(labels: list) -> list:
 
 
 def write(db: sqlite3.Connection, key: str, change: dict, actor: str, tasks: TaskWriter) -> None:
-    columns = {'labels': json.dumps(change['labels'])}
+    blocker = json.dumps(change['blocker']) if change['blocker'] else None
+    columns = {'labels': json.dumps(change['labels']), 'blocker': blocker}
     tasks.change_status(db, key, StatusChange(change['status'], actor, time.time(), columns))

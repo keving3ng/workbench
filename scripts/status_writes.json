@@ -18,7 +18,7 @@
   },
   "paused.py:write": {
     "writes": 1,
-    "never": "writes needs_spec or ready when a project pauses or resumes"
+    "never": "writes needs_spec, ready or blocked when a project pauses or resumes"
   },
   "schedules.py:Schedules._spawn_scheduled_task": {
     "writes": 1,
