@@ -956,6 +956,7 @@ def kevin_standing_block_at(db: sqlite3.Connection, key: str) -> int:
         "(kind IN ('updated','release') AND json_extract(body,'$.status')!='blocked') "
         "OR (kind IN ('dependencies_released','block_expired','review_decided') "
         "AND json_extract(body,'$.to')!='blocked') "
+        "OR (kind='claim_resumed' AND json_extract(body,'$.from')='blocked') "
         "OR (actor=? AND kind IN ('updated','release') "
         f"AND json_extract(body,'$.blocker.resolution.owner') NOT IN ({owners})))))",
         (key, blocked, HUMAN_ACTOR, *USER_OWNERS),
