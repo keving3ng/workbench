@@ -29,8 +29,7 @@ class VerifiedDoneBench115(unittest.TestCase):
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready', **fields}, 'human')
-        claim = self.store.claim({}, 'agent', task['id'])
-        return task['id'], claim['claim_token']
+        return task['id'], self.store.claim({}, 'agent', task['id'])['claim_token']
 
     def update(self, key: str, actor: str = 'agent', token: str = '', **fields) -> dict:
         return self.store.update_task(key, {'version': self.store.detail(key)['version'], **fields}, actor, token)
@@ -41,14 +40,14 @@ class VerifiedDoneBench115(unittest.TestCase):
 
     def in_review(self, result: str = 'Done, see PR.', **fields) -> str:
         key, token = self.start(**fields)
-        submitted = self.update(key, token=token, status='review', result=result, review_reason='decision',
-                                reason='Ship it as is?')
-        return submitted['id']
+        return self.update(key, token=token, status='review', result=result, review_reason='decision',
+                           reason='Ship it as is?')['id']
 
     def legacy_review(self, result: str = 'Done, see PR.', **fields) -> str:
         key = self.in_review(result, **fields)
         with sqlite3.connect(self.path) as db:
             db.execute('UPDATE tasks SET review_reason=NULL WHERE id=?', (key,))
+            db.execute("UPDATE events SET body=replace(body,'review_reason','was') WHERE task_id=?", (key,))
         return key
 
     def refused_submit(self, result: str, **fields) -> str:
@@ -91,6 +90,9 @@ class VerifiedDoneBench115(unittest.TestCase):
         self.assertIn("Kevin's decision", self.refused(asked, proof()))
         self.assertEqual(self.store.reevaluate_reviews('admin'), [])
         self.assertEqual(self.store.detail(asked)['status'], 'review')
+        self.update(asked, status='ready', reason='Later')
+        self.update(asked, actor='human', status='review')
+        self.assertEqual(self.store.reevaluate_reviews('admin'), [], 'bench_431: withdrawn, still unanswered')
         approval = {'action': 'approve', 'version': self.store.detail(asked)['version']}
         self.assertEqual(self.store.review_task(asked, approval, 'human', human=True)['status'], 'done')
 
@@ -101,10 +103,8 @@ class VerifiedDoneBench115(unittest.TestCase):
             'tests without a command': (proof(tests='all green'), 'command in backticks'),
             'not pushed': (proof(change='abc1234 on main, NOT pushed'), 'NOT pushed'),
             'side branch': (proof(change='abc1234 on feature, pushed to origin/feature'), 'default branch'),
-            'uncommitted': (
-                proof(change='abc1234 on main, pushed to origin/main, plus uncommitted changes'),
-                'uncommitted',
-            ),
+            'uncommitted': (proof(change='abc1234 on main, pushed to origin/main, plus uncommitted changes'),
+                            'uncommitted'),
             'slop failed': (proof(slop='kit 1, check FAIL (exit 1)'), 'check PASS'),
             'red/green unproven': (proof(**{'red/green': 'NOT PROVEN: `t` fails at x'}), 'NOT PROVEN'),
             'missing line': ('## Proof\nchange: abc on main, pushed to origin/main\n', 'missing the line'),

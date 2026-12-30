@@ -3331,8 +3331,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
         old = db.execute(
-            'SELECT status,completed_at,cancellation,kevin_hold,blocker,review_reason '
-            'FROM tasks WHERE id=?', (key,),
+            'SELECT status,completed_at,cancellation,kevin_hold,blocker FROM tasks WHERE id=?', (key,),
         ).fetchone()
         require_kevins_block_answered(db, key, old, change)
         columns = status_columns(old['status'], old['completed_at'], change)
@@ -3349,8 +3348,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         moved = old['status'] != change.status
         if moved and change.status in TERMINAL and change.actor != HUMAN_ACTOR:
             require_not_sent_back(db, key)
-            if old['status'] != 'review' or old['review_reason'] is not None:
-                require_decision_review_closed(db, key)
+            require_decision_review_closed(db, key)
         if moved or 'result' in columns:
             self.reindex_task(db, key, change.now)
         if moved and change.status in TERMINAL:
@@ -3980,8 +3978,7 @@ ORDER BY e.id DESC LIMIT ?""",
         moved=[]
         for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
             task=self.task(db,row['id'])
-            unanswered = task['review_reason'] and unanswered_decision_review_at(db, task['id'])
-            waits = task['review_reason']==DECISION or unanswered
+            waits = task['review_reason']==DECISION or unanswered_decision_review_at(db, task['id'])
             if waits or task['claim_active'] or verification_problems(db,task):
                 continue
             moved.append(task['id'])
