@@ -9,29 +9,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from test_http import QuietHandler, Socket
+
 from workbench import client, mcp
 from workbench.claim_cache import ClaimCache, cache_path_for
-from workbench.server import Handler
 from workbench.store import Store
 
 HTTP_ERROR_FLOOR = 400
-
-
-class Socket:
-    def __init__(self, request: bytes) -> None:
-        self.input = io.BytesIO(request)
-        self.output = bytearray()
-
-    def makefile(self, *args: object) -> io.BytesIO:
-        return self.input
-
-    def sendall(self, payload: bytes) -> None:
-        self.output.extend(payload)
-
-
-class QuietHandler(Handler):
-    def log_message(self, *args: object) -> None:
-        pass
 
 
 class SurfaceBugs(unittest.TestCase):

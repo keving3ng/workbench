@@ -87,7 +87,7 @@ class Delivery(unittest.TestCase):
         self.assertEqual(event['metadata']['release_id'],'release-1')
         self.assertNotIn('evidence',event['metadata'])
 
-    def test_bench_140_last_holder_amends_delivery_after_the_claim_ended(self) -> None:
+    def test_bench_140_only_the_last_holder_amends_delivery_even_after_a_transfer(self) -> None:
         unknown={**self.receipt,'health_status':'unknown'}
         for status in ('done','review'):
             with self.subTest(status=status):
@@ -105,10 +105,6 @@ class Delivery(unittest.TestCase):
                 events=[e for e in self.store.events(0,'app') if e['task_id']==task['id']]
                 history=[json.loads(e['body'])['health_status'] for e in events if e['kind']=='task_delivered']
                 self.assertEqual(history,['unknown','healthy'])
-
-    def test_bench_140_transferred_claim_makes_only_the_new_owner_the_last_holder(self) -> None:
-        for status in ('done','review'):
-            with self.subTest(status=status):
                 task=self.store.create_task({'project_id':'app','title':'Move '+status,'status':'ready'},'human')
                 first=self.store.claim({},'agent-a',task['id'])
                 moved=self.store.claim({'to_owner':'agent-b'},'agent-a',task['id'],first['claim_token'],'transfer')

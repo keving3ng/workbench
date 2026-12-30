@@ -1,3 +1,4 @@
+import itertools
 import tempfile
 import unittest
 from pathlib import Path
@@ -136,3 +137,59 @@ class AgentCloseBench375(unittest.TestCase):
             self.apply(key, late)
             self.assertRaises(Problem, self.close, key, answer_id=older)
             self.assertEqual(self.close(key, answer_id=self.report(key))['status'], 'done')
+
+    def step(self, kind: str | None = 'hands_on', labels: tuple = (), owner: str = 'user') -> str:
+        resolution = {'owner': owner, 'action': 'Do', 'user_action': 'Do', **({'kind': kind} if kind else {})}
+        blocker = {'cause': 'user_input', 'reason': 'Step', 'check_after': 2e9, 'resolution': resolution}
+        return self.held(status='blocked', labels=list(labels), blocker=blocker)
+
+    def said(self, key: str, words: str = 'done', **extra) -> int:
+        steps = {'steps_message_id': 'cmsg_steps00001', 'steps_words': 'Press it', 'bare_done_only_ask': True}
+        answer = {'message_id': f'cmsg_{next(self.ids):010}', 'words': words, 'question': 'Done?', **steps, **extra}
+        return self.store.report_answer(key, answer, MAC, MAC)['answer_id']
+
+    def finish(self, key: str, answer: int, actor: str = MAC, **fields) -> dict:
+        body = {'outcome': 'hand_step_done', 'answer_id': answer, 'verified': 'Saw it on', 'not_verified': 'nothing'}
+        body |= {'version': self.store.detail(key)['version'], **fields}
+        return self.store.agent_close(key, body, actor, actor)
+
+    def test_bench_432_kevins_done_closes_only_the_step_it_is_tied_to_and_reopens_once(self) -> None:
+        self.ids = itertools.count(1)
+        labels = 'security,security-core,decision,design-choice,human-signoff,hold,on hold,held: x,needs-kevin'
+        kinds = ['money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'product_direction']
+        unfit = [{'labels': (label,)} for label in labels.split(',')] + [{'kind': None}, {'owner': 'shared'}]
+        for case in unfit + [{'kind': kind, 'labels': ('human-step',)} for kind in kinds]:
+            key = self.step(**case)
+            with self.subTest(case), self.assertRaisesRegex(Problem, 'cannot close on a done'):
+                self.finish(key, self.said(key, f'{key} done'))
+        key, other = self.step(), self.step(None, ('human-only',))
+        for words, reply in [('not done', ''), (f'{key} done?', ''), (f"{key} isn't done", ''), ('ok', ''),
+                             ('done', ''), ('done', 'cmsg_elsewhere01')]:
+            with self.subTest((words, reply)), self.assertRaises(Problem) as refused:
+                self.finish(key, self.said(key, words, in_reply_to=reply))
+            self.assertEqual(refused.exception.details['next_action'], 'ask Kevin which step his done answers')
+        good, blocker = self.said(key, f'{key} done'), self.store.detail(key)['blocker']
+        for change in ({'verified': ' '}, {'not_verified': ''}, {'actor': 'bullpen'}, {'answer_id': None}):
+            with self.subTest(change), self.assertRaises(Problem):
+                self.finish(key, good, **change)
+        self.store.update_task(key, {'version': self.store.detail(key)['version'], 'priority': 1}, 'human', '')
+        self.assertRaisesRegex(Problem, 'older than the last change', self.finish, key, good)
+        closed = self.finish(key, self.said(key, f'{key} done', message_id=MESSAGE))
+        self.assertEqual((closed['status'], self.store.detail(key)['decisions']), ('done', []))
+        self.assertIn("## Closed on Kevin's done, as reported by an agent", closed['result'])
+        listed, shown = self.store.closed_on_kevins_done()[0], self.store.agent_closes()['items'][0]
+        self.assertEqual((listed['task_id'], listed['words'], listed['not_verified']), (key, f'{key} done', 'nothing'))
+        self.assertIn('Not done', shown['body']['reopen'])
+        self.assertRaises(Problem, self.store.reopen_hand_step, key, {'version': listed['version']}, MAC)
+        reopened = self.store.reopen_hand_step(key, {'version': listed['version']}, 'human')
+        self.assertEqual((reopened['status'], reopened['blocker']), ('blocked', blocker))
+        self.assertEqual(self.store.closed_on_kevins_done(), [])
+        spent = self.said(key, f'{key} done', message_id=MESSAGE)
+        self.assertRaisesRegex(Problem, 'cannot close again', self.finish, key, spent)
+        self.finish(key, self.said(key, f'{key} done'))
+        self.assertRaises(Problem, self.finish, other, self.said(other, bare_done_only_ask=False))
+        self.assertEqual(self.finish(other, self.said(other, 'Done!'))['status'], 'done')
+        replied, _ = self.step(), self.step()
+        self.said(replied, 'on my way')
+        answer = self.said(replied, steps_message_id='', in_reply_to='cmsg_steps00001')
+        self.assertEqual(self.finish(replied, answer)['status'], 'done')

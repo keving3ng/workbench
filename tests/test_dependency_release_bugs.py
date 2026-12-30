@@ -148,7 +148,7 @@ class BugHunt(unittest.TestCase):
                      self.store.detail(waiting['id'])['status'] == 'blocked'),
                     (status, owner, blocked, status == 'done', None, not terminal))
 
-    def test_duplicate_of_already_done_successor_leaves_dependant_blocked(self) -> None:
+    def test_duplicate_cancel_releases_only_dependants_and_only_onto_a_done_successor(self) -> None:
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
         self.finish(successor)
@@ -157,8 +157,6 @@ class BugHunt(unittest.TestCase):
         released = self.store.detail(waiting['id'])
         self.assertEqual((released['depends_on'], released['blocked_by'], released['status']),
                          ([successor['id']], [], 'ready'))
-
-    def test_duplicate_cancel_does_not_release_an_unrelated_ticket_while_its_successor_is_open(self) -> None:
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
         waiting = self.waiting_on(prerequisite)

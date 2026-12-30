@@ -194,6 +194,12 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      (BENCH-380): keep the ticket in progress or blocked until it is live and
      reviewed, then `agent_close` it. A question for Kevin goes to him in the
      chat (`report_answer`) or to blocked, owner user.
+   - **Kevin says done (BENCH-432):** for a step only he can do, check what you
+     can, then `report_answer` with his words, the message that gave him the
+     steps and the message he replied to, and `agent_close` with
+     `hand_step_done`, `verified` and `not_verified`. If refused because the
+     answer is not tied to the step, ask him which step his done answers.
+     Conditions are in `docs/agents.md`.
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or
      `proposal_review` (the ticket's document is submitted).

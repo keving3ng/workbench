@@ -12,7 +12,7 @@ let createKey='';
 const initialRoute=WorkbenchNavigation.parse(location.href);
 const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.type;
 let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,storage.getItem('workbench-home-tab'));
-let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
+let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewClosedOnDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,yourActions={items:[],count:0};
 const projectTabs={};
 let droppedFilters=initialRoute.droppedFilters||[];
@@ -228,6 +228,7 @@ async function loadView(sequence,reset,optional){
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
+  reviewClosedOnDone=reviews?.closed_on_your_done||[];
   reviewWaiting=reviews?.waiting||[];
   reviewLoad=reviews?.review_load||null;
   if(view==='actions')yourActions=await api('/your-actions'+(selected?'?'+new URLSearchParams({project_id:selected}):''));
@@ -844,6 +845,36 @@ function autoDoneRow(entry){
   li.append(open,note,reopen);
   return li;
 }
+async function reopenHandStep(entry){
+  try {
+    await api('/tasks/'+encodeURIComponent(entry.task_id)+'/reopen-hand-step','POST',{version:entry.version});
+    await load(true);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function closedOnDoneRow(entry){
+  const li=el('li');
+  const open=el('button',`${entry.task_id} · ${entry.title}`,'text-button');
+  open.onclick=()=>openTask(entry.task_id);
+  const said=` You wrote "${entry.words}". Not checked: ${entry.not_verified} · ${time(entry.closed_at)} `;
+  const reopen=el('button','Not done','secondary');
+  reopen.title='Put this task back on your list';
+  reopen.dataset.place='reopen-step:'+entry.task_id;
+  reopen.onclick=()=>reopenHandStep(entry);
+  li.append(open,el('span',said,'muted'),reopen);
+  return li;
+}
+function buildClosedOnDone(){
+  if(!reviewClosedOnDone.length)return null;
+  const section=el('section',undefined,'review-auto-done');
+  section.setAttribute('aria-label','Closed on your done');
+  section.append(el('h3','Closed on your done','review-section-title'));
+  const ul=el('ul');
+  reviewClosedOnDone.forEach(entry=>ul.append(closedOnDoneRow(entry)));
+  section.append(ul);
+  return section;
+}
 function buildWaiting(){
   if(!reviewWaiting.length)return null;
   const section=el('details',undefined,'review-waiting');
@@ -881,18 +912,18 @@ function drawReviewQueue(){
   if(reviewLoad?.warning)list.append(el('p',reviewLoad.warning,'review-notice review-limit'));
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
   if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
-    list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),autoDone:buildAutoDone()}));
+    list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));
     return;
   }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
   reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',WorkbenchReviewCard.entryTitle(entry),'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
   queue.append(queueList);
-  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),autoDone:buildAutoDone()}));return;}
+  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));return;}
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');
   box.append(...reviewCard.cardContents(item));
   card.append(box);
-  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),autoDone:buildAutoDone()}));
+  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));
   list.querySelector('[data-restore-focus]')?.focus();
 }
 const {collapsible}=WorkbenchReviewText.create({el});

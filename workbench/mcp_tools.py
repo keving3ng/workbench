@@ -334,19 +334,28 @@ TOOLS = [
         'report_answer',
         "Record an answer Kevin typed in the project chat, with his exact words, the message id and the question it "
         'answers. It is marked as reported by an agent: it approves no start, release, merge or access change. Only '
-        'the claude-mac token may call it.',
-        {'id': TEXT, 'message_id': TEXT, 'words': TEXT, 'question': TEXT},
+        "the claude-mac token may call it. For a done on a step by hand, also send what ties it to the step: "
+        "steps_message_id and steps_words (the message that gave Kevin the steps, quoted) and in_reply_to (the "
+        'message he replied to). bare_done_only_ask true states that the step request was the last thing asked in '
+        'that chat and nothing else was asked since.',
+        {'id': TEXT, 'message_id': TEXT, 'words': TEXT, 'question': TEXT, 'steps_message_id': TEXT,
+         'steps_words': TEXT, 'in_reply_to': TEXT, 'bare_done_only_ask': {'type': 'boolean'}},
         ('id', 'message_id', 'words', 'question'),
     ),
     tool(
         'agent_close',
         'Close a ticket for Kevin, held labels included. outcome done needs proof {commit, live, review: {reviewer, '
         "verdict: 'pass', reference, commit}} and a live release or healthy default-branch delivery recording that "
-        "commit. outcome wont_do needs answer_id from report_answer. Only the claude-mac token may call it.",
+        "commit. outcome wont_do needs answer_id from report_answer. outcome hand_step_done closes a step only Kevin "
+        'can do, on his done: it needs answer_id, verified (what you checked afterwards and how) and not_verified '
+        '(what could not be checked, or "nothing"); the ticket must be blocked on user with blocker kind hands_on '
+        'or a human-step or human-only label. Only the claude-mac token may call it.',
         {
             'id': TEXT,
             'version': {'type': 'integer'},
-            'outcome': {'type': 'string', 'enum': ['done', 'wont_do']},
+            'outcome': {'type': 'string', 'enum': ['done', 'wont_do', 'hand_step_done']},
+            'verified': TEXT,
+            'not_verified': TEXT,
             'proof': {
                 'type': 'object',
                 'properties': {

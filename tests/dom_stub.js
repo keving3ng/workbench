@@ -17,8 +17,21 @@ class Node {
   click() { this.listeners.click(); }
 }
 
+class AttributeNode {
+  constructor(tag) {
+    this.tagName = tag;
+    this.textContent = '';
+    this.children = [];
+    this.dataset = {};
+    this.attributes = {};
+  }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+}
+
 function flushPromises() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-module.exports = { Node, flushPromises };
+module.exports = { Node, AttributeNode, flushPromises };

@@ -6,6 +6,12 @@ import time
 from workbench.blockers import COMMIT_PATTERN
 from workbench.boardroom import task_decisions
 from workbench.errors import require, require_choice, require_current_version, string
+from workbench.hand_step import (
+    HAND_STEP_DONE,
+    hand_step_problem,
+    recorded_steps,
+    require_hand_step_answer,
+)
 from workbench.kevin_hold import is_held, refuse_held_change
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS, is_investigation
@@ -16,10 +22,11 @@ from workbench.verified_done import HOLD_LABELS, label_keys
 CLOSER_AGENTS = frozenset({'claude-mac'})
 CLOSER_NEXT_ACTION = 'keep it in progress or blocked until live and reviewed, then close it with agent_close'
 ANSWER_REPORTED = 'answer_reported'
-CLOSE_OUTCOMES = ('done', 'wont_do')
+CLOSE_OUTCOMES = ('done', 'wont_do', HAND_STEP_DONE)
 PROOF_WORK_TYPES = ('planned', 'experimental')
 MESSAGE_ID = re.compile(r'cmsg_[A-Za-z0-9]{10,80}\Z')
 QUOTE_LIMIT = 2000
+STEPS_LIMIT = 4096
 EVIDENCE_LIMIT = 500
 DEFAULT_LIST_DAYS = 14
 MAX_LIST_DAYS = 90
@@ -233,7 +240,84 @@ def require_live_work(db: sqlite3.Connection, task: dict, proof: dict, claim_own
     )
 
 
+def message_id_of(data: dict, key: str) -> str:
+    message_id = required_text(data, key, EVIDENCE_LIMIT)
+    require(MESSAGE_ID.match(message_id) is not None, f'{key} must be a project chat message id (cmsg_...)')
+    return message_id
+
+
+def step_fields(data: dict) -> dict:
+    fields = {key: message_id_of(data, key) for key in ('steps_message_id', 'in_reply_to') if data.get(key)}
+    if data.get('steps_words'):
+        fields['steps_words'] = required_text(data, 'steps_words', STEPS_LIMIT)
+    attested = data.get('bare_done_only_ask')
+    require(attested is None or isinstance(attested, bool), 'bare_done_only_ask must be true or false')
+    return fields if attested is None else {**fields, 'bare_done_only_ask': attested}
+
+
+def require_nothing_pending(db: sqlite3.Connection, task: dict, unreviewed: list) -> None:
+    require(
+        task['work_type'] in PROOF_WORK_TYPES and not is_investigation(task),
+        'Research, proposal and Investigate: tickets close on their documents',
+        409,
+    )
+    require(not task['blocked_by'], 'Unfinished dependencies block this transition', 409)
+    require(not unreviewed, 'Finish document reviews before completing this task', 409)
+
+
+def hand_step_summary(record: dict) -> str:
+    answer = record['answer']
+    lines = [
+        "## Closed on Kevin's done, as reported by an agent",
+        f"- message: {answer['message_id']}",
+        f"- Kevin wrote: {answer['words']}",
+        *([f"- steps he was given: {record['steps_words']}"] if record['steps_words'] else []),
+        f"- verified: {record['verified']}",
+        f"- not verified: {record['not_verified']}",
+        f"- reopen: {record['reopen']}",
+    ]
+    return '\n'.join(lines)
+
+
+def hand_step_record(db: sqlite3.Connection, task: dict, data: dict) -> dict:
+    key = task['id']
+    problem = hand_step_problem(task)
+    require(not problem, f'{key} cannot close on a done from Kevin: {problem}', 403)
+    require(data.get('proof') is None, 'hand_step_done takes no proof')
+    require(data.get('answer_id') is not None, "hand_step_done needs answer_id: report Kevin's answer first")
+    verified = required_text(data, 'verified', QUOTE_LIMIT)
+    not_verified = required_text(data, 'not_verified', QUOTE_LIMIT)
+    answer = reported_answer(db, key, data['answer_id'])
+    require_hand_step_answer(db, task, answer, max(kevin_said_at(db, key), sent_back_at(db, key)))
+    reply = answer.get('in_reply_to')
+    return {
+        'outcome': HAND_STEP_DONE,
+        'answer': answer,
+        'steps_words': answer.get('steps_words') or (reply and recorded_steps(db, key, reply)) or '',
+        'verified': verified,
+        'not_verified': not_verified,
+        'blocker': task['blocker'],
+        'reopen': f'if the step is not done, press "Not done" on {key} under Reviews, "Closed on your done"',
+    }
+
+
+def standing_hand_step_close(db: sqlite3.Connection, task_id: str) -> dict | None:
+    row = db.execute(
+        'SELECT id,body FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1', (task_id, AGENT_CLOSED),
+    ).fetchone()
+    record = json.loads(row['body']) if row else {}
+    if record.get('outcome') != HAND_STEP_DONE:
+        return None
+    moved = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND json_valid(body) AND json_type(body,'$.status') IS NOT NULL",
+        (task_id, row['id']),
+    ).fetchone()
+    return None if moved else record
+
+
 def close_summary(outcome: str, record: dict) -> str:
+    if outcome == HAND_STEP_DONE:
+        return hand_step_summary(record)
     if outcome == 'done':
         review = record['proof']['review']
         return (
@@ -250,16 +334,18 @@ def close_summary(outcome: str, record: dict) -> str:
 class AgentCloses:
     def report_answer(self, key: str, data: dict, actor: str, verified_agent: str | None) -> dict:
         require_closer(actor, verified_agent)
-        data = only_fields(data, ('message_id', 'words', 'question'), 'reported answer')
-        message_id = required_text(data, 'message_id', EVIDENCE_LIMIT)
-        require(MESSAGE_ID.match(message_id) is not None, 'message_id must be a project chat message id (cmsg_...)')
+        accepted = ('message_id', 'words', 'question', 'steps_message_id', 'steps_words', 'in_reply_to',
+                    'bare_done_only_ask')
+        data = only_fields(data, accepted, 'reported answer')
         body = {
-            'message_id': message_id,
+            'message_id': message_id_of(data, 'message_id'),
             'words': required_text(data, 'words', QUOTE_LIMIT),
             'question': required_text(data, 'question', QUOTE_LIMIT),
+            **step_fields(data),
         }
         with self.transaction() as db:
             task = self.task(db, key)
+            body['task_version'] = task['version']
             answer_id = self.event(
                 db, task['id'], task['project_id'], ANSWER_REPORTED, actor, json.dumps(body, sort_keys=True),
             )
@@ -269,9 +355,14 @@ class AgentCloses:
         self, key: str, data: dict, actor: str, verified_agent: str | None, token: str = ''
     ) -> dict:
         require_closer(actor, verified_agent)
-        data = only_fields(data, ('version', 'outcome', 'proof', 'answer_id'), 'agent close')
+        accepted = ('version', 'outcome', 'proof', 'answer_id', 'verified', 'not_verified')
+        data = only_fields(data, accepted, 'agent close')
         outcome = data.get('outcome')
         require_choice(outcome, CLOSE_OUTCOMES, 'outcome')
+        require(
+            outcome == HAND_STEP_DONE or (data.get('verified') is None and data.get('not_verified') is None),
+            'verified and not_verified apply only to hand_step_done',
+        )
         with self.transaction() as db:
             task = self.task(db, key)
             self._require_closable(db, task, data.get('version'), actor, token)
@@ -296,6 +387,10 @@ class AgentCloses:
         self, db: sqlite3.Connection, task: dict, outcome: str, data: dict, actor: str
     ) -> dict:
         key = task['id']
+        if outcome == HAND_STEP_DONE:
+            record = hand_step_record(db, task, data)
+            require_nothing_pending(db, task, self.unreviewed_documents(db, key))
+            return record
         held = bool(label_keys(task['labels']) & HOLD_LABELS)
         said = kevin_said_at(db, key)
         parked_counts = held or said > 0 or outcome != 'done'
@@ -315,13 +410,7 @@ class AgentCloses:
             require(answer is not None, "Closing as won't do needs answer_id: report Kevin's answer first")
             require(data.get('proof') is None, "Won't do takes no proof")
             return {'outcome': outcome, 'answer': answer}
-        require(
-            task['work_type'] in PROOF_WORK_TYPES and not is_investigation(task),
-            'Research, proposal and Investigate: tickets close on their documents',
-            409,
-        )
-        require(not task['blocked_by'], 'Unfinished dependencies block this transition', 409)
-        require(not self.unreviewed_documents(db, key), 'Finish document reviews before completing this task', 409)
+        require_nothing_pending(db, task, self.unreviewed_documents(db, key))
         proof = close_proof(data.get('proof'), actor)
         require_live_work(db, task, proof, self.claim_owners(db, key, task['claim_owner']))
         return {'outcome': outcome, 'proof': proof, **({'answer': answer} if answer else {})}
@@ -332,7 +421,7 @@ class AgentCloses:
         key, now = task['id'], time.time()
         if is_held(db, key):
             refuse_held_change(actor)
-        status = 'done' if outcome == 'done' else 'cancelled'
+        status = 'cancelled' if outcome == 'wont_do' else 'done'
         result = '\n\n'.join(part for part in (task['result'], close_summary(outcome, record)) if part)
         cancellation = None
         if status == 'cancelled':
@@ -350,6 +439,37 @@ class AgentCloses:
         self.reroute_held_dependants(db, key, actor, cancellation)
         self.release_dependants(db, key, actor)
         return self.cancelled_dependants_warning(db, key) if status == 'cancelled' else ''
+
+    def reopen_hand_step(self, key: str, data: dict, actor: str) -> dict:
+        require(actor == HUMAN_ACTOR, 'Only Kevin can reopen a ticket closed on his done this way', 403)
+        data = only_fields(data, ('version',), 'reopen')
+        with self.connect() as db:
+            task = self.task(db, key)
+            record = standing_hand_step_close(db, task['id'])
+        require(
+            record is not None and task['status'] == 'done',
+            f"{task['id']} is not standing closed on a done from you",
+            409,
+        )
+        reopened = {'version': data.get('version'), 'status': 'blocked', 'blocker': record['blocker']}
+        return self.update_task(task['id'], reopened, actor, '')
+
+    def closed_on_kevins_done(self, project: str | None = None) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                'SELECT t.id,t.title,t.version,e.created_at FROM events e JOIN tasks t ON t.id=e.task_id '
+                "WHERE e.kind=? AND json_extract(e.body,'$.outcome')=? AND t.status='done' AND e.created_at>=? "
+                'AND (? IS NULL OR t.project_id=?) ORDER BY e.id DESC LIMIT ?',
+                (AGENT_CLOSED, HAND_STEP_DONE, time.time() - DEFAULT_LIST_DAYS * SECONDS_PER_DAY, project, project,
+                 LIST_LIMIT),
+            ).fetchall()
+            standing = {row['id']: (row, standing_hand_step_close(db, row['id'])) for row in rows}
+        return [
+            {'task_id': row['id'], 'title': row['title'], 'version': row['version'], 'closed_at': row['created_at'],
+             'words': record['answer']['words'], 'not_verified': record['not_verified']}
+            for row, record in standing.values()
+            if record
+        ]
 
     def agent_closes(self, days: int = DEFAULT_LIST_DAYS) -> dict:
         require(0 < days <= MAX_LIST_DAYS, f'days must be from 1 to {MAX_LIST_DAYS}')

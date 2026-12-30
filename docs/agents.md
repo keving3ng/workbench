@@ -623,6 +623,22 @@ Kevin approved on 28 December 2026 that agents manage Workbench for him. A ticke
 - `outcome: wont_do` needs the `answer_id` of such an answer.
 - `agent_closes` (`GET /api/agent-closes?days=14`) lists both for summaries. Reopen with `update_task status=ready`; once Kevin reopens a ticket an agent closed, closing it again needs a newer answer.
 
+### Closing a step by hand on Kevin's done (BENCH-432)
+
+When Kevin writes done in chat for a step only he can do, `claude-mac` reports it and closes the ticket with `agent_close`, `outcome: hand_step_done`. All of these must hold:
+
+- The ticket is blocked with resolution owner `user`, and either the blocker kind is `hands_on`, or it carries `human-step` or `human-only` and the blocker has no other kind.
+- It has no label containing `security`, none of `decision`, `design-choice`, `human-signoff`, `hold`, `on-hold`, and none starting `needs-kevin` or `held:`.
+- `answer_id` names a `report_answer` made on this ticket since the ticket last changed (its version is the same) and after anything Kevin said on it, and that chat message has not closed a ticket before.
+- Kevin's words contain `done` and no negation or question mark.
+- The words are tied to this step: `in_reply_to` equals a `steps_message_id` recorded on this ticket; or the words contain the ticket id; or the words are just `done`, `bare_done_only_ask` is true (the step request was the last thing asked in that chat and nothing else was asked since), `steps_message_id` and `steps_words` are recorded, and this is the only ticket Workbench sees that could close this way.
+- `verified` (what was checked afterwards and how) and `not_verified` (what could not be checked, or `nothing`) are given. No `proof`.
+- As for `done`: no unfinished dependency, unreviewed document, open question or subticket, and not research, proposal or Investigate work.
+
+A refusal about the answer has `next_action` "ask Kevin which step his done answers". The answer stays reported by an agent: it is not one of Kevin's decisions and approves nothing else.
+
+The result starts "Closed on Kevin's done, as reported by an agent", and `agent_closes` lists the ticket, his words, `not_verified` and how to reopen. Kevin reopens it in one step under Reviews, "Closed on your done", with Not done (`POST /api/tasks/{id}/reopen-hand-step {version}`, his signed-in session only). The ticket returns to blocked with its former blocker, and that message cannot close it again.
+
 BENCH-380: `claude-mac` is refused when it submits `review_reason: security_close`; its finished security tickets are closed with `agent_close` instead. A `finished_live` wait or a submitted document can still put one in review. Other agents, Bullpen included, still submit them, and the Mac coordinator closes those once they are live and reviewed. The other completion paths keep their old rules.
 
 ## Tickets Kevin sent back (BENCH-369)

@@ -6,7 +6,9 @@ import time
 import unittest
 from pathlib import Path
 
-from workbench.server import Handler, WorkbenchServer
+from test_http import QuietHandler
+
+from workbench.server import WorkbenchServer
 from workbench.store import Store
 
 BURST_CLIENTS = 8
@@ -14,11 +16,6 @@ MAX_WAIT_SECONDS = 0.3
 CLIENT_TIMEOUT_SECONDS = 10
 STATUS_LINE_BYTES = 64
 REQUEST = b'GET /links.js HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n'
-
-
-class QuietHandler(Handler):
-    def log_message(self, *_args: object) -> None:
-        return
 
 
 class ListenBacklogBench141(unittest.TestCase):

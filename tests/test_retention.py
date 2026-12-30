@@ -54,41 +54,27 @@ class RetentionPolicyTests(unittest.TestCase):
             db_file = conv / "scratch" / "workbench.db"
             attached_file = conv / "scratch" / "keep-attachment.txt"
             temp_file = conv / "build.tmp"
+            locked = conv / "scratch" / "locked.log"
 
             self._write_with_age(artifact_md, b"important", 90.0, now)
             self._write_with_age(db_file, b"sqlite", 90.0, now)
             self._write_with_age(attached_file, b"keep", 90.0, now)
             self._write_with_age(temp_file, b"12345", 35.0, now)
-
-            report = run_cleanup(
-                [root], CleanupOptions(30, False, now, protected_paths=[attached_file], brain_root=root)
-            )
-            self.assertEqual(report.deleted_count, 1)
-            self.assertFalse(temp_file.exists())
-            self.assertTrue(artifact_md.exists())
-            self.assertTrue(db_file.exists())
-            self.assertTrue(attached_file.exists())
-
-    def test_locked_file_errors_are_skipped_safely(self) -> None:
-        now = 1_800_000_000.0
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "brain"
-            locked = root / "conv-3" / "scratch" / "locked.log"
-            removable = root / "conv-3" / "scratch" / "old.log"
             self._write_with_age(locked, b"lock", 40.0, now)
-            self._write_with_age(removable, b"ok", 40.0, now)
 
             def flaky_unlink(path: Path) -> None:
                 if path == locked:
                     raise PermissionError("file is locked")
                 path.unlink()
 
-            report = run_cleanup([root], CleanupOptions(30, False, now, brain_root=root, unlink_fn=flaky_unlink))
-            self.assertEqual(report.deleted_count, 1)
-            self.assertEqual(len(report.errors), 1)
-            self.assertEqual(report.errors[0][0], locked)
+            options = CleanupOptions(30, False, now, [attached_file], brain_root=root, unlink_fn=flaky_unlink)
+            report = run_cleanup([root], options)
+            self.assertEqual((report.deleted_count, [error[0] for error in report.errors]), (1, [locked]))
             self.assertTrue(locked.exists())
-            self.assertFalse(removable.exists())
+            self.assertFalse(temp_file.exists())
+            self.assertTrue(artifact_md.exists())
+            self.assertTrue(db_file.exists())
+            self.assertTrue(attached_file.exists())
 
     def test_cli_dry_run_json_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

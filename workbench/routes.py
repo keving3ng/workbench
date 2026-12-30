@@ -363,6 +363,7 @@ def review_queue(c: RouteContext) -> Response:
         {
             **c.store.review_page(c.query),
             'recently_auto_done': c.store.recently_auto_done(c.query.get('project_id')),
+            'closed_on_your_done': c.store.closed_on_kevins_done(c.query.get('project_id')),
             'review_load': c.store.review_load(),
         }
     )
@@ -777,6 +778,11 @@ def agent_close(c: RouteContext) -> Response:
     return ok(c.store.agent_close(c.params['id'], c.body(), c.actor, c.verified_agent, c.token))
 
 
+def reopen_hand_step(c: RouteContext) -> Response:
+    require(c.human_session, 'Only Kevin can reopen a ticket closed on his done this way', 403)
+    return ok(c.store.reopen_hand_step(c.params['id'], c.body(), c.actor))
+
+
 def agent_closes(c: RouteContext) -> Response:
     return ok(c.store.agent_closes(days_of(c.query)))
 
@@ -1021,6 +1027,7 @@ ROUTES = (
     route('POST', '/api/tasks/{id}/delivery', record_delivery),
     route('POST', '/api/tasks/{id}/reported-answer', report_answer),
     route('POST', '/api/tasks/{id}/agent-close', agent_close),
+    route('POST', '/api/tasks/{id}/reopen-hand-step', reopen_hand_step),
     route('GET', '/api/agent-closes', agent_closes),
     route('POST', '/api/live-releases', record_live_release),
     route('POST', '/api/live-releases/{id}/void', void_live_release),
