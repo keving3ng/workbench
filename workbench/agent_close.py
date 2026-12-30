@@ -9,8 +9,10 @@ from workbench.errors import require, require_choice, require_current_version, s
 from workbench.hand_step import (
     HAND_STEP_DONE,
     hand_step_problem,
-    recorded_steps,
+    history_problem,
     require_hand_step_answer,
+    spent_by_hand_step,
+    steps_words_for,
 )
 from workbench.kevin_hold import is_held, refuse_held_change
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
@@ -281,7 +283,7 @@ def hand_step_summary(record: dict) -> str:
 
 def hand_step_record(db: sqlite3.Connection, task: dict, data: dict) -> dict:
     key = task['id']
-    problem = hand_step_problem(task)
+    problem = hand_step_problem(task) or history_problem(db, key)
     require(not problem, f'{key} cannot close on a done from Kevin: {problem}', 403)
     require(data.get('proof') is None, 'hand_step_done takes no proof')
     require(data.get('answer_id') is not None, "hand_step_done needs answer_id: report Kevin's answer first")
@@ -289,11 +291,10 @@ def hand_step_record(db: sqlite3.Connection, task: dict, data: dict) -> dict:
     not_verified = required_text(data, 'not_verified', QUOTE_LIMIT)
     answer = reported_answer(db, key, data['answer_id'])
     require_hand_step_answer(db, task, answer, max(kevin_said_at(db, key), sent_back_at(db, key)))
-    reply = answer.get('in_reply_to')
     return {
         'outcome': HAND_STEP_DONE,
         'answer': answer,
-        'steps_words': answer.get('steps_words') or (reply and recorded_steps(db, key, reply)) or '',
+        'steps_words': steps_words_for(db, key, answer),
         'verified': verified,
         'not_verified': not_verified,
         'blocker': task['blocker'],
@@ -309,7 +310,7 @@ def standing_hand_step_close(db: sqlite3.Connection, task_id: str) -> dict | Non
     if record.get('outcome') != HAND_STEP_DONE:
         return None
     moved = db.execute(
-        "SELECT 1 FROM events WHERE task_id=? AND id>? AND json_valid(body) AND json_type(body,'$.status') IS NOT NULL",
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND kind='updated' AND json_type(body,'$.status') IS NOT NULL",
         (task_id, row['id']),
     ).fetchone()
     return None if moved else record
@@ -400,6 +401,11 @@ class AgentCloses:
         answer = None
         if data.get('answer_id') is not None:
             answer = reported_answer(db, key, data['answer_id'])
+        require(
+            not (answer and spent_by_hand_step(db, answer['message_id'])),
+            'That message already closed a step on a done and cannot be used again',
+            403,
+        )
         require(
             not (since or held or waits_on_kevin(task, parked_counts)) or bool(answer and answer['answer_id'] > since),
             f'{key} waits on Kevin or he sent it back: report_answer with what he said since, then close with its '

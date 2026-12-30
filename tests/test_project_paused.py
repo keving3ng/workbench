@@ -11,14 +11,12 @@ REASON = 'hiatus (Kevin, 2026-12-10)'
 class ProjectPausedBench124(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'paused.db')
         self.store.save_project({'id': 'live', 'name': 'Live'}, 'human')
         self.store.save_project({'id': 'idle', 'name': 'Idle'}, 'human')
         self.live = self.store.create_task({'project_id': 'live', 'title': 'Live work', 'status': 'ready'}, 'human')
         self.idle = self.store.create_task({'project_id': 'idle', 'title': 'Idle work', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def pause(self, **fields) -> dict:
         return self.store.save_project({'status': 'paused', 'status_reason': REASON, **fields}, 'human', 'idle')

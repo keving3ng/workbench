@@ -627,11 +627,14 @@ Kevin approved on 28 December 2026 that agents manage Workbench for him. A ticke
 
 When Kevin writes done in chat for a step only he can do, `claude-mac` reports it and closes the ticket with `agent_close`, `outcome: hand_step_done`. All of these must hold:
 
-- The ticket is blocked with resolution owner `user`, and either the blocker kind is `hands_on`, or it carries `human-step` or `human-only` and the blocker has no other kind.
-- It has no label containing `security`, none of `decision`, `design-choice`, `human-signoff`, `hold`, `on-hold`, and none starting `needs-kevin` or `held:`.
-- `answer_id` names a `report_answer` made on this ticket since the ticket last changed (its version is the same) and after anything Kevin said on it, and that chat message has not closed a ticket before.
-- Kevin's words contain `done` and no negation or question mark.
-- The words are tied to this step: `in_reply_to` equals a `steps_message_id` recorded on this ticket; or the words contain the ticket id; or the words are just `done`, `bare_done_only_ask` is true (the step request was the last thing asked in that chat and nothing else was asked since), `steps_message_id` and `steps_words` are recorded, and this is the only ticket Workbench sees that could close this way.
+- The ticket is blocked with resolution owner `user`, and either the blocker kind is `hands_on`, or it carries `human-step` or `human-only` and the blocker has no other kind. The blocker carries no `options`.
+- It has no label containing `security`, none of `decision`, `design-choice`, `human-signoff`, `human`, `privacy`, `money`, `player-data`, `access`, `sign-in`, `destructive`, `first-publish`, `product-direction`, `hold`, `on-hold`, and none starting `needs-kevin` or `held:`.
+- It never had such a label, another blocker kind or options, unless Kevin's signed-in change removed it.
+- `answer_id` names a `report_answer` made on this ticket since the ticket last changed (its version is the same) and after anything Kevin said on it.
+- A message that closed a step this way cannot close it again, nor close anything with `done` or `wont_do`.
+- Kevin's words are, in full, one of `done`, `all done`, `it's done`, `done <id>`, `<id> done`, `<id> is done` or `done with <id>` for this ticket, with an optional leading `yes` or `ok` and trailing `.` or `!`. Anything else is refused.
+- The words are tied to this step. They contain the ticket id; or `in_reply_to` equals a `steps_message_id` that an earlier `report_answer` on this ticket recorded with `steps_words`; or they meet the bare-done conditions: `bare_done_only_ask` is true (the step request was the last thing asked in that chat and nothing else was asked since), `steps_message_id` and `steps_words` are recorded, and no other ticket anywhere is an open step by hand (blocked on Kevin with kind `hands_on`, or unfinished with `human-step` or `human-only`).
+- An `in_reply_to` with no matching steps message is refused. Without the ticket id in the words, the steps message must not be recorded on another open ticket.
 - `verified` (what was checked afterwards and how) and `not_verified` (what could not be checked, or `nothing`) are given. No `proof`.
 - As for `done`: no unfinished dependency, unreviewed document, open question or subticket, and not research, proposal or Investigate work.
 

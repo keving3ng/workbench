@@ -9,10 +9,8 @@ from workbench.store import Store
 class OkrHistoryBench212(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db.sqlite')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_same_sample_time_is_replaced_and_reads_filter_by_metric_oldest_first(self) -> None:
         sample = {'metric': 'pickup_seconds_p50', 'sampled_at': '2026-12-18T07:00:00Z'}

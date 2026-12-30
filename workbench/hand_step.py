@@ -4,22 +4,34 @@ import sqlite3
 
 from workbench.blockers import QUESTION_KINDS
 from workbench.errors import require
-from workbench.statuses import AGENT_CLOSED
+from workbench.review_reasons import USER_OWNERS
+from workbench.statuses import AGENT_CLOSED, HUMAN_ACTOR, TERMINAL
 from workbench.verified_done import HELD_LABEL_PREFIX, HOLD_LABELS, label_keys, security_marked
 
 HAND_STEP_DONE = 'hand_step_done'
 HAND_STEP_KIND = 'hands_on'
 HAND_STEP_LABELS = frozenset({'human-step', 'human-only'})
-KEVIN_ONLY_LABELS = frozenset({'security', 'security-core', 'decision', 'design-choice', 'human-signoff'})
+KEVIN_ONLY_LABELS = frozenset({
+    'security', 'security-core', 'decision', 'design-choice', 'human-signoff', 'human', 'privacy', 'money',
+    'player-data', 'access', 'sign-in', 'destructive', 'first-publish', 'product-direction',
+})
 OTHER_KINDS = frozenset(QUESTION_KINDS) - {HAND_STEP_KIND}
 HELD_PREFIXES = ('held:', HELD_LABEL_PREFIX)
-SAYS_DONE = re.compile(r'\bdone\b', re.IGNORECASE)
-BARE_DONE = re.compile(r'done[\s.!,;:\u2026]*', re.IGNORECASE)
-NOT_A_YES = re.compile(
-    r'[?\uff1f]|n[\'\u2019]t\b|\b(not|no|never|cannot|cant|dont|didnt|doesnt|isnt|hasnt|havent|wont)\b',
-    re.IGNORECASE,
-)
+OPTIONS_MARK = 'options to choose from'
 ASK_WHICH_STEP = 'ask Kevin which step his done answers'
+
+
+def barred_labels(labels: list[str]) -> set[str]:
+    keys = label_keys(labels)
+    held = {key for key in keys if key.startswith(HELD_PREFIXES)}
+    return keys & (KEVIN_ONLY_LABELS | HOLD_LABELS) | security_marked(labels) | held
+
+
+def barred_marks(blocker: dict | None) -> set[str]:
+    resolution = (blocker or {}).get('resolution') or {}
+    kind = resolution.get('kind')
+    marks = {f'blocker kind {kind}'} if kind in OTHER_KINDS else set()
+    return marks | {OPTIONS_MARK} if resolution.get('options') else marks
 
 
 def hand_step_problem(task: dict) -> str:
@@ -28,53 +40,128 @@ def hand_step_problem(task: dict) -> str:
     resolution = (task['blocker'] or {}).get('resolution') or {}
     if resolution.get('owner') != 'user':
         return 'the blocker resolution owner is not user'
-    keys = label_keys(task['labels'])
-    barred = keys & (KEVIN_ONLY_LABELS | HOLD_LABELS) | security_marked(task['labels'])
-    barred |= {key for key in keys if key.startswith(HELD_PREFIXES)}
+    barred = barred_labels(task['labels'])
     if barred:
         return f"label {', '.join(sorted(barred))} keeps this ticket with Kevin"
-    kind = resolution.get('kind')
-    if kind in OTHER_KINDS:
-        return f'blocker kind {kind} is not a step done by hand'
-    if kind != HAND_STEP_KIND and not keys & HAND_STEP_LABELS:
+    marks = barred_marks(task['blocker'])
+    if marks:
+        return f"{', '.join(sorted(marks))} is not a step done by hand"
+    if resolution.get('kind') != HAND_STEP_KIND and not label_keys(task['labels']) & HAND_STEP_LABELS:
         return 'it has neither blocker kind hands_on nor a human-step or human-only label'
     return ''
 
 
-def open_hand_steps(db: sqlite3.Connection) -> list[str]:
-    rows = db.execute("SELECT id,status,labels,blocker FROM tasks WHERE status='blocked' ORDER BY id").fetchall()
-    tasks = [
-        {**dict(row), 'labels': json.loads(row['labels']), 'blocker': json.loads(row['blocker'] or 'null')}
-        for row in rows
-    ]
-    return [task['id'] for task in tasks if not hand_step_problem(task)]
+def recorded_states(db: sqlite3.Connection, task_id: str) -> list[tuple[str, dict]]:
+    rows = db.execute(
+        "SELECT actor,body FROM events WHERE task_id=? AND kind IN ('created','updated','release') "
+        'AND json_valid(body) ORDER BY id',
+        (task_id,),
+    ).fetchall()
+    states = [(row['actor'], json.loads(row['body'])) for row in rows]
+    return [(actor, body) for actor, body in states if isinstance(body, dict)]
+
+
+def history_problem(db: sqlite3.Connection, task_id: str) -> str:
+    present = {'labels': set(), 'blocker': set()}
+    pinned = set()
+    for actor, body in recorded_states(db, task_id):
+        for field, read in (('labels', barred_labels), ('blocker', barred_marks)):
+            if field not in body:
+                continue
+            now = read(body[field] or ([] if field == 'labels' else None))
+            if actor == HUMAN_ACTOR:
+                pinned -= present[field] - now
+            pinned |= now
+            present[field] = now
+    if not pinned:
+        return ''
+    return f"it once had {', '.join(sorted(pinned))}, and Kevin did not remove that himself"
+
+
+def is_hand_step_elsewhere(row: sqlite3.Row) -> bool:
+    if label_keys(json.loads(row['labels'])) & HAND_STEP_LABELS:
+        return True
+    resolution = (json.loads(row['blocker'] or 'null') or {}).get('resolution') or {}
+    on_kevin = row['status'] == 'blocked' and resolution.get('owner') in USER_OWNERS
+    return on_kevin and resolution.get('kind') == HAND_STEP_KIND
+
+
+def other_hand_steps(db: sqlite3.Connection, task_id: str) -> bool:
+    rows = db.execute(
+        'SELECT status,labels,blocker FROM tasks WHERE id!=? AND status NOT IN (?,?)', (task_id, *TERMINAL),
+    )
+    return any(is_hand_step_elsewhere(row) for row in rows)
 
 
 def names_ticket(words: str, task_id: str) -> bool:
     return re.search(rf'(?<![\w-]){re.escape(task_id)}(?![\w-])', words, re.IGNORECASE) is not None
 
 
-def recorded_steps(db: sqlite3.Connection, task_id: str, message_id: str) -> str | None:
+def says_done(words: str, task_id: str) -> bool:
+    key = re.escape(task_id)
+    claim = rf'(done|all done|it[\'\u2019]s done|done {key}|{key} done|{key} is done|done with {key})'
+    return re.fullmatch(rf'((yes|ok)([,.!]\s*|\s+))?{claim}[.!]*', words, re.IGNORECASE) is not None
+
+
+def recorded_steps(db: sqlite3.Connection, task_id: str, message_id: str, before: int) -> str:
     row = db.execute(
-        "SELECT json_extract(body,'$.steps_words') AS words FROM events WHERE task_id=? AND kind='answer_reported' "
-        "AND json_extract(body,'$.steps_message_id')=? ORDER BY words IS NULL, id DESC LIMIT 1",
-        (task_id, message_id),
+        "SELECT json_extract(body,'$.steps_words') FROM events WHERE task_id=? AND kind='answer_reported' "
+        "AND id<? AND json_extract(body,'$.steps_message_id')=? AND json_extract(body,'$.steps_words') IS NOT NULL "
+        'ORDER BY id DESC LIMIT 1',
+        (task_id, before, message_id),
     ).fetchone()
-    return None if row is None else row['words'] or ''
+    return row[0] if row else ''
 
 
-def tied_to_step(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
+def steps_given_elsewhere(db: sqlite3.Connection, task_id: str, message_id: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM events e JOIN tasks t ON t.id=e.task_id WHERE e.kind='answer_reported' AND e.task_id!=? "
+        "AND t.status NOT IN (?,?) AND json_extract(e.body,'$.steps_message_id')=?",
+        (task_id, *TERMINAL, message_id),
+    ).fetchone()
+    return row is not None
+
+
+def steps_words_for(db: sqlite3.Connection, task_id: str, answer: dict) -> str:
     reply = answer.get('in_reply_to')
-    if reply and recorded_steps(db, task_id, reply) is not None:
-        return True
-    if names_ticket(answer['words'], task_id):
-        return True
+    if not reply:
+        return answer.get('steps_words', '')
+    earlier = recorded_steps(db, task_id, reply, answer['answer_id'])
+    if earlier:
+        return earlier
+    return answer.get('steps_words', '') if answer.get('steps_message_id') == reply else ''
+
+
+def only_ask(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
     attested = (
         answer.get('bare_done_only_ask') is True
         and answer.get('steps_message_id')
         and answer.get('steps_words')
     )
-    return bool(attested and BARE_DONE.fullmatch(answer['words']) and open_hand_steps(db) == [task_id])
+    return bool(attested) and not other_hand_steps(db, task_id)
+
+
+def tied_to_step(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
+    reply = answer.get('in_reply_to')
+    if reply and not steps_words_for(db, task_id, answer):
+        return False
+    if names_ticket(answer['words'], task_id):
+        return True
+    message_id = reply or answer.get('steps_message_id')
+    if not message_id or steps_given_elsewhere(db, task_id, message_id):
+        return False
+    if reply and recorded_steps(db, task_id, reply, answer['answer_id']):
+        return True
+    return only_ask(db, task_id, answer)
+
+
+def spent_by_hand_step(db: sqlite3.Connection, message_id: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM events WHERE kind=? AND json_extract(body,'$.outcome')=? "
+        "AND json_extract(body,'$.answer.message_id')=?",
+        (AGENT_CLOSED, HAND_STEP_DONE, message_id),
+    ).fetchone()
+    return row is not None
 
 
 def answer_spent(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
@@ -98,7 +185,7 @@ def require_hand_step_answer(db: sqlite3.Connection, task: dict, answer: dict, k
             ASK_WHICH_STEP)
     words = answer['words']
     require(
-        SAYS_DONE.search(words) is not None and NOT_A_YES.search(words) is None,
+        says_done(words, key),
         "Kevin's words do not say the step is done",
         403,
         ASK_WHICH_STEP,

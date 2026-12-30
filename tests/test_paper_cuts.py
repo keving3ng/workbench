@@ -13,12 +13,10 @@ SCHEDULE = {'project_id': 'app', 'title': 'Nightly', 'recurrence': {'kind': 'int
 class PaperCutsBench120(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.store = Store(self.root / 'cuts.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def test_bench_120_claim_cache_writers_keep_each_others_tokens(self) -> None:
         path = self.root / 'claims' / 'agent.json'

@@ -54,13 +54,14 @@ class RetentionPolicyTests(unittest.TestCase):
             db_file = conv / "scratch" / "workbench.db"
             attached_file = conv / "scratch" / "keep-attachment.txt"
             temp_file = conv / "build.tmp"
-            locked = conv / "scratch" / "locked.log"
+            locked, later = conv / "scratch" / "locked.log", conv / "scratch" / "stale.log"
 
             self._write_with_age(artifact_md, b"important", 90.0, now)
             self._write_with_age(db_file, b"sqlite", 90.0, now)
             self._write_with_age(attached_file, b"keep", 90.0, now)
             self._write_with_age(temp_file, b"12345", 35.0, now)
             self._write_with_age(locked, b"lock", 40.0, now)
+            self._write_with_age(later, b"old", 40.0, now)
 
             def flaky_unlink(path: Path) -> None:
                 if path == locked:
@@ -69,9 +70,9 @@ class RetentionPolicyTests(unittest.TestCase):
 
             options = CleanupOptions(30, False, now, [attached_file], brain_root=root, unlink_fn=flaky_unlink)
             report = run_cleanup([root], options)
-            self.assertEqual((report.deleted_count, [error[0] for error in report.errors]), (1, [locked]))
+            self.assertEqual((report.deleted_count, [error[0] for error in report.errors]), (2, [locked]))
             self.assertTrue(locked.exists())
-            self.assertFalse(temp_file.exists())
+            self.assertFalse(temp_file.exists() or later.exists())
             self.assertTrue(artifact_md.exists())
             self.assertTrue(db_file.exists())
             self.assertTrue(attached_file.exists())

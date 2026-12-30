@@ -9,11 +9,9 @@ from workbench.store import Problem, Store
 class KevinHoldEnforcement(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def held(self, **data) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', **data}, 'human')

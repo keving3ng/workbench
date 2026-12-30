@@ -11,11 +11,9 @@ RECEIPT = {'commit_sha': 'abc1234def', 'branch': 'main', 'release_id': 'rel-9', 
 class ProbablyFinishedBench159(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def task(self, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')
