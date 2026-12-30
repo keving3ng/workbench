@@ -15,6 +15,7 @@
     ['running', 'Running'],
     ['blocked', 'Blocked'],
     ['waiting_on_dependencies', 'Waiting on other tickets'],
+    ['awaiting_release', 'Waiting for a release'],
     ['unknown', 'Unclear'],
     ['done', 'Done'],
     ['cancelled', 'Cancelled']
@@ -100,6 +101,7 @@
 
   function idleStepText(m) {
     if (!m.summary) return 'Next step unavailable.';
+    if (m.summary.states?.awaiting_release) return 'Finished work here is waiting for a release.';
     if (m.summary.open) return 'Nothing you can act on yet.';
     const closed = ['done', 'cancelled'].includes(m.status);
     if (!(m.tasks || []).length && !closed) return 'Add a first ticket to start this milestone.';

@@ -44,9 +44,11 @@ from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
     COMMIT_PATTERN,
+    PREREQUISITE_CAUSES,
     only_time_would_retry,
     validate_blocker,
     wait_warnings,
+    waits_only_for_release,
     with_wait_author,
 )
 from workbench.boardroom import (
@@ -474,6 +476,7 @@ TASK_LIST_FIELDS = (
     'completed_at',
     'blocked_by',
     'dependencies_resolved',
+    'waits_for_release',
     'blocker',
     'cancellation',
     'waiting',
@@ -2250,6 +2253,7 @@ e.kind='completed_at_unknown')""").fetchall():
             item['depends_on'] = [r['depends_on'] for r in edges]
             item['blocked_by'] = [r['depends_on'] for r in edges if r['unfinished']]
             item['dependencies_resolved'] = item['status'] == 'blocked' and bool(edges) and not item['blocked_by']
+            item['waits_for_release'] = waits_only_for_release(item['status'], item['blocker'], item['kevin_hold'])
             item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > now)
         if lean or not items:
             return items
@@ -2517,7 +2521,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def list_rows(self, db: sqlite3.Connection, ids: list[str]) -> list[dict]:
         wanted = json.dumps(ids)
         present = {r[1] for r in db.execute('PRAGMA table_info(tasks)')}
-        columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS) if c in present)
+        columns = ','.join(c for c in (*TASK_SUMMARY_FIELDS, *TASK_LIST_FIELDS, 'kevin_hold') if c in present)
         rows = {r['id']: dict(r) for r in db.execute(
             f'SELECT {columns} FROM tasks WHERE id IN (SELECT value FROM json_each(?))', (wanted,))}
         depends, blocked = {key: [] for key in ids}, {key: [] for key in ids}
@@ -2556,6 +2560,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             done = progress(subtree[key]) if children else None
             task['subtask_progress'] = {'done': done['done'], 'work_items': done['work_items']} if done else None
             blocker = task['blocker']
+            task['waits_for_release'] = waits_only_for_release(task['status'], blocker, task.pop('kevin_hold', None))
             if blocker:
                 resolution = blocker.get('resolution') or {}
                 extra = {k: blocker[k] for k in ('check_after', 'keeps_coming_back') if blocker.get(k)}
@@ -2748,7 +2753,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if owner not in ('agent', 'dependency_owner') or (owner == 'agent' and blocker.get('check_after')):
             return
         dep = self.task(db, named)
-        never_ends = dep['status'] == 'done' or (dep['status'] == 'cancelled' and blocker['cause'] == 'dependency')
+        waits_to_finish = blocker['cause'] in PREREQUISITE_CAUSES
+        never_ends = dep['status'] == 'done' or (dep['status'] == 'cancelled' and waits_to_finish)
         require(not never_ends,
                 f"Cannot block {key} on {dep['id']}: it is already {dep['status']}, so nothing would end the wait. "
                 'Continue the work, or name what is still open.', 409)
@@ -4020,7 +4026,9 @@ ORDER BY e.id DESC LIMIT ?""",
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
             owner=(blocker or {}).get('resolution',{}).get('owner')
-            if not blocker or owner in USER_OWNERS or (blocker['cause']!='dependency' and not named):
+            if not blocker or owner in USER_OWNERS:
+                continue
+            if blocker['cause'] not in PREREQUISITE_CAUSES and not named:
                 continue
             if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, row['id'], blocker):
                 continue

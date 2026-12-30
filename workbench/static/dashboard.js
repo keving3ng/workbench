@@ -208,9 +208,10 @@
     const scope = projectId ? `project=${encodeURIComponent(projectId)}&amp;` : '';
     const counts = wip.counts || {};
     const owners = wip.blocked_by_owner || {};
+    const shipping = owners.release ? ` · ${owners.release} waiting for a release` : '';
     const tiles = WIP.map(([state, label]) => {
       const extra = state === 'blocked' && counts.blocked
-        ? `<span class="dash-tile-sub">${owners.user || 0} on you · ${owners.agent || 0} on agents · ${owners.other || 0} other</span>`
+        ? `<span class="dash-tile-sub">${owners.user || 0} on you · ${owners.agent || 0} on agents · ${owners.other || 0} other${shipping}</span>`
         : '';
       return `<a class="dash-tile" href="/?${scope}status=${state}" data-state="${state}"><span class="dash-tile-label">${label}</span>` +
         `<span class="dash-tile-value">${counts[state] || 0}</span>${extra}</a>`;
@@ -423,7 +424,8 @@
   }
 
   function leftOut(left) {
-    const waiting = [left.person ? `${left.person} waiting on you` : '', left.date ? `${left.date} waiting for a later date` : '']
+    const waiting = [left.person ? `${left.person} waiting on you` : '', left.date ? `${left.date} waiting for a later date` : '',
+      left.release ? `${left.release} waiting for a release` : '']
       .filter(Boolean);
     const parts = [
       left.p3 ? `Left out of every queue: ${plural(left.p3, 'P3 ticket')} (wanted, not now).` : '',

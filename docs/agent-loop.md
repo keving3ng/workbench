@@ -184,7 +184,7 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
 5. Record the result with concrete evidence: changed scope, checks, commit, and
    any release IDs. Leave the work through one of four exits (BENCH-145):
    - **done**: acceptance criteria met, result with the Proof block.
-   - **blocked, owner agent**: merged but not live yet (cause `dependency`),
+   - **blocked, owner agent**: merged but not live yet (cause `release`),
      or stay `in_progress` until the release lands.
    - **blocked, owner user**: Kevin's hands are needed; `user_action` gives
      the exact commands and click paths as numbered steps. It appears in his

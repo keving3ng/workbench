@@ -88,6 +88,7 @@
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,
+        "waits_for_release": false,
         "work_category": null,
         "work_type": "planned"
       },
@@ -210,6 +211,7 @@
         "updated_by": "agent-two",
         "version": 3,
         "waiting": null,
+        "waits_for_release": false,
         "work_category": null,
         "work_type": "planned"
       },
@@ -311,6 +313,7 @@
         "updated_by": "agent-one",
         "version": 3,
         "waiting": null,
+        "waits_for_release": false,
         "work_category": null,
         "work_type": "planned"
       }

@@ -103,7 +103,8 @@ class BlockExpiryBench157(unittest.TestCase):
             ('stale', 'blocked'), ('retry_changed_evidence', 'ready')])
 
     def test_bench_328_wait_only_time_would_retry_stays_blocked(self) -> None:
-        cases = [{}, {'cause': 'dependency'}, {'cause': 'dependency', 'check_after': 1.0}, {'cause': 'dependency'}]
+        cases = [{}, {'cause': 'dependency'}, {'cause': 'release'}, {'cause': 'dependency', 'check_after': 1.0},
+                 {'cause': 'dependency'}]
         *_, linked = keys = [self.blocked(**fields)['id'] for fields in cases]
         prior = self.blocked(owner='user')['id']
         self.store.update_task(linked, {'version': 1, 'depends_on': [prior]}, 'agent', '')
@@ -112,9 +113,10 @@ class BlockExpiryBench157(unittest.TestCase):
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
         self.store.expire_blocks(time.time() + 2 * DAY)
-        self.assertEqual([self.store.detail(key)['status'] for key in keys], ['blocked', 'blocked', 'ready', 'ready'])
+        self.assertEqual([self.store.detail(key)['status'] for key in keys],
+                         [*['blocked'] * 3, 'ready', 'ready'])
         swept = self.store.expire_blocks(time.time() + 10 * DAY)
-        self.assertEqual([item['result'] for item in swept], ['retry_after_hold'] * 2)
+        self.assertEqual([item['result'] for item in swept], ['retry_after_hold'] * 3)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
         for days in (20, 30):
             self.assertEqual(self.store.expire_blocks(time.time() + days * DAY)[0]['result'], 'stale')
@@ -137,7 +139,7 @@ class BlockExpiryBench157(unittest.TestCase):
 
     def test_bullpen_583_only_the_release_job_closes_a_confirmed_ticket_while_kevin_has_said_nothing(self) -> None:
         asked = dict(title='Work', description='', acceptance='', work_type='planned', labels=[])
-        ids = [self.blocked(cause='dependency')['id'] for _ in range(11)]
+        ids = [self.blocked(cause=('release', 'dependency')[number % 2])['id'] for number in range(11)]
         proof = MERGED_WAIT_PROOF.format(commit='abc1234')
         merged = {**LIVE_WAIT['condition'], 'kind': 'finished_live', 'proof': proof,
                   'open_check': True, 'set_with_authority': True}

@@ -37,13 +37,8 @@ class TaskListTotalsBench117(unittest.TestCase):
     def test_list_response_reports_total_and_next_offset(self) -> None:
         for offset, expected_next in ((0, PAGE), (PAGE, None)):
             with self.subTest(offset=offset):
-                context = RouteContext(
-                    store=self.store,
-                    actor='agent',
-                    query={'status': 'active', 'offset': str(offset)},
-                    read_body=dict,
-                    has_body=lambda: False,
-                )
+                context = RouteContext(store=self.store, actor='agent',
+                    query={'status': 'active', 'offset': str(offset)}, read_body=dict, has_body=lambda: False)
                 body = list_tasks(context).data
                 self.assertEqual(body['total'], ACTIVE_COUNT + 1)
                 self.assertEqual(body['next_offset'], expected_next)
@@ -63,8 +58,7 @@ class StatementCountBench306(unittest.TestCase):
                 store.create_task({**shared, 'title': title, **extra}, 'human')['id']
                 for title, extra in (
                     ('Parent', {'status': 'ready'}), ('First', {'status': 'done', 'result': 'Shipped'}),
-                    ('Waiting', {'status': 'blocked', 'blocker': blocker}), ('Review', {'status': 'ready'}),
-                )
+                    ('Waiting', {'status': 'blocked', 'blocker': blocker}), ('Review', {'status': 'ready'}))
             )
             child = {'project_id': 'app', 'title': 'Child', 'parent_id': parent, 'depends_on': [prerequisite]}
             store.create_task(child, 'human')
@@ -91,8 +85,7 @@ class StatementCountBench306(unittest.TestCase):
                 self.add_rows(store, milestone, copies)
                 counts.append({name: len(test_http.traced(store, handler, RouteContext(
                     store=store, actor='agent', query=query, read_body=dict, has_body=lambda: False,
-                    params={'id': milestone},
-                ))) for name, (handler, query) in routes.items()})
+                    params={'id': milestone}))) for name, (handler, query) in routes.items()})
         for name in routes:
             with self.subTest(route=name):
                 self.assertEqual(counts[0][name], counts[1][name])

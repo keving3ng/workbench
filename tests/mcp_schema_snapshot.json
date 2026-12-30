@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 57,
+  "mcp_schema_version": 58,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
@@ -199,6 +199,7 @@
                       "verification",
                       "missing_information",
                       "resource",
+                      "release",
                       "custom"
                     ],
                     "type": "string"
@@ -992,6 +993,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"
@@ -1932,6 +1934,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"
@@ -2902,6 +2905,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"

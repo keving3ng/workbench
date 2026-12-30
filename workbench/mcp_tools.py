@@ -36,6 +36,7 @@ BLOCKER = {
                 'verification',
                 'missing_information',
                 'resource',
+                'release',
                 'custom',
             ],
         },

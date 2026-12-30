@@ -159,14 +159,15 @@ class BurndownBench153(unittest.TestCase):
                  {'status': 'blocked', 'priority': 3, 'complexity': 9, 'blocker': person},
                  {'status': 'blocked', 'priority': 2, 'complexity': 2, 'blocker': person},
                  {'status': 'blocked', 'priority': 1, 'complexity': 2, 'blocker': later},
-                 {'status': 'blocked', 'priority': 2, 'complexity': 2, 'blocker': {'cause': 'dependency'}})
+                 {'status': 'blocked', 'priority': 2, 'complexity': 2, 'blocker': {'cause': 'dependency'}},
+                 {'status': 'blocked', 'blocker': {'cause': 'release', 'resolution': {'owner': 'agent'}}})
         with self.store.transaction() as db:
             db.execute("UPDATE tasks SET created_at=? WHERE status!='done'", (LOCAL_MIDNIGHT - 40 * DAY,))
         data = self.build()
         sizes = {key: (q['tickets'], q['points']) for key, q in data['queues'].items()}
         self.assertEqual(sizes, {'urgent': (2, 4.0), 'ready': (3, 8.0), 'blocked': (3, 6.0), 'blocked_user': (1, 2.0),
                                  'blocked_other': (2, 4.0), 'all': (4, 10.0)})
-        self.assertEqual(data['left_out'], {'p3': 2, 'person': 1, 'date': 1})
+        self.assertEqual(data['left_out'], {'p3': 2, 'person': 1, 'date': 1, 'release': 1})
         self.assertEqual([data['queues'][k]['days'] for k in ('urgent', 'ready', 'all')], [2, 4, 5])
 
     def test_bench_164_replay_scores_each_past_day_against_what_happened(self) -> None:

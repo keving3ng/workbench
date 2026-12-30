@@ -1529,6 +1529,7 @@ const blockerCauseNames={
   verification:'Verification',
   missing_information:'Missing information',
   resource:'Resource constraint',
+  release:'Waiting for a release',
   custom:'Custom blocker',
   unspecified:'Unspecified blocker'
 };

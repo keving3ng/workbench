@@ -15,15 +15,8 @@ def reopen_with_backfill(path: Path, enabled: str = '1') -> Store:
 
 
 def blocker(cause: str, task_id: str = '') -> dict:
-    return {
-        'cause': cause,
-        'reason': 'Waiting',
-        'resolution': {
-            'owner': 'dependency_owner' if cause == 'dependency' else 'user',
-            'action': 'Wait',
-            'task_id': task_id,
-        },
-    }
+    owner = 'dependency_owner' if cause in ('dependency', 'release') else 'user'
+    return {'cause': cause, 'reason': 'Waiting', 'resolution': {'owner': owner, 'action': 'Wait', 'task_id': task_id}}
 
 
 class DependencyReleaseBench118(unittest.TestCase):
@@ -47,29 +40,28 @@ class DependencyReleaseBench118(unittest.TestCase):
         return self.store.update_task(task['id'], data, 'human', '')
 
     def test_last_dependency_done_moves_dependency_blocked_task_to_ready(self) -> None:
-        waiting = self.waiting('dependency', [self.first['id'], self.second['id']])
+        both = [self.first['id'], self.second['id']]
+        waits = [self.waiting(cause, both)['id'] for cause in ('dependency', 'release')]
         self.finish(self.first)
-        self.assertEqual(self.store.detail(waiting['id'])['status'], 'blocked')
+        self.assertEqual([self.store.detail(key)['status'] for key in waits], ['blocked'] * 2)
         self.finish(self.second)
-        released = self.store.detail(waiting['id'])
-        self.assertEqual((released['status'], released['blocker']), ('ready', None))
-        trigger = [e for e in released['events'] if e['kind'] == 'dependencies_released'][-1]
-        self.assertIn(self.second['id'], trigger['body'])
+        for released in map(self.store.detail, waits):
+            self.assertEqual((released['status'], released['blocker']), ('ready', None), 'BENCH-441: release waits too')
+            trigger = [e for e in released['events'] if e['kind'] == 'dependencies_released'][-1]
+            self.assertIn(self.second['id'], trigger['body'])
 
     def refuse_claim(self, task: dict, cause: str, task_id: str) -> dict:
         claim = self.store.claim({}, 'agent', task['id'])
         return self.store.claim(
             {'to_status': 'blocked', 'blocker': blocker(cause, task_id)}, 'agent', task['id'], claim['claim_token'],
-            'release',
-        )
+            'release')
 
     def test_bench_156_refused_claim_records_dependency_once_and_finishing_it_readies(self) -> None:
         self.refuse_claim(self.second, 'dependency', self.first['id'])
         current = self.store.detail(self.second['id'])
         self.store.update_task(
             self.second['id'], {'version': current['version'], 'blocker': blocker('dependency', self.first['id'])},
-            'agent', '',
-        )
+            'agent', '')
         blocked = self.store.detail(self.second['id'])
         self.assertEqual(blocked['depends_on'], [self.first['id']])
         self.assertEqual(len([e for e in blocked['events'] if e['kind'] == 'dependency_added']), 1)
@@ -127,11 +119,9 @@ class DependencyReleaseBench118(unittest.TestCase):
                 self.assertIn('dependency_backfill_skipped', [e['kind'] for e in detail['events']])
 
     def wait_on(self, task_id: str, store: Store | None = None) -> dict:
-        return (store or self.store).create_task({
-            'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
+        return (store or self.store).create_task({'project_id': 'app', 'title': 'Waiting', 'status': 'blocked',
             'blocker': {'cause': 'external_system', 'reason': 'Waiting', 'resolution': {
-                'owner': 'agent', 'action': 'Wait', 'task_id': task_id}},
-        }, 'agent')
+                'owner': 'agent', 'action': 'Wait', 'task_id': task_id}}}, 'agent')
 
     def cancel_as(self, task: dict, resolution: str, reason: str) -> None:
         version = self.store.detail(task['id'])['version']
@@ -193,9 +183,14 @@ class DependencyReleaseBench118(unittest.TestCase):
                       lambda: self.store.update_task(running, change, 'agent', claim['claim_token'])):
             with self.assertRaisesRegex(Problem, 'already done'):
                 route()
+        self.cancel_as(self.second, 'wont_do', 'Dropped')
+        for cause in ('dependency', 'release'):
+            with self.subTest(bench_441=cause), self.assertRaisesRegex(Problem, 'already cancelled'):
+                self.make('Late', status='blocked', blocker=blocker(cause, self.second['id']))
 
     def test_user_input_block_stays_blocked_but_is_flagged(self) -> None:
-        kevins = [('user_input', 'user', ''), ('dependency', 'user', ''), ('dependency', 'shared', 'Go')]
+        kevins = [('user_input', 'user', ''), ('dependency', 'user', ''), ('dependency', 'shared', 'Go'),
+                  ('release', 'user', ''), ('release', 'shared', 'Go')]
         waits = [self.make('Wait', status='blocked', depends_on=[self.first['id']], blocker={**blocker(cause),
                  'resolution': {'owner': who, 'action': 'Act', 'user_action': go}})['id'] for cause, who, go in kevins]
         self.refuse_claim(self.second, 'user_input', self.first['id'])
@@ -214,8 +209,7 @@ class DependencyReleaseBench118(unittest.TestCase):
             self.store.claim({}, 'agent', dependant['id'])
         self.assertEqual((raised.exception.status, raised.exception.code), (409, 'unfinished_dependencies'))
         self.assertEqual(raised.exception.details['blocking'], [
-            {'id': self.first['id'], 'status': 'ready'}, {'id': busy['id'], 'status': 'in_progress'},
-        ])
+            {'id': self.first['id'], 'status': 'ready'}, {'id': busy['id'], 'status': 'in_progress'}])
         waiting = self.waiting('user_input', [self.second['id']])
         self.finish(self.second)
         with self.assertRaises(Problem) as raised:

@@ -79,6 +79,22 @@ class Blockers(unittest.TestCase):
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
         self.assertEqual(self.store.listing({}),[])
+    def test_bench_441_only_a_wait_for_a_release_alone_is_marked_in_lists_and_details(self) -> None:
+        ships,live={'action':'ships with next self-deploy'},{'kind':'commit_live','project':'app','commit':'abc1234'}
+        cases=[(self.blocker('release'),'',True),(self.blocker('dependency',**ships),'',True),
+               (self.blocker(condition=live),'',True),(self.blocker('dependency'),'',False),
+               (self.blocker(condition={'kind':'hold_cleared','label':'hold'}),'',False),
+               (self.blocker('release','user',**ships),'',False),
+               (self.blocker('release','shared',user_action='Tap'),'',False),
+               (self.blocker('release'),"blocker=json_set(blocker,'$.keeps_coming_back',json('true'))",False),
+               (self.blocker('release'),"kevin_hold='{\"placed_by\":\"bullpen\"}'",False)]
+        for wait,stored,marked in cases:
+            with self.subTest(wait['cause'],resolution=wait['resolution'],stored=stored):
+                key=self.task(blocker=wait)['id']
+                with self.store.transaction() as db:
+                    db.execute(f"UPDATE tasks SET {stored or 'version=version'} WHERE id=?",(key,))
+                row=next(task for task in self.store.listing({'view':'list'}) if task['id']==key)
+                self.assertEqual((self.store.detail(key)['waits_for_release'],row['waits_for_release']),(marked,)*2)
     @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')

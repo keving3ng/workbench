@@ -4,11 +4,8 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
-BLOCKER = {
-    'cause': 'user_input',
-    'reason': 'Needs Kevin to pick a design',
-    'resolution': {'owner': 'user', 'action': 'Choose option A or B'},
-}
+BLOCKER = {'cause': 'user_input', 'reason': 'Needs Kevin to pick a design',
+    'resolution': {'owner': 'user', 'action': 'Choose option A or B'}}
 
 
 class ReleaseHandoffBench78(unittest.TestCase):
@@ -35,9 +32,7 @@ class ReleaseHandoffBench78(unittest.TestCase):
             self.store.claim({'project_id': 'app'}, 'other')
 
     def test_bench_295_blocker_and_to_status_blocked_need_each_other(self) -> None:
-        cases = (
-            ({'to_status': 'blocked'}, 'blocker'),
-            ({'blocker': BLOCKER}, 'to_status=blocked'),
+        cases = (({'to_status': 'blocked'}, 'blocker'), ({'blocker': BLOCKER}, 'to_status=blocked'),
             ({'to_status': 'ready', 'blocker': BLOCKER}, 'to_status=blocked'),
             ({'to_status': 'review'}, 'ready, blocked'),
         )

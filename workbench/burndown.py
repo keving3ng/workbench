@@ -1,5 +1,4 @@
 import functools
-import json
 import math
 import random
 import sqlite3
@@ -12,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, count, islice, repeat
 from operator import attrgetter, itemgetter, mul
 
+from workbench.blockers import stored_blocker, waits_only_for_release
 from workbench.dashboard import CLAIM_KINDS, DAY, blocked_owner, day_index, day_label
 
 HISTORY_DAYS = 42
@@ -74,6 +74,7 @@ class Ticket:
     usage: float | None = None
     created_day: int = 0
     done_day: int | None = None
+    kevin_hold: str | None = None
 
 
 @dataclass
@@ -202,11 +203,13 @@ def load(db: sqlite3.Connection, project_id: str | None, clock: 'Clock') -> Fact
     clause, params = ('AND t.project_id=?', (project_id,)) if project_id else ('', ())
     rows = db.execute(
         f"""SELECT t.id, t.project_id, t.title, t.status, t.complexity, t.created_at, t.completed_at, t.blocker,
-            coalesce(p.status, 'active') = 'active' OR t.project_id = ? AS active, t.priority, t.work_type
+            coalesce(p.status, 'active') = 'active' OR t.project_id = ? AS active, t.priority, t.work_type,
+            t.kevin_hold
             FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE 1=1 {clause}""",
         (project_id, *params),
     ).fetchall()
-    tickets = {row[0]: Ticket(*row[:8], active=bool(row[8]), priority=row[9], work_type=row[10]) for row in rows}
+    tickets = {row[0]: Ticket(*row[:8], active=bool(row[8]), priority=row[9], work_type=row[10],
+                              kevin_hold=row[11]) for row in rows}
     attach_claims(db, tickets)
     attach_usage(db, tickets)
     retroactive = task_ids_with(db, "SELECT task_id FROM events WHERE kind='completed_retroactively'")
@@ -462,11 +465,10 @@ def waiting(ticket: Ticket, now: float) -> str | None:
         return None
     if blocked_owner(ticket.blocker) == 'user':
         return 'person'
-    try:
-        data = json.loads(ticket.blocker) if ticket.blocker else {}
-    except ValueError:
-        data = {}
-    check = data.get('check_after') if isinstance(data, dict) else None
+    blocker = stored_blocker(ticket.blocker)
+    if waits_only_for_release(ticket.status, blocker, ticket.kevin_hold):
+        return 'release'
+    check = (blocker or {}).get('check_after')
     return 'date' if isinstance(check, int | float) and check > now else None
 
 
@@ -476,12 +478,16 @@ def startable(ticket: Ticket, now: float) -> bool:
 
 def queues(facts: Facts, now: float) -> tuple[dict[str, Queue], dict[str, int]]:
     found = {key: Queue() for key in QUEUE_CLASSES}
-    left = {'p3': 0, 'person': 0, 'date': 0}
+    left = {'p3': 0, 'person': 0, 'date': 0, 'release': 0}
     for ticket in facts.tickets:
         if not ticket.active or ticket.status not in ('ready', 'blocked') or not ticket.counted:
             continue
         if ticket.priority not in WANTED:
             left['p3'] += 1
+            continue
+        wait = waiting(ticket, now)
+        if wait == 'release':
+            left['release'] += 1
             continue
         if ticket.status == 'ready':
             found['ready'].add(ticket)
@@ -490,7 +496,6 @@ def queues(facts: Facts, now: float) -> tuple[dict[str, Queue], dict[str, int]]:
         else:
             found['blocked'].add(ticket)
             found['blocked_user' if blocked_owner(ticket.blocker) == 'user' else 'blocked_other'].add(ticket)
-        wait = waiting(ticket, now)
         if wait:
             left[wait] += 1
         else:

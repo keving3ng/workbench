@@ -5,15 +5,16 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from workbench import preflight
+from workbench.blockers import waits_only_for_release
 from workbench.dispatch_hold import EXPEDITED_PRIORITY, is_holding
 from workbench.review_reasons import REVIEW_REASONS, USER_OWNERS
 from workbench.statuses import NEEDS_SPEC, STATES, TERMINAL
 
 STATE_ORDER = ('running', 'executable', 'stale_evidence', 'omitted', 'unsupported', 'waiting_on_dependencies',
-               'blocked', 'awaiting_human', 'unknown')
+               'blocked', 'awaiting_release', 'awaiting_human', 'unknown')
 DEFAULT_PRIORITY = 2
 TASK_COLUMNS = ('id', 'parent_id', 'milestone_id', 'title', 'status', 'project_id', 'priority', 'claim_until',
-                'blocker', 'review_reason', 'updated_at')
+                'blocker', 'kevin_hold', 'review_reason', 'updated_at')
 ACTION_ORDER = ('decide', 'act', 'break_cycle', 'resolve_external', 'start', 'clear_preflight', 'unblock',
                 'lift_hold', 'spec', 'resume_project', 'start_by_hand', 'confirm', 'check')
 ACTION_OWNER = {'decide': 'kevin', 'act': 'kevin', 'lift_hold': 'kevin', 'resume_project': 'kevin',
@@ -131,6 +132,7 @@ def flags_of(snap: Snapshot, task: dict, wait: tuple[set[str], set[str]], member
     status = task['status']
     owner = resolution_of(task).get('owner')
     claimed = bool(task['claim_until'] and task['claim_until'] > snap.now)
+    shipping = waits_only_for_release(status, blocker_of(task), task['kevin_hold']) and not waits
     candidates = {
         'claimed': claimed,
         'stale_claim': status in ('in_progress', 'waiting_for_results') and not claimed,
@@ -139,7 +141,8 @@ def flags_of(snap: Snapshot, task: dict, wait: tuple[set[str], set[str]], member
         'decision': status == 'review' and task['review_reason'] in REVIEW_REASONS,
         'review_without_reason': status == 'review' and task['review_reason'] not in REVIEW_REASONS,
         'user_action': status == 'blocked' and owner in USER_OWNERS,
-        'blocker': status == 'blocked' and owner not in USER_OWNERS and not waits,
+        'blocker': status == 'blocked' and owner not in USER_OWNERS and not waits and not shipping,
+        'release_wait': shipping,
         'dependencies': bool(waits & members),
         'external_dependency': bool(waits - members),
         'missing_dependency': bool(missing),
@@ -169,6 +172,8 @@ def state_of(flags: list[str]) -> str:
         return 'unknown'
     if has('dispatch_hold') or has('project_paused') or has('needs_spec') or has('blocker'):
         return 'blocked'
+    if has('release_wait'):
+        return 'awaiting_release'
     return 'executable' if has('ready') else 'unknown'
 
 

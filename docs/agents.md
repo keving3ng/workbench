@@ -88,7 +88,7 @@ Use actual returned IDs. `parent_id` and `milestone_id` accept an ID or null; nu
 
 Task summaries include `parent_id`, `milestone_id`, `effective_milestone_id`, `child_ids`, and `subtask_progress`. Task detail also includes its parent, direct children, and effective milestone. Lists accept `parent_id`, `milestone_id` (including inherited membership), and `roots_only=true`. Milestone detail includes its tickets and progress: `total_tickets`, `work_items`, `done`, `cancelled`, `remaining`, `percent`, and `by_status`. Progress counts every ticket in scope, parents included, since a parent has its own work after its children (BENCH-228). The scope is every ticket whose effective milestone is this one. Tickets with no milestone count towards none, so one ticket is never counted in two milestones (BENCH-332). `remaining` is in-scope tickets minus done and cancelled; `percent` is done over in-scope tickets minus cancelled; empty/all-cancelled scopes report 0%. Task `subtask_progress` counts every descendant the same way.
 
-Milestone list items, milestone detail and the export also carry a read-only `summary` over the same in-scope tickets (BENCH-241); the milestone card and the milestone dialog both render it. Each ticket counts once. `done` over `counted` (in-scope minus cancelled) gives `percent`; `cancelled` and `open` are separate. Every open ticket has exactly one state in `states` (they sum to `open`): `running` (an unexpired claim), `executable` (Ready, unclaimed, no open dependency, subticket or blocker ticket, no dispatch hold, project active, so Ready alone is not enough), `waiting_on_dependencies`, `blocked` (agent-owned blocker, dispatch hold, paused project, needs spec, or a dependency loop), `awaiting_human` (status review, or blocked with a `user`/`shared` resolution owner) and `unknown` (in progress without a live claim, a dependency on a missing ticket, or an unknown status). `member_states` lists each open ticket's state and every evidence flag; `flags` counts flags and may exceed `open`, and `overlapping` counts tickets with more than one flag. `decisions_for_kevin` counts only review tickets with a review reason; `actions_for_kevin` counts user-owned blockers; a dispatch hold or an unstarted Ready ticket is neither. Unfinished tickets outside the milestone that members wait on are listed in `external_blockers`, never counted as members. `cycles` names members in a dependency loop. `next_action` (and the top five in `next_actions`) ranks steps by `urgency` (the best priority among the step and everything it frees) and then `impact` (distinct in-scope tickets it frees, transitively, counted once even with loops or diamonds); steps in paused projects are left out and counted in `hidden_actions` unless `include_paused=true` or a `project_id` filter is sent. `freshness` gives `as_of`, `latest_change_at` and `changes_by` (the next claim expiry or blocker check time); `partial` and `missing` report dependencies on tickets that no longer exist; `evidence.preflight` carries Bullpen preflight evidence (BENCH-243, below). One list request loads the task graph once for every milestone.
+Milestone list items, milestone detail and the export also carry a read-only `summary` over the same in-scope tickets (BENCH-241); the milestone card and the milestone dialog both render it. Each ticket counts once. `done` over `counted` (in-scope minus cancelled) gives `percent`; `cancelled` and `open` are separate. Every open ticket has exactly one state in `states` (they sum to `open`): `running` (an unexpired claim), `executable` (Ready, unclaimed, no open dependency, subticket or blocker ticket, no dispatch hold, project active, so Ready alone is not enough), `waiting_on_dependencies`, `blocked` (agent-owned blocker, dispatch hold, paused project, needs spec, or a dependency loop), `awaiting_release` (finished work that only waits for a release, with no `next_action`; BENCH-441), `awaiting_human` (status review, or blocked with a `user`/`shared` resolution owner) and `unknown` (in progress without a live claim, a dependency on a missing ticket, or an unknown status). `member_states` lists each open ticket's state and every evidence flag; `flags` counts flags and may exceed `open`, and `overlapping` counts tickets with more than one flag. `decisions_for_kevin` counts only review tickets with a review reason; `actions_for_kevin` counts user-owned blockers; a dispatch hold or an unstarted Ready ticket is neither. Unfinished tickets outside the milestone that members wait on are listed in `external_blockers`, never counted as members. `cycles` names members in a dependency loop. `next_action` (and the top five in `next_actions`) ranks steps by `urgency` (the best priority among the step and everything it frees) and then `impact` (distinct in-scope tickets it frees, transitively, counted once even with loops or diamonds); steps in paused projects are left out and counted in `hidden_actions` unless `include_paused=true` or a `project_id` filter is sent. `freshness` gives `as_of`, `latest_change_at` and `changes_by` (the next claim expiry or blocker check time); `partial` and `missing` report dependencies on tickets that no longer exist; `evidence.preflight` carries Bullpen preflight evidence (BENCH-243, below). One list request loads the task graph once for every milestone.
 
 ### Bullpen preflight evidence (BENCH-243)
 
@@ -171,7 +171,7 @@ python3 scripts/wb.py POST /api/tasks/MAP-1/complete '{"version":4,"result":"Shi
 Review is only for human decisions. When work stops, it leaves through exactly one of these:
 
 1. **Finished:** `status=done` with a result holding the `## Proof` block (or a submission the server verifies, below).
-2. **Merged, not live yet:** stay `in_progress`, or `status=blocked` with a blocker whose `cause` is `dependency` and resolution `owner` is `agent`.
+2. **Merged, not live yet:** stay `in_progress`, or `status=blocked` with a blocker whose `cause` is `release` and resolution `owner` is `agent`.
 3. **Needs Kevin's hands:** `status=blocked` with resolution `owner` `user` (or `shared`) and a `user_action` holding the exact commands and click paths, numbered (`1. Open … 2. Run \`…\``), not a summary. These tickets form the "Your actions" lane: `GET /api/your-actions` (MCP `your_actions`, read-only) lists them oldest first with a `count`. A ticket with an unfinished prerequisite (`depends_on`) is left off until it finishes (BENCH-389). A `dependency` block that also carries a `user_action` for Kevin is not returned to `ready` when the prerequisite finishes; it appears in this list instead. Only Kevin, signed in to the web UI, marks one done (`POST /api/tasks/{id}/user-action-done`, optional `note`): the ticket returns to `ready` for its agent, the blocker is cleared and a `Kevin: done` comment is recorded.
    **Taking a ticket off his list by hand (BENCH-391).** An agent write that removes a ticket waiting on Kevin (blocked with owner `user` or `shared`, his results wait, or a review decision, though leaving review keeps its own rules) should send `off_kevin_list` with exactly one of: `{"answer": {"message_id": "cmsg_...", "words": "<word for word>"}}`; `{"live": {"commit", "live", "review": {"reviewer", "verdict": "pass", "reference", "commit"}}}`, checked like `agent_close`; or `{"withdrawn": "<why nobody needs to answer any more>"}`. This covers `update_task` (status, blocker, owner), `complete`, `submit_for_review` and `claim`. Hiding it counts too: adding an unfinished dependency, or naming a ticket in a paused project as what ends the wait, needs the same field. Submitting a document on a ticket that waits on Kevin leaves the ticket on his list, and revising one while the ticket is in a `decision` review leaves it in review. The reason is kept in a `kevin_wait_lifted` event. `answer.message_id` is a chat `cmsg_...` id or a Telegram message id. For now nothing is refused: a write with no usable reason goes through, and the event is marked `without_reason` (with what was `sent` and why it was `rejected`, if anything was, secrets removed and cut to a fixed length). The refusal is one switch, `REFUSE_WITHOUT_REASON` in `workbench/kevin_list.py`, to be turned on once Bullpen sends Kevin's words.
 4. **A human decision:** `status=review` with `review_reason`:
@@ -392,8 +392,18 @@ When setting a task to `blocked`, send `blocker` through create/update HTTP or M
 ```
 
 Causes: `dependency`, `external_system`, `access_environment`, `user_input`,
-`verification`, `missing_information`, `resource`, or `custom`. The custom reason
+`verification`, `missing_information`, `resource`, `release`, or `custom`. The custom reason
 is free text and can describe any blocker. Prefer a structured cause when it fits.
+Use `release` for work that is merged and only waits to go live (BENCH-441). It
+follows every rule below for `dependency` and loosens no approval rule: with
+owner `user` or `shared` the ticket still waits on Kevin. Lists and detail carry
+a read-only `waits_for_release`, true for a blocked ticket whose owner is not
+`user` or `shared`, that is not on Kevin's hold or `keeps_coming_back`, and whose
+cause is `release`, action is `ships with next self-deploy`, or condition is
+`commit_live` or `finished_live`; older `dependency` waits of that kind count
+too. The Blocked page lists these under "Waiting for a release" with no stale
+flag, and the milestone summary, dashboard, forecast, repeat-block and rework
+numbers do not count them as stuck or failed.
 Resolution owners: `agent`, `user`, `dependency_owner`, `external_party`, `shared`.
 Always give a specific `action`; for `shared`, also give a separate `user_action`
 so the human knows their part. For `user`, `user_action` may refine the overall
@@ -405,11 +415,11 @@ with cause `dependency` and a `task_id` also adds that ticket to `depends_on`
 once, with a `dependency_added` event, so the ticket is not offered again before
 it finishes; a cycle or parent/subticket order conflict is refused (409) and
 nothing is saved. Newly naming a ticket
-that is already `done` (or `cancelled`, when the cause is `dependency`) is
+that is already `done` (or `cancelled`, when the cause is `dependency` or `release`) is
 refused (409) in a `dependency_owner` wait, whatever its `check_after`, and in an
 `agent` wait that has none; `user`, `shared` and `external_party` waits are not
 checked. When the last dependency finishes, a ticket blocked with cause
-`dependency` returns to `ready` with a `dependencies_released` event, unless its
+`dependency` or `release` returns to `ready` with a `dependencies_released` event, unless its
 resolution `owner` is `user` or `shared`: that wait stays on Kevin's list until it
 is done. Blocks with any other cause never add an edge and stay blocked.
 
@@ -424,7 +434,7 @@ whose `check_after` has passed to `ready`, clears its blocker and records a
 Tickets still waiting on an unfinished dependency are left alone, and blocks owned
 by anyone other than `agent` (including `user` and `shared`) are never reopened.
 A block that only time would retry (its action is `Leon reviews`, or its cause is
-`dependency` and the server chose the date, stored as `check_after_default`, with no
+`dependency` or `release` and the server chose the date, stored as `check_after_default`, with no
 `task_id`, linked ticket or condition) stays blocked for a week (BENCH-328, BENCH-333),
 is retried once, and goes stale if it blocks the same way again. For any block, the
 third unchanged expiry leaves the ticket blocked, sets a weekly `check_after` and sets

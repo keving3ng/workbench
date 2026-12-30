@@ -72,7 +72,7 @@ TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
 USER_OWNERS = ('user', 'shared')
 REVIEW_EXITS = (
     'Choose the exit that fits: '
-    '(1) merged but not live yet: stay in_progress, or status blocked with a blocker whose cause is dependency and '
+    '(1) merged but not live yet: stay in_progress, or status blocked with a blocker whose cause is release and '
     'resolution owner is agent; '
     '(2) needs Kevin\'s hands: status blocked with resolution owner user and a step-by-step user_action (exact '
     'commands and click paths); '

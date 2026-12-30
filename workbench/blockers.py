@@ -1,3 +1,4 @@
+import json
 import math
 import re
 import time
@@ -7,7 +8,9 @@ from urllib.parse import urlsplit
 from workbench.errors import require, require_choice, string
 
 CAUSES = ('dependency', 'external_system', 'access_environment', 'user_input',
-          'verification', 'missing_information', 'resource', 'custom')
+          'verification', 'missing_information', 'resource', 'release', 'custom')
+PREREQUISITE_CAUSES = ('dependency', 'release')
+USER_OWNERS = ('user', 'shared')
 OWNERS = ('agent', 'user', 'dependency_owner', 'external_party', 'shared')
 QUESTION_KINDS = ('money_or_player_data', 'access_or_login', 'destructive_or_first_publish', 'hands_on',
                   'product_direction')
@@ -18,6 +21,8 @@ CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 DEFAULTED = 'check_after_default'
 LEON_REVIEW_ACTION = 'Leon reviews'
+RELEASE_WAIT_ACTION = 'ships with next self-deploy'
+LIVE_CONDITION_KINDS = ('commit_live', 'finished_live')
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
     '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
@@ -96,7 +101,7 @@ def validate_blocker(value: object) -> dict | None:
     require_choice(owner, OWNERS, 'blocker resolution owner')
     action = string(resolution, 'action', required=True)
     user_action = string(resolution, 'user_action', required=owner == 'shared')
-    require(owner in ('user', 'shared') or not user_action,
+    require(owner in USER_OWNERS or not user_action,
             'user_action applies only when the user owns or shares the resolution')
     task_id = string(resolution, 'task_id', limit=100).upper()
     url = string(resolution, 'url', limit=2000)
@@ -133,7 +138,33 @@ def only_time_would_retry(blocker: dict) -> bool:
         return False
     if resolution.get('action') == LEON_REVIEW_ACTION:
         return True
-    return blocker.get('cause') == 'dependency' and blocker.get(DEFAULTED) is True
+    return blocker.get('cause') in PREREQUISITE_CAUSES and blocker.get(DEFAULTED) is True
+
+
+def stored_blocker(raw: str | None) -> dict | None:
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def is_release_wait(blocker: dict | None) -> bool:
+    resolution = (blocker or {}).get('resolution')
+    if not isinstance(resolution, dict):
+        return False
+    if resolution.get('owner') in USER_OWNERS or blocker.get('keeps_coming_back'):
+        return False
+    condition = resolution.get('condition')
+    return (
+        blocker.get('cause') == 'release'
+        or resolution.get('action') == RELEASE_WAIT_ACTION
+        or (isinstance(condition, dict) and condition.get('kind') in LIVE_CONDITION_KINDS)
+    )
+
+
+def waits_only_for_release(status: str, blocker: dict | None, kevin_hold: object) -> bool:
+    return status == 'blocked' and not kevin_hold and is_release_wait(blocker)
 
 
 def is_routine_check_back(blocker: dict) -> bool:
@@ -218,7 +249,7 @@ def validate_question(owner: str, resolution: dict) -> dict:
     kind = string(resolution, 'kind', limit=100)
     recommendation = string(resolution, 'recommendation', limit=2000)
     options = resolution.get('options')
-    if owner not in ('user', 'shared'):
+    if owner not in USER_OWNERS:
         require(not kind and not recommendation and not options,
                 'kind, recommendation and options apply only when the user owns or shares the resolution')
         return {}

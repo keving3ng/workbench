@@ -7,6 +7,7 @@
     { key: 'ticket', title: 'Waiting on another ticket' },
     { key: 'outside', title: 'Outside party or external system' },
     { key: 'other', title: 'Other' },
+    { key: 'release', title: 'Waiting for a release', dot: 'done' },
   ];
   const STALE_SECONDS = 7 * 86400;
   const FINISHED = new Set(['done', 'cancelled']);
@@ -22,6 +23,7 @@
     const owner = task.blocker?.resolution?.owner;
     if (task.blocker?.keeps_coming_back) return 'repeat';
     if (owner === 'user' || owner === 'shared' || cause === 'user_input') return 'you';
+    if (task.waits_for_release) return 'release';
     if (cause === 'verification') return 'check';
     const waitsOnTicket = cause === 'dependency' || !task.blocker;
     if (waitsOnTicket && linkedTickets(task).length) return 'ticket';
@@ -60,7 +62,7 @@
     for (const section of group(tasks)) {
       const heading = deps.el('div', undefined, 'group-title blocked-section');
       heading.dataset.section = section.key;
-      heading.append(deps.dot('blocked'), deps.el('span', section.title), deps.el('span', String(section.tasks.length), 'count'));
+      heading.append(deps.dot(section.dot || 'blocked'), deps.el('span', section.title), deps.el('span', String(section.tasks.length), 'count'));
       nodes.push(heading);
       for (const task of section.tasks) nodes.push(row(deps, task, section.key));
     }
@@ -79,7 +81,7 @@
       done.title = 'Every linked ticket is finished; move this ticket out of Blocked';
       flags.append(done);
     }
-    if (isStale(task, deps.nowSeconds)) {
+    if (key !== 'release' && isStale(task, deps.nowSeconds)) {
       const stale = deps.el('span', 'Stale', 'blocked-flag stale');
       stale.title = 'No update in 7 or more days';
       flags.append(stale);

@@ -103,13 +103,17 @@ class MilestoneSummaryBench241(unittest.TestCase):
                 self.assertEqual(summary['member_states'][key]['state'], state)
         self.assertEqual(summary['states'], {'running': 1, 'executable': 0, 'stale_evidence': 0, 'omitted': 1,
                                              'unsupported': 0, 'waiting_on_dependencies': 0, 'blocked': 2,
-                                             'awaiting_human': 2, 'unknown': 1})
+                                             'awaiting_release': 0, 'awaiting_human': 2, 'unknown': 1})
         self.assertEqual((summary['decisions_for_kevin'], summary['actions_for_kevin']), (1, 1))
         self.assertEqual(summary['next_action']['action'], 'decide')
         self.make('Held start', milestone_id=held['id'])
         held_summary = self.summary(held['id'])
         self.assertEqual((held_summary['states']['blocked'], held_summary['decisions_for_kevin']), (1, 0))
         self.assertEqual(held_summary['next_action']['action'], 'lift_hold')
+        self.make('Merged', milestone_id='I-M2', status='blocked', blocker={**AGENT_BLOCKER, 'cause': 'release'})
+        merged = self.summary('I-M2')
+        self.assertEqual((merged['states']['awaiting_release'], merged['states']['blocked'], merged['next_action']),
+                         (1, 0, None), 'BENCH-441: finished work waiting for a release is not stuck')
 
     def test_bench_241_next_action_ranks_impact_visibility_external_blockers_and_cycles(self) -> None:
         outside = self.make('Outside blocker', project='ops', priority=3)
@@ -157,14 +161,9 @@ class MilestoneSummaryBench241(unittest.TestCase):
             db.executemany('INSERT INTO dependencies(task_id,depends_on) VALUES(?,?)',
                            [(looped['id'], partner['id']), (finished['id'], member['id'])])
         summary = self.summary('I-M1')
-        self.assertEqual(summary['successors'], {
-            outside['id']: sorted([member['id'], sibling['id']]),
-            member['id']: sorted([first['id'], shared['id']]),
-            first['id']: [shared['id']],
-            shared['id']: [looped['id']],
-            looped['id']: [partner['id']],
-            partner['id']: [looped['id']],
-        })
+        self.assertEqual(summary['successors'], {outside['id']: sorted([member['id'], sibling['id']]),
+            member['id']: sorted([first['id'], shared['id']]), first['id']: [shared['id']],
+            shared['id']: [looped['id']], looped['id']: [partner['id']], partner['id']: [looped['id']]})
         elsewhere = summary['downstream_outside']
         self.assertEqual([item['id'] for item in elsewhere],
                          sorted([first['id'], shared['id'], looped['id'], partner['id'], sibling['id']]))
