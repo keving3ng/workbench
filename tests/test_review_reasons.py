@@ -15,6 +15,8 @@ USER_BLOCKER = {'cause': 'user_input', 'reason': 'Needs a DNS record',
 
 SHOWN_AS_HELD = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signoff'],
                  'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
+DONE = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
+DROP = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
 
 class ReviewReasonsBench145(unittest.TestCase):
     setUp = test_store_regressions.StoreCase.setUp
@@ -295,10 +297,8 @@ class ReviewReasonsBench145(unittest.TestCase):
 
     def test_bench_433_a_block_kevin_set_moves_only_on_his_word(self) -> None:
         theirs = {**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}}
-        done = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
-        drop = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
         words = ('Kevin moves it', 'reported answer', 'closing decision')
-        changes = (done, drop, {'status': 'ready'}, {'blocker': theirs}, {'blocker': {**theirs, 'cause': 'release'}})
+        changes = (DONE, DROP, {'status': 'ready'}, {'blocker': theirs}, {'blocker': {**theirs, 'cause': 'release'}})
         for cause, change, word in itertools.product(('user_input', 'release'), changes, words):
             key = self.held('bug', 'ready')[0]
             self.update(key, actor='human', status='blocked', blocker={**USER_BLOCKER, 'cause': cause})
@@ -309,12 +309,12 @@ class ReviewReasonsBench145(unittest.TestCase):
                 self.update(key, actor=self.kevin_says(key, word), **change)
         key, due = self.held('bug', 'ready')[0], {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
         self.update(key, actor='human', status='waiting_for_results', waiting=due)
-        for end in (done, drop):
+        for end in (DONE, DROP):
             with self.subTest(f'bench_433 results wait: {end}'), self.assertRaisesRegex(Problem, 'on hold for'):
                 self.update(key, **end)
         self.assertEqual(self.update(key, status='ready')['status'], 'ready')
         with self.subTest('bench_433 results wait: requeue, then finish'), self.assertRaises(Problem):
-            self.update(key, **done)
+            self.update(key, **DONE)
         self.update(key, actor='human', status='waiting_for_results', waiting=due), self.store.return_due_results(3e9)
         with self.subTest('bench_433 results due'), self.assertRaisesRegex(Problem, 'on hold for'):
             self.update(key, status='ready')
@@ -329,8 +329,6 @@ class ReviewReasonsBench145(unittest.TestCase):
         return 'human' if word == 'Kevin moves it' else 'agent'
 
     def test_bench_430_bench_438_an_open_question_to_kevin_keeps_an_agent_from_done(self) -> None:
-        done = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
-        drop = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
         yes = {'what': 'Close?', 'outcome': 'Yes', 'closes': True}
         live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
         superseded = {'resolution': 'superseded', 'reason': f'By {live}'}
@@ -343,16 +341,19 @@ class ReviewReasonsBench145(unittest.TestCase):
                 with self.subTest(f'{name}: superseded in review'), self.assertRaises(Problem):
                     self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
             self.update(key, status='ready', reason='Later')
-            for end in (done, drop):
+            for end in (DONE, DROP):
                 with self.subTest(f'{name}: {end["status"]}'), self.assertRaises(Problem):
                     self.update(key, **end)
+            token = self.store.claim({}, 'agent', key)['claim_token']
+            with self.subTest(f'bench_431 {name}: claimed again'), self.assertRaisesRegex(Problem, "Kevin's decision"):
+                self.update(key, token=token, **DONE)
             self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
-            self.assertEqual(self.update(key, **done)['status'], 'done')
+            self.assertEqual(self.update(key, token=token, **DONE)['status'], 'done')
         key, token = self.start(labels=['needs-kevin'])
         self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
         self.store.claim({'to_status': 'blocked', 'blocker': USER_BLOCKER}, 'agent', key, token, 'release')
         with self.subTest('bench_438: yes spent by a new question'), self.assertRaises(Problem):
-            self.update(key, **done)
+            self.update(key, **DONE)
 
     def test_bench_437_an_agent_cannot_drop_a_held_label_through_a_schedule(self) -> None:
         bare = {'labels': []}
@@ -374,7 +375,6 @@ class ReviewReasonsBench145(unittest.TestCase):
         superseded = {'resolution': 'superseded', 'reason': f'By {new}'}
         cancelled = self.update(old, status='cancelled', cancellation=superseded)
         self.assertEqual((new.split('-')[0], cancelled['status']), ('APP_2', 'cancelled'))
-
 
     def test_bench_145_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
         key, token = self.start(work_type='research', labels=['security'])
