@@ -2,7 +2,7 @@ import hashlib
 import json
 import sqlite3
 
-from workbench.blockers import PREREQUISITE_CAUSES, RELEASE_WAIT_ACTION
+from workbench.blockers import PREREQUISITE_CAUSES
 from workbench.review_reasons import HUMAN_ACTOR
 from workbench.verified_done import guard_problems, human_hold_labels, security_marked
 
@@ -12,6 +12,7 @@ SPOKEN_KINDS = frozenset({
 })
 
 
+RELEASE_WAIT_ACTION = 'ships with next self-deploy'
 MERGED_WAIT_PROOF = (
     '## Proof\nchange: {commit} on main, pushed to origin/main\n'
     "not verified: the live release; Bullpen's release job had not closed the ticket when the commit went live"

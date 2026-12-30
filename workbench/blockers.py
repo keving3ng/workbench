@@ -21,7 +21,6 @@ CONDITION_KINDS = ('commit_live', 'finished_live', 'hold_cleared')
 DEFAULT_CHECK_AFTER_SECONDS = 24 * 3600
 DEFAULTED = 'check_after_default'
 LEON_REVIEW_ACTION = 'Leon reviews'
-RELEASE_WAIT_ACTION = 'ships with next self-deploy'
 BLOCKER_SHAPE = (
     'A JSON object, not text: {"cause": one of ' + ', '.join(CAUSES) + '; "reason": text; '
     '"resolution": {"owner": one of ' + ', '.join(OWNERS) + '; "action": text; optional "user_action", '
@@ -155,7 +154,7 @@ def is_release_wait(blocker: dict | None) -> bool:
     cause = blocker.get('cause')
     if cause == 'user_input' or resolution.get('owner') in USER_OWNERS or blocker.get('keeps_coming_back'):
         return False
-    if cause == 'release' or resolution.get('action') == RELEASE_WAIT_ACTION:
+    if cause == 'release':
         return True
     condition = resolution.get('condition')
     kind = condition.get('kind') if isinstance(condition, dict) else None

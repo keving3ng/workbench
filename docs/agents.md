@@ -398,9 +398,11 @@ Use `release` for work that is merged and only waits to go live (BENCH-441). It
 follows every rule below for `dependency` and loosens no approval rule: with
 owner `user` or `shared` the ticket still waits on Kevin. Lists and detail carry
 a read-only `waits_for_release`. It is true for a blocked ticket whose cause is
-`release`, whose action is `ships with next self-deploy`, or whose condition is
-`finished_live` (any cause) or `commit_live` (cause `dependency`), so older
-`dependency` waits count too. It is false when the owner is `user` or `shared`,
+`release`, or whose condition is `finished_live` (any cause) or `commit_live`
+(cause `dependency`), so older `dependency` waits with such a condition count
+too. The action text `ships with next self-deploy` alone does not count: it can
+be an unverified claim that the work is merged. It is false when the owner is
+`user` or `shared`,
 the cause is `user_input`, Kevin holds the ticket, a security, hold or human
 label is on it, it `keeps_coming_back`, or a prerequisite or the ticket named in
 `resolution.task_id` is unfinished. The Blocked page lists these under "Waiting for a release" with no stale
