@@ -128,6 +128,7 @@ from workbench.errors import (
 )
 from workbench.event_kinds import AUTHOR_SIGNED_IN, author_signed_in, require_event_kind
 from workbench.filters import is_truthy, require_known_reference
+from workbench.hand_step import SETTLED_REASON, STOPPED_REASON
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.kevin_hold import ensure_kevin_hold_column, hold_blocker, hold_record, refuse_held_change
@@ -1510,7 +1511,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 return task
             question_id = open_question_id(db, key)
             if question_id is not None:
-                reason = 'Kevin stopped the ticket'
+                reason = STOPPED_REASON
                 self.close_question(db, question_id, QuestionClosure(actor, f'Question {question_id} withdrawn: '
                                                                     f'{reason}', reason))
             now = time.time()
@@ -1609,7 +1610,7 @@ e.kind='completed_at_unknown')""").fetchall():
         if question_id is None:
             return old
         require(settle, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
-        reason = 'Kevin changed the ticket on the web'
+        reason = SETTLED_REASON
         comment = f'Question {question_id} withdrawn: {reason}'
         self.close_question(db, question_id, QuestionClosure(actor, comment, reason))
         return self.task(db, task_id)

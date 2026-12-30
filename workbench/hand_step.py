@@ -17,7 +17,11 @@ KEVIN_ONLY_LABELS = frozenset({
 })
 OTHER_KINDS = frozenset(QUESTION_KINDS) - {HAND_STEP_KIND}
 HELD_PREFIXES = ('held:', HELD_LABEL_PREFIX)
+DECISION_LABELS = frozenset({'decision', 'design-choice'})
+DECISION_KIND = 'product_direction'
 OPTIONS_MARK = 'options to choose from'
+STOPPED_REASON = 'Kevin stopped the ticket'
+SETTLED_REASON = 'Kevin changed the ticket on the web'
 PAUSE_REASONS = ('project paused', 'project resumed')
 ASK_WHICH_STEP = 'ask Kevin which step his done answers'
 
@@ -67,10 +71,10 @@ def unanswered_question_marks(db: sqlite3.Connection, task_id: str) -> set[str]:
         "SELECT q.body FROM boardroom_records q WHERE q.kind='ask' AND json_extract(q.body,'$.question') "
         "AND json_extract(q.body,'$.task_id')=? "
         "AND NOT EXISTS (SELECT 1 FROM boardroom_records w WHERE w.kind='ask_withdrawal' AND w.subject_key=q.id "
-        'AND w.created_by=?) '
+        "AND w.created_by=? AND json_extract(w.body,'$.reason') NOT IN (?,?)) "
         "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.kind='ask_resolved' AND json_extract(e.body,'$.ask')=q.id "
         "AND json_extract(e.body,'$.telegram_user_id') IS NOT NULL)",
-        (task_id, HUMAN_ACTOR),
+        (task_id, HUMAN_ACTOR, STOPPED_REASON, SETTLED_REASON),
     ).fetchall()
     marks = set()
     for row in rows:
@@ -84,7 +88,7 @@ def kevin_removes(actor: str, body: dict) -> bool:
 
 
 def history_problem(db: sqlite3.Connection, task_id: str) -> str:
-    pinned = unanswered_question_marks(db, task_id)
+    pinned = set()
     for actor, body in recorded_states(db, task_id):
         for field, read, empty in (('labels', barred_labels, []), ('blocker', barred_marks, {})):
             before = read(body.get(f'previous_{field}') or empty)
@@ -93,18 +97,21 @@ def history_problem(db: sqlite3.Connection, task_id: str) -> str:
             if field in body and kevin_removes(actor, body):
                 pinned -= before - now
             pinned |= now
+    pinned |= unanswered_question_marks(db, task_id)
     if not pinned:
         return ''
     return f"it once had {', '.join(sorted(pinned))}, and Kevin did not remove that himself"
 
 
 def waits_on_kevin_or_hands(row: sqlite3.Row) -> bool:
-    if label_keys(json.loads(row['labels'])) & HAND_STEP_LABELS:
-        return True
+    keys = label_keys(json.loads(row['labels']))
     blocker = json.loads(row['blocker'] or 'null')
-    if row['status'] != 'blocked' or not blocker:
+    resolution = (blocker or {}).get('resolution') or {}
+    if keys & DECISION_LABELS or resolution.get('options') or resolution.get('kind') == DECISION_KIND:
         return False
-    return (blocker.get('resolution') or {}).get('owner', USER_OWNERS[0]) in USER_OWNERS
+    if keys & HAND_STEP_LABELS:
+        return True
+    return row['status'] == 'blocked' and bool(blocker) and resolution.get('owner', USER_OWNERS[0]) in USER_OWNERS
 
 
 def other_open_items(db: sqlite3.Connection, task_id: str) -> bool:
@@ -187,11 +194,11 @@ def tied_to_step(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
     message_id = reply or answer.get('steps_message_id')
     if not message_id or steps_outdated(db, task_id, message_id, answer):
         return False
-    if steps_given_elsewhere(db, task_id, message_id) or other_open_items(db, task_id):
+    if steps_given_elsewhere(db, task_id, message_id):
         return False
     if reply and recorded_steps(db, task_id, reply, answer):
         return True
-    return stated_only_ask(answer)
+    return stated_only_ask(answer) and not other_open_items(db, task_id)
 
 
 def spent_by_hand_step(db: sqlite3.Connection, message_id: str) -> bool:

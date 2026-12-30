@@ -21,9 +21,6 @@ OTHER_WAIT = {**LIVE_WAIT, 'condition': {**LIVE_WAIT['condition'], 'commit': 'ff
 class BlockExpiryBench157(unittest.TestCase):
     setUp = test_blockers.Blockers.setUp
 
-    def tearDown(self) -> None:
-        self.directory.cleanup()
-
     @staticmethod
     def blocker(owner: str = 'agent', reason: str = 'Waiting for the release', **extra) -> dict:
         return {'cause': 'custom', 'reason': reason, 'resolution': {'owner': owner, 'action': 'Check again'}, **extra}

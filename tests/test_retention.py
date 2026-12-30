@@ -25,17 +25,14 @@ class RetentionPolicyTests(unittest.TestCase):
             old_scratch = conv / "scratch" / "debug.py"
             fresh_scratch = conv / "scratch" / "recent.py"
             exact_boundary = conv / ".system_generated" / "tasks" / "task-1.log"
-
             self._write_with_age(old_transcript, b"a" * 100, 31.0, now)
             self._write_with_age(old_scratch, b"b" * 50, 45.0, now)
             self._write_with_age(fresh_scratch, b"c" * 40, 29.9, now)
             self._write_with_age(exact_boundary, b"d" * 25, 30.0, now)
-
             dry_report = run_cleanup([root], CleanupOptions(30, True, now, brain_root=root))
             dry = (len(dry_report.candidates), dry_report.candidate_bytes, dry_report.deleted_count)
             self.assertEqual(dry, (3, 175, 0))
             self.assertTrue(old_transcript.exists())
-
             live_report = run_cleanup([root], CleanupOptions(30, False, now, brain_root=root))
             self.assertEqual((live_report.deleted_count, live_report.reclaimed_bytes), (3, 175))
             self.assertFalse(old_transcript.exists() or old_scratch.exists() or exact_boundary.exists())
@@ -51,14 +48,12 @@ class RetentionPolicyTests(unittest.TestCase):
             attached_file = conv / "scratch" / "keep-attachment.txt"
             temp_file = conv / "build.tmp"
             locked, later = conv / "scratch" / "locked.log", conv / "scratch" / "stale.log"
-
             self._write_with_age(artifact_md, b"important", 90.0, now)
             self._write_with_age(db_file, b"sqlite", 90.0, now)
             self._write_with_age(attached_file, b"keep", 90.0, now)
             self._write_with_age(temp_file, b"12345", 35.0, now)
             self._write_with_age(locked, b"lock", 40.0, now)
             self._write_with_age(later, b"old", 40.0, now)
-
             def flaky_unlink(path: Path) -> None:
                 if path == locked:
                     raise PermissionError("file is locked")

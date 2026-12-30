@@ -1,4 +1,5 @@
 import itertools
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -157,7 +158,9 @@ class AgentCloseBench375(unittest.TestCase):
 
     def test_bench_432_kevins_done_closes_only_the_step_it_is_tied_to_and_reopens_once(self) -> None:
         self.ids = itertools.count(1)
-        alone = self.step()
+        asks = {'cause': 'user_input', 'reason': 'x', 'resolution': {'owner': 'user', 'action': 'x', 'options': ['A']}}
+        self.held(status='blocked', blocker=asks), self.step('product_direction'), self.step(None, ('decision',))
+        alone, _ = self.step(), self.step(None, ('design-choice',))
         self.assertRaises(Problem, self.finish, alone, self.said(alone, bare_done_only_ask=False))
         self.assertEqual(self.finish(alone, self.said(alone, 'OK, Done!'))['status'], 'done')
         key, other = self.step(), self.step(None, ('human-only',))
@@ -199,12 +202,9 @@ class AgentCloseBench375(unittest.TestCase):
         shared = self.said(key, in_reply_to='cmsg_shared0000001', steps_message_id='cmsg_shared0000001')
         self.assertRaises(Problem, self.finish, key, shared)
         self.said(key, 'on my way', **fresh)
-        self.edit(other, 'human', status='done', result='x')
-        replied = self.said(key, 'yes done', in_reply_to=fresh['steps_message_id'], **fresh)
         self.edit(key, blocker={**blocker, 'reason': 'Another step'})
         stale = self.said(key, in_reply_to=fresh['steps_message_id'], **fresh)
         self.assertRaisesRegex(Problem, 'Nothing ties', self.finish, key, stale)
-        self.assertRaises(Problem, self.finish, key, replied)
         renewed = {'steps_message_id': 'cmsg_fresh00000002'}
         self.said(key, 'on my way', **renewed)
         replied = self.said(key, 'yes done', in_reply_to=renewed['steps_message_id'], **renewed)
@@ -242,25 +242,36 @@ class AgentCloseBench375(unittest.TestCase):
     def assert_questions_and_buttons_do_not_clear_a_mark(self, plain: dict) -> None:
         options = [{'label': 'Yes', 'effect': 'proceed'}, {'label': 'No', 'effect': 'refuse'}]
         ask = {'kind': 'money_or_player_data', 'options': options, 'recommendation': 'Yes', 'why': 'x'}
-        for actor, bearer in ((MAC, 'tok1'), ('human', None)):
+        money = {**plain, 'resolution': {**plain['resolution'], 'kind': 'money_or_player_data', 'options': ['A', 'B']}}
+        for how in ('agent', 'hold', 'kevin'):
             key = self.held(labels=[])
-            token = self.store.claim({}, MAC, key)['claim_token']
-            question = {**ask, 'task_id': key, 'what': f'Pay for {key}?'}
-            filed = self.store.file_question(question, MAC, 'tok1', MAC, token)
-            self.store.withdraw_question(filed['id'], actor, bearer, 'x')
-            self.edit(key, status='blocked', blocker=plain)
-            answer = self.said(key, f'{key} done')
-            if bearer:
-                self.assertRaisesRegex(Problem, 'Kevin did not remove', self.finish, key, answer)
+            question, claim = {**ask, 'task_id': key, 'what': f'Pay for {key}?'}, self.store.claim({}, MAC, key)
+            filed = self.store.file_question(question, MAC, 'tok1', MAC, claim['claim_token'])
+            if how == 'hold':
+                self.store.place_kevin_hold({'task_id': key, 'reason': 'x'}, 'human')
+                self.store.lift_kevin_hold({'task_id': key, 'version': self.store.detail(key)['version']}, 'human')
             else:
+                self.store.withdraw_question(filed['id'], *((MAC, 'tok1') if how == 'agent' else ('human', None)), 'x')
+            self.edit(key, status='blocked', blocker=plain)
+            if how == 'agent':
+                self.edit(key, 'human', blocker=money), self.edit(key, 'human', blocker=plain)
+            answer = self.said(key, f'{key} done')
+            if how == 'kevin':
                 self.assertEqual(self.finish(key, answer)['status'], 'done')
-        for press in ('done', 'hold'):
+            else:
+                self.assertRaisesRegex(Problem, 'Kevin did not remove', self.finish, key, answer)
+        for press in ('done', 'hold', 'pause'):
             key = self.step('access_or_login')
             version = self.store.detail(key)['version']
             if press == 'done':
                 self.store.complete_user_action(key, {'version': version}, 'human', human=True)
-            else:
+            elif press == 'hold':
                 self.store.place_kevin_hold({'task_id': key, 'reason': 'x'}, 'human')
                 self.store.lift_kevin_hold({'task_id': key, 'version': version + 1}, 'human')
+            else:
+                was = self.store.detail(key)['blocker']
+                gone = {'previous_blocker': was, 'blocker': None, 'reason': 'project paused'}
+                with self.store.transaction() as db:
+                    self.store.event(db, key, 'app', 'updated', 'human', json.dumps(gone))
             self.edit(key, status='blocked', blocker=plain)
             self.assertRaisesRegex(Problem, 'Kevin did not remove', self.finish, key, self.said(key, f'{key} done'))
