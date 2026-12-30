@@ -1,3 +1,5 @@
+AUTHOR_SIGNED_IN = 'actor_authenticated'
+
 EVENT_KINDS = (
     'activity',
     'agent_block_classified',

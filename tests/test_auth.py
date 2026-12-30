@@ -310,18 +310,18 @@ class CredentialsBench85(unittest.TestCase):
         for item in result['items'] if 'items' in result else result['tasks']:
             self.assertFalse(self.call('GET', '/api/tasks/' + item['id'])[2]['created_by_authenticated'])
 
-    def test_warn_mode_records_unauthenticated_writes_only(self) -> None:
+    def test_warn_mode_records_unauthenticated_writes_only_and_bench_419_marks_comments(self) -> None:
         self.use_mode('warn')
         token = self.mint('claude-mac')
         self.create({'X-Agent': 'codex-mac'})
         self.create({'X-Agent': 'codex-mac'})
         self.create(self.bearer(token, 'claude-mac'))
-        task = self.create({'X-Agent': 'codex-mac'})[2]
-        self.call(
-            'POST', '/api/tasks/' + task['id'] + '/comments', {'body': 'hi'}, auth=False, extra={'X-Agent': 'codex-mac'}
-        )
+        self.create({'X-Agent': 'codex-mac'})
+        for headers, signed_in in (({'X-Agent': 'codex-mac'}, False), (self.bearer(token, 'claude-mac'), True)):
+            self.call('POST', '/api/tasks/TST-4/comments', {'body': 'hi'}, False, extra=headers)
+            self.assertIs(self.call('GET', '/api/tasks/TST-4')[2]['events'][-1]['actor_authenticated'], signed_in)
         rows = {(r['actor'], r['method'], r['route']): r['count']
-            for r in AuthStore(self.server.store).unauthenticated_writes()}
+                for r in AuthStore(self.server.store).unauthenticated_writes()}
         self.assertEqual(
             rows, {('codex-mac', 'POST', '/api/tasks'): 3, ('codex-mac', 'POST', '/api/tasks/{id}/comments'): 1})
 

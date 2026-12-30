@@ -126,7 +126,7 @@ from workbench.errors import (
     require_sqlite_integer,
     string,
 )
-from workbench.event_kinds import require_event_kind
+from workbench.event_kinds import AUTHOR_SIGNED_IN, require_event_kind
 from workbench.filters import is_truthy, require_known_reference
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
@@ -775,14 +775,23 @@ class Connection(sqlite3.Connection):
             self.close()
 
 
+def author_signed_in(row: sqlite3.Row) -> bool:
+    return AUTHOR_SIGNED_IN in set(row.keys()) and bool(row[AUTHOR_SIGNED_IN])
+
+
+def event_row(row: sqlite3.Row) -> dict:
+    return {**dict(row), AUTHOR_SIGNED_IN: author_signed_in(row)}
+
+
 def event_summary(row: sqlite3.Row) -> dict:
     if row['kind'] == 'comment':
-        return dict(row)
+        return event_row(row)
     try:
         body = json.loads(row['body'])
     except ValueError:
         body = None
     summary = {key: row[key] for key in ('id', 'kind', 'actor', 'created_at')}
+    summary[AUTHOR_SIGNED_IN] = author_signed_in(row)
     if isinstance(body, dict):
         summary['fields'] = list(body)
     return summary
@@ -1347,6 +1356,8 @@ e.kind='completed_at_unknown')""").fetchall():
             LOG.info('BENCH-116: restored result of %s', row['id'])
 
     def migrate_credentials(self, db: sqlite3.Connection) -> None:
+        if AUTHOR_SIGNED_IN not in {r[1] for r in db.execute('PRAGMA table_info(events)')}:
+            db.execute(f'ALTER TABLE events ADD COLUMN {AUTHOR_SIGNED_IN} INTEGER NOT NULL DEFAULT 0')
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
         if 'claim_owner_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
@@ -4975,7 +4986,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             task['children'] = self.tasks_by_id(db,task['child_ids'])
             task['documents'] = self.document_summaries(db,task['id'])
             rows = db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
-            task['events'] = [dict(r) if events == 'full' else event_summary(r) for r in rows]
+            task['events'] = [event_row(r) if events == 'full' else event_summary(r) for r in rows]
             task['decisions'] = task_decisions(db, task['id'])
             task['now'] = ticket_format.now_block(db, task)
             task['inferred_depends_on'] = ticket_format.inferred_edges(db, task['id'])
@@ -4991,7 +5002,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'project': self.project(db, task['project_id']),
         }
 
-    def comment(self, key: str, data: dict, actor: str, system: bool = False) -> dict:
+    def comment(
+            self, key: str, data: dict, actor: str, system: bool = False, *, authenticated: bool = False
+    ) -> dict:
         require(isinstance(data, dict), 'Comment payload must be a JSON object')
         warnings = [] if system else self.gate('comment', key, data, actor)
         entry = ticket_format.parse_comment(data, actor)
@@ -5009,12 +5022,13 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 )
             kind = ticket_schema.ACTIVITY if entry.kind == ticket_schema.ACTIVITY else 'comment'
             event = self.event(db,task['id'],task['project_id'],kind,actor,entry.text,reply=reply)
+            db.execute(f'UPDATE events SET {AUTHOR_SIGNED_IN}=? WHERE id=?', (int(authenticated), event))
             if entry.kind or entry.links:
                 ticket_format.save_details(db, (event, task['id']), entry.kind,
                                            (entry.fields, entry.links, not warnings))
             ticket_format.write_now(db, task['id'], data, actor)
             self.record_warnings(db, (task['id'], task['project_id']), actor, ('comment', warnings))
-            saved = dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
+            saved = event_row(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
         return ticket_format.warned(saved, warnings)
 
     def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
@@ -5050,7 +5064,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 actor,
                 json.dumps(metadata),
             )
-            return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
+            return event_row(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def require_delivery_author(self, db: sqlite3.Connection, task: dict, actor: str, token: str) -> None:
         claim = db.execute(
@@ -5290,7 +5304,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
 
     @staticmethod
     def _audit_item(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
-        item=dict(row)
+        item=event_row(row)
         try:
             metadata=json.loads(item['body'])
         except (ValueError,TypeError):
@@ -5541,7 +5555,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         with self.connect() as db:
             self.require_project(db,project)
             return [
-                dict(r)
+                event_row(r)
                 for r in db.execute(
                     'SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT ?',
                     (after, project, project, limit),
@@ -5570,7 +5584,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'schedules': self.every_schedule(db) if self.schema_version >= SCHEDULES_SCHEMA_VERSION else [],
                 'artifacts': artifacts,
                 'follow_ups': follow_ups.every_follow_up(db),
-                'events': [dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
+                'events': [event_row(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
             }
 
     def backup(self, destination: str | Path) -> str:

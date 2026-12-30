@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from workbench import ticket_schema, verified_done
-from workbench.event_kinds import EVENT_KINDS
+from workbench.event_kinds import AUTHOR_SIGNED_IN, EVENT_KINDS
 from workbench.statuses import DEFAULT_NEW_STATUS, LEGACY_NEEDS_SPEC, NEEDS_SPEC, NEW_TASK_STATES, STATES, TERMINAL
 from workbench.store import CANCELLATION_RESOLUTIONS
 
@@ -44,6 +44,7 @@ def comment_shapes() -> dict:
     return {
         'schema_version': ticket_schema.SCHEMA_VERSION,
         'types': types,
+        'author_signed_in_field': AUTHOR_SIGNED_IN,
         'now_fields': field_shapes(ticket_schema.NOW_FIELDS),
         'link_fields': field_shapes(ticket_schema.LINK_FIELDS),
     }

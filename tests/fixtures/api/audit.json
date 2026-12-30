@@ -2,6 +2,7 @@
   "items": [
     {
       "actor": "human",
+      "actor_authenticated": false,
       "created_at": 1800000000.071,
       "elapsed_seconds": null,
       "id": 15,
@@ -17,6 +18,7 @@
     },
     {
       "actor": "human",
+      "actor_authenticated": false,
       "created_at": 1800000000.068,
       "elapsed_seconds": null,
       "id": 14,
@@ -32,6 +34,7 @@
     },
     {
       "actor": "agent-one",
+      "actor_authenticated": false,
       "created_at": 1800000000.062,
       "elapsed_seconds": null,
       "id": 13,
@@ -46,6 +49,7 @@
     },
     {
       "actor": "agent-one",
+      "actor_authenticated": false,
       "created_at": 1800000000.053,
       "elapsed_seconds": null,
       "id": 12,
@@ -58,6 +62,7 @@
     },
     {
       "actor": "human",
+      "actor_authenticated": false,
       "created_at": 1800000000.048,
       "elapsed_seconds": null,
       "id": 11,
@@ -73,6 +78,7 @@
     },
     {
       "actor": "agent-two",
+      "actor_authenticated": false,
       "created_at": 1800000000.044,
       "elapsed_seconds": null,
       "id": 9,
@@ -87,6 +93,7 @@
     },
     {
       "actor": "agent-two",
+      "actor_authenticated": false,
       "created_at": 1800000000.028,
       "elapsed_seconds": null,
       "id": 6,
@@ -99,6 +106,7 @@
     },
     {
       "actor": "human",
+      "actor_authenticated": false,
       "created_at": 1800000000.023,
       "elapsed_seconds": null,
       "id": 5,
@@ -114,6 +122,7 @@
     },
     {
       "actor": "agent-one",
+      "actor_authenticated": false,
       "created_at": 1800000000.019,
       "elapsed_seconds": null,
       "id": 4,
@@ -128,6 +137,7 @@
     },
     {
       "actor": "agent-one",
+      "actor_authenticated": false,
       "created_at": 1800000000.01,
       "elapsed_seconds": null,
       "id": 3,
@@ -140,6 +150,7 @@
     },
     {
       "actor": "human",
+      "actor_authenticated": false,
       "created_at": 1800000000.005,
       "elapsed_seconds": null,
       "id": 2,

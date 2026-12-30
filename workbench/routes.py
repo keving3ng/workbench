@@ -847,7 +847,7 @@ def checkpoint(c: RouteContext) -> Response:
 
 
 def comment(c: RouteContext) -> Response:
-    return created(c.store.comment(c.params['id'], c.body(), c.actor))
+    return created(c.store.comment(c.params['id'], c.body(), c.actor, authenticated=c.authenticated))
 
 
 def claim_action(action: str) -> Callable[[RouteContext], Response]:
