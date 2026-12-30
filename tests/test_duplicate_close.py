@@ -136,3 +136,30 @@ class OwnDuplicateSecurityTicketBench442(unittest.TestCase):
         self.refused(original, elsewhere, 'itself the original')
         self.update(plain, 'human', cancellation=rewritten)
         self.refused(original, elsewhere, 'itself the original')
+
+    def test_review_labels_that_are_kevins_and_dependants_that_would_lose_their_wait_refuse(self) -> None:
+        for label in ('needs-kevin-security', 'needs-kevin: security call', 'security-hold', 'pre-security',
+                      'money', 'privacy', 'held:kevin', 'destructive'):
+            for labels in (['security', label], ['security-review', label]):
+                with self.subTest(labels=labels), self.assertRaises(Problem):
+                    self.cancel(self.filed(labels=labels), self.filed(labels=labels))
+        with self.subTest('a needs-kevin label alone'), self.assertRaises(Problem):
+            labels = ['needs-kevin-security']
+            self.cancel(self.filed(labels=labels), self.filed(labels=labels))
+        family = ['security', 'security-core', 'security-review']
+        self.assertEqual(self.cancel(self.filed(labels=family), self.filed(labels=family))['status'], 'cancelled')
+        original, duplicate = self.filed(), self.filed()
+        waiting = self.filed('human', labels=[])
+        token = self.store.claim({}, BOT, waiting)['claim_token']
+        wait = {'check_after': 2e9, 'reason': 'Running', 'metric': 'errors'}
+        change = {'version': self.store.detail(waiting)['version'], 'status': 'waiting_for_results', 'waiting': wait}
+        self.store.update_task(waiting, change, BOT, token)
+        self.update(waiting, 'human', depends_on=[duplicate])
+        self.refused(duplicate, original, f'{waiting} depends on it')
+
+    def test_security_scan_an_original_named_in_non_ascii_letters_stays_guarded(self) -> None:
+        self.store.save_project({'id': 'is', 'name': 'Is'}, 'human')
+        original = self.filed(project_id='is')
+        self.cancel(self.filed(project_id='is'), '\u0131\u017f-1')
+        self.assertEqual(original, 'IS-1')
+        self.refused(original, self.filed(project_id='is'), 'itself the original')

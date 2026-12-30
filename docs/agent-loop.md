@@ -245,7 +245,14 @@ existing ticket. All of these must hold, or the ticket waits for Kevin:
 - The original is another ticket that is not done or cancelled, and it carries
   every held label (`held_for_human`) of the duplicate. Labels that hold nothing,
   such as `no-bullpen`, may differ.
-- The duplicate has no held label that does not contain `security`.
+- The only labels of the duplicate that keep a ticket with Kevin are `security`,
+  `security-core` and `security-review`. Any other one refuses, even if it
+  contains `security` (`security-hold`, `needs-kevin-security`), and so does any
+  `needs-kevin*` or `held:` label, `hold`, `money`, `privacy`, `access` and the
+  rest of the labels `workbench/hand_step.py` keeps for him.
+- No ticket that depends on the duplicate is in a status other than `ready`,
+  `blocked`, `done` or `cancelled`: it would stop waiting. `ready` and `blocked`
+  ones move to the original.
 - Kevin has not filed, edited, moved, commented on or held it, and was never
   asked about it: no question, recorded decision or reported answer, no time
   blocked on him or waiting on him, no review and no document on it.

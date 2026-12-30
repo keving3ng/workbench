@@ -2,12 +2,14 @@ import json
 import sqlite3
 
 from workbench.confirmed_close import text_is_the_creators
+from workbench.hand_step import barred_labels
 from workbench.prerequisites import TASK_ID_PATTERN
 from workbench.result_waits import HUMAN_OWNER
 from workbench.review_reasons import USER_OWNERS
 from workbench.statuses import HUMAN_ACTOR, TERMINAL
-from workbench.verified_done import human_hold_labels, security_marked
+from workbench.verified_done import human_hold_labels
 
+SECURITY_FAMILY = frozenset({'security', 'security-core', 'security-review'})
 STATE_KINDS = ('created', 'updated')
 KEVIN_KINDS = frozenset({
     'answer_reported', 'changes_decided', 'document_answer', 'document_approve', 'document_reject',
@@ -75,8 +77,8 @@ def records_as_original(body: str, key: str) -> bool:
 
 def is_named_as_an_original(db: sqlite3.Connection, key: str) -> bool:
     events = db.execute(
-        "SELECT body FROM events WHERE kind IN ('created','updated') AND task_id!=? AND instr(upper(body),?)>0",
-        (key, key),
+        "SELECT body FROM events WHERE kind IN ('created','updated') AND task_id!=? "
+        "AND instr(body,'\"cancellation\"')>0", (key,),
     ).fetchall()
     return any(records_as_original(event['body'], key) for event in events)
 
@@ -84,6 +86,14 @@ def is_named_as_an_original(db: sqlite3.Connection, key: str) -> bool:
 def cancellation_is_kevins(task: dict) -> bool:
     outcome = task['cancellation'] or {}
     return bool(human_hold_labels(task)) or outcome.get('resolution') == 'duplicate'
+
+
+def waiter_that_would_be_released(db: sqlite3.Connection, key: str) -> str:
+    row = db.execute(
+        'SELECT t.id FROM dependencies d JOIN tasks t ON t.id=d.task_id WHERE d.depends_on=? '
+        "AND t.status NOT IN ('ready','blocked','done','cancelled') ORDER BY t.id", (key,),
+    ).fetchone()
+    return row['id'] if row else ''
 
 
 def original_problem(db: sqlite3.Connection, task: dict, reason: str) -> str:
@@ -99,6 +109,9 @@ def original_problem(db: sqlite3.Connection, task: dict, reason: str) -> str:
         return f"the original {original['id']} does not carry {', '.join(missing)}"
     if is_named_as_an_original(db, task['id']):
         return f"{task['id']} is itself the original of a cancelled duplicate"
+    waiter = waiter_that_would_be_released(db, task['id'])
+    if waiter:
+        return f'{waiter} depends on it and would stop waiting'
     return ''
 
 
@@ -111,9 +124,9 @@ def duplicate_close_problem(
         return f'{actor} did not file it with its agent token'
     if not text_is_the_creators(task):
         return 'its text or labels were edited by someone else'
-    other_held = sorted(set(human_hold_labels(task)) - security_marked(task['labels']))
-    if other_held:
-        return f"it also carries {', '.join(other_held)}"
+    kevins = sorted((barred_labels(task['labels']) | set(human_hold_labels(task))) - SECURITY_FAMILY)
+    if kevins:
+        return f"it also carries {', '.join(kevins)}"
     if kevin_involved(db, task):
         return 'Kevin has acted on it, held it or been asked about it'
     return original_problem(db, task, reason)
