@@ -210,8 +210,8 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      `hand_step_done`, `verified` and `not_verified`. If refused because the
      answer is not tied to the step, ask him which step his done answers.
      Conditions are in `docs/agents.md`. A step you asked him about with a
-     `hands_on` question closes the same way once he answers with a `proceed`
-     option: use the ticket's `step_answered` event id as `answer_id`, without
+     `hands_on` question closes the same way once he chooses a `proceed`
+     option labelled `Done` with `next: done`: use the ticket's `step_answered` event id as `answer_id`, without
      claiming or editing the ticket first.
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or

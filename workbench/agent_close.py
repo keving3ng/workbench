@@ -12,11 +12,11 @@ from workbench.hand_step import (
     answered_step,
     hand_step_problem,
     history_problem,
-    label_problem,
     require_hand_step_answer,
     require_standing_answer,
     spent_by_hand_step,
     steps_words_for,
+    tapped_step_problem,
 )
 from workbench.kevin_hold import is_held, refuse_held_change
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS
@@ -308,7 +308,7 @@ def hand_step_summary(record: dict) -> str:
 def hand_step_record(db: sqlite3.Connection, task: dict, data: dict) -> dict:
     key = task['id']
     tapped = answered_step(db, key, data.get('answer_id'))
-    problem = (label_problem(task) if tapped else hand_step_problem(task)) or history_problem(db, key)
+    problem = (tapped_step_problem(db, task, tapped) if tapped else hand_step_problem(task)) or history_problem(db, key)
     require(not problem, f'{key} cannot close on a done from Kevin: {problem}', 403)
     require(data.get('proof') is None, 'hand_step_done takes no proof')
     require(data.get('answer_id') is not None, "hand_step_done needs answer_id: report Kevin's answer first")

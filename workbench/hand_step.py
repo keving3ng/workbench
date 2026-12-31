@@ -229,7 +229,16 @@ def answer_spent(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
 
 
 def completes_a_step(question: dict, outcome: str) -> bool:
-    return question['kind'] == HAND_STEP_KIND and answer_effect(question, outcome) == PROCEED
+    closes = any(option['label'] == outcome and option.get('next') == 'done' for option in question['options'])
+    return (question['kind'] == HAND_STEP_KIND and closes and answer_effect(question, outcome) == PROCEED
+            and says_done(outcome, question['task_id']))
+
+
+def tapped_step_problem(db: sqlite3.Connection, task: dict, answer: dict) -> str:
+    row = db.execute("SELECT body FROM boardroom_records WHERE id=? AND kind='ask'", (answer['message_id'],)).fetchone()
+    if not row or not completes_a_step(json.loads(row['body']), answer['words']):
+        return 'the option he chose does not both say the step is done and close the ticket'
+    return label_problem(task)
 
 
 def step_answer(ask_id: str, question: dict, outcome: str, task_version: int) -> dict:

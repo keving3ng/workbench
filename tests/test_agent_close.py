@@ -226,34 +226,35 @@ class AgentCloseBench375(unittest.TestCase):
             answer = self.said(first, steps_message_id='cmsg_fresh00000003', message_id='cmsg_retried000001', **extra)
             self.assertRaises(Problem, self.finish, first, answer)
 
-    def tapped(self, kind: str = 'hands_on', choice: str = 'Done', labels: tuple = ()) -> tuple[str, int]:
+    def tapped(self, kind: str = 'hands_on', choice: str = '', labels: tuple = (), label: str = 'Done',
+               then: str = 'done') -> tuple[str, int]:
         key = self.held(labels=list(labels))
         token = self.store.claim({}, MAC, key)['claim_token']
-        options = [{'label': 'Done', 'effect': 'proceed'}, {'label': 'Not now', 'effect': 'refuse'}]
+        options = [{'label': label, 'effect': 'proceed', 'next': then}, {'label': 'Not now', 'effect': 'refuse'}]
         asked = {'task_id': key, 'what': f'Press it on {key}', 'why': 'No tool can', 'recommendation': 'Done'}
         question = {**asked, 'kind': kind, 'options': options}
-        ask = self.store.file_question(question, MAC, 'filer', MAC, token)['id']
+        q = self.store.file_question(question, MAC, 'filer', MAC, token)['id']
         if choice != 'unconfirmed':
-            yes = {'version': 1, 'decision': 'confirm', 'reason': 'Only he can'}
-            self.store.confirm_question(ask, yes, 'second', 'codex', 'codex')
+            self.store.confirm_question(q, {'version': 1, 'decision': 'confirm', 'reason': 'y'}, 'b', 'codex', 'codex')
         if choice not in ('unconfirmed', 'unanswered'):
-            self.store.approve_ask_from_telegram(AskResolution(ask, 1, choice, 'bullpen'), '1')
-        events = self.store.detail(key)['events']
-        return key, next((event['id'] for event in events if event['kind'] == 'step_answered'), 0)
+            self.store.approve_ask_from_telegram(AskResolution(q, 1, choice or label, 'bullpen'), '1')
+        return key, next((e['id'] for e in self.store.detail(key)['events'] if e['kind'] == 'step_answered'), 0)
 
     def test_bench_432_kevins_tap_on_a_hands_on_question_closes_only_that_step(self) -> None:
         refusals = ({'choice': 'Not now'}, {'choice': 'unanswered'}, {'choice': 'unconfirmed'},
-                    {'kind': 'access_or_login'}, {'labels': ('decision',)})
+                    {'kind': 'access_or_login'}, {'labels': ('decision',)}, {'label': 'OK, go ahead'},
+                    {'label': "I'll do it"}, {'then': 'agent'})
         for case in refusals:
             with self.subTest(case):
                 key, answer = self.tapped(**case)
                 self.assertEqual(bool(answer), 'labels' in case)
                 self.assertRaises(Problem, self.finish, key, answer)
-        for touch in (lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'),
-                      lambda key: self.edit(key, priority=1)):
+        for touch, why in ((lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'), 'older than'),
+                           (lambda key: self.edit(key, priority=1), 'older than'),
+                           (lambda key: self.held(title='Still to do', parent_id=key), 'subtickets')):
             key, answer = self.tapped()
             touch(key)
-            self.assertRaisesRegex(Problem, 'older than the last change', self.finish, key, answer)
+            self.assertRaisesRegex(Problem, why, self.finish, key, answer)
         key, answer = self.tapped()
         for change in ({'verified': ' '}, {'not_verified': ''}, {'actor': 'bullpen'}):
             with self.subTest(change), self.assertRaises(Problem):
