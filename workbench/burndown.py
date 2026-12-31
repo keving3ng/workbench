@@ -123,6 +123,8 @@ class Sizer:
     def __init__(self, tickets: list[Ticket], method: 'Method') -> None:
         self.tickets = tickets
         self.method = method
+        self.unsized = [t for t in tickets if t.complexity is None]
+        self.scale: tuple[str, float] | None = None
         self.upcoming = deque(sorted((t for t in tickets if t.status == 'done'), key=finish_time))
         self.measured: list[Ticket] = []
         groups = SIZE_GROUPS if method.learned else (('project_id',),)
@@ -146,12 +148,14 @@ class Sizer:
         if self.method.unit == 'usage' and len(self.measured) >= MIN_MATCHES:
             points = sum(sizing.of(t) for t in self.measured)
             sizing = replace(sizing, unit='usage', per_point=sum(t.usage for t in self.measured) / points)
-        for ticket in self.tickets:
+        scale = (sizing.unit, sizing.per_point)
+        for ticket in self.unsized if scale == self.scale else self.tickets:
             ticket.size = sizing.of(ticket)
             ticket.estimated = ticket.complexity is None and sizing.unit != 'count'
         if sizing.unit == 'usage':
             for ticket in self.measured:
                 ticket.size = ticket.usage
+        self.scale = scale
         return sizing
 
 
