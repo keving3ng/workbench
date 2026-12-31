@@ -1045,7 +1045,7 @@ function renderDocument(revisionNumber){
       const review=el('button','Review task in queue','primary');review.onclick=()=>{resource='';selected=doc.project_id;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey=doc.task_id;writeRoute('push');$('#document-dialog').close();closeOpenResource();load(true).catch(error=>toast(error.message));};
       root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. The task still needs its own explicit review decision.`,'review-notice'),review);
     }else{
-      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{const task=await api('/tasks/'+doc.task_id);await api('/tasks/'+doc.task_id,'PATCH',{version:task.version,status:'done',result:`Reviewed and approved ${doc.id} revision ${doc.revision}: ${doc.title}`});await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. You can complete the task after all its documents have been reviewed.`,'review-notice'),complete);
+      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{await api('/tasks/'+doc.task_id,'PATCH',WorkbenchCloseDone.documentChange(doc));await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. You can complete the task after all its documents have been reviewed.`,'review-notice'),complete);
     }
   }
 }

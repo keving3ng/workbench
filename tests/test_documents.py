@@ -88,8 +88,13 @@ class DocumentWorkflow(unittest.TestCase):
             self.store.save_document(change, 'other', loose['id'])
         self.assertEqual(self.store.save_document(change, 'writer', loose['id'])['revision'], 2)
 
-    def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
+    def test_bench_424_ticket_state_shown_and_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()
+        for result in ('', ' \n', 'Full result'):
+            version = self.store.document_detail(doc['id'])['task_version']
+            task = self.store.update_task(self.task['id'], {'version': version, 'result': result}, 'human', '')
+            shown = self.store.document_detail(doc['id'])
+            self.assertEqual((shown['task_version'], shown['task_has_result']), (task['version'], bool(result.strip())))
         with self.assertRaises(Problem):
             task=self.store.detail(self.task['id'])
             self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)

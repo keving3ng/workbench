@@ -256,11 +256,13 @@ class Documents:
     def documents_by_id(self, db: sqlite3.Connection, ids: list[str], history: bool = False) -> list[dict]:
         wanted = json.dumps(ids)
         found = {r['id']: dict(r) for r in db.execute(
-            '''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
+            '''SELECT d.*,t.work_type,t.status AS task_status,t.version AS task_version,t.result AS task_result
+            FROM documents d
             LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id IN (SELECT value FROM json_each(?))''', (wanted,))}
         for result in found.values():
             result['source'] = json.loads(result['source'])
             result.pop('source_key', None)
+            result['task_has_result'] = bool((result.pop('task_result') or '').strip())
             if history:
                 result.update(revisions=[], reviews=[])
         if history:

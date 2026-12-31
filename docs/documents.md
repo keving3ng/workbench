@@ -22,7 +22,7 @@ The task's existing status remains independent. A proposal can be ready to write
 
 Saving edited content always creates a new immutable revision and resets the document to draft. If its task was in review, the task returns to ready. Existing approved content remains in the history, but its approval does not carry forward to the new content. Concurrent editors and reviewers must supply the latest document version and revision; stale writes or decisions receive HTTP 409.
 
-Approval records a decision about the document. It does not start implementation or silently complete the task. The reader offers **Complete this task** after approval; completion is allowed only after all documents on that task have final decisions (`approved`, `answered` or `rejected`). Create a separate planned task if you want the proposal implemented. A rejected document remains readable with the rejection rationale; you can revise it, or cancel the task from its task editor.
+Approval records a decision about the document. It does not start implementation or silently complete the task. The reader offers **Complete this task** after approval; completion is allowed only after all documents on that task have final decisions (`approved`, `answered` or `rejected`). The button keeps the ticket's stored result, writes a short one only when none is stored, and is refused when the ticket changed after the document was opened. Create a separate planned task if you want the proposal implemented. A rejected document remains readable with the rejection rationale; you can revise it, or cancel the task from its task editor.
 
 Agents may draft, revise, and submit documents. Review decisions use the browser workflow (no `X-Agent` header, with `X-Workbench-Request: 1`). This is a human workflow convention in the trusted local workspace. Agents must not impersonate browser requests to approve their own work.
 
@@ -114,7 +114,7 @@ A submission may attach the decision it needs. Without one, the reviewer gets **
 - Option text is shown as plain text. Nothing is preselected; the recommended option is only labelled.
 - The decision belongs to that submission of that revision and cannot be changed. A new revision, or a new submission after requested changes, asks again and needs a new answer.
 
-Read the result from `GET /api/documents/{id}` (MCP `document`). `review_request` is the decision asked of the current revision and `answers` the reviewer's reply to it, for example:
+Read the result from `GET /api/documents/{id}` (MCP `document`). `review_request` is the decision asked of the current revision and `answers` the reviewer's reply to it. `task_status`, `task_version` and `task_has_result` describe the document's ticket at the same moment. For example:
 
 ```json
 "answers": [
