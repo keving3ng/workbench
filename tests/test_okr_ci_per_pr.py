@@ -1,11 +1,9 @@
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from okr_snapshot import collected_rows_for, run_snapshot
 
-ROOT = Path(__file__).resolve().parents[1]
 TODAY = datetime.now(timezone.utc).date()
 
 
