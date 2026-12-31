@@ -7,9 +7,9 @@ from okr_snapshot import collected_rows_for, gh_script, run_snapshot
 DAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
 
 
-def job(job_id: int, times: str, runner: str | None = 'jonas-1', labels: tuple = (), conclusion: str = 'success') -> dict:
+def job(job_id: int, times: str, runner: str | None = 'jonas-1', conclusion: str = 'success') -> dict:
     created, started, completed = (f'{DAY}T{clock}Z' if clock != '-' else None for clock in times.split())
-    return {'id': job_id, 'labels': list(labels or ('self-hosted', 'jonas')), 'conclusion': conclusion, 'steps': [], 'runner_name': runner,
+    return {'id': job_id, 'labels': ['self-hosted', 'jonas'], 'conclusion': conclusion, 'steps': [], 'runner_name': runner,
             'status': 'completed' if completed else 'queued',
             'created_at': created, 'started_at': started, 'completed_at': completed}
 
@@ -17,7 +17,7 @@ def job(job_id: int, times: str, runner: str | None = 'jonas-1', labels: tuple =
 JOBS = [
     job(1, '10:00:00 10:02:00 10:30:00'), job(2, '10:10:00 10:10:30 10:20:00'), job(3, '10:15:00 10:16:30 10:25:00'),
     job(4, '10:12:00 10:22:00 10:22:00', runner=None),
-    job(5, '10:00:00 10:00:00 11:00:00', labels=('ubuntu-latest',)), job(6, '12:00:00 12:00:40 12:10:00'),
+    {**job(5, '10:00:00 10:00:00 11:00:00'), 'labels': ['ubuntu-latest']}, job(6, '12:00:00 12:00:40 12:10:00'),
     *({**job(9, f'10:17:00 {begun} {ended}', None if begun == '-' else 'jonas-1'), 'name': f'{name} (0)'}
       for name, begun, ended in map(str.split, (
           'b 10:17:07 10:19:00', 'b 10:19:02 10:21:00', 'b - 10:18:00', 'c 10:17:07 10:19:00', 'c 10:17:09 10:19:00',
