@@ -335,7 +335,6 @@ class DocumentWorkflow(unittest.TestCase):
                                          'writer', rejected['id'], claim['claim_token'])
         self.assertEqual(revised['revision'], 2)
 
-
     def test_bench_suspect_request_changes_keeps_work_under_a_closed_parent_or_milestone_closed(self) -> None:
         for scope in ('parent', 'milestone'):
             with self.subTest(scope=scope):

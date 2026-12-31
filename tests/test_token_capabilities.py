@@ -168,10 +168,7 @@ class TokenCapabilityTests(unittest.TestCase):
 
     def test_a_restricted_token_is_refused_on_a_read_it_has_no_capability_for(self) -> None:
         with self.assertRaises(Problem) as refused:
-            handle(
-                'GET', ['api', 'boardroom', 'summary'],
-                context(self.store, ('boardroom_write',), human_session=True),
-            )
+            handle('GET', ['api','boardroom','summary'], context(self.store, ('boardroom_write',), human_session=True))
         self.assertEqual(refused.exception.status, 403)
 
     def test_a_caller_with_no_credential_is_refused_on_a_capability_route(self) -> None:

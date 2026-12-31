@@ -155,7 +155,6 @@ class HeartbeatBench172(unittest.TestCase):
         self.assertIn('recovered', SENT[2]['text'])
         self.assertEqual(len(SENT), 3)
 
-
     def test_bench_180_skipped_ask_window_alerts_outside_telegram(self) -> None:
         self.mint_check_token()
         (self.root / 'push-url').write_text(f'http://127.0.0.1:{self.serve(FakePush).server_address[1]}/asks-topic')

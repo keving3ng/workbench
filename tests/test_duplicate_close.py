@@ -7,8 +7,7 @@ from workbench.errors import Problem
 BOT = 'bullpen'
 MAC = 'claude-mac'
 ANSWER = {'message_id': 'cmsg_01FXQRE46CReqFacxfsLHjMZ', 'words': 'leave it', 'question': 'Close it?'}
-ON_KEVIN = {'cause': 'custom', 'reason': 'Ask', 'check_after': 2e9,
-            'resolution': {'owner': 'user', 'action': 'Answer'}}
+ON_KEVIN = {'cause': 'custom', 'reason': 'Ask', 'check_after': 2e9, 'resolution': {'owner': 'user', 'action': 'Answer'}}
 
 
 class OwnDuplicateSecurityTicketBench442(unittest.TestCase):

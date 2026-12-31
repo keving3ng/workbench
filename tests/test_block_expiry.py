@@ -113,8 +113,7 @@ class BlockExpiryBench157(unittest.TestCase):
         self.store.expire_blocks(time.time() + 2 * DAY)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))
         self.store.expire_blocks(time.time() + 2 * DAY)
-        self.assertEqual([self.store.detail(key)['status'] for key in keys],
-                         [*['blocked'] * 3, 'ready', 'ready'])
+        self.assertEqual([self.store.detail(key)['status'] for key in keys], [*['blocked'] * 3, 'ready', 'ready'])
         swept = self.store.expire_blocks(time.time() + 10 * DAY)
         self.assertEqual([item['result'] for item in swept], ['retry_after_hold'] * 3)
         self.reblock(keys[0], self.blocker(resolution={'owner': 'agent', 'action': 'Leon reviews'}))

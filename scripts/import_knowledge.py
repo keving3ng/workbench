@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.cutover_sources import starts_with_pointer
 from workbench.store import Store
 
 MAX_FILE_CHARS = 1000000
@@ -265,6 +266,9 @@ class Importer:
             content = fi.raw.decode('utf-8')
         except UnicodeDecodeError:
             self.skip(fi.record, 'Non UTF-8 text')
+            return
+        if starts_with_pointer(content):
+            self.skip(fi.record, 'Cut-over pointer; the Workbench document holds the text.')
             return
         if len(content) > MAX_FILE_CHARS:
             self.skip(fi.record, 'Document exceeds 1 million characters')
