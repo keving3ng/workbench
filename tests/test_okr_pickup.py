@@ -18,12 +18,12 @@ def job(job_id: int, times: str, runner: str | None = 'jonas-1',
 JOBS = [
     job(1, '10:00:00 10:02:00 10:30:00'), job(2, '10:10:00 10:10:30 10:20:00'), job(3, '10:15:00 10:16:30 10:25:00'),
     job(4, '10:12:00 10:22:00 10:22:00', runner=None),
-    job(5, '10:00:00 10:00:00 11:00:00', labels=('ubuntu-latest',)),
-    job(6, '12:00:00 12:00:40 12:10:00'),
+    job(5, '10:00:00 10:00:00 11:00:00', labels=('ubuntu-latest',)), job(6, '12:00:00 12:00:40 12:10:00'),
+    *({**job(9, t), 'name': 'b (0)'} for t in ('10:17:00 10:17:07 10:19:00', '10:17:00 10:19:02 10:21:00')),
     job(7, '23:00:00 23:00:00 -', None), job(8, '13:00:00 13:00:00 13:00:00', None, conclusion='skipped'),
 ]
 
-FAKE_GH = gh_script(json.dumps({'jobs': JOBS[:4]}) + json.dumps({'jobs': JOBS[4:]}),
+FAKE_GH = gh_script(''.join(json.dumps({'jobs': part}) for part in (JOBS[:4], JOBS[4:])),
                   f'{DAY}T10:00:00Z', f'{DAY}T11:10:00Z')
 
 
@@ -31,7 +31,7 @@ class RunnerPickupTimeBench207(unittest.TestCase):
     def test_bench_207_bench_336_daily_p95_and_average_pickup_count_jobs_that_never_started(self) -> None:
         snapshot = run_snapshot(FAKE_GH, unset=('GITHUB_ACTIONS_READ_TOKEN',))
         days = {row['day']: row for row in snapshot['pickup_by_day']}
-        self.assertEqual(days[DAY]['warm'], {'p95_seconds': 549.0, 'avg_seconds': 240.0, 'jobs': 3, 'never_started': 1,
+        self.assertEqual(days[DAY]['warm'], {'p95_seconds': 498.0, 'avg_seconds': 145.8, 'jobs': 5, 'never_started': 1,
                                              'target_seconds': 60, 'breached': True})
         cold = days[DAY]['cold']
         over, limit = cold['p95_seconds'] > cold['target_seconds'], cold['target_seconds']
@@ -40,6 +40,6 @@ class RunnerPickupTimeBench207(unittest.TestCase):
                   if row['metric'].startswith('runner_pickup_seconds_')}
         self.assertEqual((len(days), len(posted)), (7, 28))
         warm = posted[('runner_pickup_seconds_p95_warm', DAY)]
-        self.assertEqual((warm['value'], warm['detail']['never_started'], warm['detail']['breached']), (549.0, 1, True))
+        self.assertEqual((warm['value'], warm['detail']['never_started'], warm['detail']['breached']), (498.0, 1, True))
         average = posted[('runner_pickup_seconds_avg_warm', DAY)]
-        self.assertEqual((average['value'], average['detail'].get('breached')), (240.0, None))
+        self.assertEqual((average['value'], average['detail'].get('breached')), (145.8, None))
