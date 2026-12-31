@@ -1,9 +1,9 @@
 import json
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
+
+import test_store_regressions
 
 from workbench import mcp
 from workbench.blockers import CAUSES
@@ -11,13 +11,7 @@ from workbench.store import Problem, Store
 
 
 class Blockers(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.path=Path(self.directory.name)/'db'
-        self.store=Store(self.path)
-        self.store.save_project({'id':'app','name':'App'},'human')
-    def tearDown(self) -> None:self.directory.cleanup()
-
+    setUp = test_store_regressions.StoreCase.setUp
     def task(self, **data) -> dict:
         return self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': 'blocked', 'blocker': self.blocker(), **data}, 'human')
@@ -105,21 +99,47 @@ class Blockers(unittest.TestCase):
             with self.subTest(blocker=b), self.assertRaises(Problem):
                 self.task(blocker=b)
         self.assertEqual(self.store.listing({}),[])
+    def test_bench_441_only_a_wait_for_a_release_alone_is_marked_in_lists_and_details(self) -> None:
+        ships,live={'action':'ships with next self-deploy'},{'kind':'commit_live','project':'app','commit':'abc1234'}
+        dep,done=self.task(status='ready')['id'],{**live,'kind':'finished_live','proof':'x','open_check':True}
+        cases=[(self.blocker('release'),'',True),(self.blocker('dependency',**ships),'',False),
+               (self.blocker('dependency',condition=live),'',True),(self.blocker('dependency'),'',False),
+               (self.blocker('verification',condition=done),'',True),
+               (self.blocker(condition=live),'',False),(self.blocker('verification',condition=live),'',False),
+               (self.blocker('user_input',condition=done),'',False),(self.blocker('release',task_id=dep),'',False),
+               (self.blocker('release'),"labels='[\"needs-kevin\"]'",False),
+               (self.blocker(condition={'kind':'hold_cleared','label':'hold'}),'',False),
+               (self.blocker('release','user',**ships),'',False),
+               (self.blocker('release','shared',user_action='Tap'),'',False),
+               (self.blocker('release'),"blocker=json_set(blocker,'$.keeps_coming_back',json('true'))",False),
+               (self.blocker('release'),"kevin_hold='{\"placed_by\":\"bullpen\"}'",False)]
+        for wait,stored,marked in cases:
+            with self.subTest(wait['cause'],resolution=wait['resolution'],stored=stored):
+                key=self.task(blocker=wait)['id']
+                with self.store.transaction() as db:
+                    db.execute(f"UPDATE tasks SET {stored or 'version=version'} WHERE id=?",(key,))
+                row=next(task for task in self.store.listing({'view':'list'}) if task['id']==key)
+                self.assertEqual((self.store.detail(key)['waits_for_release'],row['waits_for_release']),(marked,)*2)
+        named=self.task(blocker=self.blocker('release',task_id=dep))['id']
+        with self.store.transaction() as db:
+            db.execute('DELETE FROM dependencies WHERE task_id=?',(named,))
+        waiting=self.task(blocker=self.blocker('release'),depends_on=[dep])['id']
+        self.assertEqual([self.store.detail(key)['waits_for_release'] for key in (named,waiting)],[False]*2)
+        data,marks=self.store.dashboard({}),sum(marked for _,_,marked in cases)
+        self.assertEqual((data['wip']['blocked_by_owner']['release'],data['burndown']['left_out']['release']),(marks,)*2)
     @patch('workbench.kevin_list.REFUSE_WITHOUT_REASON',True)
+    @patch('workbench.store.refuse_agent_kevin_blocker',new=lambda *_: None)
     def test_fencing_versions_audit_and_clear(self) -> None:
         task=self.task(status='ready')
         claim=self.store.claim({},'worker',task['id'])
-        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='external_party')}
-        with self.assertRaises(Problem):
-            self.store.update_task(task['id'], data, 'other', '')
+        data={'version':claim['version'],'status':'blocked','blocker':self.blocker(owner='user')}
+        self.assertRaises(Problem, self.store.update_task, task['id'], data, 'other', '')
         result=self.store.update_task(task['id'],data,'worker',claim['claim_token'])
         self.assertFalse(result['claim_active'])
         self.assertNotIn('claim_token',result)
         event=self.store.detail(task['id'])['events'][-1]
         self.assertEqual(json.loads(event['body'])['blocker'],result['blocker'])
         self.assertRaises(Problem, self.store.update_task, task['id'], data, 'worker', '')
-        asked={'version':result['version'],'blocker':self.blocker(owner='user')}
-        result=self.store.update_task(task['id'],asked,'human','')
         clear={'version':result['version'],'blocker':None,'status':'ready'}
         answer={'message_id':812,'words':'Yes'}
         review={'reviewer':'opus-review','verdict':'pass','reference':'PR 1','commit':'abc1234'}
@@ -131,7 +151,9 @@ class Blockers(unittest.TestCase):
         answered={**clear,'off_kevin_list':{'answer':answer}}
         self.assertIsNone(self.store.update_task(task['id'],answered,'worker','')['blocker'])
         self.assertIn('kevin_wait_lifted',[event['kind'] for event in self.store.detail(task['id'])['events']])
-        shipped=self.task(blocker=self.blocker(owner='user'),result='abc1234')['id']
+        asked={'project_id':'app','title':'Work','status':'blocked','blocker':self.blocker(owner='user'),
+               'result':'abc1234'}
+        shipped=self.store.create_task(asked,'agent')['id']
         receipt={'commit_sha':'abc1234','branch':'main','health_status':'healthy'}
         self.store.record_delivery(shipped,receipt,'human',human=True)
         self.assertEqual(self.store.update_task(shipped,{'version':1,'status':'ready',**live},'worker','')['status'],
@@ -166,7 +188,8 @@ class Blockers(unittest.TestCase):
         self.assertEqual((status,b'Why it' in body),(200,True))
         secret,ask='wbt_'+'a1'*20,{'project_id':'app','title':'Ask','status':'blocked','blocker':self.blocker(owner='user')}
         for sent in ({},{'off_kevin_list':{'answer':{'message_id':'chat','words':'Blue '+secret,secret:'x'*20000}}}):
-            key=http.server.store.create_task(ask,'human')['id']
+            with patch('workbench.store.refuse_agent_kevin_blocker'):
+                key=http.call('POST','/api/tasks',ask)[2]['id']
             clear={'version':1,'status':'ready','blocker':None,**sent}
             status,_,answered=http.call('PATCH','/api/tasks/'+key,clear,extra={'X-Agent':'bullpen'})
             self.assertEqual((status,answered['status'],answered['blocker']),(200,'ready',None))
@@ -259,8 +282,7 @@ class Blockers(unittest.TestCase):
         reblocked=self.park('worker','release')
         requeued=self.store.update_task(reblocked['id'],{'version':reblocked['version'],'status':'ready'},'human','')
         self.store.update_task(
-            reblocked['id'],{'version':requeued['version'],'status':'blocked','blocker':self.blocker()},'human',''
-        )
+            reblocked['id'],{'version':requeued['version'],'status':'blocked','blocker':self.blocker()},'human','')
         for name,task,actor in (('other agent',other,'intruder'),('unfinished dependency',waiting,'worker'),
                                 ('human re-blocked',reblocked,'worker')):
             with self.subTest(name), self.assertRaises(Problem) as refused:

@@ -47,12 +47,10 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.update_task(
                 ticket['id'], {'version': second['version'], 'status': 'done', 'result': 'Late finish'}, 'first',
-                first['claim_token']
-            )
+                first['claim_token'])
         completed = self.store.update_task(
             ticket['id'], {'version': second['version'], 'status': 'done', 'result': 'Implemented; reviewed diff'},
-            'second', second['claim_token']
-        )
+            'second', second['claim_token'])
         self.assertEqual(completed['status'],'done')
         self.assertFalse(completed['claim_active'])
         self.assertEqual(completed['claim_owner'],'second')
@@ -106,6 +104,13 @@ class Coordination(unittest.TestCase):
         self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
         current=self.store.detail(ticket['id'])
+        text={'version':current['version'],'description':'Typo fixed'}
+        for actor, body in (('agent-a',text), ('agent-b',text), ('human',{**text,'status':'in_progress'})):
+            with self.subTest('BENCH-405: still needs the claim', actor=actor), self.assertRaises(Problem):
+                self.store.update_task(ticket['id'],body,actor,'')
+        current=self.store.update_task(ticket['id'],text,'human','')
+        kept=[current[name] for name in ('status','claim_owner','description')]
+        self.assertEqual(kept,['in_progress','agent-a','Typo fixed'])
         requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
         self.assertEqual(requeued['status'], 'ready')
         self.assertIsNone(requeued['claim_owner'])
@@ -123,8 +128,7 @@ class Coordination(unittest.TestCase):
         self.store.claim({'lease_seconds':60},'claude-mac-other',busy['id'])
         with self.store.transaction() as db:
             db.execute(
-                'UPDATE tasks SET claim_until=?,updated_at=? WHERE id=?', (time.time()-50, time.time()-99, busy['id'])
-            )
+                'UPDATE tasks SET claim_until=?,updated_at=? WHERE id=?', (time.time()-50, time.time()-99, busy['id']))
             db.execute('UPDATE events SET created_at=created_at-99 WHERE task_id=?',(busy['id'],))
         self.store.comment(busy['id'],{'body':'Is anyone on this?'},'reviewer')
         lease_end=self.store.detail(orphan['id'])['claim_until']
@@ -286,8 +290,7 @@ class Coordination(unittest.TestCase):
 
     def test_schema_7_model_selection_validation_and_preservation(self) -> None:
         selection={'complexity':'complex', 'separate_plan':True, 'planning_model':'gpt-5.4',
-            'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'
-        }
+            'implementation_model':'claude-opus-4-7', 'rationale':'Cross-service migration'}
         ticket=self.task(model_selection=dict(selection))
         self.assertEqual(ticket['model_selection'],selection)
         renamed=self.store.update_task(ticket['id'],{'version':1,'title':'Ship model selection'},'human','')
@@ -295,12 +298,10 @@ class Coordination(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.update_task(ticket['id'],{'version':2,'model_selection':{
                 'complexity':'bounded', 'separate_plan':False, 'planning_model':'gpt-5.4',
-                'implementation_model':'gpt-5.4-mini'
-            }},'human','')
+                'implementation_model':'gpt-5.4-mini'}},'human','')
         bounded=self.store.update_task(ticket['id'],{'version':2,'model_selection':{
             'complexity':'bounded', 'separate_plan':False, 'planning_model':None, 'implementation_model':'gpt-5.4-mini',
-            'rationale':'Single file fix'
-        }},'human','')
+            'rationale':'Single file fix'}},'human','')
         self.assertFalse(bounded['model_selection']['separate_plan'])
         self.assertIsNone(bounded['model_selection']['planning_model'])
         self.assertEqual(bounded['model_selection']['implementation_model'],'gpt-5.4-mini')
@@ -312,11 +313,9 @@ class Coordination(unittest.TestCase):
         legacy=self.task(title='Legacy cancelled',status='cancelled')
         self.assertIsNone(legacy['cancellation'])
         wont_do=self.task(title='Unsupported API metric',status='cancelled',cancellation={
-            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'
-        })
+            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'})
         self.assertEqual(wont_do['cancellation'],{
-            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'
-        })
+            'resolution':'wont_do', 'reason':'Official API does not expose media_product_type for Instagram Login.'})
         with sqlite3.connect(self.store.path) as db:
             db.execute('ALTER TABLE tasks DROP COLUMN cancellation')
             db.execute('PRAGMA user_version=7')
@@ -324,15 +323,11 @@ class Coordination(unittest.TestCase):
         self.assertEqual(migrated.schema_version,13)
         self.assertIsNone(migrated.detail(legacy['id'])['cancellation'])
         updated=migrated.update_task(legacy['id'],{'version':legacy['version'],'cancellation':{
-            'resolution':'wont_do', 'reason':'Intentionally not pursuing after docs review.'
-        }},'human','')
+            'resolution':'wont_do', 'reason':'Intentionally not pursuing after docs review.'}},'human','')
         self.assertEqual(updated['cancellation']['resolution'],'wont_do')
         audit_items=migrated.audit({'project_id':'app'})['items']
         self.assertTrue(any(item['task_id'] == legacy['id']
-                and item['metadata'].get('cancellation', {}).get('resolution') == 'wont_do'
-                for item in audit_items
-            )
-        )
+                and item['metadata'].get('cancellation', {}).get('resolution') == 'wont_do' for item in audit_items))
         reopened=migrated.update_task(legacy['id'],{'version':updated['version'],'status':'ready'},'human','')
         self.assertIsNone(reopened['cancellation'])
         for status, resolution in (('ready', 'wont_do'), ('cancelled', 'invalid')):
@@ -361,11 +356,9 @@ class Coordination(unittest.TestCase):
         self.assertNotIn(task1['id'], results)
         with sqlite3.connect(self.store.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):
-                db.execute(
-                    "INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,"
+                db.execute("INSERT INTO tasks(id,project_id,number,title,description,acceptance,status,priority,labels,"
                     "created_by,created_at,updated_at,complexity) VALUES('APP-99','app',99,'t','d','a','ready',2,'[]',"
-                    "'h',1,1,15)"
-                )
+                    "'h',1,1,15)")
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE tasks SET complexity=0 WHERE id=?", (task2['id'],))
             db.execute('DROP TRIGGER IF EXISTS task_complexity_insert')
@@ -392,12 +385,13 @@ class Coordination(unittest.TestCase):
         steps = [
             ('agent-a', lambda v: self.store.update_task(key, {'version': v, 'description': 'edited'}, 'agent-a', '')),
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'priority': 1}, 'kevin', '')),
-            ('human', lambda v: self.store.update_task(key, {'version': v, 'status': 'blocked', 'blocker': {
+            ('kevin', lambda v: self.store.update_task(key, {'version': v, 'status': 'blocked', 'blocker': {
                 'cause': 'user_input', 'reason': 'Waiting', 'resolution': {'owner': 'user', 'action': 'Decide'},
-            }}, 'human', '')),
+            }}, 'kevin', '')),
             ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
                 'off_kevin_list': {'withdrawn': 'No decision needed'}}, 'agent-b', '')),
             ('bot', lambda v: self.store.claim({}, 'bot', key)), ]
+        self.enterContext(patch('workbench.store.refuse_agent_kevin_blocker'))
         for actor,change in steps:
             with self.subTest(actor=actor):
                 result=change(self.store.detail(key)['version'])
@@ -473,8 +467,7 @@ class Coordination(unittest.TestCase):
         v_after_doc = self.store.detail(t1['id'])['version']
         with self.assertRaises(Problem) as ctx:
             self.store.next_task({'complete_current': {
-                    'id': t1['id'], 'version': v_after_doc, 'claim_token': claim1['claim_token'], 'result': 'Finished'
-                }
+                    'id': t1['id'], 'version': v_after_doc, 'claim_token': claim1['claim_token'], 'result': 'Finished'}
             }, 'agent-fence')
         self.assertEqual(ctx.exception.status, 409)
         self.assertIn('Finish document reviews', ctx.exception.message)
@@ -494,15 +487,12 @@ class Coordination(unittest.TestCase):
         for key, name in [('api', 'API'), ('ops', 'Ops')]:
             self.store.save_project({'id': key, 'name': name}, 'human')
         milestone = self.store.save_milestone(
-            {'project_id': 'app', 'project_ids': ['api'], 'title': 'Shared outcome'}, 'human'
-        )
+            {'project_id': 'app', 'project_ids': ['api'], 'title': 'Shared outcome'}, 'human')
         self.assertEqual(set(milestone['project_ids']), {'app', 'api'})
         first = self.store.create_task(
-            {'project_id': 'app', 'title': 'App work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'App work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
         second = self.store.create_task(
-            {'project_id': 'api', 'title': 'API work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human'
-        )
+            {'project_id': 'api', 'title': 'API work', 'status': 'ready', 'milestone_id': milestone['id']}, 'human')
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {milestone['id']})
         detail = self.store.milestone_detail(milestone['id'])
         self.assertEqual({t['id'] for t in detail['tasks']}, {first['id'], second['id']})
@@ -527,11 +517,9 @@ class Coordination(unittest.TestCase):
         self.store.create_task({'project_id': 'api', 'title': 'Linked, no milestone', 'status': 'ready'}, 'human')
         for ticket, status in [(finished, 'done'), (dropped, 'cancelled'), (elsewhere, 'done')]:
             self.store.update_task(
-                ticket['id'], {'version': ticket['version'], 'status': status, 'result': 'closed'}, 'human', ''
-            )
+                ticket['id'], {'version': ticket['version'], 'status': status, 'result': 'closed'}, 'human', '')
         progress = self.store.milestone_detail(milestone['id'])['progress']
-        self.assertEqual(
-            {key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
+        self.assertEqual({key: progress[key] for key in ('total_tickets', 'done', 'cancelled', 'remaining', 'percent')},
             {'total_tickets': 4, 'done': 1, 'cancelled': 1, 'remaining': 2, 'percent': 33}, )
         self.assertEqual(self.store.milestone_detail(other['id'])['progress']['total_tickets'], 1)
         before = self._read_cost(parent['id'])
@@ -559,8 +547,7 @@ class Coordination(unittest.TestCase):
     def _assert_milestone_listing(self, project_milestone_id: str) -> None:
         self.assertEqual({m['id'] for m in self.store.milestones({})}, {project_milestone_id, 'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'api'})}, {'I-M1'})
-        self.assertEqual(
-            {m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone_id, 'I-M1'}
+        self.assertEqual({m['id'] for m in self.store.milestones({'project_id': 'app'})}, {project_milestone_id, 'I-M1'}
         )
         self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'workspace'})}, {'I-M1', 'I-M2'})
         self.assertEqual({m['id'] for m in self.store.milestones({'scope': 'project'})}, {project_milestone_id})
@@ -573,38 +560,28 @@ class Coordination(unittest.TestCase):
             self.store.save_project({'id': key, 'name': name}, 'human')
         project_milestone = self.store.save_milestone({'project_id': 'app', 'title': 'App only'}, 'human')
         initiative = self.store.save_milestone(
-            {'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human'
-        )
+            {'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')
         self.assertIsNone(initiative['project_id'])
         self.assertEqual((initiative['scope'], initiative['id']), ('workspace', 'I-M1'))
         self.assertEqual(initiative['project_ids'], [])
         self.assertEqual(
             self.store.save_milestone({'title': 'Open-weight model factory', 'idempotency_key': 'factory'}, 'human')[
-                'id'
-            ],
-            initiative['id'],
-        )
+                'id'], initiative['id'])
         self.assertEqual(self.store.save_milestone({'title': 'md to html workflows'}, 'human')['id'], 'I-M2')
         with self.assertRaises(Problem):
             self.store.save_milestone(
-                {'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human'
-            )
+                {'project_id': 'app', 'title': 'Same key, other scope', 'idempotency_key': 'factory'}, 'human')
         parent = self.store.create_task(
-            {'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'App parent', 'status': 'ready', 'milestone_id': initiative['id']}, 'human')
         child_done = self.store.create_task(
-            {'project_id': 'app', 'title': 'Child one', 'status': 'ready', 'parent_id': parent['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Child one', 'status': 'ready', 'parent_id': parent['id']}, 'human')
         self.store.create_task(
-            {'project_id': 'app', 'title': 'Child two', 'status': 'ready', 'parent_id': parent['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Child two', 'status': 'ready', 'parent_id': parent['id']}, 'human')
         api_task = self.store.create_task({'project_id': 'api', 'title': 'API work', 'status': 'ready'}, 'human')
         api_task = self.store.update_task(
-            api_task['id'], {'version': api_task['version'], 'milestone_id': initiative['id']}, 'human', ''
-        )
+            api_task['id'], {'version': api_task['version'], 'milestone_id': initiative['id']}, 'human', '')
         self.store.update_task(
-            child_done['id'], {'version': child_done['version'], 'status': 'done', 'result': 'shipped'}, 'human', ''
-        )
+            child_done['id'], {'version': child_done['version'], 'status': 'done', 'result': 'shipped'}, 'human', '')
         detail = self.store.milestone_detail(initiative['id'])
         self.assertEqual({t['project_id'] for t in detail['tasks']}, {'app', 'api'})
         self.assertEqual((detail['progress']['total_tickets'], detail['progress']['work_items']), (4, 4))
@@ -616,17 +593,13 @@ class Coordination(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(Problem):
                 self.store.save_milestone({'version': detail['version'], **change}, 'human', initiative['id'])
         updated = self.store.save_milestone(
-            {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']},
-            'human',
-            initiative['id'],
-        )
+            {'version': detail['version'], 'status': 'active', 'project_ids': ['app', 'api', 'ops']}, 'human',
+            initiative['id'])
         self.assertIsNone(updated['project_id'])
         self.assertEqual(set(updated['project_ids']), {'app', 'api', 'ops'})
         self.assertEqual(updated['progress']['work_items'], 4)
-        self.assertEqual(
-            {t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
-            {t['id'] for t in detail['tasks']},
-        )
+        self.assertEqual({t['id'] for t in self.store.listing({'milestone_id': initiative['id'], 'status': 'all'})},
+            {t['id'] for t in detail['tasks']})
 
     def test_existing_project_milestones_migrate_to_nullable_project(self) -> None:
         import sqlite3
@@ -635,8 +608,7 @@ class Coordination(unittest.TestCase):
         legacy.save_project({'id': 'app', 'name': 'App'}, 'human')
         kept = legacy.save_milestone({'project_id': 'app', 'title': 'Before initiatives'}, 'human')
         task = legacy.create_task(
-            {'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Kept work', 'status': 'ready', 'milestone_id': kept['id']}, 'human')
         with sqlite3.connect(path) as db:
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('''CREATE TABLE milestones_legacy (

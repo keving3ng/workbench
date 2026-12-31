@@ -7,6 +7,7 @@
     "requester_withdrew"
   ],
   "comments": {
+    "author_signed_in_field": "actor_authenticated",
     "link_fields": [
       {
         "kind": "text",
@@ -228,7 +229,7 @@
     "updated",
     "usage_cap_set"
   ],
-  "hash": "466caa45db8ddab9a3d674c71e10446da37fc233f5eb31cbff9b78c279e87f19",
+  "hash": "47bcc04abb2e1f213906ed0ff849956a7574a36fedb8d283c9d6ffb61a2ddb52",
   "held_labels": {
     "contains": [
       "security"

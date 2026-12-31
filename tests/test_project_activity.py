@@ -11,6 +11,7 @@ LONG_AGO = 1_700_000_000.0
 class ProjectActivityBench113(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'activity.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'old', 'name': 'Old'}, 'human')
@@ -18,9 +19,6 @@ class ProjectActivityBench113(unittest.TestCase):
         with sqlite3.connect(self.path) as db:
             db.execute('UPDATE projects SET updated_at=?', (LONG_AGO,))
             db.execute('UPDATE events SET created_at=?', (LONG_AGO,))
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def activity(self) -> dict:
         return {project['id']: project['last_activity_at'] for project in self.store.projects()}

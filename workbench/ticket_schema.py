@@ -121,6 +121,8 @@ WRITE_KEYS: dict[str, tuple[str, ...]] = {
 BLOCKER_KEYS = ('cause', 'reason', 'resolution', 'check_after', 'check_after_default', 'keeps_coming_back')
 RESOLUTION_KEYS = ('owner', 'action', 'user_action', 'task_id', 'url', 'kind', 'recommendation', 'options',
                    'condition')
+BLOCKER_EXAMPLE = {'cause': 'dependency', 'reason': 'Needs BENCH-2',
+                   'resolution': {'owner': 'agent', 'action': 'Resume', 'task_id': 'BENCH-2'}}
 
 SHA = re.compile(r'[0-9a-f]{7,40}')
 DOCUMENT_ID = re.compile(r'DOC-[0-9A-F]+', re.IGNORECASE)
@@ -208,7 +210,7 @@ def blocker_problems(blocker: object) -> list[dict]:
     if not cleared_by and not blocker.get('check_after'):
         found.append(problem(
             'blocker', 'a clearing condition: check_after, or resolution.' + ', resolution.'.join(CLEARING_KEYS),
-            {'resolution': {'task_id': 'BENCH-2'}}))
+            BLOCKER_EXAMPLE))
     return found
 
 

@@ -1,16 +1,12 @@
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_routine_documents
 
 from workbench.store import Store
 
 
 class LatestTextAuthor(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.store = Store(Path(directory.name) / 'db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def create(self, fields: dict) -> dict:
         return self.store.create_task({'project_id': 'app', **fields}, 'human', authenticated=True)

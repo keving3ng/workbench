@@ -1,10 +1,9 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import test_http
+import test_routine_documents
 
 from workbench import mcp
 from workbench.store import Problem, Store
@@ -12,12 +11,8 @@ from workbench.store import Problem, Store
 
 class Audit(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.store=Store(Path(self.directory.name)/'audit.db')
-        self.store.save_project({'id':'app','name':'App'},'human')
+        test_routine_documents.RoutineDocuments.setUp(self)
         self.task=self.store.create_task({'project_id':'app','title':'Feature','status':'ready'},'human')
-
-    def tearDown(self) -> None:self.directory.cleanup()
 
     def test_explicit_dispatch_completion_and_redaction(self) -> None:
         dispatch=self.store.record_dispatch(self.task['id'],{'machine':'MBP','coordinator':'code','model':'gpt-6.1-sol','effort':'medium','claim_token':'private'},'coordinator')

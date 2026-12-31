@@ -15,13 +15,11 @@ OLD_INSERT = ('INSERT INTO search_index(kind,entity_id,project_id,task_id,docume
 class SearchRowidClash(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 'workbench.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.task = self.store.create_task({'project_id': 'app', 'title': 'Ticket'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def old_process_comment(self, body: str) -> int:
         with closing(sqlite3.connect(self.path)) as db, db:

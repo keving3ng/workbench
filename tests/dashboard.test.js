@@ -2,7 +2,7 @@ const test=require('node:test');const assert=require('node:assert/strict');
 const D=require('../workbench/static/dashboard.js');
 const days=['2026-12-14','2026-12-15'];
 const data={
-  wip:{counts:{in_progress:3,blocked:2,review:1,ready:4},blocked_by_owner:{user:1,agent:1,other:0}},
+  wip:{counts:{in_progress:3,blocked:2,review:1,ready:4},blocked_by_owner:{user:1,agent:1,other:0,release:1}},
   throughput:{days,series:[{key:'app',counts:[1,2],total:3},{key:'other',counts:[0,1],total:1}]},
   flow:{days,created:[2,1],done:[1,3],net:-1},
   cycle_time:{weeks:[{start:'2026-12-01',count:0,median_seconds:null,p90_seconds:null},{start:'2026-12-08',count:2,median_seconds:5400,p90_seconds:90000}],
@@ -19,7 +19,7 @@ test('BENCH-151: homepage dashboard renders every chart from the aggregate, esca
   assert.doesNotMatch(html,/<App>/);
   assert.match(html,/class="dash-fill other"/);
   assert.match(html,/href="\/\?status=blocked" data-state="blocked"/);
-  assert.match(html,/1 on you · 1 on agents/);
+  assert.match(html,/1 on you · 1 on agents · 0 other · 1 waiting for a release/);
   assert.match(html,/href="\/\?project=app"/);
   assert.match(html,/Backlog shrank by 1/);
   assert.match(html,/typical 1\.5h, slowest 10% 1\.0d/);

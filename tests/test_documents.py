@@ -1,22 +1,17 @@
 import itertools
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_store_regressions
 
 from workbench.store import Problem, Store
 
 
 class DocumentWorkflow(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory=tempfile.TemporaryDirectory()
-        self.path=Path(self.directory.name)/'workbench.db'
-        self.store=Store(self.path)
-        self.store.save_project({'id':'app','name':'App'},'human')
+        test_store_regressions.StoreCase.setUp(self)
         planned = {'project_id': 'app', 'title': 'Propose caching options', 'status': 'ready', 'work_type': 'planned'}
         self.task = self.store.create_task(planned, 'human')
-
-    def tearDown(self) -> None:self.directory.cleanup()
 
     def create(self, **kwargs) -> dict:
         return self.store.save_document({'task_id': self.task['id'], 'title': 'Cache proposal',
@@ -86,9 +81,20 @@ class DocumentWorkflow(unittest.TestCase):
         task = self.store.detail(self.task['id'])
         closed = self.store.review_task(task['id'], {'version': task['version'], 'action': 'approve'}, 'human', True)
         self.assertEqual((closed['status'], self.store.document_detail(doc['id'])['status']), ('done', 'draft'))
+        loose = self.store.save_document({'project_id': 'app', 'title': 'Loose', 'content': 'A'}, 'writer')
+        send = {'version': loose['version'], 'revision': 1, 'action': 'submit'}
+        change = {'version': self.store.review_document(loose['id'], send, 'writer')['version'], 'content': 'C'}
+        with self.subTest('bench_439: ticketless'), self.assertRaisesRegex(Problem, 'only its submitter'):
+            self.store.save_document(change, 'other', loose['id'])
+        self.assertEqual(self.store.save_document(change, 'writer', loose['id'])['revision'], 2)
 
-    def test_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
+    def test_bench_424_ticket_state_shown_and_new_revision_invalidates_approval_and_done_requires_review(self) -> None:
         doc=self.create()
+        for result in ('', ' \n', 'Full result'):
+            version = self.store.document_detail(doc['id'])['task_version']
+            task = self.store.update_task(self.task['id'], {'version': version, 'result': result}, 'human', '')
+            shown = self.store.document_detail(doc['id'])
+            self.assertEqual((shown['task_version'], shown['task_has_result']), (task['version'], bool(result.strip())))
         with self.assertRaises(Problem):
             task=self.store.detail(self.task['id'])
             self.store.review_task(task['id'],{'version':task['version'],'action':'approve'},'human',True)
@@ -333,7 +339,6 @@ class DocumentWorkflow(unittest.TestCase):
         revised=self.store.save_document({'version': rejected['version'], 'title': 'Revised', 'content': 'Better'},
                                          'writer', rejected['id'], claim['claim_token'])
         self.assertEqual(revised['revision'], 2)
-
 
     def test_bench_suspect_request_changes_keeps_work_under_a_closed_parent_or_milestone_closed(self) -> None:
         for scope in ('parent', 'milestone'):

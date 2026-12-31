@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 from pathlib import Path
 
 REPOS = ["partiful-api", "jonas-config", "kwant", "keg-discord", "vivisualizer", "keg-watch",
@@ -320,7 +321,8 @@ MAX_RUNNERS = int(os.environ.get("MAX_RUNNERS", "16"))
 PEAK_RULE = (
     "Peak: every runner slot is busy, i.e. jonas-label jobs in progress (GitHub started_at to completed_at) "
     "number at least MAX_RUNNERS while at least one jonas job is queued. A job counts when it was waiting "
-    "(created_at to started_at) at some moment of peak; its queue wait is started_at minus created_at. "
+    "(created_at to started_at) at some moment of peak; its queue wait is started_at minus created_at, "
+    "or minus its turn in a one-at-a-time matrix. "
     "p90 per UTC day the job started. Busy slots come from GitHub job timestamps in the 12 runner repos, "
     "standing in for the controller's runner count. Proposed definition, awaiting Kevin's approval."
 )
@@ -393,6 +395,9 @@ WAITING_STATUSES = ("queued", "waiting", "pending", "requested")
 PICKUP_RULE = (
     "Pickup = started_at minus created_at for every jonas-label job created that UTC day in the 12 runner repos. "
     "Skipped jobs are left out. "
+    "Jobs carried over from an earlier attempt are left out. "
+    "A matrix that only ever runs one job at a time counts each later job from when the job before it finished, "
+    "and leaves out one that never started while another was still running. "
     "Other jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
     "a runner (cancelled while queued) counts created to completed, so dropping jobs cannot improve the number. "
     "Busy = at least one other jonas job was running when the job was queued; idle = none was. Busy does not "
@@ -401,6 +406,70 @@ PICKUP_RULE = (
     "p95 is over target; the averages have no target. Proposed target, awaiting Kevin's confirmation. "
     "Stored metric names keep the earlier words: warm is busy, cold is idle."
 )
+
+
+HANDOFF_SECONDS = 10
+
+
+def matrix_groups(jobs: list[dict]) -> list[list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for job in jobs:
+        name = job.get("name") or ""
+        labelled = JONAS_LABEL in job.get("labels", [])
+        if labelled and name.endswith(")") and " (" in name and job.get("conclusion") != "skipped":
+            groups.setdefault(name.split(" (")[0], []).append(job)
+    return [group for group in groups.values() if len(group) > 1]
+
+
+def had_runner(job: dict) -> bool:
+    return job.get("status") not in WAITING_STATUSES and bool(job.get("runner_name") and job.get("started_at"))
+
+
+def ran_side_by_side(ran: list[dict]) -> bool:
+    ordered = sorted(ran, key=lambda job: parse(job["started_at"]))
+    return any(not first.get("completed_at") or parse(second["started_at"]) < parse(first["completed_at"])
+               for first, second in pairwise(ordered))
+
+
+def slot_freed(job: dict, ran: list[dict], until: datetime) -> str | None:
+    finished = [other["completed_at"] for other in ran
+                if other is not job and other.get("completed_at") and parse(other["completed_at"]) <= until]
+    return max(finished, key=parse, default=None)
+
+
+def handed_over(job: dict, ran: list[dict]) -> bool:
+    started = parse(job["started_at"])
+    freed = slot_freed(job, ran, started)
+    if not freed or parse(freed) <= parse(job["created_at"]):
+        return False
+    return (started - parse(freed)).total_seconds() <= HANDOFF_SECONDS
+
+
+def one_at_a_time(group: list[dict]) -> bool:
+    ran = [job for job in group if had_runner(job)]
+    return not ran_side_by_side(ran) and any(handed_over(job, ran) for job in ran)
+
+
+def behind_own_matrix(job: dict, ran: list[dict], now: datetime) -> dict:
+    if had_runner(job):
+        until = parse(job["started_at"])
+    else:
+        until = parse(job["completed_at"]) if job.get("completed_at") else now
+        if any(not other.get("completed_at") or parse(other["completed_at"]) > until
+               for other in ran if parse(other["started_at"]) <= until):
+            return {**job, "held_by_matrix": True}
+    freed = slot_freed(job, ran, until)
+    if not freed or parse(freed) <= parse(job["created_at"]):
+        return job
+    return {**job, "created_at": freed}
+
+
+def without_matrix_holds(jobs: list[dict], now: datetime) -> list[dict]:
+    adjusted: dict[int, dict] = {}
+    for group in filter(one_at_a_time, matrix_groups(jobs)):
+        ran = [job for job in group if had_runner(job)]
+        adjusted.update({id(job): behind_own_matrix(job, ran, now) for job in group})
+    return [adjusted.get(id(job), job) for job in jobs]
 
 
 def pickup_wait(created: str, started: str | None, completed: str | None, now: datetime) -> tuple[float, bool]:
@@ -412,7 +481,9 @@ def pickup_wait(created: str, started: str | None, completed: str | None, now: d
 def add_pickup(job: dict, pickups: list[tuple]) -> None:
     if JONAS_LABEL not in job.get("labels", []) or not job.get("created_at"):
         return
-    if job.get("conclusion") == "skipped":
+    if job.get("conclusion") == "skipped" or job.get("held_by_matrix"):
+        return
+    if job.get("completed_at") and parse(job["completed_at"]) < parse(job["created_at"]):
         return
     ran = job.get("status") not in WAITING_STATUSES and bool(job.get("runner_name"))
     pickups.append((job["created_at"], job.get("started_at") if ran else None, job.get("completed_at")))
@@ -461,7 +532,7 @@ def compute_snapshot() -> dict:
     pickups: list[tuple] = []
     found, unreadable = readable_runs(since)
     for repo, run, jobs in found:
-        for job in jobs:
+        for job in without_matrix_holds(jobs, now):
             add_job(job, tally)
             add_runner_outcome(repo, job, runner_days)
             add_minutes_by_day(job, minute_days)

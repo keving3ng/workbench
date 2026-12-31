@@ -89,9 +89,7 @@ class ClaimIdentityBench72(unittest.TestCase):
         self.expire_lease()
         current = self.store.detail(self.ticket['id'])
         code = self.code_of(lambda: self.store.guard_claim(
-                self.store.connect(), self.ticket['id'], 'agent-a', claimed['claim_token'], True
-            )
-        )
+                self.store.connect(), self.ticket['id'], 'agent-a', claimed['claim_token'], True))
         self.assertEqual(code, 'lease_expired')
         self.assertEqual(current['status'], 'in_progress')
 
@@ -124,8 +122,7 @@ class ClaimIdentityBench72(unittest.TestCase):
     def test_transfer_moves_claim_and_reissues_token(self) -> None:
         claimed = self.claim('coordinator')
         moved = self.store.claim(
-            {'to_owner': 'worker-1'}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'transfer'
-        )
+            {'to_owner': 'worker-1'}, 'coordinator', self.ticket['id'], claimed['claim_token'], 'transfer')
         self.assertEqual(moved['claim_owner'], 'worker-1')
         self.assertNotEqual(moved['claim_token'], claimed['claim_token'])
         self.assertEqual(self.code_of(
@@ -146,15 +143,11 @@ class AdapterTokenCacheBench72(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.cache_file = Path(self.directory.name) / 'claims' / 'agent.json'
         self.calls = []
-        self.original_request = mcp.request
-        self.original_cache = mcp.CLAIM_CACHE
+        self.addCleanup(self.directory.cleanup)
+        self.addCleanup(setattr, mcp, 'request', mcp.request)
+        self.addCleanup(setattr, mcp, 'CLAIM_CACHE', mcp.CLAIM_CACHE)
         mcp.CLAIM_CACHE = ClaimCache(self.cache_file)
         mcp.request = self.fake_request
-
-    def tearDown(self) -> None:
-        mcp.request = self.original_request
-        mcp.CLAIM_CACHE = self.original_cache
-        self.directory.cleanup()
 
     def fake_request(self, method: str, path: str, data: dict | None = None, claim_token: str | None = None) -> dict:
         self.calls.append((method, path, claim_token))

@@ -1,33 +1,26 @@
+import itertools
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
 import test_http
+import test_store_regressions
 from proof_fixture import good_proof
 from session_fixture import signed_in
 
-from workbench.store import Problem, Store
+from workbench.store import Problem
 
 DAY = 24 * 3600
-USER_BLOCKER = {
-    'cause': 'user_input',
-    'reason': 'Needs a DNS record',
-    'resolution': {'owner': 'user', 'action': 'Add the record', 'user_action': '1. Open Cloudflare\n2. Add CNAME'},
-}
+USER_BLOCKER = {'cause': 'user_input', 'reason': 'Needs a DNS record',
+    'resolution': {'owner': 'user', 'action': 'Add the record', 'user_action': '1. Open Cloudflare\n2. Add CNAME'}}
 
 SHOWN_AS_HELD = {'needs-kevin': ['needs-kevin'], 'human-signoff': ['human-signoff'],
                  'Security Review': ['security-review'], 'Human_Only': ['human-only'], 'bug': []}
+DONE = {'status': 'done', 'result': 'x', 'retroactive_reason': 'Old'}
+DROP = {'status': 'cancelled', 'cancellation': {'resolution': 'wont_do', 'reason': 'No'}}
 
 class ReviewReasonsBench145(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'reasons.db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
+    setUp = test_store_regressions.StoreCase.setUp
 
     def start(self, **fields) -> tuple[str, str]:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'status': 'ready', **fields}, 'human')
@@ -120,12 +113,9 @@ class ReviewReasonsBench145(unittest.TestCase):
         self.assertIn('auto_done', [event['kind'] for event in task['events']])
         queue = self.store.review_queue()
         self.assertEqual([(item['kind'], item['key']) for item in queue], [('document', doc['id'])])
-        changed = self.store.review_document(
-            doc['id'],
-            {'version': doc['version'], 'revision': 1, 'action': 'request_changes', 'feedback': 'Add costs'},
-            'human',
-            human=True,
-        )
+        changed = self.store.review_document(doc['id'],
+            {'version': doc['version'], 'revision': 1, 'action': 'request_changes', 'feedback': 'Add costs'}, 'human',
+            human=True)
         self.assertEqual(changed['status'], 'changes_requested')
         reopened = self.store.detail(key)
         self.assertEqual((reopened['status'], reopened['completed_at']), ('ready', None))
@@ -193,11 +183,9 @@ class ReviewReasonsBench145(unittest.TestCase):
         live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
         key, token = self.start(labels=['human-step'])
         self.submit(key, token, review_reason='decision', reason='Run the migration?')
-        exits = {
-            'submitter withdraws': ('agent', {'status': 'ready', 'reason': 'Later'}),
+        exits = {'submitter withdraws': ('agent', {'status': 'ready', 'reason': 'Later'}),
             'superseded': ('agent', {'status': 'cancelled',
-                                     'cancellation': {'resolution': 'superseded', 'reason': f'By {live}'}}),
-        }
+                                     'cancellation': {'resolution': 'superseded', 'reason': f'By {live}'}})}
         for name, (actor, change) in exits.items():
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, actor=actor, authenticated=True, **change)
@@ -286,13 +274,9 @@ class ReviewReasonsBench145(unittest.TestCase):
         dropped = self.store.create_task({'project_id': 'app', 'title': 'Dropped', 'status': 'cancelled'}, 'human')
         self.store.save_project({'id': 'other', 'name': 'Other'}, 'human')
         elsewhere = self.store.create_task({'project_id': 'other', 'title': 'Elsewhere'}, 'human')['id']
-        bad_reasons = {
-            'no id': 'Replaced by newer work',
-            'itself': f'Replaced by {key}',
-            'missing': 'Replaced by APP-999',
-            'cancelled': f"Replaced by {dropped['id']}",
-            'security review: another project': f'Replaced by {elsewhere}',
-        }
+        bad_reasons = {'no id': 'Replaced by newer work', 'itself': f'Replaced by {key}',
+            'missing': 'Replaced by APP-999', 'cancelled': f"Replaced by {dropped['id']}",
+            'security review: another project': f'Replaced by {elsewhere}'}
         for name, reason in bad_reasons.items():
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, authenticated=True, status='cancelled',
@@ -300,14 +284,92 @@ class ReviewReasonsBench145(unittest.TestCase):
             self.assertEqual(raised.exception.status, 400)
         superseded = {'resolution': 'superseded', 'reason': f'Replaced by {live}'}
         callers = {
-            'security review: unauthenticated': ('agent', False), 'other agent, fresh submitter': ('sweeper', True),
-        }
+            'security review: unauthenticated': ('agent', False), 'other agent, fresh submitter': ('sweeper', True)}
         for name, (actor, authenticated) in callers.items():
             with self.subTest(name), self.assertRaises(Problem) as raised:
                 self.update(key, actor=actor, authenticated=authenticated, status='cancelled', cancellation=superseded)
             self.assertEqual(raised.exception.status, 403)
+        with self.subTest('bench_435: Kevin has not answered'), self.assertRaises(Problem) as raised:
+            self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
+        self.assertEqual(raised.exception.status, 403)
+        answer = {'task_id': key, 'what': 'Keep?', 'outcome': 'No', 'closes': True}
+        self.store.add_decision(answer, 'human', True, None)
         cancelled = self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
         self.assertEqual(cancelled['status'], 'cancelled')
+
+    def test_bench_433_a_block_kevin_set_moves_only_on_his_word(self) -> None:
+        theirs = {**USER_BLOCKER, 'resolution': {'owner': 'agent', 'action': 'Do'}}
+        words = ('Kevin moves it', 'reported answer', 'closing decision')
+        changes = (DONE, DROP, {'status': 'ready'}, {'blocker': theirs}, {'blocker': {**theirs, 'cause': 'release'}})
+        for cause, change, word in itertools.product(('user_input', 'release'), changes, words):
+            key = self.held('bug', 'ready')[0]
+            self.update(key, actor='human', status='blocked', blocker={**USER_BLOCKER, 'cause': cause})
+            with self.subTest(f'bench_433 bench_441 {cause} {change}: {word}'):
+                self.store.comment(key, {'body': '{"status": "ready", "to": "ready"}'}, 'agent')
+                with self.assertRaisesRegex(Problem, 'on hold for himself'):
+                    self.update(key, **change)
+                self.update(key, actor=self.kevin_says(key, word), **change)
+        key, due = self.held('bug', 'ready')[0], {'check_after': 2e9, 'reason': 'trial', 'metric': 'm'}
+        self.update(key, actor='human', status='waiting_for_results', waiting=due)
+        for end in (DONE, DROP):
+            with self.subTest(f'bench_433 results wait: {end}'), self.assertRaisesRegex(Problem, 'on hold for'):
+                self.update(key, **end)
+        self.assertEqual(self.update(key, status='ready')['status'], 'ready')
+        with self.subTest('bench_433 results wait: requeue, then finish'), self.assertRaises(Problem):
+            self.update(key, **DONE)
+        self.update(key, actor='human', status='waiting_for_results', waiting=due), self.store.return_due_results(3e9)
+        with self.subTest('bench_433 results due'), self.assertRaisesRegex(Problem, 'on hold for'):
+            self.update(key, status='ready')
+
+    def kevin_says(self, key: str, word: str) -> str:
+        if word == 'reported answer':
+            said = {'message_id': 'cmsg_' + 'a' * 12, 'words': 'go', 'question': 'Go?'}
+            self.store.report_answer(key, said, 'claude-mac', 'claude-mac')
+        if word == 'closing decision':
+            answer = {'task_id': key, 'what': 'Go?', 'outcome': 'Yes', 'closes': True}
+            self.store.add_decision(answer, 'human', True, None)
+        return 'human' if word == 'Kevin moves it' else 'agent'
+
+    def test_bench_430_bench_438_an_open_question_to_kevin_keeps_an_agent_from_done(self) -> None:
+        self.enterContext(patch('workbench.store.refuse_agent_kevin_blocker'))
+        yes = {'what': 'Close?', 'outcome': 'Yes', 'closes': True}
+        live = self.store.create_task({'project_id': 'app', 'title': 'Replacement'}, 'human')['id']
+        superseded = {'resolution': 'superseded', 'reason': f'By {live}'}
+        for name, early in (('bench_430: withdrawn review', False), ('bench_435: yes before the question', True)):
+            key, token = self.start()
+            if early:
+                self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+            self.submit(key, token, review_reason='decision', reason='Ship?')
+            if early:
+                with self.subTest(f'{name}: superseded in review'), self.assertRaises(Problem):
+                    self.update(key, authenticated=True, status='cancelled', cancellation=superseded)
+            self.update(key, status='ready', reason='Later')
+            for end in (DONE, DROP):
+                with self.subTest(f'{name}: {end["status"]}'), self.assertRaises(Problem):
+                    self.update(key, **end)
+            token = self.store.claim({}, 'agent', key)['claim_token']
+            with self.subTest(f'bench_431 {name}: claimed again'), self.assertRaisesRegex(Problem, "Kevin's decision"):
+                self.update(key, token=token, **DONE)
+            self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+            self.assertEqual(self.update(key, token=token, **DONE)['status'], 'done')
+        key, token = self.start(labels=['needs-kevin'])
+        self.store.add_decision({**yes, 'task_id': key}, 'human', True, None)
+        self.store.claim({'to_status': 'blocked', 'blocker': USER_BLOCKER}, 'agent', key, token, 'release')
+        with self.subTest('bench_438: yes spent by a new question'), self.assertRaises(Problem):
+            self.update(key, **DONE)
+
+    def test_bench_437_an_agent_cannot_drop_a_held_label_through_a_schedule(self) -> None:
+        bare = {'labels': []}
+        for label in ('needs-kevin', 'security'):
+            every = {'kind': 'interval', 'hours': 6}
+            data = {'project_id': 'app', 'title': label, 'labels': [label], 'recurrence': every}
+            key = self.store.create_schedule(data, 'human')['id']
+            writes = ((self.store.update_schedule, (bare, 'agent')),
+                      (self.store.trigger_schedule, ('agent', None, bare)))
+            for write, args in writes:
+                with self.subTest(f'{label}: {write.__name__}'), self.assertRaisesRegex(Problem, 'Only a human'):
+                    write(key, *args)
+            self.assertEqual(self.store.update_schedule(key, bare, 'human')['labels'], [])
 
     def test_review_5_superseding_ids_may_hold_digits_and_underscores(self) -> None:
         self.store.save_project({'id': 'app_2', 'name': 'App 2'}, 'human')
@@ -316,7 +378,6 @@ class ReviewReasonsBench145(unittest.TestCase):
         superseded = {'resolution': 'superseded', 'reason': f'By {new}'}
         cancelled = self.update(old, status='cancelled', cancellation=superseded)
         self.assertEqual((new.split('-')[0], cancelled['status']), ('APP_2', 'cancelled'))
-
 
     def test_bench_145_security_review_proposal_review_never_closes_a_held_or_retitled_ticket(self) -> None:
         key, token = self.start(work_type='research', labels=['security'])

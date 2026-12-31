@@ -25,10 +25,10 @@ class ActorAttributionBench71(unittest.TestCase):
 
     def test_reserved_human_agent_name_is_rejected(self) -> None:
         self.create_project()
-        for name in ('human', 'Human', ' HUMAN '):
+        for name in ('human', 'Human', ' HUMAN ', 'lease-sweep'):
             status, _, body = self.call(
                 'POST', '/api/tasks', {'project_id': 'tst', 'title': 'spoof'}, auth=False, extra={'X-Agent': name})
-            self.assertEqual(status, 400, name)
+            self.assertEqual(status, 400, f'bench_433: {name}')
             self.assertIn('reserved', body['error'])
 
     def test_anonymous_write_without_browser_fetch_metadata_is_rejected(self) -> None:

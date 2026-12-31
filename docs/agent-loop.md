@@ -71,7 +71,13 @@ Once per coordinator session, after the interrupted-agent sweep and before
 claiming fresh work: call `process_intake` with `operation=list`, then
 `inspect` each issue and `import` it with an explicit `project_id` you resolved
 yourself (never let the tool ask the submitter). Imports land in `needs_spec`
-because issue text is untrusted and unreviewed.
+because issue text is untrusted and unreviewed. Every inbox ticket has
+`source.external: true`, including issues opened by `keving3ng`, because the
+inbox cannot prove who wrote the text. The opener is named in the description
+and in `source.author`. Only comments by the opener or `keving3ng` are copied,
+and every line of the submitted request, context, acceptance criteria and
+comments starts with `> `. Receipts and clarification markers count only from
+`keving3ng` or the `gh` login in use.
 Leave unclear issues to the tool's single `needs-clarification` question. If
 nothing is pending, do not re-list until the next coordinator session. Import
 only when the user has enabled the inbox for this coordinator; filing is
@@ -105,14 +111,19 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   `cited_for` is when the link's writer said the link matters.
 - A comment that does not fit is refused and saved as an activity entry. Other
   writes that do not fit return `schema_warnings`. (`WORKBENCH_STRICT_SCHEMA`:
-  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose a format change with a ticket in project `bench` labelled
-  `schema-change`.
+  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose
+  a format change with a ticket in project `bench` labelled `schema-change`.
+- After a refusal, fix the named fields and send the write again; `example`
+  shows a complete value that fits. Never repeat the same write unchanged.
 - Two rules agents often miss:
   - A blocker needs `check_after` or one of `resolution.task_id`,
     `resolution.condition`, `resolution.user_action`, `resolution.options` or
     `resolution.url`.
   - A `done` result on any ticket that is not `research` or `proposal` work
-    needs a `## Proof` block.
+    needs a `## Proof` block with all seven lines: `change:`, `slop:`,
+    `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`. A line that does
+    not apply is `n/a: <reason>`, never left out or a bare `n/a`. Lines with
+    other names do not count. This also holds for a ticket without code.
 - A saved agent write that returned `schema_warnings` is also recorded as a
   `schema_warning` event (actor, ticket, operation, field and expected value for the
   first 20 warnings, and the full `warning_count`; a field name that is not an identifier is stored as
@@ -178,7 +189,7 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
 5. Record the result with concrete evidence: changed scope, checks, commit, and
    any release IDs. Leave the work through one of four exits (BENCH-145):
    - **done**: acceptance criteria met, result with the Proof block.
-   - **blocked, owner agent**: merged but not live yet (cause `dependency`),
+   - **blocked, owner agent**: merged but not live yet (cause `release`),
      or stay `in_progress` until the release lands.
    - **ask Kevin**: call `file_question` while you hold the claim. A second
      agent checks it, then he gets one question at a time. Agents cannot set
@@ -193,6 +204,12 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
      (BENCH-380): keep the ticket in progress or blocked until it is live and
      reviewed, then `agent_close` it. A question for Kevin goes to him in the
      chat (`report_answer`) or through `file_question` (BENCH-309).
+   - **Kevin says done (BENCH-432):** for a step only he can do, check what you
+     can, then `report_answer` with his words, the message that gave him the
+     steps and the message he replied to, and `agent_close` with
+     `hand_step_done`, `verified` and `not_verified`. If refused because the
+     answer is not tied to the step, ask him which step his done answers.
+     Conditions are in `docs/agents.md`.
    - **review**, only with `review_reason`: `decision` (put the question and
      options in `reason`), `security_close` (security-labelled tickets) or
      `proposal_review` (the ticket's document is submitted).
@@ -213,6 +230,39 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
    separate save step. Every 403 or 409 names `next_action`: do that, do not
    guess another path. Agents never approve. A child ticket may finish (`review` or `done`) after its parent is done
    and the parent stays done; only reopening a closed child needs an open parent.
+
+## Your own duplicate security ticket (BENCH-442)
+
+Kevin approved on 30 December 2026 that an agent may close a duplicate security
+ticket it filed itself. Call `update_task` with `id`, `version`,
+`status: "cancelled"` and `cancellation: {"resolution": "duplicate",
+"reason": "Duplicate of <original id>"}`. The reason names exactly one other
+existing ticket. All of these must hold, or the ticket waits for Kevin:
+
+- You filed it with your agent token, you send that token now, and nobody else
+  has edited its text or labels.
+- The original is another ticket that is not done or cancelled, and it carries
+  every held label (`held_for_human`) of the duplicate. Labels that hold nothing,
+  such as `no-bullpen`, may differ.
+- The only labels of the duplicate that keep a ticket with Kevin are `security`,
+  `security-core` and `security-review`. Any other one refuses, even if it
+  contains `security` (`security-hold`, `needs-kevin-security`), and so does any
+  `needs-kevin*` or `held:` label, `hold`, `money`, `privacy`, `access` and the
+  rest of the labels `workbench/hand_step.py` keeps for him.
+- No ticket that depends on the duplicate is in a status other than `ready`,
+  `blocked`, `done` or `cancelled`: it would stop waiting. `ready` and `blocked`
+  ones move to the original.
+- Kevin has not filed, edited, moved, commented on or held it, and was never
+  asked about it: no question, recorded decision or reported answer, no time
+  blocked on him or waiting on him, no review and no document on it.
+- No ticket's history records it as the original of a duplicate, even one since
+  reopened.
+
+Only Kevin changes the `cancellation` of a cancelled ticket that has a held label
+or was closed as a duplicate. The original is not changed. The cancellation and
+its reason stay in the ticket's history, and Kevin can reopen it. If the original
+is cancelled later, the duplicate stays cancelled; reopen it if the problem is
+still open.
 
 ## Interrupted-agent sweep and resume
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from workbench.errors import Problem, require
 from workbench.sent_back import SENT_BACK_PROBLEM, still_sent_back
 from workbench.statuses import HUMAN_ACTOR
-from workbench.verified_done import HUMAN_ONLY_LABELS, human_hold_labels, label_keys, security_marked
+from workbench.verified_done import human_hold_labels, label_keys
 
 DECISION = 'decision'
 DECISION_PENDING_PROBLEM = (
@@ -72,7 +72,7 @@ TASK_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*-\d+\b')
 USER_OWNERS = ('user', 'shared')
 REVIEW_EXITS = (
     'Choose the exit that fits: '
-    '(1) merged but not live yet: stay in_progress, or status blocked with a blocker whose cause is dependency and '
+    '(1) merged but not live yet: stay in_progress, or status blocked with a blocker whose cause is release and '
     'resolution owner is agent; '
     '(2) needs Kevin: claim the ticket and call file_question (a second agent checks it before he sees it); '
     '(3) finished: status done with a result holding the Proof; '
@@ -144,10 +144,6 @@ def is_investigation(task: dict) -> bool:
     if task['work_type'] in PROPOSAL_WORK_TYPES:
         return True
     return task['work_type'] == 'planned' and task['title'].strip().lower().startswith(INVESTIGATE_PREFIX)
-
-
-def held_labels(task: dict) -> list[str]:
-    return sorted((label_keys(task['labels']) & HUMAN_ONLY_LABELS) | security_marked(task['labels']))
 
 
 def require_reason_fits(task: dict, reason: str, question: str) -> None:

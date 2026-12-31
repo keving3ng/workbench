@@ -2,6 +2,7 @@ import json
 import re
 import sqlite3
 
+from workbench.blockers import is_release_wait
 from workbench.idea_to_live import BULLPEN_CLAIMED, WEEK_SECONDS, WEEKS, day_label, events_by_task, week_start
 
 REVIEW_FINDING = re.compile(r'\b(findings?|gauntlet|reviewer|code review)\b', re.IGNORECASE)
@@ -10,7 +11,8 @@ UNKNOWN = 'unknown'
 RULE = (
     'Shipped change: a ticket claimed at least once by a Bullpen agent, counted in the week (Monday to Sunday UTC) '
     'of its first move to done. Rework: after that first done the ticket went back to ready, or was blocked with a '
-    'blocker naming a review finding (finding, Gauntlet, reviewer or code review). A later block without a readable '
+    'blocker naming a review finding (finding, Gauntlet, reviewer or code review); a block that only waits for a '
+    'release is not rework. A later block without a readable '
     'blocker, or a done ticket with no done event in its history, is unknown. The weekly share is rework over '
     'tickets with a known answer; a week with none is unknown. Recent weeks can still gain rework.'
 )
@@ -56,7 +58,10 @@ def reopening(status: str, body: dict) -> str | None:
         return REWORK
     if status != 'blocked':
         return None
-    words = blocker_words(body.get('blocker'))
+    blocker = body.get('blocker')
+    if isinstance(blocker, dict) and is_release_wait(blocker):
+        return None
+    words = blocker_words(blocker)
     if not words:
         return UNKNOWN
     return REWORK if REVIEW_FINDING.search(words) else None

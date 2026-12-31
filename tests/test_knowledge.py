@@ -23,29 +23,29 @@ def script(name: str) -> ModuleType:
     return module
 
 
+def run(module: ModuleType, argv: list[str]) -> None:
+    with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+        module.main()
+
+
 class Knowledge(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.path = self.root / 'store.db'
         self.store = Store(self.path)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
 
-    def tearDown(self) -> None:self.temp.cleanup()
-
     def test_standalone_memory_context_versions_and_export(self) -> None:
-        doc = self.store.save_document(
-            {'project_id': 'app', 'kind': 'memory', 'title': 'Build convention', 'source': {'path': 'MEMORY.md'},
-             'content': 'Use the local toolchain.\n'}, 'agent',
-        )
+        doc = self.store.save_document({'project_id': 'app', 'kind': 'memory', 'title': 'Build convention',
+            'source': {'path': 'MEMORY.md'}, 'content': 'Use the local toolchain.\n'}, 'agent')
         self.assertIsNone(doc['task_id'])
         self.assertEqual(doc['status'], 'published')
         self.assertEqual(self.store.project_context('app')['memories'][0]['id'],doc['id'])
-        with (
-            patch.object(self.store, 'milestones', side_effect=AssertionError('unrequested milestones loaded')),
-            patch.object(self.store, 'list_documents', side_effect=AssertionError('unrequested documents loaded')),
-            patch.object(self.store, 'listing', side_effect=AssertionError('unrequested tasks loaded')),
-        ):
+        with (patch.object(self.store, 'milestones', side_effect=AssertionError('unrequested milestones loaded')),
+              patch.object(self.store, 'list_documents', side_effect=AssertionError('unrequested documents loaded')),
+              patch.object(self.store, 'listing', side_effect=AssertionError('unrequested tasks loaded'))):
             focused=self.store.project_context('app',['project','memories'])
         self.assertEqual(set(focused),{'project','memories','usage'})
         self.assertEqual(focused['memories'][0]['id'],doc['id'])
@@ -58,8 +58,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(self.store.export()['documents'][0]['kind'],'memory')
         self.assertIn('tasks', self.store.project_context('app'))
         page = self.store.save_document({'project_id': 'app', 'title': 'Project page', 'content': 'now'}, 'worker')
-        note = self.store.save_document(
-            {'project_id': 'app', 'title': 'Note', 'content': 'x', 'kind': 'memory'}, 'worker')
+        note = self.store.save_document({'project_id':'app','title':'Note','content':'x','kind':'memory'}, 'worker')
         with self.assertRaises(Problem):
             self.store.save_project({'id': 'app', 'page_id': note['id']}, 'worker')
         self.store.save_project({'id': 'app', 'page_id': page['id']}, 'worker')
@@ -144,14 +143,12 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         (home/'config.toml').write_text('model = "existing-model"\n[mcp_servers.other]\ncommand = "other"\n')
         (home/'AGENTS.md').write_text('Keep my instructions.\n')
         argv=['configure_codex','--apply','--codex-home',str(home),'--router',str(router)]
-        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-            module.main()
+        run(module, argv)
         snapshot = (home / 'config.toml').read_text()
         self.assertIn('existing-model', snapshot)
         self.assertIn('mcp_servers.other', snapshot)
         self.assertIn('Keep my instructions.',(home/'AGENTS.md').read_text())
-        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-            module.main()
+        run(module, argv)
         self.assertEqual((home/'config.toml').read_text(),snapshot)
         self.assertEqual((home/'AGENTS.md').read_text().count(module.START),1)
         self.assert_check(module,argv[2:],0,'')
@@ -173,8 +170,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         kept = {'project_id': 'app', 'kind': 'memory', 'title': 'Context', 'content': 'Preserve this'}
         self.store.save_document(kept, 'writer')
         argv = ['prepare', '--database', str(self.path), '--output', str(out)]
-        with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-            module.main()
+        run(module, argv)
         with self.assertRaises(Problem):
             self.store.create_task({'project_id': 'app', 'title': 'Divergent local work'}, 'agent')
         self.assertEqual(len(Store(self.path).list_documents({})),1)
@@ -184,7 +180,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         restored=Store(out/'workbench.db')
         self.assertEqual(restored.save_project({'id':'app','name':'Restored app'},'worker')['name'],'Restored app')
 
-    def test_bench_376_import_retries_after_lines_move_and_cutover_hash_conflicts(self) -> None:
+    def test_bench_376_bench_412_import_retries_after_line_moves_conflicts_and_cutover(self) -> None:
         module = script('import_knowledge')
         root = self.root / 'app'
         root.mkdir()
@@ -198,8 +194,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         argv=['import_knowledge','--apply','--database',str(self.path),'--inventory',str(inventory),'--report',str(report)]
         for heading in ('# TODO\n', '# TODO\n\nMoved\n'):
             (root / 'TODO.md').write_text(heading + '- [ ] Do the next thing\n' * 2 + '- [x] Prior work\n')
-            with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
-                module.main()
+            run(module, argv)
         self.assertEqual((len(self.store.list_documents({})), len(self.store.listing({}))), (2, 3))
         self.assertEqual({t['status'] for t in self.store.listing({})},{'ready','needs_spec','done'})
         (root / 'TODO.md').write_text('New local edit')
@@ -207,3 +202,17 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         with patch('sys.argv', cutover_argv), self.assertRaises(SystemExit):
             script('cutover_sources').main()
         self.assertEqual((root/'TODO.md').read_text(),'New local edit')
+        documents = [self.store.document_detail(d['id']) for d in self.store.list_documents({})]
+        original = next(d for d in documents if d['title'].endswith('TODO.md'))
+        (root / 'TODO.md').write_text(original['content'])
+        cutover = script('cutover_sources')
+        with patch.dict(os.environ), patch.multiple(cutover, ROOT=self.root, request=lambda *_: original):
+            run(cutover, cutover_argv)
+        pointer = (root / 'TODO.md').read_text()
+        self.assertIn(original['id'], pointer)
+        for text in (pointer, pointer + '\nA later note\n'):
+            (root / 'TODO.md').write_text(text)
+            with self.subTest(text=text):
+                run(module, argv)
+                self.assertEqual(self.store.document_detail(original['id']), original)
+                self.assertEqual([s['path'] for s in json.loads(report.read_text())['skipped']], ['TODO.md'])

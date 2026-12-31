@@ -36,6 +36,7 @@ BLOCKER = {
                 'verification',
                 'missing_information',
                 'resource',
+                'release',
                 'custom',
             ],
         },
@@ -43,8 +44,8 @@ BLOCKER = {
         'check_after': {
             'type': ['number', 'string', 'null'],
             'description': 'When to check again (epoch seconds or ISO 8601). Send this or one of resolution.task_id, '
-            'condition, user_action, options or url. An agent-owned block with neither this nor task_id is set to '
-            '24 hours later. Unchanged waits back off.',
+            'condition, user_action, options or url; strict mode refuses a blocker with none of them. '
+            'Unchanged waits back off.',
         },
         'resolution': {
             'type': 'object',
@@ -337,19 +338,28 @@ TOOLS = [
         'report_answer',
         "Record an answer Kevin typed in the project chat, with his exact words, the message id and the question it "
         'answers. It is marked as reported by an agent: it approves no start, release, merge or access change. Only '
-        'the claude-mac token may call it.',
-        {'id': TEXT, 'message_id': TEXT, 'words': TEXT, 'question': TEXT},
+        "the claude-mac token may call it. For a done on a step by hand, also send what ties it to the step: "
+        "steps_message_id and steps_words (the message that gave Kevin the steps, quoted) and in_reply_to (the "
+        'message he replied to). bare_done_only_ask true states that the step request was the last thing asked in '
+        'that chat and nothing else was asked since.',
+        {'id': TEXT, 'message_id': TEXT, 'words': TEXT, 'question': TEXT, 'steps_message_id': TEXT,
+         'steps_words': TEXT, 'in_reply_to': TEXT, 'bare_done_only_ask': {'type': 'boolean'}},
         ('id', 'message_id', 'words', 'question'),
     ),
     tool(
         'agent_close',
         'Close a ticket for Kevin, held labels included. outcome done needs proof {commit, live, review: {reviewer, '
         "verdict: 'pass', reference, commit}} and a live release or healthy default-branch delivery recording that "
-        "commit. outcome wont_do needs answer_id from report_answer. Only the claude-mac token may call it.",
+        "commit. outcome wont_do needs answer_id from report_answer. outcome hand_step_done closes a step only Kevin "
+        'can do, on his done: it needs answer_id, verified (what you checked afterwards and how) and not_verified '
+        '(what could not be checked, or "nothing"); the ticket must be blocked on user with blocker kind hands_on '
+        'or a human-step or human-only label. Only the claude-mac token may call it.',
         {
             'id': TEXT,
             'version': {'type': 'integer'},
-            'outcome': {'type': 'string', 'enum': ['done', 'wont_do']},
+            'outcome': {'type': 'string', 'enum': ['done', 'wont_do', 'hand_step_done']},
+            'verified': TEXT,
+            'not_verified': TEXT,
             'proof': {
                 'type': 'object',
                 'properties': {
@@ -429,8 +439,8 @@ TOOLS = [
         'Create or update a project. id is a 2–16 character lowercase key; locations maps machine names to paths. Set '
         'update=true to update. status active, paused or archived puts a project on hold (agents and dispatch skip it,'
         ' claims return 409 project_paused, and its ready and blocked tickets are parked as needs_spec with label '
-        'paused-project until it is active again, when they return to ready); give status_reason and an optional '
-        'resume_on date (YYYY-MM-DD). '
+        'paused-project until it is active again, when each returns to the status and blocker it had); give '
+        'status_reason and an optional resume_on date (YYYY-MM-DD). '
         'require_proof=true makes planned and experimental tickets need a valid `## Proof` block to move to review or '
         'done. page_id names the document (kind document, no task) shown as the project page; empty clears it.',
         {
@@ -645,11 +655,10 @@ TOOLS = [
         'BENCH-195: mark a task done. Needs your active claim (the cached claim token is sent for you) and result '
         'with evidence; for work finished without a claim send retroactive_reason instead. A ticket you parked and '
         'recorded a healthy delivery for needs neither: see record_delivery. On any ticket but '
-        'research and proposal work, result needs a `## Proof` block (format in validate_proof). On a task you '
+        'research and proposal work, result needs a `## Proof` block. On a task you '
         'submitted that waits in review, omit result: it completes once the server verifies the stored result. '
         'Agents never approve; that is Kevin\'s decision. Without version the 409 names current_version. Every 403 '
-        'or 409 names '
-        'next_action.',
+        'or 409 names next_action. ' + PROOF_FORMAT,
         {
             'id': TEXT,
             'version': FIELDS['version'],

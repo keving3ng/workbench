@@ -52,11 +52,9 @@ def traced(store: Store, call: Callable[..., object], *args: object) -> list[str
 class HTTP(unittest.TestCase):
     def setUp(self) -> None:
         self.directory=tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.server=SimpleNamespace(store=Store(Path(self.directory.name)/'db.sqlite'))
-    def tearDown(self) -> None:self.directory.cleanup()
-
-    def call(
-            self, method: str, path: str, body: dict | None = None, auth: bool = True, extra: dict | None = None
+    def call(self, method: str, path: str, body: dict | None = None, auth: bool = True, extra: dict | None = None
     ) -> tuple[int, str, object]:
         headers={'Host':'localhost','Connection':'close'}
         if auth:
@@ -78,8 +76,7 @@ class HTTP(unittest.TestCase):
         for path in ('/app.js', '/api'):
             _, plain_head, plain = self.call('GET', path)
             self.assertNotIn('Content-Encoding', plain_head)
-            socket = Socket(
-                f'GET {path} HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: br, gzip\r\n\r\n'.encode())
+            socket = Socket(f'GET {path} HTTP/1.0\r\nHost: localhost\r\nAccept-Encoding: br, gzip\r\n\r\n'.encode())
             QuietHandler(socket, ('127.0.0.1', 1234), self.server)
             head, packed = bytes(socket.output).split(b'\r\n\r\n', 1)
             self.assertIn(b'Content-Encoding: gzip', head)
@@ -119,10 +116,8 @@ class HTTP(unittest.TestCase):
 
     def test_bench_103_internal_error_log_omits_exception_message_and_traceback(self) -> None:
         secret='wbt_'+'s3cret-value'
-        with (
-            patch.object(Store, 'stats', side_effect=RuntimeError(secret)),
-            self.assertLogs('workbench.server', 'ERROR') as logs,
-        ):
+        with (patch.object(Store, 'stats', side_effect=RuntimeError(secret)),
+            self.assertLogs('workbench.server', 'ERROR') as logs):
             status,_,body=self.call('GET','/api/stats?project_id='+secret)
         self.assertEqual((status,body),(500,{'error':'Internal error; inspect service logs'}))
         self.assertEqual(logs.output,['ERROR:workbench.server:Request failed: RuntimeError GET /api/stats'])
@@ -138,13 +133,11 @@ class HTTP(unittest.TestCase):
     def test_bench_155_request_log_line_has_six_fields(self) -> None:
         self.call('POST', '/api/projects', {'id': 'map', 'name': 'Map'})
         line = re.compile(r'^127\.0\.0\.1 (\S+) (\S+) (\d{3}) \d+ms (\d+)B actor=(\S+)( \(unauthenticated\))?$')
-        cases = [
-            (('GET', '/api/projects/map/context?x=1'), ('GET', '/api/projects/{id}/context', '200')),
+        cases = [(('GET', '/api/projects/map/context?x=1'), ('GET', '/api/projects/{id}/context', '200')),
             (('POST', '/api/tasks/batch', {'project_id': 'map', 'tasks': [
                 {'ref_id': 'a', 'title': 'A', 'depends_on': ['b']},
                 {'ref_id': 'b', 'title': 'B', 'depends_on': ['a']}]}), ('POST', '/api/tasks/batch', '409')),
-            (('GET', '/api/stats'), ('GET', '/api/stats', '500')),
-        ]
+            (('GET', '/api/stats'), ('GET', '/api/stats', '500'))]
         for request, expected in cases:
             with self.subTest(status=expected[2]), patch.object(Store, 'stats', side_effect=RuntimeError('boom')):
                 lines = self.logged_lines(request)
@@ -159,8 +152,7 @@ class HTTP(unittest.TestCase):
         secret = 'wbt_' + 'hunter2-secret'
         lines = self.logged_lines(
             ('GET', '/api/projects?token=' + secret, None, True, {'Authorization': 'Bearer ' + secret}),
-            ('POST', '/api/tasks/T-1/claim?access_key=' + secret, {'token': secret}, True, {'X-Claim-Token': secret}),
-        )
+            ('POST', '/api/tasks/T-1/claim?access_key=' + secret, {'token': secret}, True, {'X-Claim-Token': secret}))
         socket = Socket(('GET /api/projects?token=' + secret + ' HTTP/1.1 junk\r\n\r\n').encode())
         with patch.object(QuietHandler, 'log_message', lambda _handler, fmt, *args: lines.append(fmt % args)):
             QuietHandler(socket, ('127.0.0.1', 1234), self.server)
@@ -249,8 +241,7 @@ class HTTP(unittest.TestCase):
         self.call('PATCH','/api/tasks/'+t2['id'],{'version':t2['version'],'status':'review',**DECIDE,'result':'Evidence'})
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','feedback':'Unsafe','version':2})[0],403)
         self.assertEqual(self.call('POST','/api/tasks/'+t2['id']+'/review',{'action':'reject','version':2},auth=False,extra=kevin)[0],400)
-        status, _, changed = self.call(
-            'POST', '/api/tasks/' + t2['id'] + '/review',
+        status, _, changed = self.call('POST', '/api/tasks/' + t2['id'] + '/review',
             {'version': 2, 'action': 'request_changes', 'feedback': 'Please add a rollback test.'}, auth=False,
             extra=kevin
         )
@@ -261,8 +252,7 @@ class HTTP(unittest.TestCase):
         self.assertTrue(approved['result'])
         task3=self.call('POST','/api/tasks',{'project_id':'app','title':'Reject unsafe change','status':'ready'})[2]
         self.call('PATCH','/api/tasks/'+task3['id'],{'version':task3['version'],'status':'review',**DECIDE,'result':'Evidence'})
-        status, _, rejected = self.call(
-            'POST', '/api/tasks/' + task3['id'] + '/review',
+        status, _, rejected = self.call('POST', '/api/tasks/' + task3['id'] + '/review',
             {'action': 'reject', 'feedback': 'Overwrites user data.', 'version': 2}, auth=False, extra=kevin
         )
         self.assertEqual((status, rejected['status']), (200, 'cancelled'))
@@ -279,8 +269,7 @@ class HTTP(unittest.TestCase):
             'content': '# Recommendation\nUse option A.'})
         self.assertEqual(status,201)
         submitted=self.call('POST','/api/documents/'+doc['id']+'/reviews',{'version':1,'revision':1,'action':'submit'})[2]
-        reject = {
-            'action': 'reject', 'feedback': 'This proposal omits the required recovery path.',
+        reject = {'action': 'reject', 'feedback': 'This proposal omits the required recovery path.',
             'version': submitted['version'], 'revision': 1
         }
         self.assertEqual(self.call('POST','/api/documents/'+doc['id']+'/reviews',reject)[0],403)
@@ -330,24 +319,20 @@ class HTTP(unittest.TestCase):
         import base64
         self.call('POST','/api/projects',{'id':'app','name':'App'})
         status, _, doc = self.call(
-            'POST', '/api/documents', {'project_id': 'app', 'title': 'Visual ideas', 'content': 'Draft'},
-        )
+            'POST', '/api/documents', {'project_id': 'app', 'title': 'Visual ideas', 'content': 'Draft'})
         self.assertEqual(status, 201)
-        cases = (
-            ('shot.png', 'image/png', b'\x89PNG\r\n\x1a\n' + b'\x00' * 16, 'image/png'),
+        cases = (('shot.png', 'image/png', b'\x89PNG\r\n\x1a\n' + b'\x00' * 16, 'image/png'),
             ('shot.jpg', 'image/jpeg', b'\xff\xd8\xff\xe0' + b'\x00' * 16, 'image/jpeg'),
             ('shot.webp', 'image/webp', b'RIFF\x10\x00\x00\x00WEBPVP8 ', 'image/webp'),
             ('shot.gif', 'image/gif', b'GIF89a' + b'\x00' * 16, 'image/gif'),
             ('logo.svg', 'image/svg+xml', b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', None),
             ('page.html', 'text/html', b'<html><script>alert(1)</script></html>', None),
-            ('fake.png', 'image/png', b'<html><script>alert(1)</script></html>', None),
-        )
+            ('fake.png', 'image/png', b'<html><script>alert(1)</script></html>', None))
         for filename, declared, payload, served in cases:
             with self.subTest(filename=filename):
                 status, _, artifact = self.call('POST', '/api/artifacts', {
                     'project_id': 'app', 'document_id': doc['id'], 'filename': filename, 'mime_type': declared,
-                    'content_base64': base64.b64encode(payload).decode(),
-                })
+                    'content_base64': base64.b64encode(payload).decode()})
                 self.assertEqual((status, artifact['task_id']), (201, None))
                 status, head, content = self.call('GET', '/api/artifacts/' + artifact['id'] + '/view')
                 self.assertEqual((status, content), (200, payload))
@@ -379,10 +364,8 @@ class HTTP(unittest.TestCase):
             tickets.event(db, None, None, 'unlisted_kind', 'agent', '{}')
 
     def test_bench_281_286_lists_refuse_a_limit_below_one_or_an_offset_outside_sqlite_range(self) -> None:
-        lists = (
-            '/api/tasks', '/api/events', '/api/milestones', '/api/schedules', '/api/artifacts', '/api/documents',
-            '/api/search?q=x', '/api/tasks/ready-queue', '/api/tasks/interrupted', '/api/audit', '/api/your-actions',
-        )
+        lists = ('/api/tasks', '/api/events', '/api/milestones', '/api/schedules', '/api/artifacts', '/api/documents',
+            '/api/search?q=x', '/api/tasks/ready-queue', '/api/tasks/interrupted', '/api/audit', '/api/your-actions')
         for path in lists:
             joiner = '&' if '?' in path else '?'
             for page, status in (('limit=0', 400), ('limit=-1', 400), ('offset=-5', 400), ('limit=99999', 200),
@@ -608,6 +591,8 @@ class HTTP(unittest.TestCase):
         self.server.store.create_task({'project_id':'ops','title':'Wait','status':'blocked','blocker':{
             'cause':'external_system','reason':'Needs a key',
             'resolution':{'owner':'user','action':'Add the key'}}},'human')
+        self.call('POST','/api/tasks',{'project_id':'ops','title':'Merged','status':'blocked','blocker':{
+            'cause':'release','reason':'Merged','resolution':{'owner':'agent','action':'Ship it'}}})
         claimed=self.call('POST','/api/tasks/'+done['id']+'/claim',{})[2]
         self.call('PATCH','/api/tasks/'+done['id'],{'version':claimed['version'],'status':'done','result':'Shipped'},
                   extra={'X-Claim-Token':claimed['claim_token']})
@@ -615,11 +600,11 @@ class HTTP(unittest.TestCase):
         status,_,data=self.call('GET','/api/dashboard?tz=60')
         self.assertEqual(status,200)
         self.assertEqual(data['throughput']['series'],[{'key':'app','counts':[0]*29+[1],'total':1}])
-        self.assertEqual((sum(data['flow']['created']),sum(data['flow']['done']),data['flow']['net']),(2,1,1))
+        self.assertEqual((sum(data['flow']['created']),sum(data['flow']['done']),data['flow']['net']),(3,1,2))
         self.assertEqual(data['cycle_time']['weeks'][-1]['count'],1)
         self.assertEqual(data['cycle_time']['distribution'][0],{'label':'< 1h','count':1})
-        self.assertEqual(data['wip']['counts']['blocked'],1)
-        self.assertEqual(data['wip']['blocked_by_owner'],{'user':1,'agent':0,'other':0})
+        self.assertEqual(data['wip']['counts']['blocked'],2)
+        self.assertEqual(data['wip']['blocked_by_owner'],{'user':1,'agent':0,'other':0,'release':1})
         self.assertEqual([(p['project_id'],p['done']) for p in data['projects']],[('app',1),('ops',0)])
         self.assertEqual(data['agents']['series'][0]['key'],'agent-one')
         self.assertEqual((len(data['heatmap']['counts']),data['heatmap']['counts'][-1]),(182,1))
@@ -628,8 +613,8 @@ class HTTP(unittest.TestCase):
 
         self.assertIs(self.server.store.dashboard({'tz':'60'}),self.server.store.dashboard({'tz':'60'}))
         self.call('POST','/api/tasks',{'project_id':'app','title':'Next','status':'ready'})
-        self.assertEqual(sum(self.call('GET','/api/dashboard?tz=60')[2]['flow']['created']),3)
-        self.assertEqual(self.call('GET','/api/dashboard?project_id=ops')[2]['wip']['counts']['blocked'],1)
+        self.assertEqual(sum(self.call('GET','/api/dashboard?tz=60')[2]['flow']['created']),4)
+        self.assertEqual(self.call('GET','/api/dashboard?project_id=ops')[2]['wip']['counts']['blocked'],2)
         self.assertEqual(self.call('GET','/api/dashboard?project_id=nope')[0],404)
         self.assertEqual([self.call('GET',path+'?tz=9999')[0] for path in ('/api/dashboard','/api/roadmap')],[400,400])
 
@@ -656,8 +641,7 @@ class HTTP(unittest.TestCase):
 
         t1 = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'Investigate SQLite WAL locking',
             'description': 'Encountered SQLITE_BUSY during concurrent checkpointing', 'status': 'ready'})[2]
-        t2 = self.call(
-            'POST', '/api/tasks',
+        t2 = self.call('POST', '/api/tasks',
             {'project_id': 'ops', 'title': 'Deploy proxy', 'description': 'Configure nginx upstream', 'status': 'ready'}
         )[2]
 
@@ -711,13 +695,10 @@ class HTTP(unittest.TestCase):
         for kind in ('memory','proposal'):
             note = {'project_id':'app','kind':kind,'title':kind,'content':'quokka notes'}
             self.assertEqual(self.call('POST','/api/documents',note)[0],201)
-        for query,expected in (
-            ('memory',[('documents','memory')]),
-            ('memories',[('documents','memory')]),
+        for query,expected in (('memory',[('documents','memory')]), ('memories',[('documents','memory')]),
             ('documents',[('documents','memory'),('documents','proposal')]),
             ('memory,comments',[('comments',None),('documents','memory')]),
-            ('memory,documents',[('documents','memory'),('documents','proposal')]),
-        ):
+            ('memory,documents',[('documents','memory'),('documents','proposal')])):
             with self.subTest(kind=query):
                 status,_,res = self.call('GET','/api/search?q=quokka&kind='+query)
                 self.assertEqual(status,200)
@@ -849,8 +830,7 @@ class HTTP(unittest.TestCase):
         self.assertNotIn(parent['id'], ids)
         self.assertEqual(
             [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=app&work_type=research')[2]['items']],
-            [p1_new['id']],
-        )
+            [p1_new['id']])
         self.assertEqual(
             [t['id'] for t in self.call('GET', '/api/tasks/ready-queue?project_id=ops')[2]['items']], [mk_ops['id']]
         )

@@ -9,8 +9,8 @@
     return [...header, decision, ...acceptance, ...rest];
   }
 
-  function arrangePage({ queue, card, waiting, autoDone }) {
-    return [queue, card, waiting, autoDone].filter(Boolean);
+  function arrangePage({ queue, card, waiting, closedOnDone, autoDone }) {
+    return [queue, card, waiting, closedOnDone, autoDone].filter(Boolean);
   }
 
   const api = { acceptanceSection, arrange, arrangePage };

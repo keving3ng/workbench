@@ -1,17 +1,13 @@
-import tempfile
 import unittest
-from pathlib import Path
+
+import test_run_metrics
 
 from workbench.errors import Problem
 from workbench.routes import RouteContext, boardroom_summary
-from workbench.store import Store
 
 
 class BoardroomSummaryRouteTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'workbench.db')
+    setUp = test_run_metrics.RunMetricsTests.setUp
 
     def context(self, human_session: bool) -> RouteContext:
         return RouteContext(store=self.store, actor='kevin' if human_session else 'agent', query={}, read_body=dict,

@@ -1,21 +1,13 @@
-import tempfile
 import unittest
-from pathlib import Path
 
-from workbench.store import Store
+import test_routine_documents
 
 RECEIPT = {'commit_sha': 'abc1234def', 'branch': 'main', 'release_id': 'rel-9', 'live_url': 'https://app.example',
            'health_status': 'healthy'}
 
 
 class ProbablyFinishedBench159(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.directory.name) / 'db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def task(self, title: str, **extra) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')

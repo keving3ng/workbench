@@ -35,7 +35,6 @@ from workbench.review_reasons import (
     SECURITY_CLOSE,
     SENT_TO_KEVIN_SQL,
     SUPERSEDED_SUBMISSIONS_SQL,
-    held_labels,
     is_security_ticket,
     proposal_close_problems,
 )
@@ -257,11 +256,13 @@ class Documents:
     def documents_by_id(self, db: sqlite3.Connection, ids: list[str], history: bool = False) -> list[dict]:
         wanted = json.dumps(ids)
         found = {r['id']: dict(r) for r in db.execute(
-            '''SELECT d.*,t.work_type,t.status AS task_status FROM documents d
+            '''SELECT d.*,t.work_type,t.status AS task_status,t.version AS task_version,t.result AS task_result
+            FROM documents d
             LEFT JOIN tasks t ON t.id=d.task_id WHERE d.id IN (SELECT value FROM json_each(?))''', (wanted,))}
         for result in found.values():
             result['source'] = json.loads(result['source'])
             result.pop('source_key', None)
+            result['task_has_result'] = bool((result.pop('task_result') or '').strip())
             if history:
                 result.update(revisions=[], reviews=[])
         if history:
@@ -571,8 +572,7 @@ class Documents:
             if old:
                 require_current_version(data.get('version'), old['version'], 'document')
                 require(
-                    not (old['status'] == 'in_review' and task and task['status'] == 'review')
-                    or self.may_revise_in_review(db, task, actor),
+                    old['status'] != 'in_review' or self.may_revise_document(db, task, old, actor),
                     'Document is in review; only its submitter or a human may revise it',
                     409,
                 )
@@ -692,6 +692,17 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             f'UNION ALL SELECT 1 FROM ({LATE_DRAFTS_SQL}) WHERE id=?', (key, key)
         ).fetchone() is not None
 
+    def may_revise_document(self, db: sqlite3.Connection, task: dict | None, doc: dict, actor: str) -> bool:
+        if task and task['status'] == 'review':
+            return self.may_revise_in_review(db, task, actor)
+        if actor == HUMAN_ACTOR or (task and task['claim_active'] and task['claim_owner'] == actor):
+            return True
+        submitted = db.execute(
+            "SELECT actor FROM document_reviews WHERE document_id=? AND action='submit' ORDER BY id DESC LIMIT 1",
+            (doc['id'],),
+        ).fetchone()
+        return actor == (submitted['actor'] if submitted else doc['created_by'])
+
     def may_reopen_review(self, db: sqlite3.Connection, task: dict, actor: str) -> bool:
         if actor != HUMAN_ACTOR and task.get('review_reason') == 'decision':
             return False
@@ -741,7 +752,8 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             self, db: sqlite3.Connection, task_id: str, doc: dict, actor: str, claimed: bool
     ) -> None:
         task=self.task(db,task_id)
-        if actor==HUMAN_ACTOR or not claimed or proposal_close_problems(db,task):
+        unanswered = self.unanswered_decision_review_at(db, task_id)
+        if actor==HUMAN_ACTOR or not claimed or unanswered or proposal_close_problems(db,task):
             return
         result=task['result'].strip() or (
             f"Document {doc['id']} (revision {doc['revision']}) submitted for review; its review is the human gate."
@@ -758,7 +770,7 @@ documents(id,project_id,task_id,title,content,kind,status,revision,version,sourc
             return False
         if task is None:
             return True
-        return not (is_security_ticket(task) or held_labels(task))
+        return not (is_security_ticket(task) or human_hold_labels(task))
 
     @staticmethod
     def check_review_request(data: dict, human: bool) -> tuple[str, str]:

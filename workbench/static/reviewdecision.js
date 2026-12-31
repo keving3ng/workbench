@@ -119,8 +119,8 @@
         field.note.value=answer.note;
       });
       if(!saved.mode||!offered.includes(saved.mode))return;
-      open(saved.mode);
       feedback.value=saved.text;
+      open(saved.mode);
       feedback.setAttribute('data-restore-focus','true');
     }
     offered.forEach(action=>{buttons[action].onclick=complete(action)?()=>decide(action,''):()=>open(action);});

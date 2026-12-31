@@ -10,8 +10,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from test_http import QuietHandler
+
 from workbench.auth import AuthStore
-from workbench.server import Handler, WorkbenchServer
+from workbench.server import WorkbenchServer
 from workbench.store import Problem, Store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,11 +23,6 @@ DAY = 86400
 
 def utc(text: str) -> float:
     return datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp()
-
-
-class QuietHandler(Handler):
-    def log_message(self, *_args: object) -> None:
-        return
 
 
 SENT: list[dict] = []
@@ -157,7 +154,6 @@ class HeartbeatBench172(unittest.TestCase):
         self.assertEqual(self.check(self.serve(QuietHandler, self.store).server_address[1], telegram), 0)
         self.assertIn('recovered', SENT[2]['text'])
         self.assertEqual(len(SENT), 3)
-
 
     def test_bench_180_skipped_ask_window_alerts_outside_telegram(self) -> None:
         self.mint_check_token()

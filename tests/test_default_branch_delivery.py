@@ -34,8 +34,7 @@ class DefaultBranchDeliveryBench82(unittest.TestCase):
 
     def test_side_branch_delivery_with_reason_is_recorded(self) -> None:
         event = self.deliver(
-            branch='task/SITE-10', non_default_branch_reason='Cloudflare preview deploy for review only'
-        )
+            branch='task/SITE-10', non_default_branch_reason='Cloudflare preview deploy for review only')
         self.assertFalse(event['metadata']['default_branch'])
         self.assertEqual(event['metadata']['non_default_branch_reason'], 'Cloudflare preview deploy for review only')
 

@@ -20,6 +20,8 @@ from workbench.auth import (
     READ_METHODS,
     AuthSettings,
     AuthStore,
+    client_address,
+    device_mark,
     exact_token_agent,
     identify,
     route_template,
@@ -259,9 +261,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/auth/login' and method == 'POST':
             if not settings.login_configured:
                 raise Problem(503, 'Web sign-in is not configured on this server', 'login_not_configured')
-            if not LOGIN_GATE.verify(self.body().get('password'), settings.password_hash):
+            client = client_address(self.headers, self.client_address[0], settings.trusted_proxies)
+            device = device_mark(settings.password_hash, client)
+            known = auth.signed_in_before(device)
+            if not LOGIN_GATE.verify(self.body().get('password'), settings.password_hash, client, known):
                 raise Problem(401, 'Wrong password', 'login_failed')
-            session = auth.create_session(settings.password_hash)
+            session = auth.create_session(settings.password_hash, device)
             self.send(200, {'signed_in': True}, headers={'Set-Cookie': session_cookie_header(session, settings)})
             return True
         if path == '/api/auth/logout' and method == 'POST':
@@ -275,6 +280,7 @@ class Handler(BaseHTTPRequestHandler):
                     'mode': settings.mode,
                     'login_configured': settings.login_configured,
                     'authenticated_since': auth.authenticated_since(),
+                    'address_seen': client_address(self.headers, self.client_address[0], settings.trusted_proxies),
                 },
             )
             return True

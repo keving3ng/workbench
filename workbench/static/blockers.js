@@ -1,5 +1,5 @@
 (function(root){
-  const causes={dependency:'Prerequisite task',external_system:'External system or service',access_environment:'Access or environment',user_input:'User decision or input',verification:'Failed verification',missing_information:'Missing information or scope',resource:'Resource or availability',custom:'Custom reason'};
+  const causes={dependency:'Prerequisite task',external_system:'External system or service',access_environment:'Access or environment',user_input:'User decision or input',verification:'Failed verification',missing_information:'Missing information or scope',resource:'Resource or availability',release:'Waiting for a release',custom:'Custom reason'};
   const owners={agent:'Agent',user:'You',dependency_owner:'Dependency owner',external_party:'External party',shared:'You and another owner'};
   function describe(task){
     if(task.status!=='blocked')return null;

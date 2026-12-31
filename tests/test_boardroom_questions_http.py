@@ -19,10 +19,12 @@ KEVIN_TELEGRAM_ID = '424242'
 class BoardroomQuestionsHTTP(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'db.sqlite')
         self.server = SimpleNamespace(store=self.store, auth_settings=AuthSettings(mode='enforce', password_hash=''))
         self.env = mock.patch.dict(os.environ, {KEVIN_TELEGRAM_ENV: KEVIN_TELEGRAM_ID})
         self.env.start()
+        self.addCleanup(self.env.stop)
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.filer = self.mint('filer-agent', ['workbench_write'])
         self.reviewer = self.mint('reviewer-agent', ['question_confirm'])
@@ -31,10 +33,6 @@ class BoardroomQuestionsHTTP(unittest.TestCase):
         self.ticket = self.store.create_task(
             {'project_id': 'app', 'title': 'Work', 'status': 'ready'}, 'filer-agent', '', )
         self.claim = self.store.claim({}, 'filer-agent', self.ticket['id'])
-
-    def tearDown(self) -> None:
-        self.env.stop()
-        self.directory.cleanup()
 
     def call(self, method: str, path: str, body: dict | None = None, extra: dict | None = None) -> tuple:
         headers = {'Host': 'localhost', 'Connection': 'close'}

@@ -15,11 +15,12 @@ class RedispatchBench253(unittest.TestCase):
         key = self.call('POST', '/api/tasks', {'project_id': 'app', 'title': 'Ship', 'status': 'ready'})[2]['id']
         store, dispatch = self.server.store, dict(machine='host', coordinator='bullpen', model='agent', effort='medium')
         error = 'configuration_change_required does not preserve the existing container environment job '
-        for index, reason in enumerate(['wait', 'wait', 'changed', error + '1', error + '2']):
+        for index, reason in enumerate(['wait', 'wait', 'changed', error + '1', error + '2', 'merged', 'merged']):
             claim = store.claim({'reason': 'retry'}, 'worker', key)
             for phase in ('planning', 'implementation'):
                 store.record_dispatch(key, dict(dispatch, phase=phase, run_id=str(index)), 'worker')
-            blocker = dict(cause='verification', reason=reason, resolution=dict(owner='agent', action='verify'))
+            blocker = dict(cause='release' if reason == 'merged' else 'verification', reason=reason,
+                           resolution=dict(owner='agent', action='verify'))
             store.claim(dict(to_status='blocked', blocker=blocker), 'worker', key, claim['claim_token'], 'release')
         status, _, report = self.call('GET', path)
         self.assertEqual((status, report['repeats'], report['observed']), (200, 2, 5))

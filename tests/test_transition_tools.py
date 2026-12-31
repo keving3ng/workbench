@@ -13,16 +13,14 @@ from workbench.store import Store
 class TransitionToolsBench195(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         folder = Path(self.directory.name)
         self.store = Store(folder / 'db.sqlite')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.cache = ClaimCache(folder / 'claims.json')
         self.env = patch.dict(os.environ, {'WORKBENCH_DB': str(folder / 'db.sqlite')})
         self.env.start()
-
-    def tearDown(self) -> None:
-        self.env.stop()
-        self.directory.cleanup()
+        self.addCleanup(self.env.stop)
 
     def tool(self, name: str, agent: str = 'agent-a', **arguments) -> dict:
         if 'id' in arguments and name != 'claim':

@@ -1,9 +1,9 @@
 import os
-import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
+
+import test_run_metrics
 
 from workbench.auth import AuthStore
 from workbench.errors import Problem
@@ -28,9 +28,7 @@ def context(store: Store, capabilities: tuple | None, method_body: dict | None =
 
 class TokenCapabilityTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'workbench.db')
+        test_run_metrics.RunMetricsTests.setUp(self)
         self.auth = AuthStore(self.store)
 
     def test_a_token_minted_without_capabilities_is_unrestricted(self) -> None:
@@ -170,10 +168,7 @@ class TokenCapabilityTests(unittest.TestCase):
 
     def test_a_restricted_token_is_refused_on_a_read_it_has_no_capability_for(self) -> None:
         with self.assertRaises(Problem) as refused:
-            handle(
-                'GET', ['api', 'boardroom', 'summary'],
-                context(self.store, ('boardroom_write',), human_session=True),
-            )
+            handle('GET', ['api','boardroom','summary'], context(self.store, ('boardroom_write',), human_session=True))
         self.assertEqual(refused.exception.status, 403)
 
     def test_a_caller_with_no_credential_is_refused_on_a_capability_route(self) -> None:

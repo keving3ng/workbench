@@ -126,4 +126,3 @@ class StartupSearchRepair(unittest.TestCase):
             db.execute("INSERT INTO one_off_migrations(name,ran_at,detail) VALUES('search-index-check-v0',0,'{}')")
         repair_search_index_at_startup(store)
         self.assertEqual(self.found(store, 'zebratask'), [self.task['id']])
-

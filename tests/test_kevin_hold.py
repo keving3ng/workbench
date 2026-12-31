@@ -1,20 +1,14 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
+
+import test_routine_documents
 
 from workbench.store import Problem, Store
 
 
 class KevinHoldEnforcement(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.directory.name) / 'db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def held(self, **data) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', **data}, 'human')
@@ -88,7 +82,8 @@ class KevinHoldEnforcement(unittest.TestCase):
         task = self.store.create_task({'project_id': 'app', 'title': action}, 'human')
         blocker = {'cause': 'user_input', 'reason': 'Run stopped: no',
                    'resolution': {'owner': 'user', 'action': action}}
-        return self.update(task, 'human', status='blocked', blocker=blocker)
+        with mock.patch('workbench.store.refuse_agent_kevin_blocker'):
+            return self.update(task, 'bullpen', status='blocked', blocker=blocker)
 
     def test_bench_309_an_agent_cannot_block_again_on_a_stored_kevin_blocker(self) -> None:
         blocker = {'cause': 'user_input', 'reason': 'x', 'resolution': {'owner': 'user', 'action': 'Say which'}}
@@ -137,7 +132,8 @@ class KevinHoldEnforcement(unittest.TestCase):
         resume = 'Move the ticket back to Ready to resume it'
         parked, resumed, restarted, asked = (
             self.stopped_before_holds(action) for action in (resume, resume, resume, 'Say which'))
-        with mock.patch('workbench.paused.waits_for_kevin', return_value=False):
+        before = mock.patch('workbench.paused.state_when_parked', return_value=('ready', None, 0))
+        with mock.patch('workbench.paused.waits_for_kevin', return_value=False), before:
             self.pause_and_resume()
         self.update(restarted, status='needs_spec')
         self.update(restarted, status='ready')

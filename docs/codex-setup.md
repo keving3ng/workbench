@@ -39,7 +39,7 @@ Workbench memories are explicit project knowledge shared across agent products. 
 python3 scripts/import_knowledge.py --inventory /path/to/project-inventory.json --apply
 ```
 
-Use this only before freezing the onboarding database, or against a deliberately selected staging database. It does not write other repositories. The local import manifest is `data/knowledge-import.json`. Repeated imports do not create duplicate documents, artifacts or task items; independent Workbench edits require conflict resolution.
+Use this only before freezing the onboarding database, or against a deliberately selected staging database. It does not write other repositories. The local import manifest is `data/knowledge-import.json`. Repeated imports do not create duplicate documents, artifacts or task items; independent Workbench edits require conflict resolution. Files that begin with a cutover pointer are listed as skipped, including any text added below the pointer, so importing again after a cutover leaves the Workbench documents unchanged.
 
 Source cutover is separate and checks the deployed copy before changing local files:
 

@@ -11,14 +11,12 @@ REASON = 'hiatus (Kevin, 2026-12-10)'
 class ProjectPausedBench124(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'paused.db')
         self.store.save_project({'id': 'live', 'name': 'Live'}, 'human')
         self.store.save_project({'id': 'idle', 'name': 'Idle'}, 'human')
         self.live = self.store.create_task({'project_id': 'live', 'title': 'Live work', 'status': 'ready'}, 'human')
         self.idle = self.store.create_task({'project_id': 'idle', 'title': 'Idle work', 'status': 'ready'}, 'human')
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def pause(self, **fields) -> dict:
         return self.store.save_project({'status': 'paused', 'status_reason': REASON, **fields}, 'human', 'idle')
@@ -35,21 +33,16 @@ class ProjectPausedBench124(unittest.TestCase):
         resumed = self.store.save_project({'status': 'active'}, 'human', 'idle')
         self.assertEqual((resumed['status'], resumed['status_reason'], resumed['resume_on']), ('active', '', ''))
 
-    def test_paused_project_tasks_are_left_out_of_ready_queue_next_task_and_claim_next(self) -> None:
+    def test_paused_project_tasks_are_left_out_of_ready_queue_next_task_and_claims(self) -> None:
         self.pause()
         self.assertEqual([t['id'] for t in self.store.ready_queue()['items']], [self.live['id']])
         self.assertEqual(self.store.ready_queue({'project_id': 'idle'})['items'], [])
         self.assertEqual(self.store.next_task({'project_id': 'idle'}, 'agent')['next_task'], None)
         self.assertEqual(self.store.next_task({}, 'agent')['next_task']['id'], self.live['id'])
-        with self.assertRaises(Problem) as raised:
-            self.store.claim({'project_id': 'idle'}, 'agent')
-        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
-
-    def test_direct_claim_of_a_paused_ticket_is_a_409_project_paused_that_names_the_reason(self) -> None:
-        self.pause()
-        with self.assertRaises(Problem) as raised:
-            self.store.claim({}, 'agent', self.idle['id'])
-        self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
+        for data, key in (({'project_id': 'idle'}, None), ({}, self.idle['id'])):
+            with self.subTest(key=key), self.assertRaises(Problem) as raised:
+                self.store.claim(data, 'agent', key)
+            self.assertEqual((raised.exception.status, raised.exception.code), (409, 'project_paused'))
         self.assertIn(REASON, raised.exception.message)
 
     def test_work_in_flight_can_still_be_released_and_resuming_makes_tickets_claimable_again(self) -> None:
@@ -131,6 +124,43 @@ class ProjectPausedBench124(unittest.TestCase):
         self.assertEqual(state(parked), [('ready', [])] * 2)
         self.assertEqual(sorted(item['id'] for item in self.store.your_actions()['items']), sorted(waits))
         self.assertEqual(state([spec, external]), [('needs_spec', []), ('needs_spec', ['paused-project'])])
+
+    def test_bench_401_resuming_restores_each_wait_unless_it_ended_during_the_pause(self) -> None:
+        def wait(cause: str = 'external_system', **resolution) -> dict:
+            return {'cause': cause, 'reason': 'r', 'resolution': {'owner': 'agent', 'action': 'Wait', **resolution}}
+
+        def file(name: str, blocker: dict) -> str:
+            task = {'project_id': 'idle', 'title': name, 'status': 'blocked', 'blocker': blocker}
+            if name == 'batch':
+                return self.store.batch_create_tasks({'tasks': [task]}, 'agent')['items'][0]['id']
+            return self.store.create_task(task, 'agent')['id']
+
+        def state(key: str) -> tuple:
+            task = self.store.detail(key)
+            return task['status'], task['blocker'], task['labels']
+
+        ended, open_wait = [self.store.create_task({'project_id': 'live', 'title': name}, 'human')['id']
+                            for name in ('Ended', 'Open')]
+        dated = {**wait(), 'check_after': 2e9}
+        live = {**wait('release', condition={'kind': 'commit_live', 'project': 'live', 'commit': 'a' * 40}),
+                'check_after': 2e9}
+        waits = {'dated': dated, 'batch': dated, 'open': wait('dependency', task_id=open_wait), 'release': live,
+                 'ended': wait('dependency', task_id=ended)}
+        parked = {name: file(name, blocker) for name, blocker in waits.items()}
+        before = {name: state(key) for name, key in parked.items()}
+        self.pause()
+        filed = {name: file(name, blocker) for name, blocker in waits.items()}
+        for key in (*parked.values(), *filed.values()):
+            self.assertEqual(state(key), ('needs_spec', None, ['paused-project']))
+        self.store.update_task(ended, {'version': 1, 'status': 'done', 'result': 'x'}, 'human', '', True)
+        self.store.record_live_release('live', {'commit_sha': 'a' * 40, 'release_id': 'r', 'covers': ['a' * 40]},
+                                       'human', True)
+        self.store.save_project({'status': 'active'}, 'human', 'idle')
+        for when, keys in (('parked', parked), ('filed', filed)):
+            for name, key in keys.items():
+                with self.subTest(name, when=when):
+                    self.assertEqual(state(key), ('ready', None, []) if name in ('ended', 'release') else before[name])
+        self.assertEqual(state(self.idle['id']), ('ready', None, []))
 
     def test_save_project_tool_accepts_the_status_fields(self) -> None:
         properties = {tool['name']: tool for tool in mcp.TOOLS}['save_project']['inputSchema']['properties']

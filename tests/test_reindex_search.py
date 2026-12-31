@@ -21,6 +21,7 @@ def records(path: Path) -> list[str]:
 class ReindexSearchBenchSuspect(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.original = Path(self.directory.name) / 'test.db'
         store = Store(self.original)
         store.save_project({'id': 'app', 'name': 'App'}, 'human')
@@ -35,9 +36,6 @@ class ReindexSearchBenchSuspect(unittest.TestCase):
             db.execute("UPDATE tasks SET status=? WHERE id='APP-2'", (LEGACY_NEEDS_SPEC,))
         self.copy = Path(self.directory.name) / 'copy.db'
         shutil.copy(self.original, self.copy)
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def run_script(self, *arguments: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(SCRIPT), str(self.copy), *arguments],

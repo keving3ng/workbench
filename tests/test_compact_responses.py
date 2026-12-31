@@ -19,8 +19,7 @@ class CompactResponsesBench76(unittest.TestCase):
         self.store = Store(Path(self.directory.name) / 'compact.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task(
-            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'description': 'x' * 5000}, 'human')
 
     def test_compact_listing_omits_descriptions(self) -> None:
         items = self.store.listing({'project_id': 'app', 'compact': 'true'})
@@ -31,8 +30,7 @@ class CompactResponsesBench76(unittest.TestCase):
 
     def test_bench_142_compact_and_list_views_match_the_full_listing(self) -> None:
         part = self.store.create_task(
-            {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Part', 'status': 'ready', 'parent_id': self.ticket['id']}, 'human')
         child = self.store.create_task({'project_id': 'app', 'title': 'Later', 'status': 'blocked',
              'depends_on': [part['id']], 'blocker': {'cause': 'dependency', 'reason': 'waits', 'resolution': {
                  'owner': 'user', 'action': 'wait', 'user_action': 'Pick one\nlong notes',
@@ -81,8 +79,7 @@ class CompactResponsesBench76(unittest.TestCase):
         )
         self.assertEqual(self.store.detail(self.ticket['id'])['version'], before)
         updated = self.store.update_task(
-            self.ticket['id'], {'version': before, 'title': 'Ship it'}, 'agent', claim['claim_token']
-        )
+            self.ticket['id'], {'version': before, 'title': 'Ship it'}, 'agent', claim['claim_token'])
         self.assertEqual(updated['title'], 'Ship it')
 
     def http(self, method: str, path: str, *_rest: object, **_options: object) -> object:

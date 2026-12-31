@@ -8,6 +8,7 @@
     ['unsupported', 'ready, Bullpen cannot run'],
     ['waiting_on_dependencies', 'waiting on other tickets'],
     ['blocked', 'blocked'],
+    ['awaiting_release', 'waiting for a release'],
     ['awaiting_human', 'waiting on you'],
     ['unknown', 'unclear']
   ];
@@ -77,6 +78,7 @@
 
   function nextLine(summary) {
     const step = summary.next_action;
+    if (!step && summary.states.awaiting_release) return 'Next: waiting for a release';
     if (!step) return summary.open ? 'Next: nothing you can act on yet' : '';
     const unlocks = step.impact ? ` · frees ${step.impact} more` : '';
     return `Next: ${actionName(step.action)} ${step.id} · ${step.title} (P${step.urgency}${unlocks})`;

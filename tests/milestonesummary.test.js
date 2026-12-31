@@ -17,4 +17,6 @@ test('BENCH-241: milestone summary lines show done over non-cancelled, states, r
     states:{running:0,executable:0,waiting_on_dependencies:0,blocked:0,awaiting_human:0,unknown:0}},true);
   assert.deepEqual(idle.slice(1),['Nothing open']);
   assert.deepEqual(Summary.lines(undefined,true),[]);
+  const shipping=Summary.lines({...base,next_action:null,states:{...base.states,awaiting_release:1}},false);
+  assert.equal(shipping[3],'Next: waiting for a release','BENCH-441');
 });

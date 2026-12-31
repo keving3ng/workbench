@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,15 @@ def pointer_text(record: dict, url: str) -> str:
         "use Workbench's `document` tool with this ID. The original content, "
         "source revision and hash are retained in its revision history.\n"
     )
+
+
+POINTER=re.compile(
+    re.escape(pointer_text({'project_id':'ANYTHING','id':'ANYTHING'}, 'ANYTHING')).replace('ANYTHING', '.+')
+)
+
+
+def starts_with_pointer(content: str) -> bool:
+    return POINTER.match(content) is not None
 
 
 def plan_record(record: dict, url: str) -> Planned | None:

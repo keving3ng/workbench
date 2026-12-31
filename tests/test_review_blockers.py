@@ -10,9 +10,6 @@ DECIDE = {'review_reason': 'decision', 'reason': 'Merge it?'}
 class ReviewQueueBlockersBench125(unittest.TestCase):
     setUp = test_routine_documents.RoutineDocuments.setUp
 
-    def tearDown(self) -> None:
-        self.directory.cleanup()
-
     def task_in_review(self, work_type: str = 'planned', **extra) -> dict:
         task = self.store.create_task(
             {'project_id': 'app', 'title': 'Parent ' + work_type, 'status': 'ready', 'work_type': work_type, **extra},

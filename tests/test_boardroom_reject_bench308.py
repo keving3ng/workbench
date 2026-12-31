@@ -20,6 +20,7 @@ def context(store: Store, body: dict) -> RouteContext:
 class RejectFromBoardroomTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'workbench.db')
         self.ask_id = self.store.create_ask({
             'what': 'Raise the trial price', 'why': 'Flat conversion', 'default_action': 'keep',
@@ -27,10 +28,7 @@ class RejectFromBoardroomTests(unittest.TestCase):
         self.path = ['api', 'boardroom', 'asks', self.ask_id, 'resolve']
         self.env = mock.patch.dict(os.environ, {'WORKBENCH_KEVIN_TELEGRAM_ID': KEVIN_ID})
         self.env.start()
-
-    def tearDown(self) -> None:
-        self.env.stop()
-        self.directory.cleanup()
+        self.addCleanup(self.env.stop)
 
     def resolve(self, body: dict) -> Response:
         return handle('POST', self.path, context(self.store, body))

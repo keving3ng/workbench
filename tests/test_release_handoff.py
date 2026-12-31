@@ -14,13 +14,11 @@ BLOCKER = {
 class ReleaseHandoffBench78(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
         self.store = Store(Path(self.directory.name) / 'handoff.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
         self.claim = self.store.claim({}, 'worker', self.ticket['id'])
-
-    def tearDown(self) -> None:
-        self.directory.cleanup()
 
     def release(self, **data) -> dict:
         return self.store.claim(data, 'worker', self.ticket['id'], self.claim['claim_token'], 'release')
@@ -37,9 +35,7 @@ class ReleaseHandoffBench78(unittest.TestCase):
             self.store.claim({'project_id': 'app'}, 'other')
 
     def test_bench_295_blocker_and_to_status_blocked_need_each_other(self) -> None:
-        cases = (
-            ({'to_status': 'blocked'}, 'blocker'),
-            ({'blocker': BLOCKER}, 'to_status=blocked'),
+        cases = (({'to_status': 'blocked'}, 'blocker'), ({'blocker': BLOCKER}, 'to_status=blocked'),
             ({'to_status': 'ready', 'blocker': BLOCKER}, 'to_status=blocked'),
             ({'to_status': 'review'}, 'ready, blocked'),
         )

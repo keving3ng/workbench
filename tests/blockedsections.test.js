@@ -29,6 +29,7 @@ const fixtures = [
   { id: 'A-9', expect: 'other', blocker: blocker('missing_information', 'agent') },
   { id: 'A-10', expect: 'other' },
   { id: 'A-11', expect: 'repeat', blocker: { ...blocker('custom', 'agent'), keeps_coming_back: true } },
+  { id: 'A-12', expect: 'release', blocker: blocker('verification', 'agent'), waits_for_release: true },
 ].map(task => ({ status: 'blocked', title: task.id, updated_at: now, ...task }));
 
 test('BENCH-149: each blocked ticket lands in exactly one section, in page order, empty sections hidden', () => {
@@ -36,13 +37,13 @@ test('BENCH-149: each blocked ticket lands in exactly one section, in page order
     assert.equal(S.sectionKey(task), task.expect, task.id);
   }
   const groups = S.group(fixtures);
-  assert.deepEqual(groups.map(g => g.key), ['you', 'repeat', 'check', 'ticket', 'outside', 'other']);
+  assert.deepEqual(groups.map(g => g.key), ['you', 'repeat', 'check', 'ticket', 'outside', 'other', 'release']);
   assert.equal(groups.reduce((sum, g) => sum + g.tasks.length, 0), fixtures.length);
   assert.deepEqual(S.group(fixtures.filter(t => t.expect === 'check')).map(g => g.key), ['check']);
 });
 
 test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite flag and a stale marker', () => {
-  const tasks = fixtures.map(task => (task.id === 'A-9' ? { ...task, updated_at: now - 8 * 86400 } : task));
+  const tasks = fixtures.map(task => (['A-9', 'A-12'].includes(task.id) ? { ...task, updated_at: now - 8 * 86400 } : task));
   const deps = {
     el: (tag, value, className) => new Node(tag, value, className),
     dot: state => new Node('span', '', 'status-dot ' + state),
@@ -52,7 +53,7 @@ test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite 
   };
   const nodes = S.render(deps, tasks);
   const headings = nodes.filter(n => n.className.includes('blocked-section'));
-  assert.deepEqual(headings.map(h => h.children.at(-1).textContent), ['2', '1', '1', '2', '3', '2']);
+  assert.deepEqual(headings.map(h => h.children.at(-1).textContent), ['2', '1', '1', '2', '3', '2', '1']);
   const rows = Object.fromEntries(nodes.filter(n => n.className === 'blocked-row').map(n => [n.children[0].textContent, text(n)]));
   assert.match(rows['A-1'], /You need to: Approve the domain/);
   assert.match(rows['A-4'], /Waiting on B-1 · Build API · In progress/);
@@ -60,6 +61,7 @@ test('BENCH-149: rows show the user action, linked tickets, a done-prerequisite 
   assert.match(rows['A-5'], /B-2 · Schema · Done .*should be unblocked/);
   assert.match(rows['A-9'], /Stale/);
   assert.doesNotMatch(rows['A-1'], /Stale/);
+  assert.doesNotMatch(rows['A-12'], /Stale/, 'BENCH-441: finished work waiting for a release is not stuck');
 });
 
 test('BENCH-159: probably-finished entries name the matched rule and link its evidence', () => {

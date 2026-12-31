@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 
+from workbench.blockers import PREREQUISITE_CAUSES
 from workbench.review_reasons import HUMAN_ACTOR
 from workbench.verified_done import guard_problems, human_hold_labels, security_marked
 
@@ -37,7 +38,7 @@ def readable_asked(asked: object) -> bool:
 def awaits_release(task: dict) -> bool:
     blocker = task['blocker'] or {}
     owner = (blocker.get('resolution') or {}).get('owner')
-    return task['status'] == 'blocked' and blocker.get('cause') == 'dependency' and owner == 'agent'
+    return task['status'] == 'blocked' and blocker.get('cause') in PREREQUISITE_CAUSES and owner == 'agent'
 
 
 def wait_problems(db: sqlite3.Connection, resolution: dict, project_id: str) -> list[str]:

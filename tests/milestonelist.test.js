@@ -1,26 +1,11 @@
 'use strict';
 const test = require('node:test');
+const { doc } = require('./dom_stub.js');
 const assert = require('node:assert/strict');
 const list = require('../workbench/static/milestonelist.js');
 const summaryText = require('../workbench/static/milestonesummary.js');
 const page = require('../workbench/static/milestonepage.js');
 
-class Node {
-  constructor(tag) {
-    this.tagName = tag;
-    this.textContent = '';
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-  }
-  append(...nodes) {
-    this.children.push(...nodes);
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-}
-const doc = { createElement: tag => new Node(tag) };
 const text = node => (typeof node === 'string' ? node : [node.textContent, ...node.children.map(text)].join(' '));
 const all = (node, tag) => (typeof node === 'string' ? [] : [...(node.tagName === tag ? [node] : []), ...node.children.flatMap(child => all(child, tag))]);
 
@@ -54,6 +39,8 @@ test('BENCH-242: active workspace initiatives lead, then active project mileston
     [{ ...none, query: 'app-m' }, '', ['APP-M2'], ['APP-M1']],
     [none, 'jem', ['I-M3', 'JEM-M1'], []]
   ];
+  const shipping = { ...milestones[2], summary: summary({ next_action: null, states: states({ awaiting_release: 2 }) }) };
+  assert.deepEqual(list.arrange([shipping], { ...none, attention: 'stuck' }, '').shown, [], 'BENCH-441');
   for (const [filters, project, shown, history] of cases) {
     const arranged = list.arrange(milestones, filters, project);
     assert.deepEqual([ids(arranged.shown), ids(arranged.history)], [shown, history], JSON.stringify(filters) + project);

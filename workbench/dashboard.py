@@ -4,7 +4,9 @@ import sqlite3
 import threading
 import time
 
+from workbench.blockers import stored_blocker
 from workbench.errors import Problem, require
+from workbench.release_waits import release_wait_ids
 
 DAY = 86400
 THROUGHPUT_DAYS = 30
@@ -166,11 +168,7 @@ def cycle_time(db: sqlite3.Connection, scope: tuple[str, tuple], window: Window)
 
 
 def blocked_owner(blocker: str | None) -> str:
-    try:
-        data = json.loads(blocker) if blocker else None
-    except ValueError:
-        data = None
-    owner = ((data or {}).get('resolution') or {}).get('owner') if isinstance(data, dict) else None
+    owner = ((stored_blocker(blocker) or {}).get('resolution') or {}).get('owner')
     if owner in ('user', 'shared'):
         return 'user'
     if owner == 'agent':
@@ -184,9 +182,10 @@ def work_in_progress(db: sqlite3.Connection, scope: tuple[str, tuple]) -> dict:
     for status, count in db.execute(f'SELECT status, count(*) FROM tasks WHERE 1=1 {clause} GROUP BY status', params):
         if status in counts:
             counts[status] = count
-    owners = {'user': 0, 'agent': 0, 'other': 0}
-    for (blocker,) in db.execute(f"SELECT blocker FROM tasks WHERE status='blocked' {clause}", params):
-        owners[blocked_owner(blocker)] += 1
+    owners = {'user': 0, 'agent': 0, 'other': 0, 'release': 0}
+    shipping = release_wait_ids(db)
+    for key, blocker in db.execute(f"SELECT id, blocker FROM tasks WHERE status='blocked' {clause}", params):
+        owners['release' if key in shipping else blocked_owner(blocker)] += 1
     return {'counts': counts, 'blocked_by_owner': owners}
 
 

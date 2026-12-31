@@ -33,13 +33,22 @@ from workbench import (
     wait_graph,
     work_categories,
 )
-from workbench.agent_close import CLOSER_AGENTS, CLOSER_NEXT_ACTION, HELD_CLOSE_NEXT_ACTION, AgentCloses
+from workbench.agent_close import (
+    ANSWER_REPORTED,
+    CLOSER_AGENTS,
+    CLOSER_NEXT_ACTION,
+    HELD_CLOSE_NEXT_ACTION,
+    AgentCloses,
+    lifted_at,
+)
 from workbench.artifacts import Artifacts, artifact_value
 from workbench.asks_of_kevin import asks_of_kevin_report
 from workbench.blockers import (
     COMMIT_PATTERN,
+    PREREQUISITE_CAUSES,
     only_time_would_retry,
     validate_blocker,
+    wait_condition,
     wait_warnings,
     with_wait_author,
 )
@@ -112,6 +121,7 @@ from workbench.confirmed_close import (
 from workbench.delivery_receipt import DELIVERY_REQUIRED, HEALTH_STATUSES
 from workbench.dispatch_hold import DISPATCHABLE_SQL, dispatchable_sql, ensure_hold_column, holds_for, refuse_held
 from workbench.documents import Documents
+from workbench.duplicate_close import cancellation_is_kevins, duplicate_close_problem
 from workbench.errors import (
     SQLITE_MAX_INTEGER,
     SQLITE_MIN_INTEGER,
@@ -126,8 +136,9 @@ from workbench.errors import (
     require_sqlite_integer,
     string,
 )
-from workbench.event_kinds import require_event_kind
+from workbench.event_kinds import AUTHOR_SIGNED_IN, author_signed_in, require_event_kind
 from workbench.filters import is_truthy, require_known_reference
+from workbench.hand_step import SETTLED_REASON, STOPPED_REASON
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.kevin_hold import (
@@ -146,14 +157,21 @@ from workbench.paused import (
     COUNT_VISIBLE_SQL,
     hides_paused,
     include_paused,
-    park_new_task,
+    park_filed_task,
     park_open_tasks,
     resume_parked_tasks,
     visible_task_sql,
 )
 from workbench.planning import Planning, listed_ids, progress
 from workbench.preflight import clock_marker, ensure_runner_tables
+from workbench.prerequisites import (
+    HELD_CANCELLATIONS,
+    HELD_PREREQUISITE_SQL,
+    OPEN_PREREQUISITE_SQL,
+    TASK_ID_PATTERN,
+)
 from workbench.progress import LANDED_STATES, commit_is_live, readable_landed
+from workbench.release_waits import release_wait_ids
 from workbench.report_cache import ReportCache
 from workbench.restarts import ensure_restart_table, restart_report, restart_start, validate_restart, write_restart
 from workbench.result_waits import RESULTS_DUE, WAITING_STATUS, due_handoff, waiting_for_update
@@ -313,7 +331,7 @@ SEARCH_KINDS = ('comments', 'documents', 'memory', 'tasks')
 PROJECT_STATUSES = ('active', 'paused', 'archived')
 PAUSED_HIDDEN_STATES = ('blocked', 'review')
 CHANGE_MARKER_TABLES = ('tasks', 'documents', 'projects', 'milestones', 'schedules', 'preflight_results')
-RESERVED_AGENT_NAMES = frozenset({'human', 'digest'})
+RESERVED_AGENT_NAMES = frozenset({'human', 'digest', 'lease-sweep'})
 HUMAN_ACTOR = 'human'
 RESULT_HINT = (
     'send result as one text string (summary and evidence) in the same update that sets status=done, '
@@ -402,15 +420,8 @@ BLOCK_EDGE_BACKFILL_ENV = 'WORKBENCH_BACKFILL_BLOCK_EDGES'
 BLOCK_STALE_REPORTED = 'stale_wait_reported'
 PREREQUISITE_REPOINTED = 'prerequisite_repointed'
 PREREQUISITE_HELD = 'prerequisite_held'
-HELD_CANCELLATIONS = ('duplicate', 'superseded')
-HELD_NAMES_SQL = ','.join(f"'{name}'" for name in HELD_CANCELLATIONS)
-HELD_PREREQUISITE_SQL = ("(dep.status='cancelled' AND json_extract(dep.cancellation,'$.resolution') IN "
-                         f"({HELD_NAMES_SQL}))")
-OPEN_PREREQUISITE_SQL = ("(dep.status NOT IN ('done','cancelled') OR "
-                         f"(t.status IN ('needs_spec','ready','blocked') AND {HELD_PREREQUISITE_SQL}))")
 LIVE_RELEASE_WRITERS: frozenset[str] = frozenset({RELEASE_JOB_AGENT, 'claude-mac'})
 RELEASE_ID_LIMIT = 200
-TASK_ID_PATTERN = re.compile(r'\b[A-Z][A-Z0-9]*-\d+\b')
 
 
 def evidence_of(blocker: dict) -> tuple:
@@ -471,6 +482,7 @@ TASK_LIST_FIELDS = (
     'completed_at',
     'blocked_by',
     'dependencies_resolved',
+    'waits_for_release',
     'blocker',
     'cancellation',
     'waiting',
@@ -779,14 +791,19 @@ class Connection(sqlite3.Connection):
             self.close()
 
 
+def event_row(row: sqlite3.Row) -> dict:
+    return {**dict(row), AUTHOR_SIGNED_IN: author_signed_in(row)}
+
+
 def event_summary(row: sqlite3.Row) -> dict:
     if row['kind'] == 'comment':
-        return dict(row)
+        return event_row(row)
     try:
         body = json.loads(row['body'])
     except ValueError:
         body = None
     summary = {key: row[key] for key in ('id', 'kind', 'actor', 'created_at')}
+    summary[AUTHOR_SIGNED_IN] = author_signed_in(row)
     if isinstance(body, dict):
         summary['fields'] = list(body)
     return summary
@@ -839,6 +856,16 @@ def decoded_task(row: sqlite3.Row) -> dict:
     return item
 
 
+def require_held_labels_kept(before: dict, labels: list, actor: str) -> None:
+    removed = sorted(set(human_hold_labels(before)) - label_keys(labels))
+    require(
+        actor == HUMAN_ACTOR or not removed,
+        f"Only a human can remove the label {', '.join(removed)}",
+        403,
+        'keep the label',
+    )
+
+
 def require_no_security_label(task: dict, actor: str, security: list[str]) -> None:
     next_action=(CLOSER_NEXT_ACTION if actor in CLOSER_AGENTS
                  else 'submit_for_review with review_reason security_close so Kevin closes it')
@@ -856,8 +883,11 @@ def decision_spent(db: sqlite3.Connection, decision: dict) -> bool:
         "'review_withdrawn','document_reject','document_request_changes','changes_decided') "
         "OR (kind='updated' AND json_valid(body) "
         "AND (json_extract(body,'$.status') IN ('done','cancelled') "
-        "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))))",
-        (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
+        "OR (actor=? AND json_type(body,'$.status') IS NOT NULL))) "
+        "OR (kind IN ('updated','release') AND actor!=? AND json_valid(body) "
+        "AND (json_extract(body,'$.blocker.resolution.owner') IN ('user','shared') "
+        "OR json_extract(body,'$.question') IS NOT NULL)))",
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR, HUMAN_ACTOR),
     ).fetchone() is not None
 
 
@@ -891,9 +921,116 @@ def require_decision_answered(db: sqlite3.Connection, task: dict) -> None:
     )
 
 
+def kevin_answered_since(db: sqlite3.Connection, task_id: str, since: int) -> bool:
+    if db.execute(
+        'SELECT 1 FROM events WHERE task_id=? AND id>? AND kind=?', (task_id, since, ANSWER_REPORTED),
+    ).fetchone():
+        return True
+    decisions = task_decisions(db, task_id)
+    asked_at = db.execute('SELECT created_at FROM events WHERE id=?', (since,)).fetchone()[0]
+    return bool(
+        decisions and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
+        and not decision_spent(db, decisions[-1])
+    )
+
+
+def blocked_on_user(blocker: str | None) -> bool:
+    return bool(blocker) and json.loads(blocker)['resolution']['owner'] in USER_OWNERS
+
+
+def kevin_results_wait_at(db: sqlite3.Connection, key: str) -> int:
+    asked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND actor=? AND json_valid(body) "
+        "AND (json_extract(body,'$.waiting.owner')=? "
+        "OR (json_extract(body,'$.status')=? AND json_type(body,'$.waiting') IS NULL))",
+        (key, HUMAN_ACTOR, HUMAN_ACTOR, WAITING_STATUS),
+    ).fetchone()[0] or 0
+    return asked if asked > lifted_at(db, key) else 0
+
+
+def kevin_standing_block_at(db: sqlite3.Connection, key: str) -> int:
+    owners = ','.join('?' * len(USER_OWNERS))
+    blocked = db.execute(
+        "SELECT max(id) FROM events WHERE task_id=? AND json_valid(body) AND ("
+        "(actor=? AND kind IN ('created','updated','release') "
+        f"AND json_extract(body,'$.blocker.resolution.owner') IN ({owners})) "
+        "OR (kind=? AND json_extract(body,'$.owner')=? AND json_extract(body,'$.to')='blocked'))",
+        (key, HUMAN_ACTOR, *USER_OWNERS, RESULTS_DUE, HUMAN_ACTOR),
+    ).fetchone()[0]
+    if blocked is None:
+        return 0
+    cleared = db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND (kind='kevin_hold_lifted' OR (json_valid(body) AND ("
+        "(kind IN ('updated','release') AND json_extract(body,'$.status')!='blocked') "
+        "OR (kind IN ('dependencies_released','block_expired','review_decided') "
+        "AND json_extract(body,'$.to')!='blocked') "
+        "OR (kind='claim_resumed' AND json_extract(body,'$.from')='blocked') "
+        "OR (actor=? AND kind IN ('updated','release') "
+        f"AND json_extract(body,'$.blocker.resolution.owner') NOT IN ({owners})))))",
+        (key, blocked, HUMAN_ACTOR, *USER_OWNERS),
+    ).fetchone()
+    return 0 if cleared else blocked
+
+
+def require_kevins_block_answered(db: sqlite3.Connection, key: str, old: sqlite3.Row, change: StatusChange) -> None:
+    if change.actor in (HUMAN_ACTOR, SWEEP_ACTOR):
+        return
+    parked = old['status'] == 'blocked' and blocked_on_user(old['blocker'])
+    if parked and change.status == 'blocked' and blocked_on_user(change.columns.get('blocker', old['blocker'])):
+        return
+    since = kevin_standing_block_at(db, key) if parked else 0
+    if change.status in TERMINAL:
+        since = max(since, kevin_results_wait_at(db, key))
+    require(
+        not since or kevin_answered_since(db, key, since),
+        f'Kevin put {key} on hold for himself: it stays there until he moves it or his answer is recorded',
+        403,
+        LEAVE_FOR_KEVIN,
+    )
+
+
+def decision_overtaken(db: sqlite3.Connection, decision: dict) -> bool:
+    return db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND created_at>=? AND (kind IN ('auto_done','document_reject',"
+        "'document_request_changes','changes_decided') OR (json_valid(body) AND ("
+        "(kind='review_decided' AND json_extract(body,'$.action')!='approve') "
+        "OR (kind='updated' AND (json_extract(body,'$.status') IN ('done','cancelled') "
+        "OR json_extract(body,'$.question') IS NOT NULL)) "
+        "OR (actor!=? AND kind IN ('updated','release') AND (json_array_length(body,'$.blocker.resolution.options')>0 "
+        "OR coalesce(json_extract(body,'$.blocker.resolution.kind'),'') NOT IN ('','hands_on'))))))",
+        (decision['task_id'], decision['created_at'], HUMAN_ACTOR),
+    ).fetchone() is not None
+
+
+def unanswered_decision_review_at(db: sqlite3.Connection, key: str) -> int:
+    asked, asked_at = db.execute(
+        "SELECT max(id),created_at FROM events WHERE task_id=? AND json_valid(body) "
+        "AND json_extract(body,'$.review_reason')=?",
+        (key, DECISION),
+    ).fetchone()
+    if asked is None or db.execute(
+        "SELECT 1 FROM events WHERE task_id=? AND id>? AND actor=? AND (kind='review_decided' "
+        "OR (json_valid(body) AND json_extract(body,'$.status') IN ('done','cancelled')))",
+        (key, asked, HUMAN_ACTOR),
+    ).fetchone():
+        return 0
+    decisions = task_decisions(db, key)
+    answered = (
+        bool(decisions) and decisions[-1]['closes'] and decisions[-1]['created_at'] >= asked_at
+        and not decision_overtaken(db, decisions[-1])
+    )
+    return 0 if answered else asked
+
+
+def require_decision_review_closed(db: sqlite3.Connection, key: str) -> None:
+    require(not unanswered_decision_review_at(db, key), DECISION_PENDING_PROBLEM, 403, LEAVE_FOR_KEVIN)
+
+
 class Store(Documents, Artifacts, Planning, Schedules, AgentCloses):
     unreviewed_documents = staticmethod(has_unreviewed_review_documents)
     claim_owners = staticmethod(ticket_claim_owners)
+    require_held_labels_kept = staticmethod(require_held_labels_kept)
+    unanswered_decision_review_at = staticmethod(unanswered_decision_review_at)
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -1350,6 +1487,8 @@ e.kind='completed_at_unknown')""").fetchall():
             LOG.info('BENCH-116: restored result of %s', row['id'])
 
     def migrate_credentials(self, db: sqlite3.Connection) -> None:
+        if AUTHOR_SIGNED_IN not in {r[1] for r in db.execute('PRAGMA table_info(events)')}:
+            db.execute(f'ALTER TABLE events ADD COLUMN {AUTHOR_SIGNED_IN} INTEGER NOT NULL DEFAULT 0')
         if 'created_by_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
             db.execute('ALTER TABLE tasks ADD COLUMN created_by_authenticated INTEGER NOT NULL DEFAULT 0')
         if 'claim_owner_authenticated' not in {r[1] for r in db.execute('PRAGMA table_info(tasks)')}:
@@ -1526,7 +1665,7 @@ e.kind='completed_at_unknown')""").fetchall():
                 return task
             question_id = open_question_id(db, key)
             if question_id is not None:
-                reason = 'Kevin stopped the ticket'
+                reason = STOPPED_REASON
                 self.close_question(db, question_id, QuestionClosure(actor, f'Question {question_id} withdrawn: '
                                                                     f'{reason}', reason))
             now = time.time()
@@ -1625,7 +1764,7 @@ e.kind='completed_at_unknown')""").fetchall():
         if question_id is None:
             return old
         require(settle, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
-        reason = 'Kevin changed the ticket on the web'
+        reason = SETTLED_REASON
         comment = f'Question {question_id} withdrawn: {reason}'
         self.close_question(db, question_id, QuestionClosure(actor, comment, reason))
         return self.task(db, task_id)
@@ -1705,6 +1844,12 @@ e.kind='completed_at_unknown')""").fetchall():
         })
         now = time.time()
         columns = {'blocker': json.dumps(blocker, sort_keys=True)}
+        require(
+            not kevin_standing_block_at(db, task_id),
+            f'Kevin put {task_id} on hold for himself, so a question cannot take its place',
+            403,
+            LEAVE_FOR_KEVIN,
+        )
         self.change_status(db, task_id, StatusChange('blocked', actor, now, columns))
         project = db.execute('SELECT project_id FROM tasks WHERE id = ?', (task_id,)).fetchone()['project_id']
         self.event(db, task_id, project, 'updated', actor, json.dumps({'status': 'blocked', 'question': ask_id}))
@@ -2128,12 +2273,13 @@ e.kind='completed_at_unknown')""").fetchall():
             'JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks dep ON dep.id=d.depends_on '
             'WHERE d.task_id IN (SELECT value FROM json_each(?)) ORDER BY d.task_id,d.depends_on', (wanted,)):
             dependencies[r['task_id']].append(r)
-        now = time.time()
+        now, shipping = time.time(), release_wait_ids(db, ids)
         for item in items:
             edges = dependencies[item['id']]
             item['depends_on'] = [r['depends_on'] for r in edges]
             item['blocked_by'] = [r['depends_on'] for r in edges if r['unfinished']]
             item['dependencies_resolved'] = item['status'] == 'blocked' and bool(edges) and not item['blocked_by']
+            item['waits_for_release'] = item['id'] in shipping
             item['claim_active'] = bool(item['claim_until'] and item['claim_until'] > now)
         if lean or not items:
             return items
@@ -2419,7 +2565,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         prerequisite_rows = {r['id']: {'id': r['id'], 'title': r['title'], 'status': r['status']} for r in db.execute(
             'SELECT id,title,status FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
             (json.dumps(sorted({i for found in linked.values() for i in found})),))}
-        now = time.time()
+        now, shipping = time.time(), release_wait_ids(db, ids)
         items = []
         for key in ids:
             task = rows[key]
@@ -2440,6 +2586,7 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             done = progress(subtree[key]) if children else None
             task['subtask_progress'] = {'done': done['done'], 'work_items': done['work_items']} if done else None
             blocker = task['blocker']
+            task['waits_for_release'] = key in shipping
             if blocker:
                 resolution = blocker.get('resolution') or {}
                 extra = {k: blocker[k] for k in ('check_after', 'keeps_coming_back') if blocker.get(k)}
@@ -2636,7 +2783,8 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
         if owner not in ('agent', 'dependency_owner') or (owner == 'agent' and blocker.get('check_after')):
             return
         dep = self.task(db, named)
-        never_ends = dep['status'] == 'done' or (dep['status'] == 'cancelled' and blocker['cause'] == 'dependency')
+        waits_to_finish = blocker['cause'] in PREREQUISITE_CAUSES
+        never_ends = dep['status'] == 'done' or (dep['status'] == 'cancelled' and waits_to_finish)
         require(not never_ends,
                 f"Cannot block {key} on {dep['id']}: it is already {dep['status']}, so nothing would end the wait. "
                 'Continue the work, or name what is still open.', 409)
@@ -2672,10 +2820,16 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
     def import_historical_task(self, data: dict, actor: str) -> dict:
         return self._create_task(data, TaskAuthor(actor, historical=True))
 
-    def require_new_task_finished(self, db: sqlite3.Connection, key: str, values: dict) -> None:
+    def require_new_task_finished(self, db: sqlite3.Connection, key: str, values: dict, actor: str) -> None:
         if values['status'] != 'done':
             return
         task = self.task(db, key)
+        require(
+            actor == HUMAN_ACTOR or not task['held_for_human'],
+            f"Label {', '.join(task['held_for_human'])} keeps a ticket with Kevin: an agent cannot create it as done",
+            403,
+            'create it ready or blocked and leave closing it to Kevin',
+        )
         self.require_proof_block(
             db, {'status': '', 'work_type': task['work_type'], 'project_id': task['project_id']}, values
         )
@@ -2744,7 +2898,6 @@ status=excluded.status,status_reason=excluded.status_reason,resume_on=excluded.r
             require_choice(values['status'], NEW_TASK_STATES, 'new task status')
             self.validate_filed_task(values, actor)
             self.require_blocker_to_block(values)
-            park_new_task(db, project, values)
             source=data.get('source',{})
             require(
                 isinstance(source, dict) and len(json.dumps(source)) <= MAX_SOURCE_JSON_CHARS,
@@ -2794,7 +2947,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 self.task(db,values['blocker']['resolution']['task_id'])
             self.dependencies(db,key,project,data.get('depends_on',[]))
             if not author.historical:
-                self.require_new_task_finished(db, key, values)
+                self.require_new_task_finished(db, key, values, actor)
             if values['status'] == 'blocked':
                 self.record_blocking_dependency(db, key, values['blocker'], actor)
             body_text = '\n'.join(
@@ -2840,6 +2993,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     }
                 ),
             )
+            park_filed_task(db, key, actor, self)
             return ticket_format.warned(
                 with_warnings(self.task(db,key), wait_warnings(data.get('blocker'), values['blocker'])),
                 self.record_warnings(db, (key, project), actor, ('create_task', warnings)))
@@ -2875,7 +3029,6 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     entries.append(entry)
             for entry in entries:
                 with batch_item(entry.prepared['idx'], entry.prepared['raw']):
-                    park_new_task(db, entry.prepared['project'], entry.values)
                     self._batch_insert(db, entry, actor, now, authenticated)
             for entry in entries:
                 with batch_item(entry.prepared['idx'], entry.prepared['raw']):
@@ -2892,6 +3045,8 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
 
             self.validate_work_graph(db)
             wait_graph.refuse_cycle(db, [p['key'] for p in prepared], 'Cannot create this batch: ')
+            for p in prepared:
+                park_filed_task(db, p['key'], actor, self)
             created_items = [self.task(db, p['key']) for p in prepared]
             self.record_warnings(db, (None, created_items[0]['project_id']), actor, ('batch_create_tasks', warnings))
             return ticket_format.warned({'items': created_items, 'count': len(prepared)}, warnings)
@@ -3062,7 +3217,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         if values['blocker'] and values['blocker']['resolution']['task_id']:
             self.task(db, values['blocker']['resolution']['task_id'])
         self.dependencies(db, key, project, entry.deps, validate_graph=False)
-        self.require_new_task_finished(db, key, values)
+        self.require_new_task_finished(db, key, values, actor)
         if values['status'] == 'blocked':
             self.record_blocking_dependency(db, key, values['blocker'], actor)
         body_text = '\n'.join(
@@ -3164,6 +3319,26 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             HELD_CLOSE_NEXT_ACTION,
         )
 
+    def require_may_cancel(
+            self, db: sqlite3.Connection, change: TaskChange, actor: str, authenticated: bool
+    ) -> None:
+        if actor==HUMAN_ACTOR:
+            return
+        task, outcome = change.old, change.values['cancellation'] or {}
+        if outcome.get('resolution')=='duplicate' and security_marked(task['labels']):
+            problem=duplicate_close_problem(db, task, outcome['reason'], actor, authenticated)
+            if not problem:
+                return
+            require(
+                not security_labels(task),
+                f"Label {', '.join(security_labels(task))} keeps this ticket with a human: only Kevin closes a "
+                f'security ticket, and you cannot cancel it as your own duplicate because {problem}',
+                403,
+                'leave it open for Kevin; the conditions are under "Your own duplicate security ticket" in '
+                'docs/agent-loop.md',
+            )
+        self.require_no_human_hold(db, task, actor)
+
     def require_completion_authority(
             self, db: sqlite3.Connection, key: str, actor: str, token: str, retroactive_reason: str | None
     ) -> None:
@@ -3210,7 +3385,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         require(question_id is None, f'Ticket waits on question {question_id}; Kevin answers it in Telegram', 409)
 
     def change_status(self, db: sqlite3.Connection, key: str, change: StatusChange) -> None:
-        old = db.execute('SELECT status,completed_at,cancellation,kevin_hold FROM tasks WHERE id=?', (key,)).fetchone()
+        old = db.execute(
+            'SELECT status,completed_at,cancellation,kevin_hold,blocker FROM tasks WHERE id=?', (key,),
+        ).fetchone()
+        require_kevins_block_answered(db, key, old, change)
         columns = status_columns(old['status'], old['completed_at'], change)
         if old['kevin_hold']:
             if change.status != 'blocked' or 'blocker' in change.columns:
@@ -3225,6 +3403,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
         moved = old['status'] != change.status
         if moved and change.status in TERMINAL and change.actor != HUMAN_ACTOR:
             require_not_sent_back(db, key)
+            require_decision_review_closed(db, key)
         if moved or 'result' in columns:
             self.reindex_task(db, key, change.now)
         if moved and change.status in TERMINAL:
@@ -3263,7 +3442,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             change=TaskChange(old,values,data)
             outcome = self._update_review_outcome(db, change, actor, review_reason, authenticated)
             self._update_guard_claim(db, change, actor, token)
-            self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason))
+            self._update_transition_rules(db, change, outcome, (actor, token, retroactive_reason, authenticated))
             now=time.time()
             self._update_write_columns(db, change, actor, now, retroactive_reason)
             self._record_text_author(db, change, actor, authenticated)
@@ -3361,17 +3540,17 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def _update_guard_claim(self, db: sqlite3.Connection, change: TaskChange, actor: str, token: str) -> None:
         old, values, data = change.old, change.values, change.data
         key = old['id']
-        self.guard_claim(
-            db,
-            key,
-            actor,
-            token,
-            required=bool(token)
-            or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
+        human_edits_lapsed = (
+            actor == HUMAN_ACTOR
+            and old['status'] == 'in_progress'
+            and not old['claim_active']
+            and 'status' not in data
         )
+        keeps_claim = old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')
+        self.guard_claim(db, key, actor, token, required=bool(token) or (keeps_claim and not human_edits_lapsed))
         self._refuse_parking_another_claim(old, values['status'], actor)
         require(
-            values['status'] != 'in_progress' or old['claim_active'],
+            values['status'] != 'in_progress' or old['claim_active'] or human_edits_lapsed,
             'Claim this task before starting it',
             409,
             f'claim {key}',
@@ -3380,8 +3559,10 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
             self.task_scope(db,key,old['project_id'],values,actor,token)
 
     def _update_transition_rules(
-        self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome, authority: tuple[str, str, str]
+        self, db: sqlite3.Connection, change: TaskChange, outcome: ReviewOutcome,
+        authority: tuple[str, str, str, bool]
     ) -> None:
+        actor, token, retroactive_reason, authenticated = authority
         old, values, data = change.old, change.values, change.data
         key = old['id']
         if values['status'] in TERMINAL:
@@ -3389,7 +3570,14 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                     'Finish or cancel all subtickets before closing the parent',409,
                     f'finish or cancel the open subtickets of {key} (tasks parent_id={key}), then retry')
         if values['status'] == 'cancelled' and old['status'] != 'cancelled':
-            require_no_security_label(old, authority[0], sorted(security_marked(old['labels'])))
+            self.require_may_cancel(db, change, actor, authenticated)
+        if values['status'] == old['status'] == 'cancelled' and values['cancellation'] != old['cancellation']:
+            require(
+                actor == HUMAN_ACTOR or not cancellation_is_kevins(old),
+                f'Only Kevin changes the cancellation of {key}: it is held or was closed as a duplicate',
+                403,
+                'leave the cancellation as it is; comment on the ticket if it is wrong',
+            )
         if values['status'] not in TERMINAL and old['status'] in TERMINAL:
             self._require_reopen_allowed(db, values)
         if 'depends_on' in data:
@@ -3410,7 +3598,7 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
                 'submit_for_review with review_reason proposal_review or decision so Kevin decides on the documents',
             )
             if old['status']!='done' and not outcome.auto_done_via:
-                self.require_completion_authority(db,key,*authority)
+                self.require_completion_authority(db,key,actor,token,retroactive_reason)
 
     def _require_reopen_allowed(self, db: sqlite3.Connection, values: dict) -> None:
         ancestor=values.get('parent_id')
@@ -3461,10 +3649,6 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
         if retroactive_reason and values['status']=='done' and old['status']!='done':
             self.event(db,key,old['project_id'],'completed_retroactively',actor,json.dumps({'reason':retroactive_reason}))
         db.execute(
-            'UPDATE tasks SET blocker=? WHERE id=?',
-            (json.dumps(values['blocker']) if values['blocker'] else None, key),
-        )
-        db.execute(
             'UPDATE tasks SET model_selection=? WHERE id=?',
             (json.dumps(values['model_selection']) if values['model_selection'] is not None else None, key),
         )
@@ -3476,10 +3660,12 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
             'UPDATE tasks SET complexity=?,work_category=?,impact=?,confidence=? WHERE id=?',
             (values['complexity'], values['work_category'], values['impact'], values['confidence'], key),
         )
-        db.execute(
-            'UPDATE tasks SET waiting=? WHERE id=?', (json.dumps(values['waiting']) if values['waiting'] else None, key)
-        )
-        self.change_status(db, key, StatusChange(values['status'], actor, now))
+        rewritten = {
+            name: json.dumps(values[name]) if values[name] else None
+            for name in ('blocker', 'waiting')
+            if values[name] != old[name]
+        }
+        self.change_status(db, key, StatusChange(values['status'], actor, now, rewritten))
 
     def _classify_block(self, db: sqlite3.Connection, task: dict, actor: str, blocker: dict) -> None:
         if actor == HUMAN_ACTOR or task['claim_owner'] != actor:
@@ -3504,6 +3690,8 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
                 changes[name] = data[name]
         if changes.get('status') == 'review' and data.get('review_reason'):
             changes['review_reason'] = data['review_reason']
+        if actor == HUMAN_ACTOR:
+            changes |= {f'previous_{name}': old[name] for name in ('blocker', 'labels') if name in changes}
         body_text = '\n'.join(
             part
             for part in (values['description'], values['acceptance'], values['result'])
@@ -3809,9 +3997,7 @@ work_type=?,parent_id=?,milestone_id=? WHERE id=?''',
     def require_human_to_loosen_review(self, old: dict, values: dict, actor: str) -> None:
         if actor==HUMAN_ACTOR:
             return
-        kept=label_keys(values['labels'])
-        removed=sorted(set(human_hold_labels(old))-kept)
-        require(not removed,f"Only a human can remove the label {', '.join(removed)}",403,'keep the label')
+        require_held_labels_kept(old, values['labels'], actor)
         require(
             old['status'] != 'review' or values['work_type'] == old['work_type'],
             'A task waiting in review cannot be retyped by an agent',
@@ -3859,7 +4045,8 @@ ORDER BY e.id DESC LIMIT ?""",
         moved=[]
         for row in db.execute("SELECT id FROM tasks WHERE status='review' ORDER BY id").fetchall():
             task=self.task(db,row['id'])
-            if task['claim_active'] or task['review_reason']==DECISION or verification_problems(db,task):
+            waits = task['review_reason']==DECISION or unanswered_decision_review_at(db, task['id'])
+            if waits or task['claim_active'] or verification_problems(db,task):
                 continue
             moved.append(task['id'])
             if dry_run:
@@ -3884,11 +4071,27 @@ ORDER BY e.id DESC LIMIT ?""",
         )
         LOG.info('BENCH-115: auto-done %d reviewed tasks: %s',len(moved),', '.join(moved))
 
-    def release_dependants(self, db: sqlite3.Connection, key: str, actor: str) -> list[str]:
+    def settle_restored_wait(self, db: sqlite3.Connection, key: str, parked_at: float, actor: str) -> None:
+        finished = db.execute(
+            "SELECT id FROM tasks WHERE status IN ('done','cancelled') AND coalesce(completed_at,updated_at)>=? "
+            'AND (id IN (SELECT depends_on FROM dependencies WHERE task_id=?) '
+            "OR id=(SELECT json_extract(blocker,'$.resolution.task_id') FROM tasks WHERE id=?)) ORDER BY id",
+            (parked_at, key, key),
+        ).fetchall()
+        for row in finished:
+            self.release_dependants(db, row['id'], actor, key)
+        waiting = self._still_blocked_row(db, key)
+        condition = wait_condition(json.loads(waiting['blocker'] or '{}')) if waiting else {}
+        if condition.get('project'):
+            self._release_waits_on_new_release(db, condition['project'], time.time())
+
+    def release_dependants(
+        self, db: sqlite3.Connection, key: str, actor: str, only: str | None = None,
+    ) -> list[str]:
         rows = db.execute(
             "SELECT id FROM tasks WHERE status='blocked' AND kevin_hold IS NULL AND (id IN (SELECT task_id FROM "
-            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?)",
-            (key, key),
+            "dependencies WHERE depends_on=?) OR json_extract(blocker,'$.resolution.task_id')=?) AND id=coalesce(?,id)",
+            (key, key, only),
         ).fetchall()
         released=[]
         for candidate in rows:
@@ -3898,7 +4101,9 @@ ORDER BY e.id DESC LIMIT ?""",
             blocker=json.loads(row['blocker']) if row['blocker'] else None
             named=(blocker or {}).get('resolution',{}).get('task_id') or ''
             owner=(blocker or {}).get('resolution',{}).get('owner')
-            if not blocker or owner in USER_OWNERS or (blocker['cause']!='dependency' and not named):
+            if not blocker or owner in USER_OWNERS:
+                continue
+            if blocker['cause'] not in PREREQUISITE_CAUSES and not named:
                 continue
             if (blocker.get('resolution') or {}).get('condition') and not self._condition_met(db, row['id'], blocker):
                 continue
@@ -4799,6 +5004,8 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
         if unfinished:
             problems.append('a prerequisite is not done')
         problems += verification_problems(db, {**task, 'result': condition['proof']})
+        if unanswered_decision_review_at(db, row['id']):
+            problems.append('Kevin has not answered its decision review')
         return problems + self._proof_commit_problems(condition)
 
     @staticmethod
@@ -5006,7 +5213,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             task['children'] = self.tasks_by_id(db,task['child_ids'])
             task['documents'] = self.document_summaries(db,task['id'])
             rows = db.execute('SELECT * FROM events WHERE task_id=? ORDER BY id', (task['id'],))
-            task['events'] = [dict(r) if events == 'full' else event_summary(r) for r in rows]
+            task['events'] = [event_row(r) if events == 'full' else event_summary(r) for r in rows]
             task['decisions'] = task_decisions(db, task['id'])
             task['now'] = ticket_format.now_block(db, task)
             task['inferred_depends_on'] = ticket_format.inferred_edges(db, task['id'])
@@ -5022,7 +5229,9 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
             'project': self.project(db, task['project_id']),
         }
 
-    def comment(self, key: str, data: dict, actor: str, system: bool = False) -> dict:
+    def comment(
+            self, key: str, data: dict, actor: str, system: bool = False, *, authenticated: bool = False
+    ) -> dict:
         require(isinstance(data, dict), 'Comment payload must be a JSON object')
         warnings = [] if system else self.gate('comment', key, data, actor)
         entry = ticket_format.parse_comment(data, actor)
@@ -5040,12 +5249,13 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 )
             kind = ticket_schema.ACTIVITY if entry.kind == ticket_schema.ACTIVITY else 'comment'
             event = self.event(db,task['id'],task['project_id'],kind,actor,entry.text,reply=reply)
+            db.execute(f'UPDATE events SET {AUTHOR_SIGNED_IN}=? WHERE id=?', (int(authenticated), event))
             if entry.kind or entry.links:
                 ticket_format.save_details(db, (event, task['id']), entry.kind,
                                            (entry.fields, entry.links, not warnings))
             ticket_format.write_now(db, task['id'], data, actor)
             self.record_warnings(db, (task['id'], task['project_id']), actor, ('comment', warnings))
-            saved = dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
+            saved = event_row(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
         return ticket_format.warned(saved, warnings)
 
     def record_dispatch(self, key: str, data: dict, actor: str) -> dict:
@@ -5081,7 +5291,7 @@ max(e.created_at) FROM events e WHERE e.task_id=tasks.id AND e.kind IN \
                 actor,
                 json.dumps(metadata),
             )
-            return dict(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
+            return event_row(db.execute('SELECT * FROM events WHERE id=?',(event,)).fetchone())
 
     def require_delivery_author(self, db: sqlite3.Connection, task: dict, actor: str, token: str) -> None:
         claim = db.execute(
@@ -5321,7 +5531,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
 
     @staticmethod
     def _audit_item(db: sqlite3.Connection, row: sqlite3.Row) -> dict:
-        item=dict(row)
+        item=event_row(row)
         try:
             metadata=json.loads(item['body'])
         except (ValueError,TypeError):
@@ -5572,7 +5782,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
         with self.connect() as db:
             self.require_project(db,project)
             return [
-                dict(r)
+                event_row(r)
                 for r in db.execute(
                     'SELECT * FROM events WHERE id>? AND (? IS NULL OR project_id=?) ORDER BY id LIMIT ?',
                     (after, project, project, limit),
@@ -5601,7 +5811,7 @@ json_type(e.body,'$.cancellation') IS NOT NULL)))
                 'schedules': self.every_schedule(db) if self.schema_version >= SCHEDULES_SCHEMA_VERSION else [],
                 'artifacts': artifacts,
                 'follow_ups': follow_ups.every_follow_up(db),
-                'events': [dict(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
+                'events': [event_row(r) for r in db.execute('SELECT * FROM events ORDER BY id')],
             }
 
     def backup(self, destination: str | Path) -> str:

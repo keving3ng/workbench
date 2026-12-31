@@ -29,11 +29,8 @@ def failing_probe() -> ServerSchemaProbe:
 class ToolArgumentsBench73(unittest.TestCase):
     def setUp(self) -> None:
         self.calls = []
-        self.original_call = mcp.call
+        self.addCleanup(setattr, mcp, 'call', mcp.call)
         mcp.call = lambda name, args, spec=None: self.calls.append((name, args)) or {'ok': True}
-
-    def tearDown(self) -> None:
-        mcp.call = self.original_call
 
     def error_text(self, params: dict, probe: ServerSchemaProbe) -> str:
         with self.assertRaises(ValueError) as raised:

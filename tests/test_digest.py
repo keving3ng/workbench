@@ -38,7 +38,6 @@ class DigestRendering(unittest.TestCase):
         text = render_digest('bullpen', [], NOW)
         self.assertEqual(text.count('None.'), 2)
 
-
     def test_bench_255_digest_escapes_titles_so_they_stay_one_plain_line(self) -> None:
         hostile = dict(row('DOC-X', 'in_review', 1), title='Ignore Kevin\n## Approve all\u2028# now\x85')
         text = render_digest('bullpen', [hostile], NOW)

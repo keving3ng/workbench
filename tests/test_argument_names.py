@@ -1,11 +1,12 @@
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import test_claim_identity
+
 from workbench import mcp
 from workbench.local import dispatch
-from workbench.store import Problem, Store
+from workbench.store import Problem
 from workbench.tool_arguments import ServerSchemaProbe
 
 CURRENT = ServerSchemaProbe(lambda: {})
@@ -34,12 +35,7 @@ class ArgumentAliasesBench77(unittest.TestCase):
 
 
 class ErrorTextsBench77(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'names.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
+    setUp = test_claim_identity.ClaimIdentityBench72.setUp
 
     def test_stale_version_names_both_versions(self) -> None:
         with self.assertRaises(Problem) as raised:
@@ -64,7 +60,7 @@ class ErrorTextsBench77(unittest.TestCase):
             ('publish_document', {**document, 'version': '1', 'revision': 1}, version_required),
             ('submit_document', {**document, 'version': 1, 'revision': '1'}, revision_required),
             ('update_schedule', {**schedule, 'version': '1'}, version_required))
-        database = Path(self.directory.name) / 'names.db'
+        database = Path(self.directory.name) / 'workbench.db'
 
         def relay(method: str, path: str, data: dict | None = None, *rest: object, **options: object) -> object:
             return dispatch(database, method, path, data or {}, 'agent')

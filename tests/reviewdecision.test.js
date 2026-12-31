@@ -64,7 +64,7 @@ test('BENCH-94: a document chooses its buttons and asks single and multi-select 
   await visible(asked).find(n=>n.textContent==='Send: request changes').onclick();
   assert.deepEqual(calls.at(-1),['request_changes','Neither',[]],'request changes never forces a listed option');
 });
-test('BENCH-106: typed feedback and chosen answers survive a redraw; sending or cancelling clears them',async()=>{
+test('BENCH-106, BENCH-402: typed feedback and chosen answers survive every redraw; sending or cancelling clears them',async()=>{
   const request={actions:['approve','request_changes'],questions:[{id:'transport',prompt:'Transport?',type:'single',options:[{id:'poll',label:'Poll'},{id:'hook',label:'Webhook'}]}]};
   const calls=[];
   const build=key=>R.form(doc,{effects:R.effects({kind:'document',document:{revision:1}}),request,draftKey:key,onDecide:async(...args)=>{calls.push(args);}});
@@ -73,8 +73,8 @@ test('BENCH-106: typed feedback and chosen answers survive a redraw; sending or 
   button(first,'Request changes').onclick();
   textarea(first).value='half typed';textarea(first).oninput();
   const radios=choices(first);radios[1].checked=true;radios[1].onchange();
-  const redrawn=build('document:DOC-1@1');
-  assert.equal(textarea(redrawn).value,'half typed');
+  const redraws=[1,2,3].map(()=>build('document:DOC-1@1')),redrawn=redraws.at(-1);
+  assert.deepEqual(redraws.map(form=>textarea(form).value),['half typed','half typed','half typed']);
   assert.equal(textarea(redrawn).attrs['data-restore-focus'],'true');
   assert.deepEqual(choices(redrawn).map(n=>n.checked),[false,true]);
   assert.equal(textarea(build('document:DOC-2@1')),undefined,'another item gets no draft');

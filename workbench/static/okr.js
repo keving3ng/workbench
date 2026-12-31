@@ -75,7 +75,8 @@ const ROWS = [
     note: 'Busy: at least one other jonas job was already running when this one was queued. Idle: none was. '
       + 'Busy does not mean a spare runner was waiting. Proposed target, awaiting confirmation: p95 under 60 s '
       + 'busy and under 3 min idle. The average covers the same jobs and has no target. Every queued jonas job '
-      + 'counts, including jobs still waiting or cancelled before a runner took them. By UTC day queued, '
+      + 'counts, including jobs still waiting or cancelled before a runner took them. '
+      + 'A one-at-a-time matrix job counts from when its turn came. By UTC day queued, '
       + 'last 7 days (today is partial), 12 runner repos',
   },
   {

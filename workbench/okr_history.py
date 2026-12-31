@@ -61,12 +61,26 @@ def validate_row(row: dict) -> tuple[str, str, str, float | None, str]:
     return metric, sampled_at, day, None if value is None else float(value), json.dumps(detail, sort_keys=True)
 
 
+def kept_saved_value(db: sqlite3.Connection, metric: str, sampled_at: str, unreadable_repos: object) -> bool:
+    saved = db.execute('SELECT detail FROM okr_samples WHERE metric=? AND sampled_at=? AND value IS NOT NULL',
+                       (metric, sampled_at)).fetchone()
+    if saved is None:
+        return False
+    detail = {**json.loads(saved['detail']), 'unreadable_repos': unreadable_repos}
+    db.execute('UPDATE okr_samples SET detail=? WHERE metric=? AND sampled_at=?',
+               (json.dumps(detail, sort_keys=True), metric, sampled_at))
+    return True
+
+
 def upsert_rows(db: sqlite3.Connection, rows: list, recorded_at: float) -> int:
     require(isinstance(rows, list) and 0 < len(rows) <= MAX_ROWS_PER_POST,
             f'rows must be a list of 1 to {MAX_ROWS_PER_POST} items', 400)
     for row in rows:
         require(isinstance(row, dict), 'each row must be an object', 400)
         metric, sampled_at, day, value, detail = validate_row(row)
+        unreadable_repos = row.get('detail', {}).get('unreadable_repos')
+        if value is None and unreadable_repos and kept_saved_value(db, metric, sampled_at, unreadable_repos):
+            continue
         db.execute(
             'INSERT INTO okr_samples(metric,sampled_at,day,value,detail,recorded_at) VALUES(?,?,?,?,?,?) '
             'ON CONFLICT(metric,sampled_at) DO UPDATE SET value=excluded.value, detail=excluded.detail, '

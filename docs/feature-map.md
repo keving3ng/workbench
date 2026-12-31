@@ -8,7 +8,7 @@ The web UI's views and where they live. Use these names in tickets and in `scrip
 | Project | `/?project=<id>` | One project: its context, status badge (Paused or Archived), and tasks |
 | Task modal | `/?project=<id>#<TASK-ID>` | One task: blocker panel, description, acceptance, events, documents |
 | Review queue | `/?view=reviews` | Tasks and documents waiting for a human decision, oldest first, with the review reason; a banner past 5 tasks in review; then "Waiting on other work", then recently auto-done |
-| Your actions | `/?view=actions` | Blocked tickets waiting on your hands, with numbered `user_action` steps and a Done control that hands each back to its agent; the nav shows the count (`youractions.js`, `/api/your-actions`) |
+| Needs you | `/?view=actions` | The one current question for you, or that nothing needs you (`needsyou.js`); older tickets waiting on your hands are still marked done from the ticket |
 | Documents and reviews | `/?view=documents` | Every document and its revisions |
 | Memories | `/?view=memories` | Project memory documents |
 | Milestones | `/?view=milestones` | Milestones and initiatives with progress |

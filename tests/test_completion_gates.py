@@ -1,27 +1,21 @@
-import tempfile
 import unittest
-from pathlib import Path
 
-from workbench.store import Problem, Store
+import test_claim_identity
+
+from workbench.store import Problem
 
 DECISION = {'review': {'review_reason': 'decision', 'reason': 'Ship it?'}}
 
 
 class CompletionGatesBench74(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'gates.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
-        self.ticket = self.store.create_task({'project_id': 'app', 'title': 'Ship', 'status': 'ready'}, 'human')
+    setUp = test_claim_identity.ClaimIdentityBench72.setUp
 
     def version(self) -> int:
         return self.store.detail(self.ticket['id'])['version']
 
     def complete(self, actor: str = 'agent', token: str = '', **extra) -> dict:
         return self.store.update_task(self.ticket['id'],
-            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token,
-        )
+            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token)
 
     def event_kinds(self) -> list[str]:
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]

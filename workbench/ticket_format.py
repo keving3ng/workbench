@@ -11,7 +11,7 @@ from workbench import ticket_schema as schema
 from workbench.errors import Problem, require, string
 from workbench.redaction import redact
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS
-from workbench.verified_done import PROOF_EXEMPT_WORK_TYPES, proof_block_problems
+from workbench.verified_done import PROOF_EXAMPLE, PROOF_EXEMPT_WORK_TYPES, proof_block_problems
 
 STRICT_ENV = 'WORKBENCH_STRICT_SCHEMA'
 PARKED_PRIORITY = 3
@@ -191,15 +191,12 @@ def status_problems(old: dict | None, data: dict) -> list[dict]:
         found.append(schema.problem('status', f"from {old['status']}, one of " + ', '.join(allowed), allowed[0]))
     merged = {**(old or {}), **data}
     if status == 'blocked' and not merged.get('blocker'):
-        found.append(schema.problem('blocker', 'a typed blocker', {
-            'cause': 'dependency', 'reason': 'Needs BENCH-2',
-            'resolution': {'owner': 'agent', 'action': 'Resume', 'task_id': 'BENCH-2'}}))
+        found.append(schema.problem('blocker', 'a typed blocker', schema.BLOCKER_EXAMPLE))
     if status == 'done' and merged.get('work_type', 'planned') not in PROOF_EXEMPT_WORK_TYPES:
         result = merged.get('result')
         problems = proof_block_problems(result if isinstance(result, str) else '')
         if problems:
-            found.append(schema.problem('result', 'text with a ## Proof block: ' + '; '.join(problems),
-                                        '## Proof\\ncommit: 1a2b3c4'))
+            found.append(schema.problem('result', 'text with a ## Proof block: ' + '; '.join(problems), PROOF_EXAMPLE))
     return found
 
 

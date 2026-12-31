@@ -1,8 +1,7 @@
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 
+import test_store_regressions
 from proof_fixture import finished_wait
 
 from workbench.confirmed_close import MERGED_WAIT_PROOF, RELEASE_WAIT_ACTION
@@ -14,12 +13,7 @@ RELEASER = 'bullpen-release'
 
 
 class ProgressBench354(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / 'db'
-        self.store = Store(self.path)
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_store_regressions.StoreCase.setUp
 
     @staticmethod
     def blocker(**extra) -> dict:

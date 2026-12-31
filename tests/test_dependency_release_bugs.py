@@ -1,28 +1,22 @@
 import json
-import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
+import test_routine_documents
+
 from workbench.errors import Problem
-from workbench.store import Store
 
 
 def dependency_blocker(task_id: str) -> dict:
     return {
         'cause': 'dependency',
         'reason': 'Waiting',
-        'resolution': {'owner': 'dependency_owner', 'action': 'Wait', 'task_id': task_id},
-    }
+        'resolution': {'owner': 'dependency_owner', 'action': 'Wait', 'task_id': task_id}}
 
 
 class BugHunt(unittest.TestCase):
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = Store(Path(self.directory.name) / 'hunt.db')
-        self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
+    setUp = test_routine_documents.RoutineDocuments.setUp
 
     def make(self, title: str, **extra: object) -> dict:
         return self.store.create_task({'project_id': 'app', 'title': title, 'status': 'ready', **extra}, 'human')
@@ -132,8 +126,7 @@ class BugHunt(unittest.TestCase):
             (self.submit, 'review', None, False),
             (self.approve, 'done', None, False),
             (self.reject, 'cancelled', None, False),
-            (self.request_document_changes, 'ready', None, False),
-        ]
+            (self.request_document_changes, 'ready', None, False)]
         for act, status, owner, blocked in rows:
             with self.subTest(entry=act.__name__):
                 self.tearDown()
@@ -149,7 +142,7 @@ class BugHunt(unittest.TestCase):
                      self.store.detail(waiting['id'])['status'] == 'blocked'),
                     (status, owner, blocked, status == 'done', None, not terminal))
 
-    def test_duplicate_of_already_done_successor_leaves_dependant_blocked(self) -> None:
+    def test_duplicate_cancel_releases_only_dependants_and_only_onto_a_done_successor(self) -> None:
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
         self.finish(successor)
@@ -158,15 +151,12 @@ class BugHunt(unittest.TestCase):
         released = self.store.detail(waiting['id'])
         self.assertEqual((released['depends_on'], released['blocked_by'], released['status']),
                          ([successor['id']], [], 'ready'))
-
-    def test_duplicate_cancel_does_not_release_an_unrelated_ticket_while_its_successor_is_open(self) -> None:
         prerequisite = self.make('Prerequisite')
         successor = self.make('Successor')
         waiting = self.waiting_on(prerequisite)
         bystander = self.make('Bystander', status='blocked', blocker={
             'cause': 'dependency', 'reason': 'Needs a decision',
-            'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']},
-        })
+            'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']}})
         self.cancel_as_duplicate_of(prerequisite, successor)
         self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
         self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')

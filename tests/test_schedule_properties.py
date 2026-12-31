@@ -44,32 +44,23 @@ def random_recurrence(rng: random.Random) -> dict:
 
 
 class RecurrencePropertyTestsBench127(unittest.TestCase):
-    def test_normalizing_twice_changes_nothing(self) -> None:
+    def test_normalizing_is_stable_and_next_run_is_after_now_within_bounds(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = random_recurrence(rng)
             once = normalize_recurrence(raw)
             self.assertEqual(normalize_recurrence(once), once, raw)
-
-    def test_next_run_is_strictly_after_now_and_within_bounds(self) -> None:
-        rng = random.Random(SEED)
-        for _ in range(CASES):
-            raw = random_recurrence(rng)
             now = random_timestamp(rng)
             next_run = compute_next_run(raw, now)
             self.assertGreater(next_run, now, (raw, now))
             self.assertLessEqual(next_run - now, MAX_WAIT_SECONDS, (raw, now))
 
-    def test_daily_and_cron_runs_land_on_a_whole_minute(self) -> None:
+    def test_daily_and_cron_runs_land_on_a_whole_minute_at_the_requested_time(self) -> None:
         rng = random.Random(SEED)
         for _ in range(CASES):
             raw = rng.choice((random_daily, random_cron))(rng)
             next_run = compute_next_run(raw, random_timestamp(rng))
             self.assertEqual(next_run % 60, 0, raw)
-
-    def test_daily_run_has_the_requested_time(self) -> None:
-        rng = random.Random(SEED)
-        for _ in range(CASES):
-            raw = random_daily(rng)
-            fired = datetime.fromtimestamp(compute_next_run(raw, random_timestamp(rng)), tz=timezone.utc)
-            self.assertEqual(f'{fired.hour:02d}:{fired.minute:02d}', raw['time'])
+            if raw['kind'] == 'daily':
+                fired = datetime.fromtimestamp(next_run, tz=timezone.utc)
+                self.assertEqual(f'{fired.hour:02d}:{fired.minute:02d}', raw['time'])

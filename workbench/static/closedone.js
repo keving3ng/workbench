@@ -13,6 +13,11 @@
       blocker:null,
     };
   }
+  function documentChange(doc){
+    const change={version:doc.task_version,status:'done'};
+    if(!doc.task_has_result)change.result=`Reviewed and approved ${doc.id} revision ${doc.revision}: ${doc.title}`;
+    return change;
+  }
   function form(doc,task,onClose){
     if(!eligible(task))return null;
     const box=doc.createElement('form');
@@ -40,7 +45,7 @@
     };
     return box;
   }
-  const api={STATES,RESULT,eligible,change,form};
+  const api={STATES,RESULT,eligible,change,documentChange,form};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.WorkbenchCloseDone=api;
 })(globalThis);

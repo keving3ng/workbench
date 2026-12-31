@@ -12,7 +12,7 @@ let createKey='';
 const initialRoute=WorkbenchNavigation.parse(location.href);
 const initialNavigationType=performance.getEntriesByType?.('navigation')[0]?.type;
 let homeTab=WorkbenchNavigation.homeTab(location.href,initialNavigationType,storage.getItem('workbench-home-tab'));
-let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
+let view=initialRoute.view==='memories'?'documents':initialRoute.view,workType=initialRoute.workType,documentTab=initialRoute.documentStatus,documentRevision=initialRoute.documentRevision,documents=[],currentDocument=null,docKind=initialRoute.view==='memories'?'memory':'',artifacts=[],reviewItems=[],reviewAutoDone=[],reviewClosedOnDone=[],reviewWaiting=[],reviewFilter=initialRoute.reviewFilter||'all',reviewIndex=initialRoute.reviewIndex||0,reviewKey=initialRoute.reviewKey||'',reviewEntries=[];
 let reviewLoad=null,needsYouPage=null;
 const projectTabs={};
 let droppedFilters=initialRoute.droppedFilters||[];
@@ -218,6 +218,7 @@ async function loadView(sequence,reset,optional){
   projects=p.items;tasks=t.items;
   reviewItems=reviews?.items||[];
   reviewAutoDone=reviews?.recently_auto_done||[];
+  reviewClosedOnDone=reviews?.closed_on_your_done||[];
   reviewWaiting=reviews?.waiting||[];
   reviewLoad=reviews?.review_load||null;
   if(view==='actions')needsYouPage=await WorkbenchNeedsYou.read(api);
@@ -694,7 +695,8 @@ function renderDetail(){
   sysBox.append(sysGrid);techPanel.append(sysBox);
   switchDetailTab(detailTab);
 }
-const {field,blockerFields,readBlocker,cancellationFields,readCancellation}=WorkbenchTaskForms.create({el,labels:WorkbenchLabels,blockers:WorkbenchBlockers});
+const {field,statusField,blockerFields,readBlocker,cancellationFields,readEdit}=
+  WorkbenchTaskForms.create({el,labels:WorkbenchLabels,blockers:WorkbenchBlockers});
 async function closeAsDone(change){
   const key=detail.id;
   try{
@@ -742,7 +744,7 @@ function readModelSelection(form,data){
   Object.keys(data).filter(key=>key.startsWith('agent_')).forEach(key=>delete data[key]);
 }
 function renderEdit(){
-  const task=detail,root=$('#task-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');const title=el('h2','Edit '+task.id);title.id='task-dialog-title';head.append(title);const cancel=el('button','Cancel','text-button');cancel.onclick=renderDetail;head.append(cancel);root.append(head);const form=el('form',undefined,'edit-form');field(form,'Title','title',task.title).required=true;const kind=field(form,'Work type','work_type','','select');Object.entries(workTypes).forEach(([key,name])=>{const option=el('option',name);option.value=key;kind.append(option);});kind.value=task.work_type||'planned';const category=field(form,'Work category','work_category','','select');[['','Inherit from milestone or project'],...Object.entries(workCategories)].forEach(([key,name])=>{const option=el('option',name);option.value=key;category.append(option);});category.value=task.work_category||'';field(form,'Parent ticket (optional)','parent_id',task.parent_id||'');const milestoneSelect=field(form,'Milestone (optional)','milestone_id','','select');fillMilestoneOptions(milestoneSelect,task.project_id,task.milestone_id);field(form,'Description','description',task.description,'textarea');field(form,'Acceptance criteria','acceptance',task.acceptance,'textarea');const state=field(form,'Status','status','','select');states.filter(s=>s!=='in_progress'&&(s!=='waiting_for_results'||task.status===s)).forEach(s=>{const option=el('option',names[s]);option.value=s;state.append(option);});state.value=task.status==='in_progress'?'ready':task.status;const priority=field(form,'Priority','priority','','select');priorities.forEach((name,i)=>{const option=el('option',name+' — '+priorityHelp[i]);option.value=i;priority.append(option);});priority.value=task.priority;const complexity=field(form,'Complexity (1–10, optional)','complexity',task.complexity??'');complexity.type='number';complexity.min='1';complexity.max='10';complexity.placeholder='1–10';field(form,'Dependencies (comma separated)','depends_on',task.depends_on.join(', '));field(form,'Labels (comma separated)','labels',task.labels.join(', '));field(form,'Result & evidence (required to mark done)','result',task.result,'textarea');const blockFields=blockerFields(form,state,task),cancelFields=cancellationFields(form,state,task);form.append(blockFields,cancelFields,modelSelectionFields(task));const button=el('button','Save changes ↗','primary');button.type='submit';form.append(button);form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));data.version=task.version;data.work_category=data.work_category||null;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.depends_on=split(data.depends_on);data.labels=split(data.labels);readBlocker(form,data);readCancellation(form,data);readModelSelection(form,data);button.disabled=true;try{await api('/tasks/'+task.id,'PATCH',data);await openTask(task.id);await load();}catch(error){toast(error.message);button.disabled=false;}};root.append(form);
+  const task=detail,root=$('#task-detail');root.replaceChildren();const head=el('div',undefined,'dialog-heading');const title=el('h2','Edit '+task.id);title.id='task-dialog-title';head.append(title);const cancel=el('button','Cancel','text-button');cancel.onclick=renderDetail;head.append(cancel);root.append(head);const form=el('form',undefined,'edit-form');field(form,'Title','title',task.title).required=true;const kind=field(form,'Work type','work_type','','select');Object.entries(workTypes).forEach(([key,name])=>{const option=el('option',name);option.value=key;kind.append(option);});kind.value=task.work_type||'planned';const category=field(form,'Work category','work_category','','select');[['','Inherit from milestone or project'],...Object.entries(workCategories)].forEach(([key,name])=>{const option=el('option',name);option.value=key;category.append(option);});category.value=task.work_category||'';field(form,'Parent ticket (optional)','parent_id',task.parent_id||'');const milestoneSelect=field(form,'Milestone (optional)','milestone_id','','select');fillMilestoneOptions(milestoneSelect,task.project_id,task.milestone_id);field(form,'Description','description',task.description,'textarea');field(form,'Acceptance criteria','acceptance',task.acceptance,'textarea');const state=statusField(form,task);const priority=field(form,'Priority','priority','','select');priorities.forEach((name,i)=>{const option=el('option',name+' — '+priorityHelp[i]);option.value=i;priority.append(option);});priority.value=task.priority;const complexity=field(form,'Complexity (1–10, optional)','complexity',task.complexity??'');complexity.type='number';complexity.min='1';complexity.max='10';complexity.placeholder='1–10';field(form,'Dependencies (comma separated)','depends_on',task.depends_on.join(', '));field(form,'Labels (comma separated)','labels',task.labels.join(', '));field(form,'Result & evidence (required to mark done)','result',task.result,'textarea');const blockFields=blockerFields(form,state,task),cancelFields=cancellationFields(form,state,task);form.append(blockFields,cancelFields,modelSelectionFields(task));const button=el('button','Save changes ↗','primary');button.type='submit';form.append(button);form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));data.version=task.version;data.work_category=data.work_category||null;data.priority=Number(data.priority);if('complexity' in data)data.complexity=data.complexity.trim()===''?null:Number(data.complexity);data.depends_on=split(data.depends_on);data.labels=split(data.labels);readEdit(form,data,task);readModelSelection(form,data);button.disabled=true;try{await api('/tasks/'+task.id,'PATCH',data);await openTask(task.id);await load();}catch(error){toast(error.message);button.disabled=false;}};root.append(form);
 }
 function split(value){return value.split(',').map(v=>v.trim()).filter(Boolean);}
 function editProject(project){const form=$('#project-form');form.reset();form.dataset.id=project.id;$('h2',form).textContent='Edit project';for(const name of ['name','id','description','repo_url','instructions'])form.elements[name].value=project[name];form.elements.id.disabled=true;const [machine,path]=Object.entries(project.locations)[0]||['mac',''];form.elements.machine.value=machine;form.elements.path.value=path;form.dataset.locations=JSON.stringify(project.locations);$('.primary',form).textContent='Save project ↗';$('#project-dialog').showModal();}
@@ -835,6 +837,36 @@ function autoDoneRow(entry){
   li.append(open,note,reopen);
   return li;
 }
+async function reopenHandStep(entry){
+  try {
+    await api('/tasks/'+encodeURIComponent(entry.task_id)+'/reopen-hand-step','POST',{version:entry.version});
+    await load(true);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function closedOnDoneRow(entry){
+  const li=el('li');
+  const open=el('button',`${entry.task_id} · ${entry.title}`,'text-button');
+  open.onclick=()=>openTask(entry.task_id);
+  const said=` You wrote "${entry.words}". Not checked: ${entry.not_verified} · ${time(entry.closed_at)} `;
+  const reopen=el('button','Not done','secondary');
+  reopen.title='Put this task back on your list';
+  reopen.dataset.place='reopen-step:'+entry.task_id;
+  reopen.onclick=()=>reopenHandStep(entry);
+  li.append(open,el('span',said,'muted'),reopen);
+  return li;
+}
+function buildClosedOnDone(){
+  if(!reviewClosedOnDone.length)return null;
+  const section=el('section',undefined,'review-auto-done');
+  section.setAttribute('aria-label','Closed on your done');
+  section.append(el('h3','Closed on your done','review-section-title'));
+  const ul=el('ul');
+  reviewClosedOnDone.forEach(entry=>ul.append(closedOnDoneRow(entry)));
+  section.append(ul);
+  return section;
+}
 function buildWaiting(){
   if(!reviewWaiting.length)return null;
   const section=el('details',undefined,'review-waiting');
@@ -872,18 +904,18 @@ function drawReviewQueue(){
   if(reviewLoad?.warning)list.append(el('p',reviewLoad.warning,'review-notice review-limit'));
   if(reviewConfirmation){const done=el('p',reviewConfirmation,'review-confirmation');done.setAttribute('role','status');list.append(done);reviewConfirmation='';}
   if(!reviewEntries.length){list.append(empty('Nothing awaiting review','Submitted task work and documents will appear here when they are ready for your decision.'));
-    list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),autoDone:buildAutoDone()}));
+    list.append(...WorkbenchReviewLayout.arrangePage({waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));
     return;
   }
   const queue=el('nav',undefined,'review-queue-list');queue.setAttribute('aria-label','Items awaiting your review');const queueList=el('ol');
   reviewEntries.forEach((entry,index)=>{const li=el('li');const jump=el('button',undefined,'review-queue-item'+(index===reviewIndex?' current':''));jump.type='button';if(index===reviewIndex)jump.setAttribute('aria-current','true');jump.append(el('span',entry.type==='task'?'Task':'Document','review-queue-kind'),el('span',WorkbenchReviewCard.entryTitle(entry),'review-queue-title'),el('span',entry.project_name||'','review-queue-project'));jump.onclick=()=>selectReview(index,'push');li.append(jump);queueList.append(li);});
   queue.append(queueList);
-  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),autoDone:buildAutoDone()}));return;}
+  const item=reviewEntries[reviewIndex];if(!item){list.append(...WorkbenchReviewLayout.arrangePage({queue,waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));return;}
   const card=el('article',undefined,'review-card');card.setAttribute('aria-label',`${item.type==='document'?'Document review':'Task review'} for ${item.task?.id||item.document?.id}`);
   const box=el('section',undefined,'review-subject');
   box.append(...reviewCard.cardContents(item));
   card.append(box);
-  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),autoDone:buildAutoDone()}));
+  list.append(...WorkbenchReviewLayout.arrangePage({queue,card,waiting:buildWaiting(),closedOnDone:buildClosedOnDone(),autoDone:buildAutoDone()}));
   list.querySelector('[data-restore-focus]')?.focus();
 }
 const {collapsible}=WorkbenchReviewText.create({el});
@@ -1004,7 +1036,7 @@ function renderDocument(revisionNumber){
       const review=el('button','Review task in queue','primary');review.onclick=()=>{resource='';selected=doc.project_id;view='reviews';reviewFilter='all';reviewIndex=0;reviewKey=doc.task_id;writeRoute('push');$('#document-dialog').close();closeOpenResource();load(true).catch(error=>toast(error.message));};
       root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. The task still needs its own explicit review decision.`,'review-notice'),review);
     }else{
-      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{const task=await api('/tasks/'+doc.task_id);await api('/tasks/'+doc.task_id,'PATCH',{version:task.version,status:'done',result:`Reviewed and approved ${doc.id} revision ${doc.revision}: ${doc.title}`});await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. You can complete the task after all its documents have been reviewed.`,'review-notice'),complete);
+      const complete=el('button','Complete this task','primary');complete.disabled=busy;complete.onclick=async()=>{complete.disabled=true;try{await api('/tasks/'+doc.task_id,'PATCH',WorkbenchCloseDone.documentChange(doc));await refreshDocument();toast('Task completed.');}catch(error){toast(error.message);complete.disabled=false;}};root.append(el('p',`This document is ${documentStates[doc.status].toLowerCase()}. You can complete the task after all its documents have been reviewed.`,'review-notice'),complete);
     }
   }
 }
@@ -1487,6 +1519,7 @@ const blockerCauseNames={
   verification:'Verification',
   missing_information:'Missing information',
   resource:'Resource constraint',
+  release:'Waiting for a release',
   custom:'Custom blocker',
   unspecified:'Unspecified blocker'
 };

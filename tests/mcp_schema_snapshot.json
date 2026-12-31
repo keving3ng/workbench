@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 57,
+  "mcp_schema_version": 61,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
@@ -13,10 +13,14 @@
         "id": {
           "type": "string"
         },
+        "not_verified": {
+          "type": "string"
+        },
         "outcome": {
           "enum": [
             "done",
-            "wont_do"
+            "wont_do",
+            "hand_step_done"
           ],
           "type": "string"
         },
@@ -63,6 +67,9 @@
             "review"
           ],
           "type": "object"
+        },
+        "verified": {
+          "type": "string"
         },
         "version": {
           "type": "integer"
@@ -192,6 +199,7 @@
                       "verification",
                       "missing_information",
                       "resource",
+                      "release",
                       "custom"
                     ],
                     "type": "string"
@@ -985,6 +993,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"
@@ -1925,6 +1934,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"
@@ -2065,13 +2075,25 @@
     "report_answer": {
       "additionalProperties": false,
       "properties": {
+        "bare_done_only_ask": {
+          "type": "boolean"
+        },
         "id": {
+          "type": "string"
+        },
+        "in_reply_to": {
           "type": "string"
         },
         "message_id": {
           "type": "string"
         },
         "question": {
+          "type": "string"
+        },
+        "steps_message_id": {
+          "type": "string"
+        },
+        "steps_words": {
           "type": "string"
         },
         "words": {
@@ -2883,6 +2905,7 @@
                 "verification",
                 "missing_information",
                 "resource",
+                "release",
                 "custom"
               ],
               "type": "string"
