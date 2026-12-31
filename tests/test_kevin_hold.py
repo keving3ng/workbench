@@ -9,6 +9,7 @@ from workbench.store import Problem, Store
 
 class KevinHoldEnforcement(unittest.TestCase):
     setUp = test_routine_documents.RoutineDocuments.setUp
+    RESUME = 'Move the ticket back to Ready to resume it'
 
     def held(self, **data) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': 'Work', **data}, 'human')
@@ -43,13 +44,6 @@ class KevinHoldEnforcement(unittest.TestCase):
         self.update(task, title='Renamed', kevin_hold=None)
         self.assert_held(task)
 
-    def test_bench_309_a_lift_from_a_stale_read_is_refused_even_on_a_ticket_never_held(self) -> None:
-        task = self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'human')
-        for stale in (self.held(), task):
-            with self.subTest(stale['id']), self.assertRaises(Problem) as refused:
-                self.store.lift_kevin_hold({'task_id': stale['id'], 'version': stale['version'] - 1}, 'bullpen')
-            self.assertEqual(refused.exception.status, 409)
-
     def test_bench_309_sweeps_leave_a_held_ticket_alone(self) -> None:
         prerequisite = self.store.create_task({'project_id': 'app', 'title': 'First'}, 'human')
         task = self.held(depends_on=[prerequisite['id']])
@@ -57,18 +51,6 @@ class KevinHoldEnforcement(unittest.TestCase):
         self.assert_held(task)
         self.store.save_project({'id': 'app', 'name': 'App', 'status': 'paused', 'status_reason': 'rest'}, 'human')
         self.assert_held(task)
-
-    def test_bench_309_kevin_lifts_a_hold_by_moving_the_ticket(self) -> None:
-        moved = self.held()
-        self.update(moved, 'human', status='ready')
-        done = self.held()
-        self.store.complete_user_action(done['id'], {'version': done['version']}, 'human', human=True)
-        for task in (moved, done):
-            current = self.store.detail(task['id'])
-            self.assertEqual((current['status'], current['kevin_hold']), ('ready', None))
-
-    def test_bench_309_block_expiry_and_a_document_change_request_leave_a_hold_alone(self) -> None:
-        task = self.held()
         wait = {'cause': 'custom', 'reason': 'x', 'check_after': 1, 'resolution': {'owner': 'agent', 'action': 'y'}}
         with self.store.transaction() as db:
             db.execute('UPDATE tasks SET blocker=? WHERE id=?', (json.dumps(wait), task['id']))
@@ -78,21 +60,25 @@ class KevinHoldEnforcement(unittest.TestCase):
         current = self.store.detail(task['id'])
         self.assertEqual((current['status'], bool(current['kevin_hold'])), ('blocked', True))
 
+    def test_bench_309_kevin_lifts_a_hold_by_moving_the_ticket_and_a_stale_lift_is_refused(self) -> None:
+        moved = self.held()
+        for stale in (moved, self.store.create_task({'project_id': 'app', 'title': 'Work'}, 'human')):
+            with self.subTest(stale['id']), self.assertRaises(Problem) as refused:
+                self.store.lift_kevin_hold({'task_id': stale['id'], 'version': stale['version'] - 1}, 'bullpen')
+            self.assertEqual(refused.exception.status, 409)
+        self.update(moved, 'human', status='ready')
+        done = self.held()
+        self.store.complete_user_action(done['id'], {'version': done['version']}, 'human', human=True)
+        for task in (moved, done):
+            current = self.store.detail(task['id'])
+            self.assertEqual((current['status'], current['kevin_hold']), ('ready', None))
+
     def stopped_before_holds(self, action: str) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': action}, 'human')
         blocker = {'cause': 'user_input', 'reason': 'Run stopped: no',
                    'resolution': {'owner': 'user', 'action': action}}
         with mock.patch('workbench.store.refuse_agent_kevin_blocker'):
             return self.update(task, 'bullpen', status='blocked', blocker=blocker)
-
-    def test_bench_309_an_agent_cannot_block_again_on_a_stored_kevin_blocker(self) -> None:
-        blocker = {'cause': 'user_input', 'reason': 'x', 'resolution': {'owner': 'user', 'action': 'Say which'}}
-        task = self.store.create_task({'project_id': 'app', 'title': 'Work', 'blocker': blocker}, 'human')
-        self.assertEqual((task['status'], task['blocker']['resolution']['owner']), ('ready', 'user'))
-        for data in ({'status': 'blocked'}, {'status': 'blocked', 'blocker': task['blocker']}):
-            with self.subTest(data=data), self.assertRaises(Problem) as refused:
-                self.update(task, **data)
-            self.assertEqual(refused.exception.status, 403)
 
     def upgrade(self) -> None:
         with self.store.transaction() as db:
@@ -105,33 +91,37 @@ class KevinHoldEnforcement(unittest.TestCase):
             self.assertEqual((bool(current['kevin_hold']), current['status']), (held, status), task['title'])
 
     def test_bench_309_only_a_current_stop_or_denial_carries_over_and_only_once(self) -> None:
-        resume = 'Move the ticket back to Ready to resume it'
         stopped, denied, asked, moved, replaced = (self.stopped_before_holds(action) for action in (
-            resume, 'Move the ticket back to Ready to be asked again', 'Say which', resume, resume))
+            self.RESUME, 'Move the ticket back to Ready to be asked again', 'Say which', self.RESUME, self.RESUME))
         self.update(moved, status='ready')
         newer = {'cause': 'custom', 'reason': 'x', 'resolution': {'owner': 'agent', 'action': 'y'}}
         self.update(replaced, blocker=newer)
         self.upgrade()
         self.assert_holds(((stopped, True, 'blocked'), (denied, True, 'blocked'), (asked, False, 'blocked'),
                            (moved, False, 'ready'), (replaced, False, 'blocked')))
-        later = self.stopped_before_holds(resume)
+        later = self.stopped_before_holds(self.RESUME)
         self.store = Store(self.store.path)
         self.assert_holds(((later, False, 'blocked'),))
 
-    def pause_and_resume(self) -> None:
-        for status in ('paused', 'active'):
+    def pause_and_resume(self, *statuses: str) -> None:
+        for status in statuses or ('paused', 'active'):
             self.store.save_project({'id': 'app', 'name': 'App', 'status': status}, 'human')
 
-    def test_bench_309_a_stop_a_pause_left_blocked_carries_over(self) -> None:
-        stopped = self.stopped_before_holds('Move the ticket back to Ready to resume it')
+    def test_bench_309_a_stop_a_pause_left_blocked_or_still_parks_carries_over(self) -> None:
+        left = self.stopped_before_holds(self.RESUME)
         self.pause_and_resume()
         self.upgrade()
-        self.assert_holds(((stopped, True, 'blocked'),))
+        parked = self.stopped_before_holds(self.RESUME)
+        with mock.patch('workbench.paused.waits_for_kevin', return_value=False):
+            self.pause_and_resume('paused')
+        self.upgrade()
+        self.pause_and_resume('active')
+        self.assert_holds(((left, True, 'blocked'), (parked, True, 'blocked')))
+        self.assertEqual(self.store.detail(parked['id'])['labels'], [])
 
     def test_bench_309_a_stop_parked_by_a_paused_project_carries_over_unless_something_is_newer(self) -> None:
-        resume = 'Move the ticket back to Ready to resume it'
         parked, resumed, restarted, asked = (
-            self.stopped_before_holds(action) for action in (resume, resume, resume, 'Say which'))
+            self.stopped_before_holds(action) for action in (self.RESUME, self.RESUME, self.RESUME, 'Say which'))
         before = mock.patch('workbench.paused.state_when_parked', return_value=('ready', None, 0))
         with mock.patch('workbench.paused.waits_for_kevin', return_value=False), before:
             self.pause_and_resume()

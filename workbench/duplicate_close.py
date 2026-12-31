@@ -14,7 +14,7 @@ STATE_KINDS = ('created', 'updated')
 KEVIN_KINDS = frozenset({
     'answer_reported', 'changes_decided', 'document_answer', 'document_approve', 'document_reject',
     'document_request_changes', 'document_submit', 'kevin_hold_lifted', 'kevin_wait_lifted', 'review_decided',
-    'review_withdrawn',
+    'review_withdrawn', 'step_answered',
 })
 
 

@@ -387,8 +387,7 @@ class Coordination(unittest.TestCase):
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'priority': 1}, 'kevin', '')),
             ('kevin', lambda v: self.store.update_task(key, {'version': v, 'status': 'blocked', 'blocker': {
                 'cause': 'user_input', 'reason': 'Waiting', 'resolution': {'owner': 'user', 'action': 'Decide'},
-            }}, 'kevin', '')),
-            ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
+            }}, 'kevin', '')), ('agent-b', lambda v: self.store.update_task(key, {'version': v, 'status': 'ready',
                 'off_kevin_list': {'withdrawn': 'No decision needed'}}, 'agent-b', '')),
             ('bot', lambda v: self.store.claim({}, 'bot', key)), ]
         self.enterContext(patch('workbench.store.refuse_agent_kevin_blocker'))

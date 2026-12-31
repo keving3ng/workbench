@@ -658,7 +658,9 @@ When Kevin writes done in chat for a step only he can do, `claude-mac` reports i
 - `verified` (what was checked afterwards and how) and `not_verified` (what could not be checked, or `nothing`) are given. No `proof`.
 - As for `done`: no unfinished dependency, unreviewed document, open question or subticket, and not research, proposal or Investigate work.
 
-A refusal about the answer has `next_action` "ask Kevin which step his done answers". The answer stays reported by an agent: it is not one of Kevin's decisions and approves nothing else.
+**When he answered a question instead.** Agents cannot block on Kevin, so a new step reaches him as a `file_question` with kind `hands_on`. When a second agent has confirmed it and Kevin himself answers in Telegram with an option whose effect is `proceed`, the ticket goes to `needs_spec` and gets a `step_answered` event. `claude-mac` closes it from there with `agent_close`, `outcome: hand_step_done`, that event's id as `answer_id`, `verified` and `not_verified`. No `report_answer`, blocker or done wording is needed; the label, history, freshness, message-reuse and unfinished-work conditions above still apply. Any change to the ticket or anything Kevin says on it after the answer makes it stale, so do not claim or edit it first; ask again with a new question. An unconfirmed or unanswered question, a refusing answer and any other kind close nothing.
+
+A refusal about a reported answer has `next_action` "ask Kevin which step his done answers". The answer stays reported by an agent: it is not one of Kevin's decisions and approves nothing else.
 
 The result starts "Closed on Kevin's done, as reported by an agent", and `agent_closes` lists the ticket, his words, `not_verified` and how to reopen. Kevin reopens it in one step under Reviews, "Closed on your done", with Not done (`POST /api/tasks/{id}/reopen-hand-step {version}`, his signed-in session only). The ticket returns to blocked with its former blocker, and that message cannot close it again.
 

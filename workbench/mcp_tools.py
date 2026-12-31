@@ -353,7 +353,9 @@ TOOLS = [
         "commit. outcome wont_do needs answer_id from report_answer. outcome hand_step_done closes a step only Kevin "
         'can do, on his done: it needs answer_id, verified (what you checked afterwards and how) and not_verified '
         '(what could not be checked, or "nothing"); the ticket must be blocked on user with blocker kind hands_on '
-        'or a human-step or human-only label. Only the claude-mac token may call it.',
+        'or a human-step or human-only label. It also closes a hands_on file_question that Kevin answered with a '
+        'proceed option: give the id of the step_answered event as answer_id and do not claim or edit the ticket '
+        'first. Only the claude-mac token may call it.',
         {
             'id': TEXT,
             'version': {'type': 'integer'},

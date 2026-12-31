@@ -68,7 +68,7 @@ def stop_parked_by_a_pause(db: sqlite3.Connection, task_id: str) -> dict | None:
 
 def parked_stops(db: sqlite3.Connection) -> list[tuple[sqlite3.Row, dict]]:
     rows = db.execute(
-        "SELECT id,project_id FROM tasks WHERE status IN ('needs_spec','ready') AND kevin_hold IS NULL "
+        "SELECT id,project_id,labels FROM tasks WHERE status IN ('needs_spec','ready') AND kevin_hold IS NULL "
         "AND id IN (SELECT task_id FROM events WHERE kind='updated' AND json_valid(body) "
         "AND json_extract(body,'$.reason')='project paused')"
     ).fetchall()

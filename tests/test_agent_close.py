@@ -5,6 +5,7 @@ from unittest import mock
 
 import test_routine_documents
 
+from workbench.boardroom import AskResolution
 from workbench.errors import Problem
 
 COMMIT = 'abc1234def'
@@ -224,6 +225,45 @@ class AgentCloseBench375(unittest.TestCase):
         for extra in ({}, {'in_reply_to': 'cmsg_fresh00000003'}) * 2:
             answer = self.said(first, steps_message_id='cmsg_fresh00000003', message_id='cmsg_retried000001', **extra)
             self.assertRaises(Problem, self.finish, first, answer)
+
+    def tapped(self, kind: str = 'hands_on', choice: str = 'Done', labels: tuple = ()) -> tuple[str, int]:
+        key = self.held(labels=list(labels))
+        token = self.store.claim({}, MAC, key)['claim_token']
+        options = [{'label': 'Done', 'effect': 'proceed'}, {'label': 'Not now', 'effect': 'refuse'}]
+        asked = {'task_id': key, 'what': f'Press it on {key}', 'why': 'No tool can', 'recommendation': 'Done'}
+        question = {**asked, 'kind': kind, 'options': options}
+        ask = self.store.file_question(question, MAC, 'filer', MAC, token)['id']
+        if choice != 'unconfirmed':
+            yes = {'version': 1, 'decision': 'confirm', 'reason': 'Only he can'}
+            self.store.confirm_question(ask, yes, 'second', 'codex', 'codex')
+        if choice not in ('unconfirmed', 'unanswered'):
+            self.store.approve_ask_from_telegram(AskResolution(ask, 1, choice, 'bullpen'), '1')
+        events = self.store.detail(key)['events']
+        return key, next((event['id'] for event in events if event['kind'] == 'step_answered'), 0)
+
+    def test_bench_432_kevins_tap_on_a_hands_on_question_closes_only_that_step(self) -> None:
+        refusals = ({'choice': 'Not now'}, {'choice': 'unanswered'}, {'choice': 'unconfirmed'},
+                    {'kind': 'access_or_login'}, {'labels': ('decision',)})
+        for case in refusals:
+            with self.subTest(case):
+                key, answer = self.tapped(**case)
+                self.assertEqual(bool(answer), 'labels' in case)
+                self.assertRaises(Problem, self.finish, key, answer)
+        for touch in (lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'),
+                      lambda key: self.edit(key, priority=1)):
+            key, answer = self.tapped()
+            touch(key)
+            self.assertRaisesRegex(Problem, 'older than the last change', self.finish, key, answer)
+        key, answer = self.tapped()
+        for change in ({'verified': ' '}, {'not_verified': ''}, {'actor': 'bullpen'}):
+            with self.subTest(change), self.assertRaises(Problem):
+                self.finish(key, answer, **change)
+        for other in ({}, {'outcome': 'wont_do', 'proof': None}):
+            self.assertRaises(Problem, self.close, key, answer_id=answer, **other)
+        self.assertEqual(self.finish(key, answer)['status'], 'done')
+        version = {'version': self.store.detail(key)['version']}
+        self.assertEqual(self.store.reopen_hand_step(key, version, 'human')['status'], 'blocked')
+        self.assertRaises(Problem, self.finish, key, answer)
 
     def test_bench_432_a_ticket_that_ever_needed_more_than_hands_stays_with_kevin(self) -> None:
         self.enterContext(mock.patch('workbench.store.refuse_agent_kevin_blocker'))

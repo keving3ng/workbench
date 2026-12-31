@@ -3,6 +3,7 @@ import re
 import sqlite3
 
 from workbench.blockers import QUESTION_KINDS
+from workbench.boardroom import PROCEED, answer_effect
 from workbench.errors import require
 from workbench.review_reasons import USER_OWNERS
 from workbench.statuses import AGENT_CLOSED, HUMAN_ACTOR, TERMINAL
@@ -10,6 +11,7 @@ from workbench.verified_done import HELD_LABEL_PREFIX, HOLD_LABELS, label_keys, 
 
 HAND_STEP_DONE = 'hand_step_done'
 HAND_STEP_KIND = 'hands_on'
+STEP_ANSWERED = 'step_answered'
 HAND_STEP_LABELS = frozenset({'human-step', 'human-only'})
 KEVIN_ONLY_LABELS = frozenset({
     'security', 'security-core', 'decision', 'design-choice', 'human-signoff', 'human', 'privacy', 'money',
@@ -24,6 +26,8 @@ STOPPED_REASON = 'Kevin stopped the ticket'
 SETTLED_REASON = 'Kevin changed the ticket on the web'
 PAUSE_REASONS = ('project paused', 'project resumed')
 ASK_WHICH_STEP = 'ask Kevin which step his done answers'
+ASK_AGAIN = 'claim the ticket and ask again with file_question, saying what changed'
+MAX_EVENT_ID = 2**63 - 1
 
 
 def barred_labels(labels: list[str]) -> set[str]:
@@ -39,15 +43,20 @@ def barred_marks(blocker: dict | None) -> set[str]:
     return marks | {OPTIONS_MARK} if resolution.get('options') else marks
 
 
+def label_problem(task: dict) -> str:
+    barred = barred_labels(task['labels'])
+    return f"label {', '.join(sorted(barred))} keeps this ticket with Kevin" if barred else ''
+
+
 def hand_step_problem(task: dict) -> str:
     if task['status'] != 'blocked':
         return 'the ticket is not blocked'
     resolution = (task['blocker'] or {}).get('resolution') or {}
     if resolution.get('owner') != 'user':
         return 'the blocker resolution owner is not user'
-    barred = barred_labels(task['labels'])
+    barred = label_problem(task)
     if barred:
-        return f"label {', '.join(sorted(barred))} keeps this ticket with Kevin"
+        return barred
     marks = barred_marks(task['blocker'])
     if marks:
         return f"{', '.join(sorted(marks))} is not a step done by hand"
@@ -219,16 +228,48 @@ def answer_spent(db: sqlite3.Connection, task_id: str, answer: dict) -> bool:
     return task_id in used_on or (bool(used_on) and not names_ticket(answer['words'], task_id))
 
 
-def require_hand_step_answer(db: sqlite3.Connection, task: dict, answer: dict, kevin_spoke_at: int) -> None:
+def completes_a_step(question: dict, outcome: str) -> bool:
+    return question['kind'] == HAND_STEP_KIND and answer_effect(question, outcome) == PROCEED
+
+
+def step_answer(ask_id: str, question: dict, outcome: str, task_version: int) -> dict:
+    what = question['what']
+    resolution = {'owner': 'user', 'action': what, 'kind': HAND_STEP_KIND}
+    return {
+        'message_id': ask_id,
+        'words': outcome,
+        'question': what,
+        'task_version': task_version,
+        'blocker': {'cause': 'user_input', 'reason': what, 'resolution': resolution},
+    }
+
+
+def answered_step(db: sqlite3.Connection, task_id: str, answer_id: object) -> dict | None:
+    if type(answer_id) is not int or not 0 < answer_id <= MAX_EVENT_ID:
+        return None
+    row = db.execute(
+        'SELECT id,body FROM events WHERE id=? AND task_id=? AND kind=?', (answer_id, task_id, STEP_ANSWERED),
+    ).fetchone()
+    return {'answer_id': row['id'], **json.loads(row['body'])} if row else None
+
+
+def require_standing_answer(
+        db: sqlite3.Connection, task: dict, answer: dict, kevin_spoke_at: int, next_action: str
+) -> None:
     key = task['id']
     require(
         answer.get('task_version') == task['version'] and answer['answer_id'] > kevin_spoke_at,
         f'That answer is older than the last change to {key} or what Kevin said on it: report what he said since',
         403,
-        ASK_WHICH_STEP,
+        next_action,
     )
     require(not answer_spent(db, key, answer), 'That answer already closed a ticket and cannot close again', 403,
-            ASK_WHICH_STEP)
+            next_action)
+
+
+def require_hand_step_answer(db: sqlite3.Connection, task: dict, answer: dict, kevin_spoke_at: int) -> None:
+    key = task['id']
+    require_standing_answer(db, task, answer, kevin_spoke_at, ASK_WHICH_STEP)
     words = answer['words']
     require(
         says_done(words, key),

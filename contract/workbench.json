@@ -222,6 +222,7 @@
     "slate",
     "stale_wait_reported",
     "status_migrated",
+    "step_answered",
     "task_delivered",
     "thread_closed",
     "thread_opened",
@@ -229,7 +230,7 @@
     "updated",
     "usage_cap_set"
   ],
-  "hash": "47bcc04abb2e1f213906ed0ff849956a7574a36fedb8d283c9d6ffb61a2ddb52",
+  "hash": "fb5fcf8ab3a078c44ac080ff4de90d6dc9184537971ced1ef346b00363b5d92a",
   "held_labels": {
     "contains": [
       "security"

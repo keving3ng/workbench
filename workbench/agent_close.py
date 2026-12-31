@@ -7,10 +7,14 @@ from workbench.blockers import COMMIT_PATTERN
 from workbench.boardroom import task_decisions
 from workbench.errors import require, require_choice, require_current_version, string
 from workbench.hand_step import (
+    ASK_AGAIN,
     HAND_STEP_DONE,
+    answered_step,
     hand_step_problem,
     history_problem,
+    label_problem,
     require_hand_step_answer,
+    require_standing_answer,
     spent_by_hand_step,
     steps_words_for,
 )
@@ -303,21 +307,26 @@ def hand_step_summary(record: dict) -> str:
 
 def hand_step_record(db: sqlite3.Connection, task: dict, data: dict) -> dict:
     key = task['id']
-    problem = hand_step_problem(task) or history_problem(db, key)
+    tapped = answered_step(db, key, data.get('answer_id'))
+    problem = (label_problem(task) if tapped else hand_step_problem(task)) or history_problem(db, key)
     require(not problem, f'{key} cannot close on a done from Kevin: {problem}', 403)
     require(data.get('proof') is None, 'hand_step_done takes no proof')
     require(data.get('answer_id') is not None, "hand_step_done needs answer_id: report Kevin's answer first")
     verified = required_text(data, 'verified', QUOTE_LIMIT)
     not_verified = required_text(data, 'not_verified', QUOTE_LIMIT)
-    answer = reported_answer(db, key, data['answer_id'])
-    require_hand_step_answer(db, task, answer, max(kevin_said_at(db, key), sent_back_at(db, key)))
+    answer = tapped or reported_answer(db, key, data['answer_id'])
+    spoke_at = max(kevin_said_at(db, key), sent_back_at(db, key))
+    if tapped:
+        require_standing_answer(db, task, answer, spoke_at, ASK_AGAIN)
+    else:
+        require_hand_step_answer(db, task, answer, spoke_at)
     return {
         'outcome': HAND_STEP_DONE,
         'answer': answer,
-        'steps_words': steps_words_for(db, key, answer),
+        'steps_words': answer['question'] if tapped else steps_words_for(db, key, answer),
         'verified': verified,
         'not_verified': not_verified,
-        'blocker': task['blocker'],
+        'blocker': answer['blocker'] if tapped else task['blocker'],
         'reopen': f'if the step is not done, press "Not done" on {key} under Reviews, "Closed on your done"',
     }
 

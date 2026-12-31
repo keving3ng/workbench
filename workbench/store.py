@@ -138,7 +138,13 @@ from workbench.errors import (
 )
 from workbench.event_kinds import AUTHOR_SIGNED_IN, author_signed_in, require_event_kind
 from workbench.filters import is_truthy, require_known_reference
-from workbench.hand_step import SETTLED_REASON, STOPPED_REASON
+from workbench.hand_step import (
+    SETTLED_REASON,
+    STEP_ANSWERED,
+    STOPPED_REASON,
+    completes_a_step,
+    step_answer,
+)
 from workbench.idea_to_live import idea_to_live_report
 from workbench.initiative_slots import ensure_slot_schema
 from workbench.kevin_hold import (
@@ -155,6 +161,7 @@ from workbench.mcp_calls import MCP_METRICS, daily_rows, ensure_mcp_calls_table,
 from workbench.okr_history import ensure_okr_history_table, list_rows, upsert_rows
 from workbench.paused import (
     COUNT_VISIBLE_SQL,
+    PAUSED_LABEL,
     hides_paused,
     include_paused,
     park_filed_task,
@@ -1647,9 +1654,12 @@ e.kind='completed_at_unknown')""").fetchall():
 
         for row, blocker in parked:
             now = time.time()
-            columns = {'blocker': json.dumps(blocker, sort_keys=True), 'kevin_hold': hold_record(SWEEP_ACTOR, now)}
+            labels = [label for label in json.loads(row['labels']) if label != PAUSED_LABEL]
+            columns = {'blocker': json.dumps(blocker, sort_keys=True), 'kevin_hold': hold_record(SWEEP_ACTOR, now),
+                       'labels': json.dumps(labels)}
             self.change_status(db, row['id'], StatusChange('blocked', SWEEP_ACTOR, now, columns))
-            body = json.dumps({'status': 'blocked', 'blocker': blocker, 'kevin_hold': True, 'via': 'carried over'})
+            body = json.dumps({'status': 'blocked', 'blocker': blocker, 'labels': labels, 'kevin_hold': True,
+                               'via': 'carried over'})
             self.event(db, row['id'], row['project_id'], 'updated', SWEEP_ACTOR, body)
         detail = json.dumps({'held': [row['id'] for row in blocked] + [row['id'] for row, _ in parked]})
         db.execute('INSERT INTO one_off_migrations(name,ran_at,detail) VALUES(?,?,?)',
@@ -1867,6 +1877,10 @@ e.kind='completed_at_unknown')""").fetchall():
         if answer_holds_ticket(question, outcome):
             self.hold_refused_ticket(db, ticket['id'], answered, actor)
         self.close_question(db, ask_id, QuestionClosure(actor, answered))
+        if completes_a_step(question, outcome):
+            released = self.task(db, ticket['id'])
+            body = step_answer(ask_id, question, outcome, released['version'])
+            self.event(db, ticket['id'], ticket['project_id'], STEP_ANSWERED, actor, json.dumps(body, sort_keys=True))
 
     def hold_refused_ticket(self, db: sqlite3.Connection, task_id: str, reason: str, actor: str) -> None:
         now = time.time()

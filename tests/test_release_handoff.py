@@ -4,11 +4,8 @@ from pathlib import Path
 
 from workbench.store import Problem, Store
 
-BLOCKER = {
-    'cause': 'user_input',
-    'reason': 'Needs Kevin to pick a design',
-    'resolution': {'owner': 'external_party', 'action': 'Choose option A or B'},
-}
+BLOCKER = {'cause': 'user_input', 'reason': 'Needs Kevin to pick a design',
+    'resolution': {'owner': 'external_party', 'action': 'Choose option A or B'}, }
 
 
 class ReleaseHandoffBench78(unittest.TestCase):

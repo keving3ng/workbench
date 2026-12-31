@@ -74,17 +74,19 @@ class Blockers(unittest.TestCase):
             item = {'project_id': 'app', 'title': 'New', 'status': 'blocked', 'blocker': blocker}
             parked = {'to_status': 'blocked', 'blocker': blocker}
             edit = {'version': claim['version'], 'status': 'blocked', 'blocker': blocker}
-            for write, args in (
-                (self.store.create_task, (item, 'agent')),
+            for write, args in ((self.store.create_task, (item, 'agent')),
                 (self.store.batch_create_tasks, ({'tasks': [item]}, 'agent')),
                 (self.store.update_task, (held['id'], edit, 'worker', claim['claim_token'])),
-                (self.store.claim, (parked, 'worker', held['id'], claim['claim_token'], 'release')),
-            ):
+                (self.store.claim, (parked, 'worker', held['id'], claim['claim_token'], 'release')), ):
                 with self.subTest(write=write.__name__), self.assertRaisesRegex(Problem, 'file_question') as refused:
                     write(*args)
                 self.assertEqual(refused.exception.status, 403)
         self.assertEqual([task['id'] for task in self.store.listing({})], [held['id']])
         legacy = self.store.create_task(item, 'human')
+        stored = self.store.create_task({**item, 'status': 'ready'}, 'human')
+        for again in ({'status': 'blocked'}, {'status': 'blocked', 'blocker': stored['blocker']}):
+            with self.subTest(again=again), self.assertRaisesRegex(Problem, 'file_question'):
+                self.store.update_task(stored['id'], {'version': stored['version'], **again}, 'agent', '')
         edited = self.store.update_task(legacy['id'], {'version': legacy['version'], 'title': 'Edited'}, 'agent', '')
         self.assertEqual(edited['blocker'], legacy['blocker'])
     def test_bench_309_blocker_read_back_is_accepted_by_update(self) -> None:

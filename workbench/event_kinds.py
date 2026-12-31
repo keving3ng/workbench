@@ -71,6 +71,7 @@ EVENT_KINDS = (
     'slate',
     'stale_wait_reported',
     'status_migrated',
+    'step_answered',
     'task_delivered',
     'thread_closed',
     'thread_opened',

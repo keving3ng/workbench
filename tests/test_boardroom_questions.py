@@ -187,8 +187,7 @@ class BoardroomQuestions(unittest.TestCase):
         self.confirm(ask['id'])
         resolution = self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, 'Wait', 'kevin', None), '123')
         self.assertEqual((resolution['body']['outcome'], self.open_ids()), ('Wait', []))
-        self.assertEqual([d['outcome'] for d in self.store.detail(self.ticket['id'])['decisions']],
-                         ['Wait'])
+        self.assertEqual([d['outcome'] for d in self.store.detail(self.ticket['id'])['decisions']], ['Wait'])
         self.assertTrue(self.store.detail(self.ticket['id'])['kevin_hold'])
         self.reclaim()
         self.assertRaisesRegex(Problem, 'already decided', self.file, self.body())
@@ -285,22 +284,16 @@ class BoardroomQuestions(unittest.TestCase):
         self.assertEqual(withdrawn, [unconfirmed['id']])
         self.assertIn(confirmed['id'], self.open_ids())
 
-    def test_bench_309_same_question_within_a_week_needs_a_new_reason(self) -> None:
-        ask = self.file()
-        self.store.withdraw_question(ask['id'], 'filer', 'tok-a', 'found another way')
-        self.reclaim()
-        with self.assertRaises(Problem) as repeated:
-            self.file(self.body())
-        self.assertEqual(repeated.exception.status, 409)
-        self.file(self.body(why='A different reason'))
-
-    def test_bench_309_declined_question_cannot_be_refiled_within_a_week(self) -> None:
-        ask = self.file()
-        self.confirm(ask['id'], 'decline')
-        self.reclaim()
-        with self.assertRaises(Problem) as repeated:
-            self.file(self.body())
-        self.assertEqual(repeated.exception.status, 409)
+    def test_bench_309_withdrawn_or_declined_question_needs_a_new_reason_within_a_week(self) -> None:
+        for close in (lambda ask: self.store.withdraw_question(ask, 'filer', 'tok-a', 'found another way'),
+                      lambda ask: self.confirm(ask, 'decline')):
+            self.new_ticket()
+            close(self.file()['id'])
+            self.reclaim()
+            with self.assertRaises(Problem) as repeated:
+                self.file(self.body())
+            self.assertEqual(repeated.exception.status, 409)
+            self.file(self.body(why='A different reason'))
 
     def test_bench_309_kevin_edit_with_a_stale_version_keeps_the_question(self) -> None:
         ask = self.file()
