@@ -29,12 +29,18 @@ def replace_block(original: str, block: str) -> str:
         return original[:original.index(START)].rstrip()+'\n'+block+after_block(original[original.index(END)+len(END):])
     return original.rstrip()+'\n'+block
 
+def other_settings(text: str) -> dict:
+    settings=tomllib.loads(text)
+    servers=settings.pop('mcp_servers',{})
+    others={name:server for name,server in servers.items() if name!='workbench'}
+    return {**settings,'mcp_servers':others} if others else settings
+
 def config(original: str, database: Path | str, url: str, token_file: Path | str, connect_ip: str | None = None) -> str:
-    tomllib.loads(original)
+    before=other_settings(original)
     output=[]
     skip=False
     for line in original.splitlines(keepends=True):
-        match=re.match(r'^\s*\[([^\]]+)\]\s*(?:#.*)?$',line)
+        match=re.match(r'^\s*\[\[?(.+?)\]\]?\s*(?:#.*)?$',line)
         if match:
             skip=match[1]=='mcp_servers.workbench' or match[1].startswith('mcp_servers.workbench.')
         if not skip:
@@ -56,6 +62,8 @@ def config(original: str, database: Path | str, url: str, token_file: Path | str
     result=''.join(output).rstrip()+'\n'+block
     parsed=tomllib.loads(result)
     assert parsed['mcp_servers']['workbench']['env']==env
+    if other_settings(result)!=before:
+        raise ValueError('Refusing to write the Codex config: settings outside the Workbench block would change')
     return result
 
 def report_stale(targets: dict[Path, Callable[[str], str]]) -> int:

@@ -134,7 +134,7 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         (self.root / 'agent-backend.json').unlink()
         self.assertEqual('', Store(self.path).project_context('app')['project']['page_id'])
 
-    def test_installer_preserves_settings_and_is_idempotent(self) -> None:
+    def test_bench_417_installer_preserves_settings_and_is_idempotent(self) -> None:
         module = script('configure_codex')
         home = self.root / 'codex'
         home.mkdir()
@@ -150,6 +150,14 @@ id,task_id,title,content,status,revision,version,created_by,created_at,updated_a
         self.assertIn('Keep my instructions.',(home/'AGENTS.md').read_text())
         run(module, argv)
         self.assertEqual((home/'config.toml').read_text(),snapshot)
+        for header in ('[[hooks]]', '[[ hooks.stop ]] # mine', '[projects."/a]b"]'):
+            (home/'config.toml').write_text(snapshot+header+'\nname = "keep"\n')
+            run(module, argv)
+            self.assertIn(header+'\nname = "keep"\n', (home/'config.toml').read_text())
+        unsafe = 'note = """\n[mcp_servers.workbench]\nkeep\n[x]\n"""\n'
+        (home/'config.toml').write_text(unsafe)
+        self.assertRaisesRegex(ValueError, 'Refusing to write', run, module, argv)
+        self.assertEqual((home/'config.toml').read_text(), unsafe)
         self.assertEqual((home/'AGENTS.md').read_text().count(module.START),1)
         self.assert_check(module,argv[2:],0,'')
         router.write_text(router.read_text().replace(module.END,'an edit\n'+module.END))
