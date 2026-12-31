@@ -27,8 +27,13 @@ POST /api/heartbeats {"name": "telegram-digest", "every_seconds": 86400}
 ```
 
 `GET /api/heartbeats?grace_seconds=300` lists every enabled schedule and every job heartbeat with `beat_at`,
-`next_due_at` and `late`. An entry is late when its next run is more than `grace_seconds` (default 300) overdue.
+`next_due_at`, `late` and `skipped`. An entry is late when its next run is more than `grace_seconds` (default 300) overdue.
 `late` at the top level lists the late names. Paused schedules are left out.
+
+`skipped` is true when the schedule's last beat was a run Workbench skipped because the project is paused or
+archived (BENCH-429). No ticket was created: `beat_at` is then the time of the skip, not of a run, and the entry is
+not late. It turns false at the next real run, scheduled or manual. It is always false for job heartbeats and for
+schedules that have not beaten yet.
 
 Reading needs a signed-in session, an ordinary agent token, or a token minted with only the `heartbeat_check`
 capability. That capability can read heartbeats and nothing else.
