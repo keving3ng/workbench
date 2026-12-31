@@ -3509,17 +3509,17 @@ tasks(id,project_id,number,title,description,acceptance,status,priority,labels,r
     def _update_guard_claim(self, db: sqlite3.Connection, change: TaskChange, actor: str, token: str) -> None:
         old, values, data = change.old, change.values, change.data
         key = old['id']
-        self.guard_claim(
-            db,
-            key,
-            actor,
-            token,
-            required=bool(token)
-            or (old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')),
+        human_edits_lapsed = (
+            actor == HUMAN_ACTOR
+            and old['status'] == 'in_progress'
+            and not old['claim_active']
+            and 'status' not in data
         )
+        keeps_claim = old['status'] == 'in_progress' and values['status'] in ('in_progress', 'review', 'done')
+        self.guard_claim(db, key, actor, token, required=bool(token) or (keeps_claim and not human_edits_lapsed))
         self._refuse_parking_another_claim(old, values['status'], actor)
         require(
-            values['status'] != 'in_progress' or old['claim_active'],
+            values['status'] != 'in_progress' or old['claim_active'] or human_edits_lapsed,
             'Claim this task before starting it',
             409,
             f'claim {key}',

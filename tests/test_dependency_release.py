@@ -75,8 +75,7 @@ class DependencyReleaseBench118(unittest.TestCase):
     def test_bench_156_dependency_block_that_would_cycle_is_refused(self) -> None:
         child = self.make('Child', parent_id=self.first['id'])
         self.store.update_task(
-            self.first['id'], {'version': self.first['version'], 'depends_on': [self.second['id']]}, 'human', ''
-        )
+            self.first['id'], {'version': self.first['version'], 'depends_on': [self.second['id']]}, 'human', '')
         for task, on, expected in ((self.second, self.first, 'dependency cycle'),
                                    (child, self.first, 'completion cycle')):
             with self.subTest(expected), self.assertRaises(Problem) as raised:
@@ -235,5 +234,4 @@ class DependencyReleaseBench118(unittest.TestCase):
         self.assertIn('blocker', raised.exception.message)
         with self.assertRaises(Problem):
             self.store.update_task(
-                self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', ''
-            )
+                self.first['id'], {'version': self.first['version'], 'status': 'blocked'}, 'human', '')

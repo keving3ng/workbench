@@ -15,8 +15,7 @@ class CompletionGatesBench74(unittest.TestCase):
 
     def complete(self, actor: str = 'agent', token: str = '', **extra) -> dict:
         return self.store.update_task(self.ticket['id'],
-            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token,
-        )
+            {'version': self.version(), 'status': 'done', 'result': 'Shipped with evidence', **extra}, actor, token)
 
     def event_kinds(self) -> list[str]:
         return [event['kind'] for event in self.store.detail(self.ticket['id'])['events']]

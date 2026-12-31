@@ -16,8 +16,7 @@ class StallDetectionBench79(unittest.TestCase):
         self.store = Store(Path(self.directory.name) / 'stall.db')
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.ticket = self.store.create_task(
-            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'priority': 2}, 'human'
-        )
+            {'project_id': 'app', 'title': 'Ship', 'status': 'ready', 'priority': 2}, 'human')
         self.claim = self.store.claim({'lease_seconds': 7200}, 'worker', self.ticket['id'])
 
     def age_progress(self) -> None:
@@ -50,6 +49,5 @@ class StallDetectionBench79(unittest.TestCase):
         with self.assertRaises(Problem):
             self.store.claim({'project_id': 'app'}, 'other')
         result = wait_for_work(
-            self.store, {'project_id': 'app', 'timeout_s': '0'}, clock=lambda: 0.0, sleep=lambda s: None
-        )
+            self.store, {'project_id': 'app', 'timeout_s': '0'}, clock=lambda: 0.0, sleep=lambda s: None)
         self.assertFalse(result['found'])

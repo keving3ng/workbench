@@ -2,6 +2,7 @@
 (function (root) {
   const OWNERS_WITH_USER_ACTION = ['user', 'shared'];
   const QUESTION_FIELDS = ['kind', 'recommendation', 'options'];
+  const CLAIMED_OR_WAITING = ['in_progress', 'waiting_for_results'];
 
   function formValues(blocker) {
     const resolution = blocker.resolution || {};
@@ -38,6 +39,17 @@
         option.value = value;
         select.append(option);
       });
+    }
+
+    function statusField(form, task) {
+      const state = field(form, 'Status', 'status', '', 'select');
+      labels.states.filter(name => name === task.status || !CLAIMED_OR_WAITING.includes(name)).forEach(name => {
+        const option = el('option', labels.names[name]);
+        option.value = name;
+        state.append(option);
+      });
+      state.value = task.status;
+      return state;
     }
 
     function blockerFields(form, state, task) {
@@ -145,7 +157,13 @@
       Object.keys(data).filter(key => key.startsWith('cancellation_')).forEach(key => delete data[key]);
     }
 
-    return { field, blockerFields, readBlocker, cancellationFields, readCancellation };
+    function readEdit(form, data, task) {
+      readBlocker(form, data);
+      readCancellation(form, data);
+      if (data.status === task.status) delete data.status;
+    }
+
+    return { field, statusField, blockerFields, readBlocker, cancellationFields, readCancellation, readEdit };
   }
 
   const api = { create };

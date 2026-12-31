@@ -12,8 +12,7 @@ def dependency_blocker(task_id: str) -> dict:
     return {
         'cause': 'dependency',
         'reason': 'Waiting',
-        'resolution': {'owner': 'dependency_owner', 'action': 'Wait', 'task_id': task_id},
-    }
+        'resolution': {'owner': 'dependency_owner', 'action': 'Wait', 'task_id': task_id}}
 
 
 class BugHunt(unittest.TestCase):
@@ -126,8 +125,7 @@ class BugHunt(unittest.TestCase):
             (self.submit, 'review', None, False),
             (self.approve, 'done', None, False),
             (self.reject, 'cancelled', None, False),
-            (self.request_document_changes, 'ready', None, False),
-        ]
+            (self.request_document_changes, 'ready', None, False)]
         for act, status, owner, blocked in rows:
             with self.subTest(entry=act.__name__):
                 self.tearDown()
@@ -157,8 +155,7 @@ class BugHunt(unittest.TestCase):
         waiting = self.waiting_on(prerequisite)
         bystander = self.make('Bystander', status='blocked', blocker={
             'cause': 'dependency', 'reason': 'Needs a decision',
-            'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']},
-        })
+            'resolution': {'owner': 'user', 'action': 'Decide', 'task_id': successor['id']}})
         self.cancel_as_duplicate_of(prerequisite, successor)
         self.assertEqual(self.store.detail(waiting['id'])['depends_on'], [successor['id']])
         self.assertEqual(self.store.detail(bystander['id'])['status'], 'blocked')

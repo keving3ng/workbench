@@ -46,6 +46,16 @@ test('browser blocker form guides structured/custom causes, shared user actions 
   assert.equal('condition' in sentAfter(waiting,{blocker_owner:'user'}).resolution,false);
   assert.equal('options' in sentAfter(asking,{blocker_owner:'agent'}).resolution,false);
   assert.equal(sentAfter(waiting,{blocker_reason:'Still'},{check_after_default:true}).check_after,null,'BENCH-379: an undated wait stays undated');
+
+  for(const [status,chosen,sent] of [['in_progress',null,undefined],['blocked',null,undefined],['in_progress','ready','ready']]){
+    const task={status,blocker:null},edit=new Node('form'),select=context.statusField(edit,task);
+    edit.append(context.blockerFields(edit,select,task));
+    Object.defineProperty(edit,'elements',{get(){return Object.fromEntries(edit.querySelectorAll().map(n=>[n.name,n]));}});
+    if(chosen)select.value=chosen;
+    const body={status:select.value,description:'Typo fixed'};context.readEdit(edit,body,task);
+    assert.equal(body.status,sent,`BENCH-405: ${status} saved as ${chosen||'text only'}`);assert.equal(body.description,'Typo fixed');
+    assert.equal(select.children.some(n=>n.value==='in_progress'),status==='in_progress');
+  }
 });
 
 test('BENCH-38: compact and detail dependency badges render clickable prerequisite links and overflow count without inventing badges',()=>{

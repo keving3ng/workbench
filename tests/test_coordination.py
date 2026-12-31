@@ -104,6 +104,13 @@ class Coordination(unittest.TestCase):
         self.assertFalse(stalled['claim_active'])
         self.assertEqual(stalled['checkpoint']['git_branch'],'task/x')
         current=self.store.detail(ticket['id'])
+        text={'version':current['version'],'description':'Typo fixed'}
+        for actor, body in (('agent-a',text), ('agent-b',text), ('human',{**text,'status':'in_progress'})):
+            with self.subTest('BENCH-405: still needs the claim', actor=actor), self.assertRaises(Problem):
+                self.store.update_task(ticket['id'],body,actor,'')
+        current=self.store.update_task(ticket['id'],text,'human','')
+        kept=[current[name] for name in ('status','claim_owner','description')]
+        self.assertEqual(kept,['in_progress','agent-a','Typo fixed'])
         requeued=self.store.update_task(ticket['id'],{'version':current['version'],'status':'ready'},'human','')
         self.assertEqual(requeued['status'], 'ready')
         self.assertIsNone(requeued['claim_owner'])

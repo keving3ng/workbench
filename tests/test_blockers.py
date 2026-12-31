@@ -255,8 +255,7 @@ class Blockers(unittest.TestCase):
         reblocked=self.park('worker','release')
         requeued=self.store.update_task(reblocked['id'],{'version':reblocked['version'],'status':'ready'},'human','')
         self.store.update_task(
-            reblocked['id'],{'version':requeued['version'],'status':'blocked','blocker':self.blocker()},'human',''
-        )
+            reblocked['id'],{'version':requeued['version'],'status':'blocked','blocker':self.blocker()},'human','')
         for name,task,actor in (('other agent',other,'intruder'),('unfinished dependency',waiting,'worker'),
                                 ('human re-blocked',reblocked,'worker')):
             with self.subTest(name), self.assertRaises(Problem) as refused:

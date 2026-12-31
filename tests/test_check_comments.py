@@ -32,8 +32,7 @@ def check(files: dict[str, str]) -> subprocess.CompletedProcess:
             path.write_text(text, encoding='utf-8')
             paths.append(str(path))
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *paths], capture_output=True, text=True, check=False, timeout=60
-        )
+            [sys.executable, str(SCRIPT), *paths], capture_output=True, text=True, check=False, timeout=60)
 
 
 class NoCommentRuleBench187(unittest.TestCase):
