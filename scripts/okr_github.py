@@ -321,7 +321,8 @@ MAX_RUNNERS = int(os.environ.get("MAX_RUNNERS", "16"))
 PEAK_RULE = (
     "Peak: every runner slot is busy, i.e. jonas-label jobs in progress (GitHub started_at to completed_at) "
     "number at least MAX_RUNNERS while at least one jonas job is queued. A job counts when it was waiting "
-    "(created_at to started_at) at some moment of peak; its queue wait is started_at minus created_at. "
+    "(created_at to started_at) at some moment of peak; its queue wait is started_at minus created_at, "
+    "or minus its turn in a one-at-a-time matrix. "
     "p90 per UTC day the job started. Busy slots come from GitHub job timestamps in the 12 runner repos, "
     "standing in for the controller's runner count. Proposed definition, awaiting Kevin's approval."
 )
@@ -394,6 +395,7 @@ WAITING_STATUSES = ("queued", "waiting", "pending", "requested")
 PICKUP_RULE = (
     "Pickup = started_at minus created_at for every jonas-label job created that UTC day in the 12 runner repos. "
     "Skipped jobs are left out. "
+    "Jobs carried over from an earlier attempt are left out. "
     "A matrix that only ever runs one job at a time counts each later job from when the job before it finished, "
     "and leaves out one that never started while another was still running. "
     "Other jobs that never started still count: a job still waiting counts its wait so far, a job that ended without "
@@ -409,14 +411,14 @@ PICKUP_RULE = (
 HANDOFF_SECONDS = 10
 
 
-def matrix_groups(jobs: list[dict]) -> list[list[dict]]:
+def matrix_groups(jobs: list[dict]) -> dict[str, list[dict]]:
     groups: dict[str, list[dict]] = {}
     for job in jobs:
         name = job.get("name") or ""
         labelled = JONAS_LABEL in job.get("labels", [])
         if labelled and name.endswith(")") and " (" in name and job.get("conclusion") != "skipped":
             groups.setdefault(name.split(" (")[0], []).append(job)
-    return [group for group in groups.values() if len(group) > 1]
+    return {name: group for name, group in groups.items() if len(group) > 1}
 
 
 def had_runner(job: dict) -> bool:
@@ -448,6 +450,11 @@ def one_at_a_time(group: list[dict]) -> bool:
     return not ran_side_by_side(ran) and any(handed_over(job, ran) for job in ran)
 
 
+def proven_matrices(found: list[tuple[str, dict, list[dict]]]) -> set[tuple[str, str]]:
+    return {(repo, name) for repo, _, jobs in found
+            for name, group in matrix_groups(jobs).items() if one_at_a_time(group)}
+
+
 def behind_own_matrix(job: dict, ran: list[dict], now: datetime) -> dict:
     if had_runner(job):
         until = parse(job["started_at"])
@@ -462,11 +469,17 @@ def behind_own_matrix(job: dict, ran: list[dict], now: datetime) -> dict:
     return {**job, "created_at": freed}
 
 
-def without_matrix_holds(jobs: list[dict], now: datetime) -> list[dict]:
+def without_matrix_holds(repo: str, jobs: list[dict], proven: set[tuple[str, str]], now: datetime) -> list[dict]:
     adjusted: dict[int, dict] = {}
-    for group in filter(one_at_a_time, matrix_groups(jobs)):
+    for name, group in matrix_groups(jobs).items():
         ran = [job for job in group if had_runner(job)]
-        adjusted.update({id(job): behind_own_matrix(job, ran, now) for job in group})
+        if one_at_a_time(group):
+            held = group
+        elif (repo, name) in proven and not ran_side_by_side(ran):
+            held = [job for job in group if not had_runner(job)]
+        else:
+            continue
+        adjusted.update({id(job): behind_own_matrix(job, ran, now) for job in held})
     return [adjusted.get(id(job), job) for job in jobs]
 
 
@@ -480,6 +493,8 @@ def add_pickup(job: dict, pickups: list[tuple]) -> None:
     if JONAS_LABEL not in job.get("labels", []) or not job.get("created_at"):
         return
     if job.get("conclusion") == "skipped" or job.get("held_by_matrix"):
+        return
+    if job.get("completed_at") and parse(job["completed_at"]) < parse(job["created_at"]):
         return
     ran = job.get("status") not in WAITING_STATUSES and bool(job.get("runner_name"))
     pickups.append((job["created_at"], job.get("started_at") if ran else None, job.get("completed_at")))
@@ -527,8 +542,9 @@ def compute_snapshot() -> dict:
     jonas_intervals: list[tuple] = []
     pickups: list[tuple] = []
     found, unreadable = readable_runs(since)
+    proven = proven_matrices(found)
     for repo, run, jobs in found:
-        for job in without_matrix_holds(jobs, now):
+        for job in without_matrix_holds(repo, jobs, proven, now):
             add_job(job, tally)
             add_runner_outcome(repo, job, runner_days)
             add_minutes_by_day(job, minute_days)
