@@ -9,8 +9,8 @@ DAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
 
 def job(job_id: int, times: str, runner: str | None = 'jonas-1', conclusion: str = 'success') -> dict:
     created, started, completed = (f'{DAY}T{clock}Z' if clock != '-' else None for clock in times.split())
-    return {'id': job_id, 'labels': ['self-hosted', 'jonas'], 'conclusion': conclusion, 'steps': [], 'runner_name': runner,
-            'status': 'completed' if completed else 'queued',
+    return {'id': job_id, 'labels': ['self-hosted', 'jonas'], 'conclusion': conclusion, 'steps': [],
+            'runner_name': runner, 'status': 'completed' if completed else 'queued',
             'created_at': created, 'started_at': started, 'completed_at': completed}
 
 
