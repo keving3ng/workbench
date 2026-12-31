@@ -75,8 +75,7 @@ class KevinHoldEnforcement(unittest.TestCase):
 
     def stopped_before_holds(self, action: str) -> dict:
         task = self.store.create_task({'project_id': 'app', 'title': action}, 'human')
-        blocker = {'cause': 'user_input', 'reason': 'Run stopped: no',
-                   'resolution': {'owner': 'user', 'action': action}}
+        blocker = {'cause': 'user_input', 'reason': 'Run stopped', 'resolution': {'owner': 'user', 'action': action}}
         with mock.patch('workbench.store.refuse_agent_kevin_blocker'):
             return self.update(task, 'bullpen', status='blocked', blocker=blocker)
 

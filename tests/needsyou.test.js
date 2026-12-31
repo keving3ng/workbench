@@ -15,8 +15,7 @@ test("BENCH-309: the page shows one question with no answer control, or that not
 		assert.ok(signedIn, `signed out must not read ${path}`);
 		return { items: path === "/your-actions" ? actions : items };
 	};
-	const older = [{ reason: "DNS" }];
-	const pending = [{ reason: "Waiting on Kevin: BR-1" }];
+	const [older, pending] = [[{ reason: "DNS" }], [{ reason: "Waiting on Kevin: BR-1" }]];
 	const show = async (...state) => view.render(list, await NeedsYou.read(server(...state)));
 	await show(true, asks, pending);
 	assert.equal(list.children.length, 1);

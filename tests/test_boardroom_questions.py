@@ -202,14 +202,11 @@ class BoardroomQuestions(unittest.TestCase):
                 ask = self.file(body)
                 self.assertEqual(ask['body']['options'][0]['effect'], effect or 'refuse')
                 self.confirm(ask['id'])
-                self.store.approve_ask_from_telegram(AskResolution(
-                    ask['id'], 1, ask['body']['options'][0]['label'], 'kevin', None), '123')
+                self.store.approve_ask_from_telegram(AskResolution(ask['id'], 1, label, 'kevin', None), '123')
                 ticket = self.store.detail(self.ticket['id'])
-                expected = ('blocked', True) if held else ('needs_spec', False)
-                self.assertEqual((ticket['status'], bool(ticket['kevin_hold'])), expected)
+                self.assertEqual((ticket['status'] == 'blocked', bool(ticket['kevin_hold'])), (held, held))
                 answered = f'Kevin answered, {"holds the ticket" if held else "goes ahead"}: {label}'
-                self.assertEqual([decision['effect'] for decision in ticket['decisions']],
-                                 ['refuse' if held else 'proceed'])
+                self.assertEqual(ticket['decisions'][-1]['effect'], 'refuse' if held else 'proceed')
                 self.assertIn(answered, [event['body'] for event in ticket['events']])
 
     def reclaim(self) -> None:

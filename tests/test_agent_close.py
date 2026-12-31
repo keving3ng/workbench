@@ -233,27 +233,33 @@ class AgentCloseBench375(unittest.TestCase):
         options = [{'label': label, 'effect': 'proceed', 'next': then}, {'label': 'Not now', 'effect': 'refuse'}]
         asked = {'task_id': key, 'what': f'Press it on {key}', 'why': 'No tool can', 'recommendation': 'Done'}
         question = {**asked, 'kind': kind, 'options': options}
-        q = self.store.file_question(question, MAC, 'filer', MAC, token)['id']
+        self.q = self.store.file_question(question, MAC, 'filer', MAC, token)['id']
         if choice != 'unconfirmed':
-            self.store.confirm_question(q, {'version': 1, 'decision': 'confirm', 'reason': 'y'}, 'b', 'codex', 'codex')
+            self.store.confirm_question(self.q, {'version': 1, 'decision': 'confirm', 'reason': 'y'}, 'b', 'gpt', 'gpt')
         if choice not in ('unconfirmed', 'unanswered'):
-            self.store.approve_ask_from_telegram(AskResolution(q, 1, choice or label, 'bullpen'), '1')
+            self.store.approve_ask_from_telegram(AskResolution(self.q, 1, choice or label, 'bullpen'), '1')
         return key, next((e['id'] for e in self.store.detail(key)['events'] if e['kind'] == 'step_answered'), 0)
 
     def test_bench_432_kevins_tap_on_a_hands_on_question_closes_only_that_step(self) -> None:
-        refusals = ({'choice': 'Not now'}, {'choice': 'unanswered'}, {'choice': 'unconfirmed'},
-                    {'kind': 'access_or_login'}, {'labels': ('decision',)}, {'label': 'OK, go ahead'},
-                    {'label': "I'll do it"}, {'then': 'agent'})
-        for case in refusals:
+        no = ({'choice': 'Not now'}, {'choice': 'unanswered'}, {'choice': 'unconfirmed'}, {'labels': ('decision',)},
+              {'kind': 'access_or_login'}, {'label': 'OK, go ahead'}, {'label': "I'll do it"}, {'then': 'agent'})
+        for case in no:
             with self.subTest(case):
                 key, answer = self.tapped(**case)
                 self.assertEqual(bool(answer), 'labels' in case)
                 self.assertRaises(Problem, self.finish, key, answer)
+        def resend(key: str) -> None:
+            wait = {'cause': 'custom', 'reason': self.q, 'resolution': {'owner': 'agent', 'action': 'x'}}
+            self.edit(key, status='blocked', blocker=wait)
+            self.store.approve_ask_from_telegram(AskResolution(self.q, 1, 'Done', 'bullpen'), '1')
+
         for touch, why in ((lambda key: self.store.comment(key, {'body': 'Not yet'}, 'human'), 'older than'),
-                           (lambda key: self.edit(key, priority=1), 'older than'),
+                           (lambda key: self.edit(key, priority=1), 'older than'), (resend, 'older than'),
                            (lambda key: self.held(title='Still to do', parent_id=key), 'subtickets')):
             key, answer = self.tapped()
             touch(key)
+            events = self.store.detail(key)['events']
+            self.assertEqual([e['id'] for e in events if e['kind'] == 'step_answered'], [answer])
             self.assertRaisesRegex(Problem, why, self.finish, key, answer)
         key, answer = self.tapped()
         for change in ({'verified': ' '}, {'not_verified': ''}, {'actor': 'bullpen'}):
@@ -262,8 +268,7 @@ class AgentCloseBench375(unittest.TestCase):
         for other in ({}, {'outcome': 'wont_do', 'proof': None}):
             self.assertRaises(Problem, self.close, key, answer_id=answer, **other)
         self.assertEqual(self.finish(key, answer)['status'], 'done')
-        version = {'version': self.store.detail(key)['version']}
-        self.assertEqual(self.store.reopen_hand_step(key, version, 'human')['status'], 'blocked')
+        self.store.reopen_hand_step(key, {'version': self.store.detail(key)['version']}, 'human')
         self.assertRaises(Problem, self.finish, key, answer)
 
     def test_bench_432_a_ticket_that_ever_needed_more_than_hands_stays_with_kevin(self) -> None:

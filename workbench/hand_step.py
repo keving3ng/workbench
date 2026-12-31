@@ -26,7 +26,7 @@ STOPPED_REASON = 'Kevin stopped the ticket'
 SETTLED_REASON = 'Kevin changed the ticket on the web'
 PAUSE_REASONS = ('project paused', 'project resumed')
 ASK_WHICH_STEP = 'ask Kevin which step his done answers'
-ASK_AGAIN = 'claim the ticket and ask again with file_question, saying what changed'
+ASK_AGAIN = 'move the ticket to ready, claim it and ask again with file_question in new words'
 MAX_EVENT_ID = 2**63 - 1
 
 

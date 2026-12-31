@@ -59,6 +59,7 @@ from workbench.boardroom import (
     answer_effect,
     answer_holds_ticket,
     answer_line,
+    answered_before,
     check_decision_slot,
     confirm_question,
     confirmed_questions,
@@ -1916,6 +1917,7 @@ e.kind='completed_at_unknown')""").fetchall():
             if telegram_user_id is None:
                 refuse_web_answer_to_question(db, request.ask_id)
             require(live_ask_row(db, request.ask_id)['status'] != 'withdrawn', 'This question was withdrawn', 409)
+            resent = answered_before(db, request.ask_id, request.version)
             record = resolve_ask(db, request)
             payload = {'ask': request.ask_id, 'version': request.version, 'outcome': request.outcome}
             if telegram_user_id is not None:
@@ -1929,7 +1931,8 @@ e.kind='completed_at_unknown')""").fetchall():
                 if telegram_user_id is not None and not decision_recorded_for(db, request.ask_id):
                     record_decision(db, decision, request.actor, request.ask_id)
                     self.note_answer(db, decision, request.actor)
-                self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
+                if not resent:
+                    self.apply_question_answer(db, request.ask_id, request.outcome, request.actor)
         return record
 
     def close_thread(self, thread: str, memory_diff: list[str], no_changes: bool, actor: str) -> dict:
