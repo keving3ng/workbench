@@ -8,7 +8,7 @@ from typing import NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from workbench.errors import Problem, page_numbers, require, require_choice, require_current_version, string
-from workbench.heartbeats import SCHEDULE_PREFIX, heartbeat_report, validate_heartbeat, write_heartbeat
+from workbench.heartbeats import SCHEDULE_PREFIX, SKIPPED_DETAIL, heartbeat_report, validate_heartbeat, write_heartbeat
 from workbench.paused import project_is_active
 from workbench.search_index import index_search_item
 from workbench.work_types import WORK_TYPES
@@ -726,11 +726,11 @@ class Schedules:
 
     def _skip_held_run(self, db: sqlite3.Connection, sched: dict, next_run: float, now_ts: float) -> None:
         status = self.project(db, sched['project_id'])['status']
-        detail = f"run skipped: project {sched['project_id']} is {status}"
+        detail = f"{SKIPPED_DETAIL}project {sched['project_id']} is {status}"
         LOG.info('Schedule %s: %s', sched['id'], detail)
         db.execute('UPDATE schedules SET next_run_at=?, updated_at=? WHERE id=?', (next_run, now_ts, sched['id']))
-        write_heartbeat(db, {'name': SCHEDULE_PREFIX + sched['id'], 'next_due_at': next_run, 'detail': detail},
-                        'scheduler', now_ts)
+        write_heartbeat(db, {'name': SCHEDULE_PREFIX + sched['id'], 'next_due_at': next_run, 'detail': detail,
+                             'skipped': True}, 'scheduler', now_ts)
 
     def _pause_broken_schedule(self, db: sqlite3.Connection, key: str, now_ts: float, problem: Problem) -> None:
         LOG.warning('Pausing schedule %s: its recurrence has no next run (%s)', key, problem)

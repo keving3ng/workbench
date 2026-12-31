@@ -22,29 +22,17 @@ class ScheduleTests(unittest.TestCase):
     def test_recurrence_normalization_and_calculation(self) -> None:
         base = datetime(2026, 11, 13, 1, 30, 0, tzinfo=timezone.utc).timestamp()
 
-        int_spec = normalize_recurrence({'kind': 'interval', 'hours': 6})
-        self.assertEqual(int_spec['kind'], 'interval')
-        self.assertEqual(int_spec['seconds'], 6 * 3600)
-        self.assertEqual(compute_next_run(int_spec, base), base + 6 * 3600)
-
-        str_int = normalize_recurrence('every 45m')
-        self.assertEqual(str_int['kind'], 'interval')
-        self.assertEqual(str_int['minutes'], 45)
-        self.assertEqual(compute_next_run(str_int, base), base + 45 * 60)
-
-        daily_later = compute_next_run({'kind': 'daily', 'time': '02:00'}, base)
-        self.assertEqual(datetime.fromtimestamp(daily_later, tz=timezone.utc),
-            datetime(2026, 11, 13, 2, 0, 0, tzinfo=timezone.utc))
-        daily_next_day = compute_next_run('daily at 01:00', base)
-        self.assertEqual(datetime.fromtimestamp(daily_next_day, tz=timezone.utc),
-            datetime(2026, 11, 14, 1, 0, 0, tzinfo=timezone.utc))
-
-        cron_next = compute_next_run({'kind': 'cron', 'cron': '15 */4 * * *'}, base)
-        self.assertEqual(datetime.fromtimestamp(cron_next, tz=timezone.utc),
-            datetime(2026, 11, 13, 4, 15, 0, tzinfo=timezone.utc))
-        alias_next = compute_next_run('@daily', base)
-        self.assertEqual(datetime.fromtimestamp(alias_next, tz=timezone.utc),
-            datetime(2026, 11, 14, 0, 0, 0, tzinfo=timezone.utc))
+        for rule, field, value, gap in (({'kind': 'interval', 'hours': 6}, 'seconds', 6 * 3600, 6 * 3600),
+                ('every 45m', 'minutes', 45, 45 * 60)):
+            with self.subTest(rule=rule):
+                spec = normalize_recurrence(rule)
+                self.assertEqual((spec['kind'], spec[field], compute_next_run(spec, base)),
+                    ('interval', value, base + gap))
+        for rule, expected in (({'kind': 'daily', 'time': '02:00'}, (13, 2, 0)), ('daily at 01:00', (14, 1, 0)),
+                ({'kind': 'cron', 'cron': '15 */4 * * *'}, (13, 4, 15)), ('@daily', (14, 0, 0))):
+            with self.subTest(rule=rule):
+                self.assertEqual(datetime.fromtimestamp(compute_next_run(rule, base), tz=timezone.utc),
+                    datetime(2026, 11, *expected, tzinfo=timezone.utc))
 
         for invalid in (
             '', 'not a cron', {'kind': 'interval', 'hours': 0}, {'kind': 'daily', 'time': '25:00'},
@@ -56,6 +44,10 @@ class ScheduleTests(unittest.TestCase):
     def create_daily(self, **extra: object) -> dict:
         data = {'project_id': 'app', 'title': 'Clock check', 'recurrence': 'daily at 01:00', **extra}
         return self.store.create_schedule(data, 'human')
+
+    def skipped(self, *schedules: dict) -> list[bool]:
+        rows = {item['name']: item['skipped'] for item in self.store.heartbeats(0)['items']}
+        return [rows['schedule:' + sched['id']] for sched in schedules]
 
     def test_bench_270_bad_clock_values_and_never_matching_cron_are_refused_before_anything_is_stored(self) -> None:
         cases = (('now', float('nan')), ('now', float('inf')), ('now', float('-inf')),
@@ -69,7 +61,7 @@ class ScheduleTests(unittest.TestCase):
                 self.assertEqual(caught.exception.status, 400)
         self.assertEqual(self.store.list_schedules({}), [])
 
-    def test_bench_270_trigger_refuses_a_bad_now_with_a_400(self) -> None:
+    def test_bench_270_429_held_runs_show_as_skipped_and_trigger_refuses_a_bad_now(self) -> None:
         sched = self.create_daily(now=1790000000.0)
         for status in ('paused', 'archived'):
             self.store.save_project({'id': status, 'name': status}, 'human')
@@ -81,6 +73,14 @@ class ScheduleTests(unittest.TestCase):
                 self.store.trigger_schedule(held['id'])
             self.assertEqual(self.store.listing({'project_id': status}), [])
             self.assertNotIn(f"schedule:{held['id']}", self.store.heartbeats(0, now=later)['late'])
+            self.assertEqual(self.skipped(held, sched), [True, False])
+            with self.store.transaction() as db:
+                db.execute('ALTER TABLE heartbeats DROP COLUMN skipped')
+            self.store = Store(self.db_path)
+            self.assertEqual(self.skipped(held, sched), [True, False])
+            self.store.save_project({'status': 'active'}, 'human', status)
+            self.store.tick_schedules(now=later + 86400)
+            self.assertEqual(self.skipped(held, sched), [False, False])
         for value in (float('nan'), float('inf'), 'soon'):
             with self.subTest(value=value):
                 with self.assertRaises(Problem) as caught:
