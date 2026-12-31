@@ -411,14 +411,14 @@ PICKUP_RULE = (
 HANDOFF_SECONDS = 10
 
 
-def matrix_groups(jobs: list[dict]) -> dict[str, list[dict]]:
+def matrix_groups(jobs: list[dict]) -> list[list[dict]]:
     groups: dict[str, list[dict]] = {}
     for job in jobs:
         name = job.get("name") or ""
         labelled = JONAS_LABEL in job.get("labels", [])
         if labelled and name.endswith(")") and " (" in name and job.get("conclusion") != "skipped":
             groups.setdefault(name.split(" (")[0], []).append(job)
-    return {name: group for name, group in groups.items() if len(group) > 1}
+    return [group for group in groups.values() if len(group) > 1]
 
 
 def had_runner(job: dict) -> bool:
@@ -450,11 +450,6 @@ def one_at_a_time(group: list[dict]) -> bool:
     return not ran_side_by_side(ran) and any(handed_over(job, ran) for job in ran)
 
 
-def proven_matrices(found: list[tuple[str, dict, list[dict]]]) -> set[tuple[str, str]]:
-    return {(repo, name) for repo, _, jobs in found
-            for name, group in matrix_groups(jobs).items() if one_at_a_time(group)}
-
-
 def behind_own_matrix(job: dict, ran: list[dict], now: datetime) -> dict:
     if had_runner(job):
         until = parse(job["started_at"])
@@ -469,17 +464,11 @@ def behind_own_matrix(job: dict, ran: list[dict], now: datetime) -> dict:
     return {**job, "created_at": freed}
 
 
-def without_matrix_holds(repo: str, jobs: list[dict], proven: set[tuple[str, str]], now: datetime) -> list[dict]:
+def without_matrix_holds(jobs: list[dict], now: datetime) -> list[dict]:
     adjusted: dict[int, dict] = {}
-    for name, group in matrix_groups(jobs).items():
+    for group in filter(one_at_a_time, matrix_groups(jobs)):
         ran = [job for job in group if had_runner(job)]
-        if one_at_a_time(group):
-            held = group
-        elif (repo, name) in proven and not ran_side_by_side(ran):
-            held = [job for job in group if not had_runner(job)]
-        else:
-            continue
-        adjusted.update({id(job): behind_own_matrix(job, ran, now) for job in held})
+        adjusted.update({id(job): behind_own_matrix(job, ran, now) for job in group})
     return [adjusted.get(id(job), job) for job in jobs]
 
 
@@ -542,9 +531,8 @@ def compute_snapshot() -> dict:
     jonas_intervals: list[tuple] = []
     pickups: list[tuple] = []
     found, unreadable = readable_runs(since)
-    proven = proven_matrices(found)
     for repo, run, jobs in found:
-        for job in without_matrix_holds(repo, jobs, proven, now):
+        for job in without_matrix_holds(jobs, now):
             add_job(job, tally)
             add_runner_outcome(repo, job, runner_days)
             add_minutes_by_day(job, minute_days)
