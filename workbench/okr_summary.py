@@ -69,7 +69,8 @@ OKR_SPECS: tuple[OkrSpec, ...] = (
         fills_in='Fills in on the next hourly collection'),
     OkrSpec('Jonas share of Actions minutes', 'Runners', '%', 'jonas_minutes_share_pct', ticket='BENCH-211',
         fills_in='Fills in once the GitHub token can read every repo'),
-    OkrSpec('Runner job success', 'Runners', '%', 'runner_success_pct', ticket='BENCH-210'),
+    OkrSpec('Runner job success', 'Runners', '%', 'runner_success_pct', ticket='BENCH-210',
+        fills_in='Fills in when every failed or cancelled job of the last full day could be checked'),
     OkrSpec('CI time per PR, median', 'Runners', 'min', 'ci_minutes_per_pr_median', ticket='BENCH-214'),
     OkrSpec('CI time per PR, p90', 'Runners', 'min', 'ci_minutes_per_pr_p90', ticket='BENCH-214'),
     OkrSpec('Runner queue at peak, p90', 'Runners', 's', 'runner_queue_seconds_at_peak_p90', ticket='BENCH-215',
@@ -110,7 +111,10 @@ def finished_samples(rows: list[dict], metric: str | None, today: str) -> list[d
     mine = [row for row in rows if row['metric'] == metric]
     if mine and (mine[-1].get('detail') or {}).get('unreadable_repos'):
         return []
-    return [row for row in mine if row['value'] is not None and (row['day'] != today or row.get('weekly'))]
+    finished = [row for row in mine if row['day'] != today or row.get('weekly')]
+    if finished and (finished[-1].get('detail') or {}).get('code_failures_unchecked'):
+        return []
+    return [row for row in finished if row['value'] is not None]
 
 
 def recent_trend(samples: list[dict]) -> dict | None:

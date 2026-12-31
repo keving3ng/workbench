@@ -9,10 +9,10 @@ from workbench.okr_summary import finished_samples
 TODAY = datetime.now(timezone.utc).date()
 
 
-def job(back: int, minutes: int, labels: tuple) -> dict:
+def job(back: int, minutes: int, labels: tuple, conclusion: str = 'success') -> dict:
     day = (TODAY - timedelta(days=back)).isoformat()
     return {
-        'id': back * 100 + minutes, 'labels': list(labels), 'conclusion': 'success', 'steps': [],
+        'id': back * 100 + minutes, 'labels': list(labels), 'conclusion': conclusion, 'steps': [],
         'created_at': f'{day}T00:00:00Z', 'started_at': f'{day}T00:00:00Z',
         'completed_at': f'{day}T00:{minutes:02d}:00Z',
     }
@@ -20,22 +20,12 @@ def job(back: int, minutes: int, labels: tuple) -> dict:
 
 JONAS, HOSTED, OTHER = ('self-hosted', 'jonas'), ('ubuntu-latest',), ('self-hosted', 'mac')
 
-
-def skipped_job(back: int) -> dict:
-    day = (TODAY - timedelta(days=back)).isoformat()
-    return {
-        'id': 900 + back, 'labels': list(HOSTED), 'conclusion': 'skipped', 'steps': [],
-        'created_at': f'{day}T00:00:00Z', 'started_at': f'{day}T00:10:00Z',
-        'completed_at': f'{day}T00:05:00Z',
-    }
-
-
 JOBS = [
     job(0, 10, JONAS), job(0, 30, HOSTED),
     job(1, 20, JONAS), job(1, 20, HOSTED), job(1, 40, OTHER),
     job(6, 6, HOSTED),
     job(8, 50, JONAS),
-    skipped_job(2),
+    job(2, 5, HOSTED, 'skipped'),
 ]
 
 FAKE_GH = gh_script(json.dumps({'jobs': JOBS}), '2026-12-16T10:00:00Z', '2026-12-16T10:05:00Z')

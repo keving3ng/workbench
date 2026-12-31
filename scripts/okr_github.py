@@ -29,7 +29,8 @@ RUNNER_FAILURE_RULE = (
     "shut down mid-job or was never acquired) or the job dies during runner setup (its 'Set up job' "
     "step did not succeed or a step never finished). Every other failure is a code failure and is left out. "
     "Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day the job finished. "
-    "Cancelled and skipped jobs are not counted."
+    "Cancelled and skipped jobs are not counted. "
+    "A day has no rate while GitHub's notes on any of its failed or cancelled jobs could not be read."
 )
 
 
@@ -194,10 +195,12 @@ def add_runner_outcome(repo: str, job: dict, days: dict[str, dict]) -> None:
     needs_messages = job.get("conclusion") in (*FAILED_CONCLUSIONS, "cancelled")
     messages = annotations_for(repo, job["id"]) if needs_messages else []
     outcome = runner_outcome(job, messages or [])
-    if outcome:
+    unchecked = messages is None and outcome != "runner"
+    if outcome or unchecked:
         day = days.setdefault(job["completed_at"][:10], {"ok": 0, "runner": 0, "code": 0, "unchecked": 0})
-        day[outcome] += 1
-        day["unchecked"] += messages is None and outcome == "code"
+        day["unchecked"] += unchecked
+        if outcome:
+            day[outcome] += 1
 
 
 def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
@@ -206,7 +209,7 @@ def runner_success_by_day(days: dict[str, dict]) -> list[dict]:
         counted = counts["ok"] + counts["runner"]
         rows.append({
             "day": day,
-            "rate_pct": round(100 * counts["ok"] / counted, 1) if counted else None,
+            "rate_pct": round(100 * counts["ok"] / counted, 1) if counted and not counts["unchecked"] else None,
             "succeeded": counts["ok"],
             "runner_failures": counts["runner"],
             "code_failures_excluded": counts["code"],

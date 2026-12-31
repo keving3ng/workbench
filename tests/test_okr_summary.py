@@ -23,11 +23,13 @@ class OkrSummaryTests(unittest.TestCase):
                                  'live': False, 'weekly': False, 'fills_in': '', 'trend': None, 'ticket': '',
                                  'graph': ''})
 
-    def test_latest_value_is_null_not_zero_without_history_and_skips_null_rows(self) -> None:
+    def test_bench_414_latest_value_is_null_without_history_or_after_an_unchecked_day_and_skips_null_rows(self) -> None:
         spec = OkrSpec('Pickup', 'Runners', 's', 'pickup')
         nulled = [row('pickup', '2026-12-22', 120.0, 50), row('pickup', '2026-12-23', None, 2)]
-        for rows, expected in (([], (None, None, None)), (nulled, (120.0, '2026-12-22', 50.0))):
-            with self.subTest(rows=len(rows)):
+        unchecked = [nulled[0], {**nulled[1], 'detail': {'code_failures_unchecked': 1}}]
+        nothing = (None, None, None)
+        for rows, expected in (([], nothing), (nulled, (120.0, '2026-12-22', 50.0)), (unchecked, nothing)):
+            with self.subTest(rows=rows):
                 entry = build_summary((spec,), rows, NOW)[0]
                 self.assertEqual((entry['value'], entry['day'], entry['age_hours']), expected)
 

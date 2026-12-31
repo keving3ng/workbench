@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def gh_script(jobs_reply: str, created: str, updated: str, check_runs: str = '') -> str:
+def gh_script(jobs_reply: str, created: str, updated: str, check_runs: str = '',
+              runs: list | None = None) -> str:
     run = {'id': 99, 'event': 'push', 'head_sha': 'a', 'created_at': created, 'updated_at': updated,
            'conclusion': 'success'}
     return f'''#!{sys.executable}
@@ -20,7 +21,7 @@ path = sys.argv[-1]
 elif '/jobs' in path:
     print({jobs_reply!r})
 elif path.startswith('repos/keving3ng/kwant/'):
-    print({json.dumps({'workflow_runs': [run]})!r})
+    print({json.dumps({'workflow_runs': runs or [run]})!r})
 else:
     print(json.dumps({{'workflow_runs': []}}))
 '''
