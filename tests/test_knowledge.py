@@ -24,7 +24,7 @@ def script(name: str) -> ModuleType:
 
 
 def run(module: ModuleType, argv: list[str]) -> None:
-    with patch('sys.argv', argv), redirect_stdout(io.StringIO()):
+    with patch('sys.argv', argv), patch.dict(os.environ, WORKBENCH_STRICT_SCHEMA='1'), redirect_stdout(io.StringIO()):
         module.main()
 
 
