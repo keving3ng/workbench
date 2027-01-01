@@ -102,11 +102,12 @@ const ROWS = [
     ticket: 'BENCH-210',
     history: [{
       metric: 'runner_success_pct', label: 'success', unit: '%',
-      note: (d) => `${detailField(d, 'succeeded')} ok, ${detailField(d, 'runner_failures')} runner failures`,
+      note: runnerCounts,
     }],
     note: 'Rule (approved Dec 18): a job counts as a runner failure only if GitHub loses the runner, or the job dies '
       + 'during runner setup. Every other failure is a code failure and is left out. '
-      + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished',
+      + 'Rate = succeeded / (succeeded + runner failures), jonas-label jobs, by UTC day finished. '
+      + 'Not checked: failed or cancelled jobs whose details GitHub would not show; that day has no rate',
   },
   {
     title: 'Workbench auth coverage (% requests authenticated)',
@@ -198,6 +199,11 @@ const ROWS = [
       + 'Claude usage number on the retired Bullpen scoreboard and the cancelled cost per merged PR',
   },
 ];
+
+function runnerCounts(detail) {
+  const unchecked = detail.code_failures_unchecked ? `, ${detail.code_failures_unchecked} not checked` : '';
+  return `${detailField(detail, 'succeeded')} ok, ${detailField(detail, 'runner_failures')} runner failures${unchecked}`;
+}
 
 function namedCounts(counts, names) {
   return Object.entries(counts).filter(([, count]) => count).map(([key, count]) => `${names[key]} ${count}`).join(', ');

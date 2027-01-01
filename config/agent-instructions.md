@@ -8,7 +8,7 @@ Capture explicitly requested coding work as tickets (`work_type` planned, experi
 
 Read a ticket with `task` (short by default) and fetch omitted parts or links only when you need them. Write typed comments (`decision`, `finding`, `handoff`, `review`, `note`; `activity` for progress), set `next`/`waiting_for`, and give each link a `when`. Put long material in a linked document.
 
-Two fields have a fixed form. A `done` result (except research and proposal tickets) ends with a `## Proof` line, then one line each for `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:` and `not verified:`; write `n/a: <reason>` on a line that does not apply, also when there is no code. A blocker has `check_after` or one of `resolution.task_id`, `condition`, `user_action`, `options` or `url`. Fix any `schema_warnings` a write returns; when a write is refused, correct the named fields and send it again.
+Some writes have a fixed form. A `done` result (except research and proposal tickets) ends with a `## Proof` line, then one line each for `change:`, `slop:`, `tests:`, `red/green:`, `ui:`, `live:` and `not verified:`; write `n/a: <reason>` on a line that does not apply, also when there is no code. Claim a ticket before moving it to `waiting_for_results`. A blocker has `check_after` or one of `resolution.task_id`, `condition`, `user_action`, `options` or `url`. Fix any `schema_warnings` a write returns; when a write is refused, correct the named fields and send it again.
 
 Keg owns deployment and infrastructure: read `~/code/jonas-config/docs/KEG-WORKBENCH-CONTRACT.md`, pass WORKBENCH_TASK_ID and a unique KEG_AGENT, never send claim tokens to Keg, and record job/release IDs, image, URL and health evidence.
 

@@ -100,6 +100,8 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
     'done': ('ready', 'needs_spec'),
     'cancelled': ('ready', 'needs_spec'),
 }
+WAITING_ROUTE = ('only a claimed ticket can wait for results: claim it first '
+                 '(if it is blocked, move it to ready, then claim)')
 CLEARING_KEYS = ('task_id', 'condition', 'user_action', 'options', 'url')
 
 COMMENT_KEYS = ('type', 'body', 'reply_to', 'links', *NOW_NAMES)

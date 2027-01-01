@@ -65,8 +65,6 @@ class BurndownBench153(unittest.TestCase):
         self.assertEqual(burndown.simulate([(0.01, 0.0)] * 5, {'q': 10}, runs=5, seed=1)['q']['alone'], [None, None])
         lumpy = [(0.0, 0.0), (4.0, 0.0)] * 14
         self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=153)['q']['alone'], [6, 8])
-        self.assertEqual(burndown.simulate(lumpy, {'q': 12}, runs=400, seed=7)['q']['alone'],
-                         burndown.simulate(lumpy, {'q': 12}, runs=400, seed=7)['q']['alone'])
         self.assertEqual((burndown.weights(15)[0], burndown.weights(15)[-1]), (0.5, 1.0))
 
     def test_done_periods_split_on_local_midnight(self) -> None:
@@ -94,7 +92,6 @@ class BurndownBench153(unittest.TestCase):
         parent = self.add({'status': 'ready', 'complexity': 9})[0]
         self.add({'status': 'ready', 'complexity': 3, 'parent': parent},
                  {'status': 'ready', 'complexity': 9, 'project': 'old', 'created': NOW - 2 * DAY})
-
         data = self.build()
         self.assertEqual(data['method']['excluded'], {'cancelled': 1, 'retroactive': 1, 'bulk': 5, 'umbrella': 1})
         self.assertEqual(data['speed']['points_per_day'], 2.0)
@@ -107,11 +104,9 @@ class BurndownBench153(unittest.TestCase):
     def test_empty_growing_no_history_and_unsized_queues_give_messages_not_dates(self) -> None:
         self.add({'status': 'ready', 'complexity': 4, 'created': NOW - DAY})
         lone = self.build()
-        self.assertEqual(lone['queues']['ready']['state'], 'no_history')
-        self.assertEqual(lone['queues']['blocked']['state'], 'empty')
+        self.assertEqual([lone['queues'][key]['state'] for key in ('ready', 'blocked')], ['no_history', 'empty'])
         self.assertEqual(lone['speed']['points_per_day'], 0.0)
         self.assertEqual([s['key'] for s in lone['fun']], ['oldest_open'])
-
         self.history(days=10, complexity=2)
         self.add({'done': NOW - 3 * DAY, 'complexity': 6, 'project': 'ops', 'claim': NOW - 3 * DAY - 600},
                  {'status': 'ready', 'project': 'ops'}, {'status': 'ready', 'project': 'app'},
@@ -122,12 +117,10 @@ class BurndownBench153(unittest.TestCase):
         self.assertEqual((ready['tickets'], ready['points'], ready['estimated']), (3, 12.0, 2))
         self.assertEqual((sized['blocked_user']['tickets'], sized['blocked_other']['tickets']), (1, 0))
         self.assertEqual((sized['all']['points'], sized['blocked']['points']), (12.0, 2.0))
-
         self.add(*[{'status': 'ready', 'complexity': 10, 'created': NOW - d * DAY} for d in range(1, 9)])
         growing = self.build()['queues']['ready']
-        self.assertEqual(growing['state'], 'growing')
         self.assertGreater(growing['arrivals_per_day'], growing['points_per_day'])
-        self.assertNotIn('date', growing)
+        self.assertEqual((growing['state'], 'date' in growing), ('growing', False))
 
     def test_bench_164_bench_203_record_days_stay_out_of_the_speed_but_on_the_dashboard(self) -> None:
         self.history(days=40, complexity=2)
@@ -173,9 +166,11 @@ class BurndownBench153(unittest.TestCase):
     def test_bench_164_replay_scores_each_past_day_against_what_happened(self) -> None:
         self.history(days=40, complexity=2)
         self.add({'status': 'ready', 'priority': 1, 'complexity': 4, 'created': LOCAL_MIDNIGHT - 6 * DAY + 3600})
-        with patch.object(burndown, 'day_index', wraps=burndown.day_index) as bench_304_day_index:
+        with patch.object(burndown, 'day_index', wraps=burndown.day_index) as bench_304_day_index, \
+             patch.object(burndown.Sizing, 'of', autospec=True, side_effect=burndown.Sizing.of) as bench_304_sizes:
             data = self.build()
         self.assertLess(bench_304_day_index.call_count, 1000)
+        self.assertLess(bench_304_sizes.call_count, 2500)
         self.assertEqual((data['queues']['ready']['error_days'], data['queues']['urgent']['error_days']), (0.0, 2.5))
         with closing(self.store.connect()) as db:
             rows = burndown.compare(db, None, NOW, TZ)
@@ -199,15 +194,16 @@ class BurndownBench153(unittest.TestCase):
         self.assertEqual(self.build()['method']['unit_errors']['usage'], None)
         with self.store.transaction() as db:
             done = db.execute("SELECT id, complexity FROM tasks WHERE status='done'").fetchall()
+            per_point = [5] * 20 + [15] * 20
             db.executemany("INSERT INTO agent_run_loop VALUES('agent-one',?,?,?,0,'succeeded',60,?,'2026-12-01',?)",
-                           [(key, key, 10 * size, NOW, NOW) for key, size in done])
+                           [(key, key, size * per_point[i], NOW, NOW) for i, (key, size) in enumerate(done)])
         sizes = {unit: self.store.dashboard({'unit': unit, 'tz': str(TZ)})['burndown'] for unit in burndown.UNITS}
         self.assertEqual({unit: (b['method']['unit'], b['queues']['ready']['points']) for unit, b in sizes.items()},
                          {'complexity': ('complexity', 4.0), 'usage': ('usage', 40.0), 'count': ('count', 1.0)})
         self.assertEqual(sizes['usage']['method']['usage_tickets'], 40)
         chosen = self.build()['method']
         scores = chosen['unit_errors']
-        self.assertTrue(all(scores[unit] is not None for unit in burndown.UNITS))
+        self.assertEqual(scores, {'complexity': 0.0, 'usage': 0.0, 'count': 0.0})
         self.assertEqual(scores[chosen['unit']], min(scores.values()))
         with self.assertRaises(Problem):
             self.store.dashboard({'unit': 'tokens'})

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.cutover_sources import starts_with_pointer
 from workbench.store import Store
+from workbench.verified_done import PROOF_HEADER, PROOF_LINE_NAMES
 
 MAX_FILE_CHARS = 1000000
 MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
@@ -148,6 +149,9 @@ def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Mat
     completed = (
         'Recorded as completed in the original source checklist; historical completion has not been reverified.'
     )
+    reasons = dict.fromkeys(PROOF_LINE_NAMES, 'n/a: imported from a source checklist that records no evidence')
+    reasons['not verified'] = 'whether this item was really completed'
+    proof = '\n'.join(['', '', PROOF_HEADER, *(f'{name}: {reason}' for name, reason in reasons.items())])
     return {
         'project_id': fi.project['key'],
         'work_type': 'planned',
@@ -158,7 +162,7 @@ def task_ticket(fi: FileImport, doc: dict | None, line_number: int, item: re.Mat
             'Reconcile this source item with current implementation and record evidence before '
             'acting or changing its status.'
         ),
-        'result': completed if done else '',
+        'result': completed + proof if done else '',
         'labels': ['imported', 'historical'] + ([] if done else ['needs-triage']),
         'source': task_source,
         'idempotency_key': 'repo-task:'

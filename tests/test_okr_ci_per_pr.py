@@ -1,8 +1,8 @@
-import sys
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from okr_snapshot import collected_rows_for, run_snapshot
+from okr_snapshot import collected_rows_for, gh_script, run_snapshot
 
 TODAY = datetime.now(timezone.utc).date()
 
@@ -25,16 +25,7 @@ RUNS = [
     run(1, 4, 'g', '08:00-08:30', 'skipped'),
 ]
 
-FAKE_GH = f'''#!{sys.executable}
-import json, sys
-path = sys.argv[-1]
-if '/jobs' in path:
-    print(json.dumps({{'jobs': []}}))
-elif path.startswith('repos/keving3ng/kwant/'):
-    print(json.dumps({{'workflow_runs': {RUNS!r}}}))
-else:
-    print(json.dumps({{'workflow_runs': []}}))
-'''
+FAKE_GH = gh_script(json.dumps({'jobs': []}), '', '', runs=RUNS)
 
 
 class CiTimePerPrBench214(unittest.TestCase):
@@ -51,7 +42,7 @@ class CiTimePerPrBench214(unittest.TestCase):
                   if row['metric'].startswith('ci_minutes_per_pr')}
         self.assertEqual(posted[(TODAY.isoformat(), 'ci_minutes_per_pr_p90')], 37.0)
         self.assertEqual(len(posted), 14)
-        denied = "if '/workbench/' in path:\n    sys.exit(1)\nif '/jobs' in path:"
-        partial = rows_for(run_snapshot(FAKE_GH.replace("if '/jobs' in path:", denied)))
+        denied = "if '/workbench/' in path:\n    sys.exit(1)\nif '/check-runs/'"
+        partial = rows_for(run_snapshot(FAKE_GH.replace("if '/check-runs/'", denied)))
         self.assertEqual({(row['value'], row['detail'].get('unreadable_repos')) for row in partial
                           if row['metric'].startswith('ci_minutes_per_pr')}, {(None, 1)}, 'BENCH-379')

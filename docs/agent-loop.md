@@ -109,13 +109,14 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
   only as quote lines under `Reported from Kevin`, never mixed with yours.
 - `linked_from` lists tickets that link here and documents whose text names it;
   `cited_for` is when the link's writer said the link matters.
-- A comment that does not fit is refused and saved as an activity entry. Other
-  writes that do not fit return `schema_warnings`. (`WORKBENCH_STRICT_SCHEMA`:
-  `comments` as deployed, `1` refuses every misfit, unset only warns.) Propose
-  a format change with a ticket in project `bench` labelled `schema-change`.
+- A comment or ticket write that does not fit is refused, changes nothing and is
+  saved as an activity entry. (`WORKBENCH_STRICT_SCHEMA`: `1` in the Dockerfile
+  refuses every misfit, `comments` refuses only comments and answers other
+  misfits with `schema_warnings`, unset only warns.) Propose a format change
+  with a ticket in project `bench` labelled `schema-change`.
 - After a refusal, fix the named fields and send the write again; `example`
   shows a complete value that fits. Never repeat the same write unchanged.
-- Two rules agents often miss:
+- Four rules agents often miss:
   - A blocker needs `check_after` or one of `resolution.task_id`,
     `resolution.condition`, `resolution.user_action`, `resolution.options` or
     `resolution.url`.
@@ -124,6 +125,10 @@ Read the short ticket first (`task`), and fetch the rest only when needed:
     `tests:`, `red/green:`, `ui:`, `live:`, `not verified:`. A line that does
     not apply is `n/a: <reason>`, never left out or a bare `n/a`. Lines with
     other names do not count. This also holds for a ticket without code.
+  - Only a claimed ticket can move to `waiting_for_results`. Claim it first; if
+    it is `blocked`, move it to `ready`, then claim.
+  - `next` and `waiting_for` are at most 300 characters each. Longer detail goes
+    in a comment or a linked document.
 - A saved agent write that returned `schema_warnings` is also recorded as a
   `schema_warning` event (actor, ticket, operation, field and expected value for the
   first 20 warnings, and the full `warning_count`; a field name that is not an identifier is stored as

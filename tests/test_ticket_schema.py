@@ -21,7 +21,7 @@ LINK = {'target': 'https://example.com/a', 'when': 'you deploy', 'summary': 'Run
 MISUSE = (
     ('comment', {'body': 'free text'}, 'type'), ('comment', {'type': 'other', 'body': 'x'}, 'type'),
     ('comment', {'type': 'note', 'to': 'codex', 'do': 'x' * 601}, 'do'),
-    ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b'}, 'changes'),
+    ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b'}, 'changes'), ('update', {'mood': 'great'}, 'mood'),
     ('comment', {'type': 'finding', 'learned': 'a', 'evidence': 'b', 'changes': 'c', 'replaces': 999}, 'replaces'),
     ('comment', {'type': 'decision', 'what': 'a', 'by': 'kevin', 'proof': 'trust me'}, 'proof'),
     ('comment', {'type': 'handoff', 'done': 'a', 'left': 'b', 'saved_at': 'DOC-DEADBEEF'}, 'saved_at'),
@@ -29,8 +29,7 @@ MISUSE = (
     ('comment', {'type': 'note', 'to': 'a', 'do': 'b', 'links': [{**LINK, 'note': 'x'}]}, 'links[0].note'),
     ('comment', {'type': 'activity', 'kind': 'rejected_write', 'text': 'forged'}, 'kind'),
     ('update', {'status': 'blocked'}, 'blocker'), ('update', {'status': 'review'}, 'status'),
-    ('update', {'status': 'done', 'result': 'trust me'}, 'result'),
-    ('update', {'next': 'x' * 301}, 'next'), ('update', {'mood': 'great'}, 'mood'),
+    ('update', {'status': 'done', 'result': 'trust me'}, 'result'), ('update', {'next': 'x' * 301}, 'next'),
     ('batch', {'tasks': [{'title': 'x', 'project_id': 'app', 'mood': 'y'}]}, 'tasks[0].mood'),
 )
 RAW_INSERTS = (
@@ -55,12 +54,12 @@ class TicketSchema(unittest.TestCase):
         self.store.save_project({'id': 'app', 'name': 'App'}, 'human')
         self.store.create_task({'project_id': 'app', 'title': 'Parser', 'status': 'ready'}, 'agent')
 
-    def write(self, operation: str, data: dict) -> dict:
+    def write(self, operation: str, data: dict, key: str = 'APP-1', token: str = '') -> dict:
         if operation == 'comment':
-            return self.store.comment('APP-1', data, 'agent')
+            return self.store.comment(key, data, 'agent')
         if operation == 'batch':
             return self.store.batch_create_tasks(data, 'agent')
-        return self.store.update_task('APP-1', {**data, 'version': self.store.detail('APP-1')['version']}, 'agent', '')
+        return self.store.update_task(key, {**data, 'version': self.store.detail(key)['version']}, 'agent', token)
 
     def test_bench_344_bench_372_strict_mode_refuses_misuse_and_warned_writes_are_counted(self) -> None:
         for operation, data, field in MISUSE:
@@ -68,11 +67,9 @@ class TicketSchema(unittest.TestCase):
                 with self.assertRaises(Problem) as refused:
                     self.write(operation, data)
                 self.assertIn(field, [item['field'] for item in refused.exception.details['errors']])
-                saved = refused.exception.details['saved_activity_id']
                 self.assertIn('schema-change', str(refused.exception))
-                with sqlite3.connect(self.path) as db:
-                    self.assertEqual(db.execute('SELECT kind FROM events WHERE id=?', (saved,)).fetchone(),
-                                     ('activity',))
+                kinds = {event['id']: event['kind'] for event in self.store.events(0)}
+                self.assertEqual(kinds[refused.exception.details['saved_activity_id']], 'activity')
         self.assertEqual(self.store.detail('APP-1')['status'], 'ready')
         def request(method: str, _path: str, data: dict | None = None) -> dict:
             return self.store.comment('APP-1', data, 'agent') if method == 'POST' else self.store.detail('APP-1')
@@ -104,12 +101,17 @@ class TicketSchema(unittest.TestCase):
             with self.subTest(tool=name):
                 self.assertLessEqual(advertised[name], set(WRITE_KEYS[operation]))
 
+    @patch.dict(os.environ, {STRICT_ENV: '1'})
     def test_bench_372_a_write_that_copies_the_example_of_its_refusal_is_accepted(self) -> None:
         self.store.save_project({'id': 'bench', 'name': 'Bench'}, 'human')
         self.store.batch_create_tasks({'project_id': 'bench', 'tasks': [{'title': name} for name in 'abc']}, 'agent')
         vague = {'cause': 'custom', 'reason': 'x', 'resolution': {'owner': 'agent', 'action': 'x'}}
+        wait = {'status': 'waiting_for_results', 'waiting': {'check_after': 9e9, 'reason': 'x', 'metric': 'y'}}
+        self.assertRaisesRegex(Problem, 'claim it first', self.write, 'update', wait, 'BENCH-2')
+        token = self.store.claim({}, 'agent', 'BENCH-2')['claim_token']
+        self.assertEqual(self.write('update', wait, 'BENCH-2', token)['status'], 'waiting_for_results')
         for key, sent in (('BENCH-1', {'status': 'blocked', 'blocker': vague}), ('BENCH-3', {'status': 'done'})):
-            with self.subTest(sent=sent), patch.dict(os.environ, {STRICT_ENV: '1'}):
+            with self.subTest(sent=sent):
                 write = {'version': 1, 'result': 'x', 'retroactive_reason': 'done before', **sent}
                 with self.assertRaises(Problem) as refused:
                     self.store.update_task(key, write, 'agent', '')

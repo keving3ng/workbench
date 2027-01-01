@@ -129,7 +129,7 @@ test('test_bench_319 status light and trend say how each OKR is doing', async ()
   });
 });
 
-test('test_bench_336 the pickup row shows p95 and average per day, named busy and idle', async () => {
+test('test_bench_336 test_bench_414 history rows show p95 with average, missing sources and unchecked failures', async () => {
   const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
   const sample = (value) => [{ day, value, recorded_at: 0, detail: { jobs: 3, never_started: 1 } }];
   const row = await loadOkrPage({ runner_pickup_seconds_p95_warm: sample(549), runner_pickup_seconds_avg_warm: sample(240), runner_pickup_seconds_p95_cold: sample(700) });
@@ -141,4 +141,8 @@ test('test_bench_336 the pickup row shows p95 and average per day, named busy an
   assert.deepEqual(page('bench-339').children[1].textContent.split('\n'), [
     `${day}: no total, project threads not measured (Leon 2)`, '2026-12-20: 5 (Leon 2, project threads 3; decisions 5)',
     'Not measured: project chat (no way to read it)'], 'BENCH-339');
+  const success = (date, value, unchecked) => ({ day: date, value, recorded_at: 0, detail: { succeeded: 4, runner_failures: 0, code_failures_unchecked: unchecked } });
+  const runners = await loadOkrPage({ runner_success_pct: [success('2026-12-20', 100, 0), success('2026-12-21', null, 2)] });
+  assert.deepEqual(runners('bench-210').children[1].textContent.split('\n').slice(1), [
+    '2026-12-21: — (4 ok, 0 runner failures, 2 not checked)', '2026-12-20: 100% (4 ok, 0 runner failures)'], 'BENCH-414');
 });
