@@ -432,7 +432,7 @@ an ISO 8601 time (UTC without an offset); it is stored as epoch seconds. A block
 whose resolution `owner` is `agent` needs `check_after` or a `task_id`. When it has
 neither, the server sets `check_after` to 24 hours later and the create, update or
 release response carries a `warnings` entry saying so (older clients keep working).
-With `WORKBENCH_STRICT_SCHEMA=1` an agent's block with no clearing condition is refused instead.
+With `WORKBENCH_STRICT_SCHEMA=1`, the value in the Dockerfile, an agent's block with no clearing condition is refused instead.
 The lease sweep (every `LEASE_SWEEP_SECONDS`) returns an agent-owned blocked ticket
 whose `check_after` has passed to `ready`, clears its blocker and records a
 `block_expired` event (actor `lease-sweep`) with the reason, date and expiry count.
@@ -482,6 +482,7 @@ blocked ticket. This additive schema upgrade preserves existing rows and exports
 ### Waiting for results (BENCH-198)
 
 An experiment or long-running measurement is not blocked: it is waiting for results.
+Only a claimed ticket can wait: `claim` it first (move a `blocked` ticket to `ready`, then claim).
 Move it with `update_task` to `status: "waiting_for_results"` and a `waiting` object:
 `check_after` (epoch seconds or ISO 8601, in the future), `reason` (what is running),
 `metric` (the metric or condition to read) and optional `closes_when` (the result that

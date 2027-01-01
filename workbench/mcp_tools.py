@@ -131,6 +131,7 @@ WAITING = {
     'required': ['check_after', 'reason', 'metric'],
     'description': (
         f'Required with status {WAITING_STATUS}: an experiment or measurement that is running, not blocked. '
+        f'{ticket_schema.WAITING_ROUTE.capitalize()}. '
         + WAITING_SHAPE + ' It stays out of the blocked, ready and your_actions queues; at check_after it returns '
         'to ready (to you to evaluate) or, when a human set it, to their your_actions list.'
     ),

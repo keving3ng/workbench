@@ -10,6 +10,7 @@ from workbench import progress
 from workbench import ticket_schema as schema
 from workbench.errors import Problem, require, string
 from workbench.redaction import redact
+from workbench.result_waits import WAITING_STATUS
 from workbench.review_reasons import HUMAN_ACTOR, USER_OWNERS
 from workbench.verified_done import PROOF_EXAMPLE, PROOF_EXEMPT_WORK_TYPES, proof_block_problems
 
@@ -188,7 +189,9 @@ def status_problems(old: dict | None, data: dict) -> list[dict]:
     found = []
     allowed = schema.TRANSITIONS.get(old['status'], ()) if old else ()
     if old and status not in allowed:
-        found.append(schema.problem('status', f"from {old['status']}, one of " + ', '.join(allowed), allowed[0]))
+        route = '; ' + schema.WAITING_ROUTE if status == WAITING_STATUS else ''
+        expected = f"from {old['status']}, one of " + ', '.join(allowed) + route
+        found.append(schema.problem('status', expected, allowed[0]))
     merged = {**(old or {}), **data}
     if status == 'blocked' and not merged.get('blocker'):
         found.append(schema.problem('blocker', 'a typed blocker', schema.BLOCKER_EXAMPLE))

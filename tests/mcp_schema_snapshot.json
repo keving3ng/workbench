@@ -1,5 +1,5 @@
 {
-  "mcp_schema_version": 60,
+  "mcp_schema_version": 61,
   "tools": {
     "agent_close": {
       "additionalProperties": false,
